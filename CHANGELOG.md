@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.41.0](https://github.com/julianjab/ia-flow/compare/v2.40.0...v2.41.0) (2026-11-30)
+
+
+### Features
+
+* **shell:** `env` en bash_run — las vars del host que reciben los comandos, por nombre ([#383](https://github.com/julianjab/ia-flow/issues/383)) ([1270ea5](https://github.com/julianjab/ia-flow/commit/1270ea5c8bda41ba7270fa12e27a272ac48368b5))
+
 ## [2.40.0](https://github.com/julianjab/ia-flow/compare/v2.39.1...v2.40.0) (2026-11-26)
 
 
