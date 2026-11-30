@@ -10,6 +10,7 @@ export {
   type WorkspaceTargetResolver,
 } from './WorkspaceSession.js'
 export {
+  passEnvRisk,
   WORKSPACE_TOOLS,
   type WorkspaceActionOptions,
   WorkspaceToolAction,

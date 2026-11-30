@@ -1,7 +1,7 @@
 /**
  * `fs_*` y `bash_run`: las tools de disco, sobre el worktree de la corrida (el de la task del
  * evento: `src/workspace/workspaceTarget.ts`, la `session` de los servicios). `bash_run` lleva sus OPCIONES del YAML: allow/deny,
- * githubAuth, timeout, maxTimeout, maxMemoryMb.
+ * githubAuth, timeout, maxTimeout, maxMemoryMb, env.
  *
  * `workspace_reset`: el agente descarta su worktree y lo recrea limpio. `cleanup_workspace`: paso
  * de pipeline que suelta el worktree si no tiene trabajo en riesgo. `publish_branch`: paso de
@@ -18,6 +18,7 @@ import type { Action } from '@ia-flow/agent-engine'
 import {
   CleanupWorkspaceAction,
   PublishBranchAction,
+  passEnvRisk,
   ResetWorkspaceAction,
   RunAgentAction,
   WORKSPACE_TOOLS,
@@ -31,6 +32,13 @@ const DURATION_MS = { s: 1_000, m: 60_000, h: 3_600_000 } as const
 const durationMs = (duration: string) =>
   Number(duration.slice(0, -1)) * DURATION_MS[duration.at(-1) as keyof typeof DURATION_MS]
 
+/** Un nombre de var del host que `bash_run` le pasa al comando: exacto, sin comodines, y que no
+ *  pise el env base ni la credencial de GitHub (ver `passEnvRisk`). */
+const PassEnvName = z.string().superRefine((name, ctx) => {
+  const risk = passEnvRisk(name)
+  if (risk) ctx.addIssue({ code: 'custom', message: risk })
+})
+
 const DiskToolOptions = z.strictObject({
   allow: z.array(z.string()).optional(),
   deny: z.array(z.string()).optional(),
@@ -43,6 +51,9 @@ const DiskToolOptions = z.strictObject({
   maxTimeout: Duration.optional(),
   // Tope de memoria por comando de `bash_run`, en MB. Sin esto, 2048.
   maxMemoryMb: z.number().int().positive().optional(),
+  /** Sólo `bash_run`: las vars del entorno del runner (o del host) que reciben sus comandos,
+   *  además del env seguro (PATH, HOME, …) — por nombre exacto, nunca el entorno entero. */
+  env: z.array(PassEnvName).optional(),
 })
 
 /** Lo que una tool de workspace necesita de quien la arma: el worktree de cada corrida y la
@@ -71,7 +82,7 @@ function diskTool(name: string, options: Record<string, unknown>, deps: Workspac
   const parsed = DiskToolOptions.safeParse(options)
   if (!parsed.success)
     throw new Error(`${name}: options inválidas\n${z.prettifyError(parsed.error)}`)
-  const { allow, deny, githubAuth, timeout, maxTimeout, maxMemoryMb } = parsed.data
+  const { allow, deny, githubAuth, timeout, maxTimeout, maxMemoryMb, env } = parsed.data
   const publish = githubAuth ? deps.gitCredential : undefined
   return workspaceAction(
     name,
@@ -82,6 +93,7 @@ function diskTool(name: string, options: Record<string, unknown>, deps: Workspac
       ...(timeout ? { timeoutMs: durationMs(timeout) } : {}),
       ...(maxTimeout ? { maxTimeoutMs: durationMs(maxTimeout) } : {}),
       ...(maxMemoryMb ? { maxMemoryBytes: maxMemoryMb * 1024 ** 2 } : {}),
+      ...(env?.length ? { passEnv: env } : {}),
     },
   )
 }
@@ -108,6 +120,7 @@ function runAgent(ctx: ActionContext): Action {
     timeout,
     maxTimeout,
     maxMemoryMb,
+    env,
   } = parsed.data
   const publish = githubAuth ? ctx.services.gitCredential : undefined
   return new RunAgentAction(ctx.services.session, {
@@ -121,6 +134,7 @@ function runAgent(ctx: ActionContext): Action {
       ...(timeout ? { timeoutMs: durationMs(timeout) } : {}),
       ...(maxTimeout ? { maxTimeoutMs: durationMs(maxTimeout) } : {}),
       ...(maxMemoryMb ? { maxMemoryBytes: maxMemoryMb * 1024 ** 2 } : {}),
+      ...(env?.length ? { passEnv: env } : {}),
     },
   })
 }

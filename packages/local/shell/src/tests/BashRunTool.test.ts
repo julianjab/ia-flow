@@ -220,4 +220,75 @@ describe('bash_run', () => {
 
     expect(result.stdout.trim()).toBe('bar')
   })
+
+  describe('passEnv', () => {
+    afterEach(() => {
+      // biome-ignore lint/performance/noDelete: `= undefined` NO borra la var en Node — coerciona a la string "undefined".
+      delete process.env.FS_TOOLS_TEST_PASSED
+      // biome-ignore lint/performance/noDelete: ídem.
+      delete process.env.FS_TOOLS_TEST_SECRET
+    })
+
+    it('suma al env seguro SÓLO las vars nombradas — el resto del entorno sigue sin llegar', async () => {
+      process.env.FS_TOOLS_TEST_PASSED = 'si-llega'
+      process.env.FS_TOOLS_TEST_SECRET = 'no-deberia-verse'
+      const tool = new BashRunTool({
+        baseDir,
+        policy: { deny: [] },
+        passEnv: ['FS_TOOLS_TEST_PASSED'],
+      })
+
+      const passed = JSON.parse(await tool.handler({ command: 'printenv FS_TOOLS_TEST_PASSED' }))
+      const secret = JSON.parse(await tool.handler({ command: 'printenv FS_TOOLS_TEST_SECRET' }))
+      const path = JSON.parse(await tool.handler({ command: 'printenv PATH' }))
+
+      expect(passed.stdout.trim()).toBe('si-llega')
+      expect(secret.stdout.trim()).toBe('')
+      expect(path.stdout.trim()).toBe(process.env.PATH)
+    })
+
+    it('una var nombrada que el host no tiene no se pasa (ni vacía)', async () => {
+      const tool = new BashRunTool({
+        baseDir,
+        policy: { deny: [] },
+        passEnv: ['FS_TOOLS_TEST_PASSED'],
+      })
+
+      const result = JSON.parse(await tool.handler({ command: 'printenv FS_TOOLS_TEST_PASSED' }))
+
+      expect(result.status).not.toBe('exit 0')
+    })
+
+    it('también se suma sobre un env explícito', async () => {
+      process.env.FS_TOOLS_TEST_PASSED = 'si-llega'
+      const tool = new BashRunTool({
+        baseDir,
+        policy: { deny: [] },
+        env: { PATH: process.env.PATH ?? '' },
+        passEnv: ['FS_TOOLS_TEST_PASSED'],
+      })
+
+      const result = JSON.parse(await tool.handler({ command: 'printenv FS_TOOLS_TEST_PASSED' }))
+
+      expect(result.stdout.trim()).toBe('si-llega')
+    })
+
+    it.each([
+      ['*', 'no es un nombre'],
+      ['SUSCRIPCION_*', 'no es un nombre'],
+      ['A-B', 'no es un nombre'],
+      ['', 'no es un nombre'],
+      ['PATH', 'reservada'],
+      ['home', 'reservada'],
+      ['GITHUB_TOKEN', 'reservada'],
+      ['GH_TOKEN', 'reservada'],
+      ['GIT_SSH_COMMAND', 'GIT_*'],
+      ['LD_PRELOAD', 'LD_*'],
+      ['DYLD_INSERT_LIBRARIES', 'DYLD_*'],
+    ])('rechaza al construir un passEnv con %j', (name, reason) => {
+      expect(() => new BashRunTool({ baseDir, policy: { deny: [] }, passEnv: [name] })).toThrow(
+        reason,
+      )
+    })
+  })
 })
