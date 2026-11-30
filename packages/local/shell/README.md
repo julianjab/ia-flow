@@ -55,6 +55,13 @@ que el host tenga seteado (`GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, credenciales de 
 solo intérprete que se cuele por el deny-list alcanza para leerlos. Si un comando necesita algo
 puntual del entorno, pasalo explícito con `env: { ... }` en las options.
 
+Para sumar al env seguro una var puntual del host —las credenciales de un API que leen los
+scripts del repo— sin armar el env a mano, nombrala en `passEnv: ['NOMBRE', ...]` (en el YAML del
+runner, `options.env` de `bash_run`). Pasan sólo esas, por nombre exacto, y sólo si están
+seteadas. Al construir se rechazan los comodines y los nombres reservados (`passEnvRisk`): el env
+base (`PATH`, `HOME`, …), `GH_TOKEN`/`GITHUB_TOKEN` (la credencial va por `gitCredential`) y los
+prefijos `GIT_*`, `LD_*` y `DYLD_*`, que cambian qué corre o cómo se comporta git.
+
 ## Credencial de GitHub para git (`gitCredential`, opcional)
 
 ```ts

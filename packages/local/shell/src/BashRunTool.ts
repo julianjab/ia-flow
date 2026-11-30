@@ -40,6 +40,11 @@ export interface BashRunToolOptions {
    *  `DEFAULT_SAFE_ENV_KEYS`) — NUNCA el entorno completo. Pasá esto explícito si el comando
    *  necesita algo puntual del entorno (una API key, un flag de build). */
   env?: Record<string, string>
+  /** Nombres de variables de `process.env` que el hijo recibe además del env base (el default o
+   *  `env`) — sólo ESAS, por nombre exacto: lo que un comando necesita del host (las credenciales
+   *  de un API que leen los scripts del repo) sin abrirle el entorno entero. Una que no esté
+   *  seteada no se pasa. Se validan al construir (ver `passEnvRisk`). */
+  passEnv?: readonly string[]
   /**
    * Credencial de GitHub para los `git` DE RED que corre el agente (`push`, `fetch`, `pull`,
    * `ls-remote`) — lo que le permite pushear sin que el token esté en disco ni en su entorno. Se
@@ -150,13 +155,37 @@ const megabytes = (bytes: number) => `${Math.round(bytes / 1024 ** 2)} MB`
  *  distancia. Un caller que necesite algo puntual del entorno lo pasa explícito por `env`. */
 const DEFAULT_SAFE_ENV_KEYS = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TERM', 'TZ', 'USER', 'SHELL']
 
-function buildSafeEnv(): Record<string, string> {
+function pickEnv(keys: readonly string[]): Record<string, string> {
   const env: Record<string, string> = {}
-  for (const key of DEFAULT_SAFE_ENV_KEYS) {
+  for (const key of keys) {
     const value = process.env[key]
     if (value != null) env[key] = value
   }
   return env
+}
+
+const buildSafeEnv = () => pickEnv(DEFAULT_SAFE_ENV_KEYS)
+
+/** Un nombre de variable exacto: sin comodines ni nada que se pueda leer como patrón. */
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/** Lo que `passEnv` no puede pedir aunque esté bien escrito: lo que ya fija el env base (pisarlo
+ *  con el valor del host cambiaría PATH/HOME del hijo sin que se note), la credencial de GitHub
+ *  (va sólo por `gitCredential`, y `GH_TOKEN` la arma ese camino para los `gh` de lectura), y lo
+ *  que cambia qué código corre o cómo se comporta git: `GIT_*` reconfigura git (`GIT_CONFIG_*`
+ *  le mete cualquier `-c`, `GIT_SSH_COMMAND` corre un comando), `LD_*`/`DYLD_*` precargan
+ *  librerías. */
+const RESERVED_ENV = new Set<string>([...DEFAULT_SAFE_ENV_KEYS, 'GH_TOKEN', 'GITHUB_TOKEN'])
+const RESERVED_ENV_PREFIXES = ['GIT_', 'LD_', 'DYLD_']
+
+/** Por qué `name` no puede ir en `passEnv`, o `undefined` si puede. */
+export function passEnvRisk(name: string): string | undefined {
+  if (!ENV_NAME.test(name)) return `"${name}" no es un nombre de variable (sin comodines)`
+  const upper = name.toUpperCase()
+  if (RESERVED_ENV.has(upper)) return `"${name}" es reservada`
+  const prefix = RESERVED_ENV_PREFIXES.find((p) => upper.startsWith(p))
+  if (prefix) return `"${name}" es reservada (${prefix}*)`
+  return undefined
 }
 
 /** Acumula chunks de un stream con un tope de BYTES real (no de caracteres — un tope por
@@ -203,6 +232,10 @@ export class BashRunTool extends SchemaTool<typeof BashRunInput> {
 
   constructor(private readonly options: BashRunToolOptions) {
     super()
+    for (const name of options.passEnv ?? []) {
+      const risk = passEnvRisk(name)
+      if (risk) throw new Error(`bash_run: passEnv: ${risk}`)
+    }
     this.description = `Ejecuta un comando SIN shell (sin pipes, redirecciones ni expansión) dentro de ${options.baseDir} — usa comillas para args con espacios. ${timeoutNote(options)} ${memoryNote(options)}`
   }
 
@@ -242,7 +275,10 @@ export class BashRunTool extends SchemaTool<typeof BashRunInput> {
     policyArgv: string[],
     command: string,
   ): Promise<Record<string, string>> {
-    const base = this.options.env ?? buildSafeEnv()
+    const base = {
+      ...(this.options.env ?? buildSafeEnv()),
+      ...pickEnv(this.options.passEnv ?? []),
+    }
     if (policyArgv[0] !== 'gh' || !this.options.gitCredential) return base
     const risk = ghReadOnlyRisk(policyArgv)
     if (risk) throw new Error(`bash_run: gh con credencial no admite ${risk}: "${command}"`)

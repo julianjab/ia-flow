@@ -234,7 +234,7 @@ Lo que el YAML nombra (del runner, salvo las marcadas como del proyecto):
 | `post_notice` | un comentario sin firma de agente: el aviso del `onInterrupt` del proyecto (quién paró y en qué quedó) |
 | `react_to_comment`, `review_pull_request`, `pr_checks`, `create_github_issue`, … | las tools de GitHub del proyecto |
 | `approve_pull_request`, `request_changes_pull_request`, `dismiss_pull_request_approval` | pasos de pipeline (no tools del modelo): el veredicto formal de la App fijado al commit que vio el gate —APPROVE (no aprueba si el PR avanzó) o REQUEST_CHANGES, `with.body`; un PR de la propia App se informa sin tirar— y el retiro de esos veredictos (marca `<!-- ia-flow:approval -->`) al empezar otra revisión |
-| `fs_read`, `fs_list`, `fs_grep`, `fs_write`, `fs_edit`, `bash_run` | disco sobre el worktree de la task; `bash_run` con `options` (`allow`, `deny`, `githubAuth`, `timeout`, `maxTimeout`, `maxMemoryMb`) |
+| `fs_read`, `fs_list`, `fs_grep`, `fs_write`, `fs_edit`, `bash_run` | disco sobre el worktree de la task; `bash_run` con `options` (`allow`, `deny`, `githubAuth`, `timeout`, `maxTimeout`, `maxMemoryMb`, `env`: las vars del entorno del runner que reciben sus comandos además de PATH/HOME/…, por nombre exacto) |
 | `issue_body` | del proyecto: las tools del body del issue que el agente puede tocar (`options: { write, check }`) |
 | `blockedReport` | del proyecto: el reporte de una corrida que falló (el `onError` del proyecto) |
 | `resolve_task` | el intake: de un webhook crudo al evento de su task (`unblockDependents` para el unblock; `notifyParent`, `notifyParentOfStatus`, `notifyParentOfLabels` para avisarle a la épica) |

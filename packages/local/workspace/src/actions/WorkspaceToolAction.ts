@@ -6,7 +6,13 @@ import {
   type ToolInputSchema,
 } from '@ia-flow/agent-engine'
 import { capabilityFocuser, FsReadTool, FsToolRegistry } from '@ia-flow/fs-tools'
-import { type BashPolicy, BashRunTool, memoryNote, timeoutNote } from '@ia-flow/shell-tools'
+import {
+  type BashPolicy,
+  BashRunTool,
+  memoryNote,
+  passEnvRisk,
+  timeoutNote,
+} from '@ia-flow/shell-tools'
 import type { WorkspaceSession } from './WorkspaceSession.js'
 
 /**
@@ -45,6 +51,10 @@ export class WorkspaceToolAction<S extends ToolInputSchema> extends Action<S, st
   }
 }
 
+/** Por qué un nombre no puede ir en `passEnv` de `bash_run` (ver `@ia-flow/shell-tools`): quien
+ *  valida las options del YAML lo pide acá, sin depender del paquete de shell. */
+export { passEnvRisk }
+
 const READ_ONLY = new Set(['fs_read', 'fs_list', 'fs_grep'])
 
 /** Los nombres de tool que `workspaceAction` sabe construir. */
@@ -65,6 +75,9 @@ export interface WorkspaceActionOptions {
   maxTimeoutMs?: number
   /** Tope de memoria de cada comando de `bash_run` (ver `BashRunToolOptions`). Default 2 GiB. */
   maxMemoryBytes?: number
+  /** Vars de `process.env` que los comandos de `bash_run` reciben además del env seguro (ver
+   *  `BashRunToolOptions.passEnv`). */
+  passEnv?: readonly string[]
 }
 
 /** La Action de `name` sobre el worktree de cada corrida. `policy` y `options` sólo aplican a
@@ -76,7 +89,7 @@ export function workspaceAction(
   options: WorkspaceActionOptions = {},
 ): WorkspaceToolAction<ToolInputSchema> {
   if (name === 'bash_run') {
-    const { gitCredential, timeoutMs, maxTimeoutMs, maxMemoryBytes } = options
+    const { gitCredential, timeoutMs, maxTimeoutMs, maxMemoryBytes, passEnv } = options
     const limits = {
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       ...(maxTimeoutMs !== undefined ? { maxTimeoutMs } : {}),
@@ -84,8 +97,8 @@ export function workspaceAction(
     }
     return new WorkspaceToolAction(
       session,
-      new BashRunTool({ baseDir: '.', policy, ...limits }),
-      (dir) => new BashRunTool({ baseDir: dir, policy, gitCredential, ...limits }),
+      new BashRunTool({ baseDir: '.', policy, passEnv, ...limits }),
+      (dir) => new BashRunTool({ baseDir: dir, policy, gitCredential, passEnv, ...limits }),
       'write',
       `Ejecuta un comando SIN shell (sin pipes, redirecciones ni expansión) en el worktree de la task — usa comillas para args con espacios. ${timeoutNote(limits)} ${memoryNote(limits)}`,
     ) as unknown as WorkspaceToolAction<ToolInputSchema>
