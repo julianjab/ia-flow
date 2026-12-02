@@ -40,6 +40,8 @@ export type RunnerClientOptions = {
   url: string
   token: () => Promise<string>
   fetchImpl?: typeof fetch
+  /** El runner rechazó el token (401 que no es un rechazo firmado): quien lo guarda lo olvida. */
+  onUnauthorized?: () => void
   timeoutMs?: number
 }
 
@@ -101,7 +103,9 @@ export class RunnerClient {
       throw new RunnerError(`${method} ${path}: la respuesta no es JSON`, res.status)
     }
     // Un rechazo firmado viene como `{ ok: false, message }` con su status: se devuelve tal cual.
-    if (!res.ok && !(json && typeof json === 'object' && 'ok' in json && 'message' in json)) {
+    const signed = json && typeof json === 'object' && 'ok' in json && 'message' in json
+    if (res.status === 401 && !signed) this.opts.onUnauthorized?.()
+    if (!res.ok && !signed) {
       const detail = json?.message ?? json?.error ?? text.slice(0, 200)
       throw new RunnerError(`${method} ${path} → ${res.status}: ${detail}`, res.status)
     }

@@ -105,7 +105,14 @@ export class Daemon {
       )
       return this.token
     }
-    this.client = new RunnerClient({ url: opts.cfg.runner_url, token, fetchImpl: opts.fetchImpl })
+    this.client = new RunnerClient({
+      url: opts.cfg.runner_url,
+      token,
+      fetchImpl: opts.fetchImpl,
+      onUnauthorized: () => {
+        this.token = null
+      },
+    })
     this.reader = new Reader(this.client, opts.cfg, (m) => this.log.write(m))
     this.snap = this.loadCache() ?? emptySnapshot(opts.cfg.runner_url)
     this.snap.runner = {

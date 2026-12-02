@@ -13,7 +13,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 
-import { homeDir, loadConfig, paths, saveKey } from './config.js'
+import { configProblems, homeDir, loadConfig, paths, saveKey } from './config.js'
 import { ControlClient } from './control.js'
 import { Daemon } from './daemon/daemon.js'
 import type { Snapshot } from './model/snapshot.js'
@@ -28,7 +28,8 @@ const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 
 const home = homeDir()
 const p = paths(home)
-const cfg = () => loadConfig(p.config)
+/** Estricta para lo que habla con el runner; la vista del cache, `config get` y `self status`, no. */
+const cfg = (strict = true) => loadConfig(p.config, process.env, { strict })
 
 const out = (v: unknown): void => {
   process.stdout.write(`${JSON.stringify(v)}\n`)
@@ -106,7 +107,16 @@ async function cmdView(args: string[]): Promise<void> {
       },
       sections: [],
     })
-  out(runnerView({ snap, segment, cfg: cfg(), now: Date.now(), width, stale: { since: snap.at } }))
+  out(
+    runnerView({
+      snap,
+      segment,
+      cfg: cfg(false),
+      now: Date.now(),
+      width,
+      stale: { since: snap.at },
+    }),
+  )
 }
 
 async function cmdAction(args: string[]): Promise<void> {
@@ -181,7 +191,7 @@ async function cmdCustodia(args: string[]): Promise<void> {
 }
 
 async function cmdConfig(args: string[]): Promise<void> {
-  if (args[0] === 'get') return out(cfg())
+  if (args[0] === 'get') return out(cfg(false))
   if (args[0] === 'set') {
     const [, key, raw] = args
     if (!key || raw === undefined) fail('uso: pulse-iaflow config set <clave> <valor>', 2)
@@ -200,7 +210,7 @@ async function cmdConfig(args: string[]): Promise<void> {
 }
 
 async function cmdSelf(): Promise<void> {
-  const problems: string[] = []
+  const problems: string[] = [...configProblems(cfg(false))]
   await runnerToken().catch((e) => problems.push((e as Error).message))
   const gh = await exec(['gh', '--version'])
   if (gh.code !== 0) problems.push('falta gh: las acciones van firmadas con `gh auth token`')

@@ -79,8 +79,22 @@ export function safeRunnerUrl(url: string): boolean {
 
 export class ConfigError extends Error {}
 
-/** La config de la carpeta, con lo que falte por omisión. Un runner sin https no se acepta. */
-export function loadConfig(path: string | null, envVars: NodeJS.ProcessEnv = process.env): Config {
+/** Lo que está mal en la config (para `self status`); vacío si nada. */
+export function configProblems(cfg: Config): string[] {
+  return safeRunnerUrl(cfg.runner_url)
+    ? []
+    : [`el runner tiene que ir por https (o http a localhost): ${cfg.runner_url}`]
+}
+
+/**
+ * La config de la carpeta, con lo que falte por omisión. Con `strict` (el daemon y las acciones),
+ * un runner sin https lanza; sin él, vuelve igual para que Ajustes la muestre y se pueda corregir.
+ */
+export function loadConfig(
+  path: string | null,
+  envVars: NodeJS.ProcessEnv = process.env,
+  opts: { strict?: boolean } = {},
+): Config {
   let raw: Partial<Config> = {}
   if (path && existsSync(path)) {
     try {
@@ -92,10 +106,8 @@ export function loadConfig(path: string | null, envVars: NodeJS.ProcessEnv = pro
   cfg.stage_limit_min = { ...DEFAULTS.stage_limit_min, ...(raw.stage_limit_min ?? {}) }
   if (envVars.IA_FLOW_API_URL) cfg.runner_url = envVars.IA_FLOW_API_URL
   cfg.runner_url = cfg.runner_url.replace(/\/+$/, '')
-  if (!safeRunnerUrl(cfg.runner_url))
-    throw new ConfigError(
-      `el runner tiene que ir por https (o http a localhost): ${cfg.runner_url}`,
-    )
+  const problem = configProblems(cfg)[0]
+  if (problem && opts.strict !== false) throw new ConfigError(problem)
   return cfg
 }
 
