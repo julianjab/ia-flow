@@ -177,7 +177,9 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
   const s = short(ref)
   switch (spec.kind) {
     case 'prd':
-      if (free) return { do: 'action', ref, action: 'back_to_refine', comment: free }
+      // «Otra respuesta» es un comentario en el issue, sin mover la card (T645): el comentario de
+      // una persona ya despierta al pipeline de comentarios. «Pedir cambios» sí la devuelve a Refine.
+      if (free) return { do: 'action', ref, action: 'comment', comment: free }
       if (answer.option === 0) return { do: 'action', ref, action: 'approve_prd' }
       if (answer.option === 1)
         return {
@@ -258,6 +260,7 @@ export function noticeFor(
     merge: `Mergeado · ${s}`,
     back_to_refine: `Devuelto a Refine · ${s}`,
     answer_and_unblock: `Contestado · ${s} vuelve a su etapa`,
+    comment: `Comentado · ${s}`,
   }
   return { title: done[action] ?? `${action} · ${s}`, tone: 'ok' }
 }
@@ -267,6 +270,7 @@ const VERB: Record<string, string> = {
   merge: 'mergear',
   back_to_refine: 'devolver',
   answer_and_unblock: 'contestar',
+  comment: 'comentar en',
 }
 
 /** Lo que va en el pedido `ask` de pulse-termd (docs/protocol.md de pulse-term, «Para ordenarla y mostrarla»). */
