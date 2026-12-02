@@ -17,6 +17,8 @@ import type { Snapshot } from '../model/snapshot.js'
 export const OWNER = 'iaflow'
 
 export type PrFacts = {
+  /** El estado del PR en GitHub (`OPEN`, `MERGED`, `CLOSED`): uno que no está abierto no se pregunta (T661). */
+  state?: string
   checks?: { passed: number; total: number }
   approvals?: number
   additions?: number
@@ -119,6 +121,8 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
       })
     } else if (ball.ask === 'merge' && c.actions.includes('merge')) {
       const facts = prFacts[c.ref]
+      // el PR ya se mergeó o se cerró (el runner todavía no se enteró): no hay nada que preguntar (T661)
+      if (facts?.state && facts.state !== 'OPEN') continue
       const lines = [
         prSummary(facts),
         c.why ?? '',

@@ -22,6 +22,7 @@ export function parsePrView(json: any): PrFacts {
     reviews.filter((r: any) => r?.state === 'APPROVED').map((r: any) => r?.author?.login ?? '?'),
   )
   return {
+    ...(typeof json?.state === 'string' ? { state: json.state } : {}),
     ...(checks.length ? { checks: { passed, total: checks.length } } : {}),
     approvals: approvers.size,
     ...(typeof json?.additions === 'number' ? { additions: json.additions } : {}),
@@ -38,9 +39,10 @@ export class PrFactsCache {
     private readonly prOf: (ref: string) => number | undefined,
   ) {}
 
-  async get(ref: string, now = Date.now()): Promise<PrFacts | undefined> {
+  /** Lo del PR de `ref`; con `fresh`, sin la caché (antes de preguntar si mergear, T661). */
+  async get(ref: string, now = Date.now(), fresh = false): Promise<PrFacts | undefined> {
     const hit = this.cache.get(ref)
-    if (hit && now - hit.at < TTL) return hit.facts
+    if (hit && !fresh && now - hit.at < TTL) return hit.facts
     const pr = this.prOf(ref)
     if (!pr) return undefined
     const { repo } = splitRef(ref)
@@ -52,7 +54,7 @@ export class PrFactsCache {
       '-R',
       repo,
       '--json',
-      'statusCheckRollup,reviews,additions,deletions,changedFiles',
+      'state,statusCheckRollup,reviews,additions,deletions,changedFiles',
     ])
     if (out.code !== 0) return undefined
     try {
