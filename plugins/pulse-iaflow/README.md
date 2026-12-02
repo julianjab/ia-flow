@@ -84,7 +84,11 @@ Cada evento llega como
   "payload": { "ref": "…", "title": "…", "url": "…", "status": "Review", "kind": "merge", "why": "…", "pr": 4861, "usd": 2.1 } }
 ```
 
-Los tipos están en `flow_events` del manifiesto y en `src/model/events.ts`.
+Los tipos están en `flow_events` del manifiesto y en `src/model/events.ts`. El manifiesto declara además
+`flow_socket` (este `control.sock`) y `flow_socket_env = "PULSE_IAFLOW_SOCK"`: con eso pulse-flow, en
+pulse-githubd, se suscribe como `pulse-flow` con `since: "cursor"`, le hace `ack` a cada evento y los
+disparos de Ajustes › Flujo pueden ser de la fuente `ia-flow`. Si `PULSE_IAFLOW_HOME` mueve la carpeta, hay
+que exportar también `PULSE_IAFLOW_SOCK` para pulse-githubd: el manifiesto no interpola.
 
 ## Probar
 
