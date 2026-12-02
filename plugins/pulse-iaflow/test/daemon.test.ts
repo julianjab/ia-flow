@@ -255,6 +255,10 @@ for (const backend of backends) {
       const c3 = await ControlClient.connect(join(dir, 'c.sock'))
       const hoy = await c3.request('view', { segment: 'hoy' })
       expect(hoy.sections[0].rows.map((x: any) => x.id)).toContain('la-haus/lh-seller#4861')
+      // y la cuenta de la semana para «Cuándo pasa» de Ajustes › Flujo (T608)
+      const seen = await c3.request('seen', { hours: 168 })
+      expect(seen.hours).toBeGreaterThanOrEqual(1)
+      expect(seen.events).toContainEqual({ type: 'ia-flow.card.done', count: 1 })
       c3.close()
     })
 

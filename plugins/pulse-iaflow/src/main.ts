@@ -69,7 +69,14 @@ async function cmdDaemon(args: string[]): Promise<void> {
   const d = new Daemon({
     cfg: cfg(),
     socket: p.socket,
-    files: { journal: p.journal, cache: p.cache, cursors: p.cursors, asks: p.asks, log: p.log },
+    files: {
+      journal: p.journal,
+      cache: p.cache,
+      cursors: p.cursors,
+      asks: p.asks,
+      log: p.log,
+      counts: p.counts,
+    },
     termSocket: process.env.PULSE_IAFLOW_NO_TERM ? null : termSocket(),
   })
   const bye = () => void d.stop().then(() => process.exit(0))

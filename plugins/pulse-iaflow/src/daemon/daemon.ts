@@ -16,6 +16,7 @@ import {
 import type { Server, Socket } from 'node:net'
 import { dirname } from 'node:path'
 
+import { Counts } from '../bus/counts.js'
 import { Cursors } from '../bus/cursors.js'
 import type { Envelope } from '../bus/envelope.js'
 import { parseFilter } from '../bus/filter.js'
@@ -47,7 +48,15 @@ export type DaemonOptions = {
   cfg: Config
   socket: string
   /** `null`: sin archivos (los tests). */
-  files: { journal: string; cache: string; cursors: string; asks: string; log: string } | null
+  files: {
+    journal: string
+    cache: string
+    cursors: string
+    asks: string
+    log: string
+    /** La cuenta por día de `seen` (opcional: sin ella, sólo en memoria). */
+    counts?: string
+  } | null
   /** `null`: sin pulse-termd. */
   termSocket: string | null
   fetchImpl?: typeof fetch
@@ -63,6 +72,7 @@ export class Daemon {
   readonly log: Log
   readonly journal: Journal
   readonly cursors: Cursors
+  readonly counts: Counts
   readonly subs = new Subscribers()
   readonly client: RunnerClient
   readonly reader: Reader
@@ -87,6 +97,7 @@ export class Daemon {
     this.log = new Log(f?.log ?? null)
     this.journal = new Journal(f?.journal ?? null, opts.cfg.journal_hours)
     this.cursors = new Cursors(f?.cursors ?? null)
+    this.counts = new Counts(f?.counts ?? null)
     this.exec = opts.exec ?? realExec
     this.t = {
       downGraceMs: opts.timing?.downGraceMs ?? DOWN_GRACE_MS,
@@ -184,6 +195,7 @@ export class Daemon {
     if (this.debounce) clearTimeout(this.debounce)
     this.link?.stop()
     this.cursors.flush()
+    this.counts.flush()
     await new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()))
     if (existsSync(this.opts.socket)) unlinkSync(this.opts.socket)
   }
@@ -351,6 +363,7 @@ export class Daemon {
         ...e,
       }
       this.journal.append(env)
+      this.counts.add(env.type, env.at)
       const to = this.subs.deliver(env)
       this.log.write(
         `${env.type}${env.ref ? ` ${env.ref}` : ''} #${env.seq} → ${to.length ? to.join(', ') : 'nadie'}`,
@@ -377,40 +390,44 @@ export class Daemon {
     chmodSync(path, 0o600)
   }
 
+  /** `subscribe`: el suscriptor, desde dónde (su cursor, un seq o lo de ahora) y lo del diario justo después. */
+  private subscribe(req: Record<string, any>, conn: Socket, owned: Map<Socket, number[]>): unknown {
+    const filter = parseFilter(req.filter)
+    const s = this.subs.add(req.name, filter, (line) => writeLine(conn, line))
+    owned.set(conn, [...(owned.get(conn) ?? []), s.id])
+    const from =
+      req.since === 'cursor' && s.named
+        ? (this.cursors.get(s.name) ?? this.seq)
+        : typeof req.since === 'number'
+          ? req.since
+          : this.seq
+    const warnings: string[] = []
+    const first = this.journal.first
+    if (first !== null && from + 1 < first)
+      warnings.push(`el diario ya no tiene lo de antes de #${first}`)
+    const replay = this.journal.since(from)
+    // la respuesta sale primero; lo del diario, justo después
+    setTimeout(() => {
+      for (const env of replay) this.subs.sendTo(s, env)
+    }, 0)
+    return {
+      subscription: s.id,
+      name: s.name,
+      seq: this.seq,
+      from,
+      replayed: replay.length,
+      warnings,
+    }
+  }
+
   private async handle(
     req: Record<string, any>,
     conn: Socket,
     owned: Map<Socket, number[]>,
   ): Promise<unknown> {
     switch (req.op) {
-      case 'subscribe': {
-        const filter = parseFilter(req.filter)
-        const s = this.subs.add(req.name, filter, (line) => writeLine(conn, line))
-        owned.set(conn, [...(owned.get(conn) ?? []), s.id])
-        const from =
-          req.since === 'cursor' && s.named
-            ? (this.cursors.get(s.name) ?? this.seq)
-            : typeof req.since === 'number'
-              ? req.since
-              : this.seq
-        const warnings: string[] = []
-        const first = this.journal.first
-        if (first !== null && from + 1 < first)
-          warnings.push(`el diario ya no tiene lo de antes de #${first}`)
-        const replay = this.journal.since(from)
-        // la respuesta sale primero; lo del diario, justo después
-        setTimeout(() => {
-          for (const env of replay) this.subs.sendTo(s, env)
-        }, 0)
-        return {
-          subscription: s.id,
-          name: s.name,
-          seq: this.seq,
-          from,
-          replayed: replay.length,
-          warnings,
-        }
-      }
+      case 'subscribe':
+        return this.subscribe(req, conn, owned)
       case 'unsubscribe':
         this.subs.remove(Number(req.subscription))
         return {}
@@ -422,6 +439,9 @@ export class Daemon {
           })
         return { cursor: this.cursors.advance(s.name, Number(req.seq)) }
       }
+      case 'seen':
+        // la cuenta de cada evento, para «Cuándo pasa» de Ajustes › Flujo (T608)
+        return this.counts.seen(Number(req.hours) || 168)
       case 'view':
         return runnerView({
           snap: this.snap,

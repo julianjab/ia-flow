@@ -75,7 +75,8 @@ pulse-iaflow self status --json
 En `~/Library/Application Support/pulse-term/iaflow/control.sock` (`PULSE_IAFLOW_HOME` cambia la
 carpeta), `0600`, JSON por línea. Las ops: `subscribe { name?, filter?, since? }` (`filter`: `types`
 —`ia-flow.card.*` por prefijo—, `refs`, `repos`; `since`: `"cursor"`, un seq o nada),
-`unsubscribe`, `ack { subscription, seq }`, `view { segment, width? }`, `refresh`, `status`, `quit`.
+`unsubscribe`, `ack { subscription, seq }`, `seen { hours? }`, `view { segment, width? }`, `refresh`, `status`,
+`quit`.
 Cada evento llega como
 
 ```jsonc
@@ -89,6 +90,11 @@ Los tipos están en `flow_events` del manifiesto y en `src/model/events.ts`. El 
 pulse-githubd, se suscribe como `pulse-flow` con `since: "cursor"`, le hace `ack` a cada evento y los
 disparos de Ajustes › Flujo pueden ser de la fuente `ia-flow`. Si `PULSE_IAFLOW_HOME` mueve la carpeta, hay
 que exportar también `PULSE_IAFLOW_SOCK` para pulse-githubd: el manifiesto no interpola.
+
+`seen { hours }` contesta cuántas veces salió cada evento en ese período (`{ hours, events: [{ type, count }] }`,
+docs/plugins.md de pulse-term, «La cuenta de cada evento»): «Cuándo pasa» de Ajustes › Flujo pide la semana. Como
+el diario guarda pocas horas, la cuenta va aparte, en `counts.json` (`0600`): un número por día y tipo, 8 días, sin
+nada del payload. `hours` de la respuesta no pasa de lo que lleva contando.
 
 ## Probar
 

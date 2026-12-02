@@ -56,6 +56,7 @@ export const paths = (home: string) => ({
   journal: join(home, 'journal'),
   cache: join(home, 'cache.json'),
   cursors: join(home, 'cursors.json'),
+  counts: join(home, 'counts.json'),
   asks: join(home, 'asks.json'),
   config: join(home, 'config.json'),
   log: join(home, 'iaflowd.log'),
