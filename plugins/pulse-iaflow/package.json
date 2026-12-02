@@ -1,0 +1,21 @@
+{
+  "name": "@ia-flow/pulse-iaflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "El plugin de pulse-term para el runner de ia-flow: pulse-iaflowd (escucha el runner y publica sus eventos), la vista Runner y las preguntas a Julián",
+  "bin": {
+    "pulse-iaflow": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@ia-flow/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14",
+    "typescript": "^5.7.0"
+  }
+}
