@@ -52,7 +52,10 @@ label = "Runner"
 short = "Runner"
 icon = "flag"
 order = 30
-view = ["<bin>", "view", "{segment}"]
+# Sin segmentos (pulse-term T647): lo que eran Activas · Falló · Hoy y el menú de repo se escribe en el campo
+# (is:failed, is:today, repo:, status:, is:need…); vacío es Activas. `view` sin argumento es eso.
+view = ["<bin>", "view"]
+search = { placeholder = "Filtrar: is:need repo: status:Build, o buscar", argv = ["<bin>", "search", "{query}"], debounce_ms = 200, complete = ["<bin>", "complete", "{query}", "{cursor}"] }
 watch = ["iaflow"]
 refresh_s = 60
 badge_refresh_s = 300

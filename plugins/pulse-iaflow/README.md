@@ -62,7 +62,9 @@ Ajustes › Plugins › «Grupo de la custodia», o a la primera ★ que encuent
 
 ```text
 pulse-iaflow daemon [--detach]               pulse-iaflowd
-pulse-iaflow view [activas|fallo|hoy]        la vista (el JSON del kit); sin daemon, la del cache
+pulse-iaflow view                            la vista (el JSON del kit), Activas; sin daemon, la del cache
+pulse-iaflow search <lo escrito>             la vista con lo escrito en el campo (abajo)
+pulse-iaflow complete <lo escrito> <cursor>  el autocompletado del campo
 pulse-iaflow action <owner/repo#n> <acción> [--comment <texto>]
 pulse-iaflow refresh | status [--json] | quit
 pulse-iaflow custodia choices|on|off <pane>
@@ -70,12 +72,21 @@ pulse-iaflow config get --json | config set <clave> <valor>
 pulse-iaflow self status --json
 ```
 
+## El campo de la vista
+
+Sin segmentos (pulse-term T647, la forma común de docs/plugins.md de pulse-term): lo que eran Activas · Falló · Hoy
+y el menú de repo se escribe en el campo. Vacío es Activas (con épicas y, ancha, el tablero). `is:` (`active`,
+`need` —te necesita—, `running` —runner o CI—, `nobody`, `queued`, `failed`, `today`, `epic`), `repo:`, `status:`
+(una etapa), `-` niega, una palabra busca en el título y `#88` va a esa card; alias `es:`, `estado:`, `hoy`, `toca`,
+`fallo`. Con el campo vacío y el teclado, el autocompletado muestra los «Atajos» con su cuenta. Lo parte
+`src/view/query.ts` (`words` y `term`, los de `plugins::query` de pulse-term, con los mismos casos).
+
 ## El control (`control.sock`)
 
 En `~/Library/Application Support/pulse-term/iaflow/control.sock` (`PULSE_IAFLOW_HOME` cambia la
 carpeta), `0600`, JSON por línea. Las ops: `subscribe { name?, filter?, since? }` (`filter`: `types`
 —`ia-flow.card.*` por prefijo—, `refs`, `repos`; `since`: `"cursor"`, un seq o nada),
-`unsubscribe`, `ack { subscription, seq }`, `seen { hours? }`, `view { segment, width? }`, `refresh`, `status`,
+`unsubscribe`, `ack { subscription, seq }`, `seen { hours? }`, `view { query, width? }` (`segment`, de un manifiesto viejo, también), `complete { query, cursor }`, `refresh`, `status`,
 `quit`.
 Cada evento llega como
 

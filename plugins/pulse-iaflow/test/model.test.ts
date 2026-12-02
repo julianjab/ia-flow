@@ -252,7 +252,7 @@ describe('la custodia', () => {
 
 describe('la vista', () => {
   test('Activas: épicas arriba, después Review, Build, Refined, Refine', () => {
-    const v = runnerView({ snap: snapshot(), segment: 'activas', cfg: DEFAULTS, now: NOW }) as any
+    const v = runnerView({ snap: snapshot(), query: '', cfg: DEFAULTS, now: NOW }) as any
     expect(v.v).toBe(1)
     expect(v.sections.map((s: any) => s.label)).toEqual([
       'Épicas',
@@ -273,22 +273,27 @@ describe('la vista', () => {
     expect(JSON.stringify(v).length).toBeLessThan(128 * 1024)
   })
 
-  test('Falló y Hoy', () => {
-    const fallo = runnerView({ snap: snapshot(), segment: 'fallo', cfg: DEFAULTS, now: NOW }) as any
+  test('is:failed e is:today (lo que eran Falló y Hoy)', () => {
+    const fallo = runnerView({
+      snap: snapshot(),
+      query: 'is:failed',
+      cfg: DEFAULTS,
+      now: NOW,
+    }) as any
     expect(fallo.sections[0].rows.map((r: any) => r.id)).toEqual(['la-haus/lh-seller#4858'])
     expect(fallo.sections[0].rows[0].sub).toStartWith('✗ ci_failed ×3 · Build')
     const s = {
       ...snapshot(),
       done_today: [{ ref: 'a/b#1', title: 'Hecha', url: 'https://x', at: NOW - 1000, pr: 1 }],
     }
-    const hoy = runnerView({ snap: s, segment: 'hoy', cfg: DEFAULTS, now: NOW }) as any
+    const hoy = runnerView({ snap: s, query: 'is:today', cfg: DEFAULTS, now: NOW }) as any
     expect(hoy.sections[0].rows[0].sub).toStartWith('✓ mergeado')
   })
 
   test('ancha: el orden del tablero y layout board', () => {
     const v = runnerView({
       snap: snapshot(),
-      segment: 'activas',
+      query: '',
       cfg: DEFAULTS,
       now: NOW,
       width: 880,
@@ -308,7 +313,7 @@ describe('la vista', () => {
     const s = snapshot()
     const v = runnerView({
       snap: { ...s, runner: { ...s.runner, live: false, down_since: NOW - 4 * 60_000 } },
-      segment: 'activas',
+      query: '',
       cfg: DEFAULTS,
       now: NOW,
     }) as any

@@ -7,7 +7,8 @@
  * → { "id": 1, "op": "subscribe", "name"?, "filter"?, "since"? }  ← { …, "result": { subscription, seq, replayed } }
  *                                                                 ← { "event": "envelope", "subscription": 1, "seq": …, … }
  * → { "id": 2, "op": "ack", "subscription": 1, "seq": 40 }        ← { …, "result": { cursor } }
- * → { "id": 3, "op": "view", "segment": "activas" }               ← { …, "result": <la vista del kit> }
+ * → { "id": 3, "op": "view", "query": "is:need repo:core" }      ← { …, "result": <la vista del kit> }
+ * → { "id": 4, "op": "complete", "query": "is:", "cursor": 3 }   ← { …, "result": <el popover o null> }
  * → { "id": 4, "op": "status" } · { "op": "refresh" } · { "op": "quit" }
  */
 import { connect, createServer, type Server, type Socket } from 'node:net'
