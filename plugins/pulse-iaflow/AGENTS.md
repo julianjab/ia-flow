@@ -1,0 +1,40 @@
+# plugins/pulse-iaflow
+
+El plugin de pulse-term para el runner de ia-flow (SPEC-39 §3 y §6 del diseño de pulse-term). Qué es
+y cómo se instala: `README.md`. Habla con el runner sólo por su API HTTP (contrato:
+`@ia-flow/shared`) y con pulse-term sólo por el protocolo de pulse-termd y el manifiesto: nada de
+este paquete importa el runner ni código de pulse-term.
+
+## Dónde va cada cambio
+
+| Archivo | Qué hay |
+| --- | --- |
+| `src/model/` | puro: las cards y la pelota (`cards.ts`), los eventos `ia-flow.*` (`events.ts`), el `Snapshot` y el «por qué no corrió» |
+| `src/view/` | puro: el JSON del kit de vistas (`runner.ts` la vista, `rows.ts` una card y sus acciones) |
+| `src/pulse/` | lo de pulse-termd: las preguntas y qué hacer con cada respuesta (`asks.ts`, puro), la custodia y sus indicadores (`custodia.ts`, puro), la conexión (`link.ts`) |
+| `src/runner/` | la API del runner (`client.ts`), el SSE (`stream.ts`) y los tokens (`token.ts`) |
+| `src/bus/` | el diario, los cursores y los suscriptores de `control.sock` (como pulse-slackd) |
+| `src/daemon/` | pulse-iaflowd: arma todo (`daemon.ts`), lee el runner (`reader.ts`), sincroniza pulse-termd (`pulse-sync.ts`) |
+| `src/main.ts` | la CLI (lo que corre pulse-term por la op `run`) |
+| `pulse-term-plugin.toml` | el manifiesto: vista, segmentos, `pane_actions`, `[[indicators]]`, `flow_events` |
+
+## Reglas
+
+- **Los tokens no salen del proceso**: ni al log (`log.ts` además tapa lo que parezca uno), ni al
+  cache, ni a pulse-termd. El del runner, de `IA_FLOW_API_TOKEN` / `~/.config/ia-flow/token` / el
+  Llavero; el de GitHub, de `gh auth token` sólo al correr una acción.
+- **El merge nunca corre sin confirmación**: en la vista, `confirm` en la acción; en las preguntas, una
+  segunda pregunta hasta que pulse-termd anuncie `ask_lane` (`asks.ts`, `planFor`).
+- **Lo que decide qué mostrar es puro** (`model/`, `view/`, `pulse/asks.ts`, `pulse/custodia.ts`) y
+  se prueba sin red. El I/O vive en `daemon/`, `runner/` y `pulse/link.ts`.
+- Una acción de una card sólo sale si el runner la ofrece (`actions` de `/api/tasks`).
+- Los textos de la vista son los de SPEC-39 y Runner.html; no inventar otros.
+- La salida de `view` se queda lejos de los 256 KiB de la op `run` (hoy ~11 KB con 5 cards).
+
+## Probar
+
+```bash
+bun run test:pulse-iaflow                          # model + daemon (runner falso, pulse-termd propio)
+bun test --cwd plugins/pulse-iaflow test/model.test.ts
+bun plugins/pulse-iaflow/test/dump-view.ts activas 880   # la vista de ejemplo, para mirarla o validarla
+```

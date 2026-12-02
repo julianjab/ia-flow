@@ -22,6 +22,7 @@ tocás manda** sobre este. Leelo antes de cambiar algo ahí.
 | Un tipo que cruza el wire hacia la web | `packages/shared` (Zod) |
 | Cómo se ve, se nombra y se ordena la bandeja de UN runner (decisiones, verbos, paneles) | `apps/web/.config/dashboards/<runner>.yaml` — config de la web, no del runner |
 | Una condición (`when`) o plantilla (`{{x}}`) que leen el engine y la web | `packages/rules` — puro, sin dependencias |
+| El runner dentro de pulse-term (vista Runner, preguntas, eventos `ia-flow.*`) | `plugins/pulse-iaflow` (ver su `AGENTS.md`) |
 
 ## Comandos (desde la raíz)
 

@@ -1,0 +1,6 @@
+#!/bin/sh
+# El lanzador de pulse-iaflow: lo que vale `<bin>` en el manifiesto. Enlázalo en una carpeta del PATH
+# (o junto a PulseTerm.app) y agrega «pulse-iaflow» a [gui] plugin_programs. Corre la CLI con bun
+# desde este checkout, sin copiar nada.
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+exec bun "$here/../src/main.ts" "$@"

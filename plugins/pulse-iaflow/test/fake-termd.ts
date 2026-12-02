@@ -1,0 +1,136 @@
+/**
+ * Un pulse-termd de mentira para cuando pulse-term no está instalado: sólo las ops que usa
+ * pulse-iaflow (`status`, `subscribe`, `list`, `ask`, `asks`, `unask`, `answer`, `annotate`,
+ * `notice`, `notices`, `create`), con la misma forma que docs/protocol.md. Anota lo que recibe.
+ */
+import { createServer, type Server, type Socket } from 'node:net'
+
+type Ask = Record<string, any> & { id: string; state: string }
+
+export class FakeTermd {
+  readonly received: Record<string, any>[] = []
+  readonly asks: Ask[] = []
+  readonly notices: Record<string, any>[] = []
+  readonly panes: Record<string, any>[] = []
+  private subs = new Set<Socket>()
+  private server: Server | null = null
+  private next = 0
+
+  constructor(
+    readonly socket: string,
+    readonly features: string[] = ['ask', 'ask_no_pane', 'ask_key', 'notice'],
+  ) {}
+
+  start(): Promise<void> {
+    this.server = createServer((conn) => {
+      let buf = ''
+      conn.setEncoding('utf8')
+      conn.on('data', (chunk: string) => {
+        buf += chunk
+        let i: number
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i)
+          buf = buf.slice(i + 1)
+          if (!line.trim()) continue
+          const req = JSON.parse(line)
+          this.received.push(req)
+          const result = this.handle(req, conn)
+          conn.write(
+            `${JSON.stringify(result instanceof Error ? { id: req.id, ok: false, error: { code: 'bad_request', message: result.message } } : { id: req.id, ok: true, result })}\n`,
+          )
+        }
+      })
+      conn.on('close', () => this.subs.delete(conn))
+      conn.on('error', () => {})
+    })
+    return new Promise((r) => this.server?.listen(this.socket, () => r()))
+  }
+
+  stop(): void {
+    for (const s of this.subs) s.destroy()
+    this.server?.close()
+  }
+
+  private emit(e: Record<string, unknown>): void {
+    for (const s of this.subs) s.write(`${JSON.stringify(e)}\n`)
+  }
+
+  private handle(req: Record<string, any>, conn: Socket): unknown {
+    switch (req.op) {
+      case 'status':
+        return { protocol: 1, features: this.features }
+      case 'subscribe':
+        this.subs.add(conn)
+        return { subscription: 1 }
+      case 'list':
+        return { panes: this.panes, windows: [] }
+      case 'create': {
+        const p = { id: `pulse-${++this.next}`, owners: {} }
+        this.panes.push(p)
+        return { pane: p }
+      }
+      case 'annotate': {
+        const p = this.panes.find((x) => x.id === req.pane)
+        if (!p) return new Error('not_found')
+        const o = (p.owners[req.owner] ??= { meta: {} })
+        for (const [k, v] of Object.entries(req.meta ?? {})) {
+          if (v === null) delete o.meta[k]
+          else o.meta[k] = v
+        }
+        this.emit({ event: 'annotated', pane: p.id, owner: req.owner })
+        return { pane: p }
+      }
+      case 'ask': {
+        const same = this.asks.find((a) => a.key && a.key === req.key && a.owner === req.owner)
+        if (same) return same
+        if (
+          !Array.isArray(req.options) ||
+          !req.options.every((o: unknown) => typeof o === 'string')
+        )
+          return new Error('options: una lista de textos')
+        const { id: _id, op: _op, ...rest } = req
+        const a: Ask = { ...rest, id: `ask-${++this.next}`, state: 'open', created_at: Date.now() }
+        this.asks.push(a)
+        this.emit({ event: 'ask_changed', ask: a })
+        return a
+      }
+      case 'asks':
+        return { asks: this.asks }
+      case 'unask': {
+        const a = this.asks.find((x) => x.id === req.ask)
+        if (!a) return new Error('not_found')
+        a.state = 'withdrawn'
+        this.emit({ event: 'ask_changed', ask: a })
+        return a
+      }
+      case 'answer': {
+        const a = this.asks.find((x) => x.id === req.ask)
+        if (!a) return new Error('not_found')
+        a.state = 'answered'
+        a.answer =
+          req.option !== undefined
+            ? { option: req.option, text: a.options[req.option], by: req.by }
+            : { text: req.text, by: req.by }
+        if (this.features.includes('ask_lane'))
+          a.answered = {
+            where: req.by ?? 'unknown',
+            option: req.option,
+            text: a.answer.text,
+            at: Date.now(),
+          }
+        this.emit({ event: 'ask_changed', ask: a })
+        return a
+      }
+      case 'notice': {
+        const n = { ...req, id: `notice-${++this.next}`, at: Date.now() }
+        this.notices.unshift(n)
+        this.emit({ event: 'notice', notice: n })
+        return { notice: n }
+      }
+      case 'notices':
+        return { notices: this.notices }
+      default:
+        return new Error(`unknown_op ${req.op}`)
+    }
+  }
+}

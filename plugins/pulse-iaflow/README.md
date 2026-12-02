@@ -1,0 +1,97 @@
+# pulse-iaflow
+
+El runner de ia-flow dentro de [pulse-term](https://github.com/julianjab/pulse-term): reemplaza a la
+web de ia-flow (decisión de Julián, P921). Tres piezas, todas en este paquete:
+
+- **pulse-iaflowd** (`pulse-iaflow daemon`): escucha `/api/stream` del runner, relee lo que cambió,
+  guarda un diario de 48 h y un cache, y publica los eventos `ia-flow.*` por su `control.sock` (mismo
+  contrato que pulse-githubd). En pulse-term deja una pregunta (`ask`) por cada decisión tuya
+  —aprobar un PRD, mergear, contestar una duda del agente—, corre la acción cuando la contestas y
+  avisa qué pasó (`notice`). Y anota en la sesión custodia ✋ N, ▶ N o «runner caído».
+- **La vista Runner** (`iaflow.runner`, SPEC-39 §3): el tablero por etapa con quién tiene la pelota
+  en cada card, la card abierta (por qué no corrió, ejecuciones con costo, lo último del agente),
+  Falló, Hoy y las épicas con su orden de merge.
+- **El manifiesto** (`pulse-term-plugin.toml`): lo que lee pulse-term para la vista, los indicadores,
+  las acciones del ⋯ del panel y Ajustes › Plugins.
+
+pulse-term no sabe qué es ia-flow: habla con este plugin sólo por el protocolo de pulse-termd y el
+manifiesto.
+
+## Instalar
+
+Necesitas `bun`, `gh` con sesión iniciada y PulseTerm.app.
+
+```bash
+# 1. el lanzador en el PATH (es lo que vale <bin> en el manifiesto)
+ln -sf "$PWD/plugins/pulse-iaflow/bin/pulse-iaflow" ~/.local/bin/pulse-iaflow
+
+# 2. el manifiesto en la carpeta de plugins del usuario de pulse-term (docs/plugins.md, «Dónde se buscan»)
+mkdir -p ~/.config/pulse-term/plugins
+ln -sf "$PWD/plugins/pulse-iaflow/pulse-term-plugin.toml" ~/.config/pulse-term/plugins/iaflow.toml
+
+# 3. permitir el programa: en ~/.config/pulse-term/config.toml
+#    [gui]
+#    plugin_programs = ["claude", "pulse-term-claude", "pulse-iaflow"]   # sumar «pulse-iaflow» a la lista que tengas
+```
+
+Después, en pulse-term, Ajustes › Plugins › pulse-iaflow › «Activo» arranca el daemon
+(`pulse-iaflow daemon --detach`). A mano: `pulse-iaflow daemon` en primer plano.
+
+## El token del runner
+
+pulse-iaflowd lo busca en este orden y nunca lo loguea, lo guarda en su carpeta ni lo manda por el
+socket de pulse-term:
+
+1. `IA_FLOW_API_TOKEN` en el entorno;
+2. `~/.config/ia-flow/token` (una línea, en `0600`);
+3. el Llavero: `security add-generic-password -s ia-flow -a "$USER" -w` (te pide el valor).
+
+Las acciones (aprobar, mergear, reintentar…) van firmadas con **tu** login de GitHub: el token sale de
+`gh auth token` en el momento, igual que desde la web.
+
+El runner por omisión es `https://ia-flow.ss.lahaus.com`; `IA_FLOW_API_URL` o Ajustes › Plugins ›
+Runner lo cambian.
+
+## La custodia
+
+Los indicadores van al panel de la sesión que tiene `meta.role = "custodia"` (⋯ del panel ›
+«Custodia del runner»; o `pulse-iaflow custodia on <pulse-N>`). Sin ninguna, van a la ★ del grupo de
+Ajustes › Plugins › «Grupo de la custodia», o a la primera ★ que encuentre.
+
+## La CLI
+
+```text
+pulse-iaflow daemon [--detach]               pulse-iaflowd
+pulse-iaflow view [activas|fallo|hoy]        la vista (el JSON del kit); sin daemon, la del cache
+pulse-iaflow action <owner/repo#n> <acción> [--comment <texto>]
+pulse-iaflow refresh | status [--json] | quit
+pulse-iaflow custodia choices|on|off <pane>
+pulse-iaflow config get --json | config set <clave> <valor>
+pulse-iaflow self status --json
+```
+
+## El control (`control.sock`)
+
+En `~/Library/Application Support/pulse-term/iaflow/control.sock` (`PULSE_IAFLOW_HOME` cambia la
+carpeta), `0600`, JSON por línea. Las ops: `subscribe { name?, filter?, since? }` (`filter`: `types`
+—`ia-flow.card.*` por prefijo—, `refs`, `repos`; `since`: `"cursor"`, un seq o nada),
+`unsubscribe`, `ack { subscription, seq }`, `view { segment, width? }`, `refresh`, `status`, `quit`.
+Cada evento llega como
+
+```jsonc
+{ "event": "envelope", "subscription": 1, "seq": 41, "source": "ia-flow", "at": 1764600000000,
+  "kind": "event", "type": "ia-flow.card.pr_ready", "ref": "la-haus/lh-seller#4861", "repo": "la-haus/lh-seller",
+  "payload": { "ref": "…", "title": "…", "url": "…", "status": "Review", "kind": "merge", "why": "…", "pr": 4861, "usd": 2.1 } }
+```
+
+Los tipos están en `flow_events` del manifiesto y en `src/model/events.ts`.
+
+## Probar
+
+`bun run test:pulse-iaflow` (lo corre `bun run check`). Todo contra un runner falso
+(`test/fake-runner.ts`, HTTP + SSE) y un pulse-termd propio en un socket de `/tmp`: el de mentira
+siempre y, si PulseTerm.app está instalado (o `PULSE_TERMD` apunta a uno), también el de verdad.
+Nunca contra el runner de producción ni el pulse-termd de Julián: un pulse-termd de prueba se levanta
+siempre en un socket temporal (`pulse-termd --socket /tmp/…`, con `HOME` temporal), los tests borran
+`PULSE_TERM_SOCK` de su entorno (dentro de un panel apunta al de Julián) y fallan si el socket que van a
+usar es el de siempre (`~/Library/Application Support/pulse-term/term.sock`) o no está en `/tmp`. Nada de lo que se prueba toca sus paneles ni sus preguntas.

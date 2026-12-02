@@ -1,0 +1,221 @@
+/**
+ * Un tablero de ejemplo, con la forma exacta del contrato (`@ia-flow/shared`): las cards de
+ * Runner.html (subscriptions#2452 con su PRD, lh-seller#4861 para mergear, ia-flow#88 con una duda,
+ * lh-seller#4858 trabada con CI rojo, ai-mobile-app#917 corriendo) y una épica. Los tests lo
+ * modifican con `withCard`.
+ */
+import type {
+  EpicDetail,
+  ExecutionSummary,
+  Inbox,
+  InboxItem,
+  TaskDetail,
+  Tasks,
+} from '@ia-flow/shared'
+
+export const NOW = Date.parse('2026-12-01T15:00:00Z')
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
+
+type Fact = Tasks['tasks'][number]
+
+function fact(ref: string, title: string, status: string, extra: Partial<Fact> = {}): Fact {
+  return {
+    ref,
+    project_id: 'lahaus',
+    title,
+    url: `https://github.com/${ref.replace('#', '/issues/')}`,
+    updated_at: ago(30),
+    item: {
+      status,
+      type: 'technical',
+      repos: [ref.split('#')[0] as string],
+      labels: [],
+      blocked: false,
+    },
+    run: {},
+    live: {},
+    queue: { waiting: false },
+    task: { idle_hours: 0, waiting_hours: 0, unlocks: 0, blocked_by: 0 },
+    blocked_by_refs: [],
+    actions: [],
+    action_defs: [],
+    ...extra,
+  }
+}
+
+export function run(
+  id: string,
+  agent: string,
+  exit: string,
+  startedMin: number,
+  usd: number,
+  extra: Partial<ExecutionSummary> = {},
+): ExecutionSummary {
+  return {
+    id,
+    pipeline_id: `${agent}-pipeline`,
+    status: exit === 'running' ? 'running' : /fail/.test(exit) ? 'failed' : 'done',
+    started_at: ago(startedMin),
+    ...(exit === 'running' ? {} : { closed_at: ago(startedMin - 10), exit }),
+    agent_id: agent,
+    cost: { usd },
+    trace_id: `trace-${id}`,
+    ...extra,
+  }
+}
+
+export function tasks(): Tasks {
+  return {
+    generated_at: new Date(NOW).toISOString(),
+    projects: [],
+    capacity: { running: 1, waiting: 0, paused: 0 },
+    tasks: [
+      fact('la-haus/subscriptions#2452', 'Recordatorios por WhatsApp', 'Refined', {
+        actions: ['approve_prd', 'back_to_refine', 'retry'],
+        last_run: run('e1', 'refiner', 'refined', 40, 0.4),
+      }),
+      fact('la-haus/lh-seller#4861', 'Filtro de visitas por asesor', 'Review', {
+        actions: ['merge', 'rerun_review', 'stop'],
+        pr: { number: 4861, url: 'https://github.com/la-haus/lh-seller/pull/4861' },
+        last_run: run('e2', 'reviewer', 'approved', 30, 2.1),
+      }),
+      fact('julianjab/ia-flow#88', 'Reintentos con backoff', 'Build', {
+        actions: ['answer_and_unblock', 'retry'],
+        last_run: run('e3', 'implementer', 'doubt', 40, 0.9),
+      }),
+      fact('la-haus/lh-seller#4858', 'Badge de visita recordada', 'Build', {
+        actions: ['retry', 'rerun_stage'],
+        last_run: run('e4', 'implementer', 'ci_failed', 200, 1.2, {
+          failure: { by: 'agent', message: 'ci_failed' },
+        }),
+        epic: {
+          ref: 'la-haus/subscriptions#2440',
+          title: 'Recordatorios de visita',
+          done: 3,
+          total: 5,
+        },
+      }),
+      fact('la-haus/ai-mobile-app#917', 'Recordatorio en la app', 'Refine', {
+        actions: ['stop'],
+        live_run: run('e5', 'refiner', 'running', 4, 0.25),
+        epic: {
+          ref: 'la-haus/subscriptions#2440',
+          title: 'Recordatorios de visita',
+          done: 3,
+          total: 5,
+        },
+      }),
+    ],
+  }
+}
+
+function item(
+  ref: string,
+  group: InboxItem['group'],
+  kind: InboxItem['kind'],
+  why: string,
+  extra: Partial<InboxItem> = {},
+): InboxItem {
+  return {
+    ref,
+    project_id: 'lahaus',
+    title: ref,
+    url: `https://github.com/${ref}`,
+    group,
+    kind,
+    labels: [],
+    why,
+    since: ago(15),
+    actions: [],
+    ...extra,
+  }
+}
+
+export function inbox(): Inbox {
+  return {
+    generated_at: new Date(NOW).toISOString(),
+    projects: [],
+    items: [
+      item('la-haus/subscriptions#2452', 'need', 'prd', 'El PRD está listo para aprobar', {
+        actions: ['approve_prd', 'back_to_refine'],
+      }),
+      item('la-haus/lh-seller#4861', 'need', 'merge', 'Aprobado por el reviewer y en verde', {
+        actions: ['merge'],
+      }),
+      item('julianjab/ia-flow#88', 'need', 'doubt', 'El implementer tiene una duda', {
+        actions: ['answer_and_unblock'],
+        agent_said: '¿Qué backoff uso?\n1. Exponencial con jitter\n2. Lineal cada 30 s',
+      }),
+      item(
+        'la-haus/lh-seller#4858',
+        'fail',
+        'crash',
+        'El implementer salió con ci_failed 3 veces seguidas',
+        {
+          actions: ['retry'],
+          since: ago(180),
+          agent_said: 'El e2e de /visits se cae por timeout en el seed; en local pasa.',
+        },
+      ),
+      item('la-haus/ai-mobile-app#917', 'run', 'agent', 'El refiner está trabajando', {
+        since: ago(4),
+      }),
+    ],
+  }
+}
+
+export function detail(ref: string): TaskDetail {
+  const t = tasks().tasks.find((x) => x.ref === ref)
+  const i = inbox().items.find((x) => x.ref === ref) ?? item(ref, 'idle', 'idle', '')
+  const executions =
+    ref === 'la-haus/lh-seller#4858'
+      ? [
+          run('e4', 'implementer', 'ci_failed', 200, 1.2),
+          run('e4b', 'implementer', 'ci_failed', 240, 1.35),
+          run('e4c', 'implementer', 'ci_failed', 280, 1.5),
+          run('e4d', 'refiner', 'refined', 320, 0.4),
+        ]
+      : [t?.live_run, t?.last_run].filter((r): r is ExecutionSummary => !!r)
+  return {
+    item: i,
+    description: ref.endsWith('#2452')
+      ? '## PRD\nEnviar recordatorios de visita por WhatsApp 24 h antes.'
+      : undefined,
+    executions,
+    events: [],
+    trace: [],
+  }
+}
+
+export function epic(): EpicDetail {
+  const child = (
+    ref: string,
+    title: string,
+    state: 'open' | 'closed',
+    blocked_by: string[] = [],
+  ) => ({
+    ref,
+    title,
+    url: `https://github.com/${ref}`,
+    state,
+    blocked_by,
+  })
+  return {
+    epic: {
+      ref: 'la-haus/subscriptions#2440',
+      title: 'Recordatorios de visita',
+      done: 3,
+      total: 5,
+      url: 'https://github.com/la-haus/subscriptions/issues/2440',
+    },
+    children: [
+      child('la-haus/ai-mobile-app#917', 'Recordatorio en la app', 'open', [
+        'la-haus/lh-seller#4858',
+      ]),
+      child('la-haus/subscriptions#2449', 'Cancelar al reagendar', 'closed'),
+      child('la-haus/subscriptions#2452', 'Recordatorios por WhatsApp', 'closed'),
+      child('la-haus/subscriptions#2455', 'Timeline: recordado', 'closed'),
+      child('la-haus/lh-seller#4858', 'Badge de visita recordada', 'open'),
+    ],
+  }
+}

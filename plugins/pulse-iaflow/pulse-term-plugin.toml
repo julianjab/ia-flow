@@ -1,0 +1,83 @@
+# El manifiesto de pulse-iaflow para pulse-term (docs/plugins.md del repo pulse-term). pulse-term no
+# sabe qué es ia-flow: corre estos comandos con la op `run` (argv, nunca una shell) si `pulse-iaflow`
+# está en `[gui] plugin_programs`, pinta la vista que contesta `view` y lee los indicadores que
+# pulse-iaflowd anota con el owner `iaflow`. Se instala copiándolo (o enlazándolo) en
+# ~/.config/pulse-term/plugins/iaflow.toml; ver README.md.
+id = "iaflow"
+name = "pulse-iaflow"
+description = "El runner de ia-flow en pulse-term: la vista Runner, las preguntas de PRD, merge y dudas, y los indicadores de la custodia"
+homepage = "https://github.com/julianjab/ia-flow/tree/main/plugins/pulse-iaflow"
+owner = "iaflow"
+program = "pulse-iaflow"
+status = ["<bin>", "self", "status", "--json"]
+enable = ["<bin>", "daemon", "--detach"]
+disable = ["<bin>", "quit"]
+
+# Los eventos que publica pulse-iaflowd por su control.sock (para Flujo, SPEC-39 §4). pulse-term
+# todavía no lo lee: va aquí para que el contrato esté en un solo lugar. El payload de las card.*
+# trae ref, title, url, status, group, kind, why, pr y usd.
+flow_events = [
+  { id = "ia-flow.card.needs_you", label = "Una card te necesita" },
+  { id = "ia-flow.card.prd_ready", label = "Un PRD quedó para aprobar" },
+  { id = "ia-flow.card.pr_ready", label = "Un PR quedó aprobado y verde, para mergear" },
+  { id = "ia-flow.card.ci_red", label = "El CI de una card quedó en rojo", payload = ["exit"] },
+  { id = "ia-flow.card.doubt", label = "El agente tiene una duda", payload = ["said"] },
+  { id = "ia-flow.card.runs_cap", label = "Una card llegó al tope de ejecuciones" },
+  { id = "ia-flow.card.done", label = "Una card terminó" },
+  { id = "ia-flow.runner.down", label = "El runner no contesta", payload = ["url", "error"] },
+  { id = "ia-flow.runner.up", label = "El runner volvió", payload = ["url", "away_ms"] },
+  { id = "ia-flow.cost", label = "Una card pasó el tope de costo", payload = ["threshold"] },
+]
+
+[settings]
+get = ["<bin>", "config", "get", "--json"]
+set = ["<bin>", "config", "set"]
+schema = [
+  { key = "runner_url", label = "Runner", type = "text", help = "La API del runner de ia-flow (IA_FLOW_API_URL la pisa). El token va en IA_FLOW_API_TOKEN, ~/.config/ia-flow/token o el Llavero (servicio ia-flow)" },
+  { key = "asks", label = "Preguntarme", type = "bool", help = "Aprobar el PRD, mergear y las dudas del agente salen en Te toca" },
+  { key = "card_usd", label = "Avisar si una card pasa", type = "number", min = 1, max = 100, step = 1, unit = "US$" },
+  { key = "journal_hours", label = "Diario", type = "number", min = 1, max = 168, step = 1, unit = "h", help = "Cuánto guarda lo publicado, para el que estuvo caído" },
+  { key = "custodia_group", label = "Grupo de la custodia", type = "text", help = "Sin una sesión marcada como custodia, los indicadores van a la ★ de este grupo" },
+  { key = "claim_cwd", label = "Carpeta de «⤓ Aquí»", type = "text", help = "Dónde abre la sesión local que toma una card" },
+  { key = "trace_url", label = "Link a la traza", type = "text", help = "Con {trace_id}, p. ej. el explore de Tempo en Grafana" },
+]
+
+[[views]]
+id = "runner"
+label = "Runner"
+short = "Runner"
+icon = "flag"
+order = 30
+view = ["<bin>", "view", "{segment}"]
+watch = ["iaflow"]
+refresh_s = 60
+badge_refresh_s = 300
+
+[[pane_actions]]
+id = "custodia"
+label = "Custodia del runner"
+choices = ["<bin>", "custodia", "choices", "{pane}"]
+argv = ["<bin>", "custodia", "{value}", "{pane}"]
+
+[[pane_actions]]
+id = "refresh"
+label = "Releer el runner"
+argv = ["<bin>", "refresh"]
+
+[[indicators]]
+id = "runner"
+label = "Runner caído o lento"
+default = "row"
+priority = 100
+
+[[indicators]]
+id = "needs"
+label = "Te necesitan (✋ N)"
+default = "row"
+priority = 90
+
+[[indicators]]
+id = "running"
+label = "Corriendo (▶ N)"
+default = "row"
+priority = 80
