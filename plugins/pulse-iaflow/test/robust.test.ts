@@ -216,6 +216,32 @@ describe('pulse-iaflowd cuando algo falla', () => {
     )
   })
 
+  test('5c · «Lo veo después» no corre nada y vuelve a preguntar en «pueden esperar»', async () => {
+    const r = await rig()
+    await r.start()
+    await waitFor(() => askOf(r, 'prd'), 'la pregunta del PRD')
+    const prd = askOf(r, 'prd')!
+    await answer(r, prd.id, prd.options.indexOf('Lo veo después'), 'window')
+    const later = await waitFor(
+      () =>
+        r.termd.asks.find(
+          (a) => a.meta?.kind === 'prd' && /:later-\d+$/.test(a.key) && a.state === 'open',
+        ),
+      'la pregunta en «pueden esperar»',
+    )
+    expect(later.lane).toBe('later')
+    expect(later.options).toEqual(prd.options)
+    expect(r.runner.seen.some((s) => s.method === 'POST' && s.body?.action)).toBe(false)
+    // otra vuelta del runner no la retira ni la duplica
+    await r.d.refresh('all')
+    await Bun.sleep(150)
+    expect(r.termd.asks.filter((a) => a.meta?.kind === 'prd' && a.state === 'open').length).toBe(1)
+    expect(r.termd.received.filter((x) => x.op === 'unask')).toEqual([])
+    // y al contestarla de verdad corre la acción
+    await answer(r, later.id, 0, 'window')
+    await waitFor(() => (posts(r, 'approve_prd').length === 1 ? true : undefined), 'approve_prd')
+  })
+
   test('7a · el token del Llavero se lee una vez, no en cada pedido', async () => {
     const r = await rig({ env: {} })
     await r.start()

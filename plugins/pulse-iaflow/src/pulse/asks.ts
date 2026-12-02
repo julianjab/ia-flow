@@ -41,6 +41,8 @@ export type AskSpec = {
   detail_data?: Record<string, unknown>
   /** Se fija al crearla: pulse-termd tenía `ask_lane`, así que la ventana confirma con `confirms`. */
   confirm_in_ask?: boolean
+  /** Cuándo hace falta (`ask_lane`): sin él, `now`. «Lo veo después» la vuelve a hacer en `later`. */
+  lane?: 'now' | 'later'
 }
 
 /** Una respuesta: `option` (índice) o `text`, y por dónde llegó (`answered.where`: window, cli, phone…). */
@@ -50,6 +52,7 @@ export type AnswerIn = { option?: number; text: string; where?: string }
 export type Plan =
   | { do: 'action'; ref: string; action: string; comment?: string }
   | { do: 'ask'; spec: AskSpec }
+  | { do: 'later' }
   | { do: 'nothing'; note?: string }
 
 const LATER = 'Lo veo después'
@@ -179,6 +182,7 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
     case 'prd':
       if (free) return { do: 'action', ref, action: 'back_to_refine', comment: free }
       if (answer.option === 0) return { do: 'action', ref, action: 'approve_prd' }
+      if (picked === LATER) return { do: 'later' }
       if (answer.option === 1)
         return {
           do: 'ask',
@@ -199,6 +203,7 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
         ? { do: 'action', ref, action: 'back_to_refine', comment: free }
         : { do: 'nothing' }
     case 'merge':
+      if (picked === LATER) return { do: 'later' }
       if (answer.option !== 0) return { do: 'nothing' }
       if (spec.confirm_in_ask && answer.where === 'window')
         return { do: 'action', ref, action: 'merge' }
@@ -230,8 +235,8 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
             link: spec.link,
           },
         }
-      if (picked && picked !== LATER)
-        return { do: 'action', ref, action: 'answer_and_unblock', comment: picked }
+      if (picked === LATER) return { do: 'later' }
+      if (picked) return { do: 'action', ref, action: 'answer_and_unblock', comment: picked }
       return { do: 'nothing' }
     }
     case 'doubt_text':
@@ -289,7 +294,7 @@ export function askRequest(spec: AskSpec): Record<string, unknown> {
       ...(spec.detail_data ? { data: spec.detail_data } : {}),
     },
     // ask_lane: un pulse-termd sin esa feature los ignora
-    lane: 'now',
+    lane: spec.lane ?? 'now',
     source: SOURCE,
     ...(confirms.length ? { confirms } : {}),
     ...(spec.detail_kind ? { detail_kind: spec.detail_kind } : {}),

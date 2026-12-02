@@ -31,7 +31,7 @@ export type ActionResult = { ok: boolean; message: string; status?: number }
 export type ActionRunner = (ref: string, action: string, comment?: string) => Promise<ActionResult>
 
 /** Los sufijos de las preguntas de seguimiento: se quitan para saber de qué pregunta base son. */
-const FOLLOW = /(:(changes|confirm|text|again-\d+))+$/
+const FOLLOW = /(:(changes|confirm|text|again-\d+|later-\d+))+$/
 const DONE_DAYS = 14
 
 export class PulseSync {
@@ -194,6 +194,13 @@ export class PulseSync {
   private async execute(plan: Plan, from: AskSpec): Promise<void> {
     if (plan.do === 'ask') return this.ask(plan.spec)
     if (plan.do === 'nothing') return
+    // «Lo veo después» no contesta: la pregunta vuelve, ahora en «pueden esperar» (`lane: later`)
+    if (plan.do === 'later')
+      return this.ask({
+        ...from,
+        lane: 'later',
+        key: `${from.key.replace(/:later-\d+$/, '')}:later-${Date.now()}`,
+      })
     let result: ActionResult
     try {
       result = await this.opts.runAction(plan.ref, plan.action, plan.comment)
