@@ -16,6 +16,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { configProblems, homeDir, loadConfig, paths, saveKey } from './config.js'
 import { ControlClient } from './control.js'
 import { Daemon } from './daemon/daemon.js'
+import { lockHolder, lockPath, pidAlive } from './daemon/lock.js'
 import type { Snapshot } from './model/snapshot.js'
 import { OWNER } from './pulse/asks.js'
 import { termSocket } from './pulse/link.js'
@@ -55,9 +56,11 @@ function flag(args: string[], name: string): string | undefined {
 }
 
 async function cmdDaemon(args: string[]): Promise<void> {
-  if (await control()) {
-    if (args.includes('--detach')) return out({ ok: true, running: true })
-    fail('pulse-iaflowd ya corre')
+  // el lock dice si corre aunque su socket ya no conteste (uno que está saliendo)
+  const holder = lockHolder(lockPath(p.socket))
+  if (holder !== null || (await control())) {
+    if (args.includes('--detach')) return out({ ok: true, running: true, pid: holder ?? undefined })
+    fail(`pulse-iaflowd ya corre${holder ? ` (pid ${holder})` : ''}`)
   }
   if (args.includes('--detach')) {
     const child = Bun.spawn([process.execPath, import.meta.path, 'daemon'], {
@@ -80,7 +83,10 @@ async function cmdDaemon(args: string[]): Promise<void> {
     },
     termSocket: process.env.PULSE_IAFLOW_NO_TERM ? null : termSocket(),
   })
-  const bye = () => void d.stop().then(() => process.exit(0))
+  const bye = () => {
+    setTimeout(() => process.exit(0), 3000).unref()
+    void d.stop().then(() => process.exit(0))
+  }
   process.on('SIGTERM', bye)
   process.on('SIGINT', bye)
   await d.start()
@@ -165,6 +171,32 @@ async function cmdAction(args: string[]): Promise<void> {
   }
   if (!res.ok) fail(res.message)
   out(res)
+}
+
+const QUIT_WAIT_MS = 10_000
+
+/** `quit` vuelve cuando el daemon ya no está (su pid y el lock), no cuando contestó. */
+async function cmdQuit(): Promise<void> {
+  const c = await control()
+  let pid = lockHolder(lockPath(p.socket))
+  if (c) {
+    try {
+      const r = await c.request('quit', {}, 5000)
+      pid = typeof r?.pid === 'number' ? r.pid : pid
+    } finally {
+      c.close()
+    }
+  } else if (pid !== null) {
+    // sin socket pero con el lock: uno que quedó trabado; se le pide por señal
+    process.kill(pid, 'SIGTERM')
+  }
+  if (pid === null) return c ? out({ ok: true, stopped: true }) : fail('pulse-iaflowd no corre')
+  const end = Date.now() + QUIT_WAIT_MS
+  while (pidAlive(pid)) {
+    if (Date.now() > end) fail(`pulse-iaflowd (pid ${pid}) no terminó en ${QUIT_WAIT_MS / 1000} s`)
+    await Bun.sleep(50)
+  }
+  out({ ok: true, stopped: true, pid })
 }
 
 async function cmdSimple(op: string, args: string[]): Promise<void> {
@@ -262,8 +294,9 @@ async function main(): Promise<void> {
       return cmdAction(args)
     case 'refresh':
     case 'status':
-    case 'quit':
       return cmdSimple(cmd, args)
+    case 'quit':
+      return cmdQuit()
     case 'custodia':
       return cmdCustodia(args)
     case 'config':

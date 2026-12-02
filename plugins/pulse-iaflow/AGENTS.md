@@ -14,7 +14,7 @@ este paquete importa el runner ni código de pulse-term.
 | `src/pulse/` | lo de pulse-termd: las preguntas y qué hacer con cada respuesta (`asks.ts`, puro), la custodia y sus indicadores (`custodia.ts`, puro), la conexión (`link.ts`) |
 | `src/runner/` | la API del runner (`client.ts`), el SSE (`stream.ts`) y los tokens (`token.ts`) |
 | `src/bus/` | el diario, los cursores, la cuenta por día de `seen` y los suscriptores de `control.sock` (como pulse-slackd) |
-| `src/daemon/` | pulse-iaflowd: arma todo (`daemon.ts`), lee el runner (`reader.ts`), sincroniza pulse-termd (`pulse-sync.ts`) |
+| `src/daemon/` | pulse-iaflowd: arma todo (`daemon.ts`), lee el runner (`reader.ts`), sincroniza pulse-termd (`pulse-sync.ts`), una sola instancia (`lock.ts`) |
 | `src/main.ts` | la CLI (lo que corre pulse-term por la op `run`) |
 | `pulse-term-plugin.toml` | el manifiesto: vista, segmentos, `pane_actions`, `[[indicators]]`, `flow_events`, `flow_socket` |
 
