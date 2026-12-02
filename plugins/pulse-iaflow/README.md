@@ -91,4 +91,7 @@ Los tipos están en `flow_events` del manifiesto y en `src/model/events.ts`.
 `bun run test:pulse-iaflow` (lo corre `bun run check`). Todo contra un runner falso
 (`test/fake-runner.ts`, HTTP + SSE) y un pulse-termd propio en un socket de `/tmp`: el de mentira
 siempre y, si PulseTerm.app está instalado (o `PULSE_TERMD` apunta a uno), también el de verdad.
-Nunca contra el runner de producción ni el pulse-termd de Julián.
+Nunca contra el runner de producción ni el pulse-termd de Julián: un pulse-termd de prueba se levanta
+siempre en un socket temporal (`pulse-termd --socket /tmp/…`, con `HOME` temporal), los tests borran
+`PULSE_TERM_SOCK` de su entorno (dentro de un panel apunta al de Julián) y fallan si el socket que van a
+usar es el de siempre (`~/Library/Application Support/pulse-term/term.sock`) o no está en `/tmp`. Nada de lo que se prueba toca sus paneles ni sus preguntas.
