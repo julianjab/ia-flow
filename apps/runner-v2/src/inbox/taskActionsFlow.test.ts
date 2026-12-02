@@ -294,3 +294,73 @@ describe('GET /api/tasks: the facts, unclassified', () => {
     expect(tasks[0]?.action_defs).toHaveLength(1)
   })
 })
+
+describe('back_to_refine with the changes the person asks for', () => {
+  const refined: BoardCard = { ...blocked, status: 'Refined', labels: [] }
+
+  function setup() {
+    const calls: string[] = []
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${String(input)} ${init?.body ?? ''}`.trim())
+      return Response.json(
+        String(input).endsWith('/repos/o/r') ? { permissions: { push: true } } : { id: 9 },
+      )
+    }) as typeof fetch
+    const noted: number[] = []
+    const actions = new TaskActions({
+      inbox: new InboxService({
+        projects: [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
+        board: { cards: async () => [refined] },
+        activity: activity('done'),
+        waitingKeys: () => [],
+        explain: async () => [],
+        settings: InboxSection.parse({}),
+        taskActions: () => ({}),
+        now: () => new Date('2026-09-29T12:00:00Z'),
+      }),
+      boards: {
+        writerFor: () => ({
+          setFields: async (_issue, set) => {
+            calls.push(`BOARD ${JSON.stringify(set)}`)
+          },
+        }),
+      },
+      settings: InboxSection.parse({}),
+      taskActions: () => ({}),
+      instantiate: () => {
+        throw new Error('sin acciones declaradas')
+      },
+      redispatch: async () => 'ok',
+      rerunReview: async () => 'ok',
+      rerunStage: async () => 'ok',
+      stop: () => 'ok',
+      resumeStage: () => 'Refine',
+      changed: () => {},
+      noteUserComment: (id) => noted.push(id),
+      fetchImpl,
+    })
+    return { actions, calls, noted }
+  }
+
+  it('publishes the comment first and only then moves the card to Refine', async () => {
+    const { actions, calls, noted } = setup()
+    const result = await actions.run(
+      'o/r#1',
+      { action: 'back_to_refine', comment: 'Falta el caso sin lead.' },
+      { token: 't', login: 'julian' },
+    )
+    expect(result).toMatchObject({ ok: true, github_login: 'julian' })
+    expect(calls).toEqual([
+      'GET https://api.github.com/repos/o/r',
+      'POST https://api.github.com/repos/o/r/issues/1/comments {"body":"Falta el caso sin lead."}',
+      'BOARD {"Status":"Refine"}',
+    ])
+    expect(noted).toEqual([9])
+  })
+
+  it('without a comment it only moves the card, as before', async () => {
+    const { actions, calls } = setup()
+    await actions.run('o/r#1', { action: 'back_to_refine' }, { token: 't', login: 'julian' })
+    expect(calls).toEqual(['GET https://api.github.com/repos/o/r', 'BOARD {"Status":"Refine"}'])
+  })
+})

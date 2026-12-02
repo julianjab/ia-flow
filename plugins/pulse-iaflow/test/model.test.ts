@@ -167,10 +167,34 @@ describe('las preguntas', () => {
     const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
     expect(planFor(prd, { text: 'aprobar' })).toMatchObject({ action: 'approve_prd' })
     expect(planFor(prd, { text: 'Pedir cambios' }).do).toBe('ask')
-    expect(planFor(prd, { text: 'falta el caso sin teléfono' })).toMatchObject({
-      action: 'back_to_refine',
+    // «Otra respuesta» se publica como comentario y la card no se mueve (T645)
+    expect(planFor(prd, { text: 'falta el caso sin teléfono' })).toEqual({
+      do: 'action',
+      ref: prd.ref,
+      action: 'comment',
       comment: 'falta el caso sin teléfono',
     })
+  })
+
+  test('«Pedir cambios» con el texto la devuelve a Refine con el comentario', () => {
+    const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
+    const changes = planFor(prd, { option: 1, text: 'Pedir cambios' })
+    if (changes.do !== 'ask') throw new Error('esperaba la segunda pregunta')
+    expect(planFor(changes.spec, { text: 'sin teléfono, que falle' })).toEqual({
+      do: 'action',
+      ref: prd.ref,
+      action: 'back_to_refine',
+      comment: 'sin teléfono, que falle',
+    })
+    expect(planFor(changes.spec, { option: 0, text: 'Lo escribo en GitHub' })).toEqual({
+      do: 'nothing',
+    })
+  })
+
+  test('comentar avisa qué pasó', () => {
+    expect(
+      noticeFor('comment', 'la-haus/subscriptions#2452', { ok: true, message: '' }).title,
+    ).toBe('Comentado · subscriptions#2452')
   })
 
   test('aprobar avisa qué pasó', () => {
