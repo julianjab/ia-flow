@@ -198,14 +198,22 @@ for (const backend of backends) {
     })
 
     test('el merge nunca corre sin confirmación', async () => {
-      const lane = ((await t.request('status')).features ?? []).includes('ask_lane')
+      const features: string[] = (await t.request('status')).features ?? []
+      const lane = features.includes('ask_lane')
       const merge = (await asks()).find((a) => a.meta.kind === 'merge' && a.state !== 'withdrawn')
       if (lane) {
         // la confirmación va en la pregunta: quien la muestra confirma antes de contestar
         expect(merge.confirms).toEqual([
           { option: 0, text: '¿Mergear lh-seller#4861 a main? Squash, y se borra la rama.' },
         ])
-        await t.request('answer', { ask: merge.id, option: 0, by: 'window' })
+        // con `answer_where` (pulse-term T568) el daemon pone `window` sólo si contesta la conexión de la
+        // ventana, la que se declara `pulse-term-gui`: un `by` no alcanza
+        const w = features.includes('answer_where')
+          ? await ControlClient.connect(own(term.sock), 3000, 'pulse-termd')
+          : t
+        if (w !== t) await w.request('subscribe', { events: [], owner: 'pulse-term-gui' })
+        await w.request('answer', { ask: merge.id, option: 0, by: 'window' })
+        if (w !== t) w.close()
       } else {
         await t.request('answer', { ask: merge.id, option: 0, by: 'test' })
         const confirm = await waitFor(
