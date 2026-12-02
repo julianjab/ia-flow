@@ -155,7 +155,7 @@ export class Daemon {
           enabled: () => opts.cfg.asks,
           group: () => opts.cfg.custodia_group,
           runAction: (ref, action, comment) => this.runAction(ref, action, comment),
-          prFacts: (ref) => prFacts.get(ref),
+          prFacts: (ref, fresh) => prFacts.get(ref, Date.now(), fresh),
           afterAction: () => this.schedule('all'),
           log: (m) => this.log.write(m),
         })

@@ -76,6 +76,8 @@ export class PulseSync {
   private custodia: { pane: string; custodia: boolean } | null = null
   private lastMeta = ''
   private running: Promise<void> | null = null
+  /** Si la última lectura dice que el runner no contesta: entonces no se pregunta nada (T661). */
+  private down = false
   private queued: Snapshot | null = null
 
   constructor(
@@ -85,7 +87,7 @@ export class PulseSync {
       enabled: () => boolean
       group: () => string
       runAction: ActionRunner
-      prFacts: (ref: string) => Promise<PrFacts | undefined>
+      prFacts: (ref: string, fresh?: boolean) => Promise<PrFacts | undefined>
       afterAction: () => void
       log: (msg: string) => void
     },
@@ -118,8 +120,10 @@ export class PulseSync {
   private async syncOnce(snap: Snapshot, now: number): Promise<void> {
     if (!this.link.up) return
     await this.annotate(snap, now).catch((e) => this.opts.log(`annotate: ${(e as Error).message}`))
-    // sin una lectura buena del runner no se pregunta ni se retira nada
-    if (this.opts.enabled() && snap.at > 0)
+    // sin una lectura buena del runner no se pregunta ni se retira nada; con el runner caído tampoco: lo que se
+    // sabe es viejo (un PR ya mergeado volvía a preguntarse, T661)
+    this.down = snap.runner.down_since !== undefined
+    if (this.opts.enabled() && snap.at > 0 && !this.down)
       await this.syncAsks(snap, now).catch((e) => this.opts.log(`asks: ${(e as Error).message}`))
   }
 
@@ -166,7 +170,9 @@ export class PulseSync {
     const prFacts: Record<string, PrFacts> = {}
     for (const c of snap.cards) {
       if (c.kind !== 'merge') continue
-      const f = await this.opts.prFacts(c.ref).catch(() => undefined)
+      // antes de preguntar por primera vez, lo de ahora (no los 5 min de la caché): si el PR sigue abierto
+      const asked = [...this.open.keys()].some((k) => k.startsWith(`iaflow:merge:${c.ref}:`))
+      const f = await this.opts.prFacts(c.ref, !asked).catch(() => undefined)
       if (f) prFacts[c.ref] = f
     }
     const want = desiredAsks(snap, prFacts)
@@ -241,13 +247,20 @@ export class PulseSync {
   private async execute(plan: Plan, from: AskSpec): Promise<void> {
     if (plan.do === 'ask') return this.ask(plan.spec)
     if (plan.do === 'nothing') return
-    // «Lo veo después» no contesta: la pregunta vuelve, ahora en «pueden esperar» (`lane: later`)
-    if (plan.do === 'later')
-      return this.ask({
+    // «Lo veo después» no contesta: la pregunta vuelve, ahora en «pueden esperar» (`lane: later`). Con el runner
+    // caído no se vuelve a crear: espera a que conteste, como una que falló (T661)
+    if (plan.do === 'later') {
+      const spec: AskSpec = {
         ...from,
         lane: 'later',
         key: `${from.key.replace(/:later-\d+$/, '')}:later-${Date.now()}`,
-      })
+      }
+      if (!this.down) return this.ask(spec)
+      this.retry.set(from.key.replace(FOLLOW, ''), { spec, at: Date.now() })
+      this.save()
+      this.opts.log(`${from.kind} de ${from.ref}: «después» vuelve cuando el runner conteste`)
+      return
+    }
     let result: ActionResult
     try {
       result = await this.opts.runAction(plan.ref, plan.action, plan.comment)
