@@ -10,6 +10,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -34,6 +35,7 @@ import { followStream } from '../runner/stream.js'
 import { type Exec, githubToken, exec as realExec, runnerToken } from '../runner/token.js'
 import { complete } from '../view/complete.js'
 import { runnerView, segmentQuery } from '../view/runner.js'
+import { lockPath, takeLock } from './lock.js'
 import { PrFactsCache } from './prfacts.js'
 import { PulseSync } from './pulse-sync.js'
 import { Reader } from './reader.js'
@@ -82,6 +84,12 @@ export class Daemon {
   snap: Snapshot
   private seq = 0
   private server: Server | null = null
+  /** Las conexiones abiertas: `stop()` las corta, si no `server.close()` espera a que se vayan solas. */
+  private conns = new Set<Socket>()
+  /** El inodo del socket que creó éste: al parar sólo borra el suyo. */
+  private sockIno: number | null = null
+  private releaseLock: (() => void) | null = null
+  private stopping: Promise<void> | null = null
   private stream: { stop: () => void; restart: () => void } | null = null
   private token: Promise<string> | null = null
   private timers: ReturnType<typeof setInterval>[] = []
@@ -165,7 +173,15 @@ export class Daemon {
   async start(): Promise<void> {
     this.journal.load()
     this.seq = Math.max(this.journal.last, this.cursors.max)
-    await this.listen()
+    mkdirSync(dirname(this.opts.socket), { recursive: true, mode: 0o700 })
+    this.releaseLock = takeLock(lockPath(this.opts.socket))
+    try {
+      await this.listen()
+    } catch (e) {
+      this.releaseLock()
+      this.releaseLock = null
+      throw e
+    }
     this.link?.start()
     this.stream = followStream(
       {
@@ -190,15 +206,33 @@ export class Daemon {
     await this.refresh('all')
   }
 
-  async stop(): Promise<void> {
+  /** Para todo y suelta el socket y el lock. Corta las conexiones que siguen abiertas (un suscriptor no se va solo). */
+  stop(): Promise<void> {
+    this.stopping ??= this.halt()
+    return this.stopping
+  }
+
+  private async halt(): Promise<void> {
     this.stream?.stop()
     for (const t of this.timers) clearInterval(t)
     if (this.debounce) clearTimeout(this.debounce)
     this.link?.stop()
     this.cursors.flush()
     this.counts.flush()
-    await new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()))
-    if (existsSync(this.opts.socket)) unlinkSync(this.opts.socket)
+    const closed = new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()))
+    for (const c of this.conns) c.destroy()
+    await closed
+    if (this.ownsSocket()) unlinkSync(this.opts.socket)
+    this.releaseLock?.()
+    this.releaseLock = null
+  }
+
+  private ownsSocket(): boolean {
+    try {
+      return this.sockIno !== null && statSync(this.opts.socket).ino === this.sockIno
+    } catch {
+      return false
+    }
   }
 
   // ── el runner ────────────────────────────────────────────────────────────────────
@@ -374,7 +408,7 @@ export class Daemon {
 
   private async listen(): Promise<void> {
     const path = this.opts.socket
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+    // con el lock tomado, un socket que quedó es de un daemon que ya no está
     if (existsSync(path)) unlinkSync(path)
     const owned = new Map<Socket, number[]>()
     this.server = serveControl(
@@ -384,11 +418,16 @@ export class Daemon {
         owned.delete(conn)
       },
     )
+    this.server.on('connection', (c: Socket) => {
+      this.conns.add(c)
+      c.once('close', () => this.conns.delete(c))
+    })
     await new Promise<void>((resolve, reject) => {
       this.server?.once('error', reject)
       this.server?.listen(path, () => resolve())
     })
     chmodSync(path, 0o600)
+    this.sockIno = statSync(path).ino
   }
 
   /** `subscribe`: el suscriptor, desde dónde (su cursor, un seq o lo de ahora) y lo del diario justo después. */
@@ -468,8 +507,12 @@ export class Daemon {
       case 'status':
         return this.status()
       case 'quit':
-        setTimeout(() => void this.stop().then(() => process.exit(0)), 10)
-        return {}
+        // contesta antes de cortar las conexiones; si parar se traba, sale igual a los 3 s
+        setTimeout(() => {
+          setTimeout(() => process.exit(0), 3000).unref()
+          void this.stop().then(() => process.exit(0))
+        }, 10)
+        return { pid: process.pid }
       default:
         throw Object.assign(new Error(`no hay una op ${req.op}`), { code: 'unknown_op' })
     }

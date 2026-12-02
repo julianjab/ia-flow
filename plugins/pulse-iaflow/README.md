@@ -88,6 +88,12 @@ carpeta), `0600`, JSON por línea. Las ops: `subscribe { name?, filter?, since? 
 —`ia-flow.card.*` por prefijo—, `refs`, `repos`; `since`: `"cursor"`, un seq o nada),
 `unsubscribe`, `ack { subscription, seq }`, `seen { hours? }`, `view { query, width? }` (`segment`, de un manifiesto viejo, también), `complete { query, cursor }`, `refresh`, `status`,
 `quit`.
+
+Corre una sola vez: al arrancar toma `control.sock.lock` (su pid); un segundo `daemon` sale con «ya
+corre (pid N)» y `daemon --detach` contesta `running`. `quit` (y SIGTERM) corta las conexiones
+abiertas, borra el socket y el lock y sale; si algo se traba, sale igual a los 3 s. `pulse-iaflow quit`
+vuelve cuando el proceso ya no está, no cuando contestó.
+
 Cada evento llega como
 
 ```jsonc
