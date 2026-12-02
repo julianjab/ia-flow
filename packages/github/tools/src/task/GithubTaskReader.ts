@@ -210,6 +210,17 @@ export class GithubTaskReader {
    * vinculadas al issue. Sin las de los PRs, una rama que subió el agente sin vincular no se
    * encontraba, y la task terminaba con otra rama y otro PR.
    */
+  /** Si `branch` existe en el remoto (`git/ref/heads`): un 404 es que no; otro error se propaga. */
+  async branchExists(owner: string, repo: string, branch: string): Promise<boolean> {
+    try {
+      await this.client.requestJson(`/repos/${owner}/${repo}/git/ref/heads/${branch}`)
+      return true
+    } catch (err) {
+      if ((err as { status?: number }).status === 404) return false
+      throw err
+    }
+  }
+
   async linkedBranches(owner: string, repo: string, number: number): Promise<string[]> {
     const data = await this.client.graphql<{
       repository?: {
