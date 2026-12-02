@@ -1,0 +1,269 @@
+import { describe, expect, test } from 'bun:test'
+
+import { DEFAULTS } from '../src/config.js'
+import { ballOf, buildCards, mergeOrder } from '../src/model/cards.js'
+import { diff } from '../src/model/events.js'
+import { usd } from '../src/model/format.js'
+import { emptySnapshot, explainSentence, type Snapshot } from '../src/model/snapshot.js'
+import { agentOptions, askRequest, desiredAsks, noticeFor, planFor } from '../src/pulse/asks.js'
+import { annotation, indicators, phase, target } from '../src/pulse/custodia.js'
+import { runnerView } from '../src/view/runner.js'
+import { detail, epic, inbox, NOW, tasks } from './fixtures.js'
+
+function snapshot(): Snapshot {
+  const t = tasks()
+  const details = new Map(t.tasks.map((x) => [x.ref, detail(x.ref)]))
+  return {
+    ...emptySnapshot('http://runner'),
+    at: NOW,
+    runner: { url: 'http://runner', live: true, slow: false, version: '0.41.2' },
+    cards: buildCards(t, inbox(), details),
+    epics: { 'la-haus/subscriptions#2440': epic() },
+    explains: { 'la-haus/lh-seller#4858': 'El implementer salió con ci_failed 3 veces seguidas.' },
+  }
+}
+
+const card = (s: Snapshot, ref: string) => s.cards.find((c) => c.ref === ref)!
+
+describe('la pelota', () => {
+  test('cada card dice quién la tiene', () => {
+    const s = snapshot()
+    expect(ballOf(card(s, 'la-haus/subscriptions#2452')).text).toBe('tú: PRD')
+    expect(ballOf(card(s, 'la-haus/lh-seller#4861')).text).toBe('tú: merge')
+    expect(ballOf(card(s, 'julianjab/ia-flow#88')).text).toBe('tú: duda implementer')
+    expect(ballOf(card(s, 'la-haus/lh-seller#4858')).text).toBe('nadie · ci_failed sin reintento')
+    expect(ballOf(card(s, 'la-haus/ai-mobile-app#917')).text).toBe('runner: refiner')
+  })
+
+  test('el costo de una card suma sus ejecuciones', () => {
+    expect(usd(card(snapshot(), 'la-haus/lh-seller#4858').cost_usd)).toBe('US$ 4,45')
+  })
+
+  test('el orden de merge de la épica respeta blocked_by', () => {
+    const order = mergeOrder(epic()).map((c) => c.ref)
+    expect(order.indexOf('la-haus/lh-seller#4858')).toBeLessThan(
+      order.indexOf('la-haus/ai-mobile-app#917'),
+    )
+  })
+})
+
+describe('los eventos', () => {
+  test('sin lectura anterior no sale nada', () => {
+    expect(diff(null, snapshot().cards, { card_usd: 5 })).toEqual([])
+  })
+
+  test('una card que pasa a esperar un merge publica needs_you y pr_ready; una que se va, done', () => {
+    const before = snapshot().cards.map((c) =>
+      c.ref === 'la-haus/lh-seller#4861'
+        ? { ...c, kind: 'review' as const, group: 'run' as const }
+        : c,
+    )
+    const after = snapshot().cards.filter((c) => c.ref !== 'la-haus/subscriptions#2452')
+    const types = diff(before, after, { card_usd: 5 }).map((e) => `${e.type} ${e.ref}`)
+    expect(types).toContain('ia-flow.card.needs_you la-haus/lh-seller#4861')
+    expect(types).toContain('ia-flow.card.pr_ready la-haus/lh-seller#4861')
+    expect(types).toContain('ia-flow.card.done la-haus/subscriptions#2452')
+  })
+
+  test('pasar el tope de costo publica ia-flow.cost una vez', () => {
+    const before = snapshot().cards
+    const after = before.map((c) =>
+      c.ref === 'la-haus/lh-seller#4861' ? { ...c, cost_usd: 6 } : c,
+    )
+    expect(diff(before, after, { card_usd: 5 }).map((e) => e.type)).toEqual(['ia-flow.cost'])
+    expect(diff(after, after, { card_usd: 5 })).toEqual([])
+  })
+
+  test('un CI rojo nuevo publica ci_red', () => {
+    const before = snapshot().cards
+    const after = before.map((c) =>
+      c.ref === 'la-haus/lh-seller#4858' ? { ...c, last: { ...c.last!, id: 'otro' } } : c,
+    )
+    expect(diff(before, after, { card_usd: 5 }).map((e) => e.type)).toContain('ia-flow.card.ci_red')
+  })
+})
+
+describe('las preguntas', () => {
+  test('una por decisión, con la key de la card y desde cuándo espera', () => {
+    const asks = desiredAsks(snapshot())
+    expect(asks.map((a) => a.kind).sort()).toEqual(['doubt', 'merge', 'prd'])
+    const prd = asks.find((a) => a.kind === 'prd')!
+    expect(prd.options).toEqual(['Aprobar', 'Pedir cambios…', 'Lo veo después'])
+    expect(prd.recommended).toBe(0)
+    expect(prd.key).toStartWith('iaflow:prd:la-haus/subscriptions#2452:')
+    const req = askRequest(prd)
+    expect(req.owner).toBe('iaflow')
+    expect(req.lane).toBe('now')
+    expect(req.source).toEqual({ kind: 'runner', label: 'ia-flow', icon: 'runner' })
+    expect(req.detail_kind).toBe('prd')
+    const merge = askRequest(desiredAsks(snapshot()).find((a) => a.kind === 'merge')!)
+    expect(merge.confirms).toEqual([
+      { option: 0, text: '¿Mergear lh-seller#4861 a main? Squash, y se borra la rama.' },
+    ])
+  })
+
+  test('la duda trae las opciones del agente y «Otra respuesta»', () => {
+    expect(agentOptions('¿Qué uso?\n1. Exponencial con jitter\n2. Lineal cada 30 s')).toEqual([
+      'Exponencial con jitter',
+      'Lineal cada 30 s',
+    ])
+    const doubt = desiredAsks(snapshot()).find((a) => a.kind === 'doubt')!
+    expect(doubt.options).toEqual(['Exponencial con jitter', 'Lineal cada 30 s', 'Otra respuesta'])
+    expect(
+      planFor(doubt, { option: 1, text: 'Lineal cada 30 s' }, { confirmInAsk: false }),
+    ).toEqual({
+      do: 'action',
+      ref: 'julianjab/ia-flow#88',
+      action: 'answer_and_unblock',
+      comment: 'Lineal cada 30 s',
+    })
+    expect(planFor(doubt, { text: 'usa el de la lib' }, { confirmInAsk: false })).toMatchObject({
+      action: 'answer_and_unblock',
+      comment: 'usa el de la lib',
+    })
+  })
+
+  test('el merge nunca corre sin confirmación', () => {
+    const merge = desiredAsks(snapshot()).find((a) => a.kind === 'merge')!
+    expect(merge.confirms?.[0]).toBe('¿Mergear lh-seller#4861 a main? Squash, y se borra la rama.')
+    const first = planFor(merge, { option: 0, text: 'Mergear…' }, { confirmInAsk: false })
+    expect(first.do).toBe('ask')
+    if (first.do !== 'ask') return
+    expect(first.spec.options).toEqual(['Cancelar', 'Mergear'])
+    expect(planFor(first.spec, { option: 0, text: 'Cancelar' }, { confirmInAsk: false })).toEqual({
+      do: 'nothing',
+    })
+    expect(
+      planFor(first.spec, { option: 1, text: 'Mergear' }, { confirmInAsk: false }),
+    ).toMatchObject({ action: 'merge' })
+    // con la confirmación en el ask (ask_lane), la ventana ya preguntó
+    expect(planFor(merge, { option: 0, text: 'Mergear…' }, { confirmInAsk: true })).toMatchObject({
+      action: 'merge',
+    })
+  })
+
+  test('aprobar avisa qué pasó', () => {
+    expect(
+      noticeFor('approve_prd', 'la-haus/subscriptions#2452', { ok: true, message: '' }).title,
+    ).toBe('Aprobado · subscriptions#2452 pasa a Build')
+    expect(
+      noticeFor('merge', 'la-haus/lh-seller#4861', { ok: false, message: 'conflicto' }),
+    ).toEqual({
+      title: 'No se pudo mergear lh-seller#4861: conflicto',
+      tone: 'bad',
+    })
+  })
+})
+
+describe('la custodia', () => {
+  test('la custodia gana; si no hay, la ★ del grupo', () => {
+    const panes = [
+      { id: 'pulse-1', group: 'otro', owners: { user: { meta: { lead: true } } } },
+      { id: 'pulse-2', group: 'pulse-term', owners: { user: { meta: { lead: true } } } },
+    ]
+    expect(target(panes, 'pulse-term')).toEqual({ pane: 'pulse-2', custodia: false })
+    expect(
+      target([...panes, { id: 'pulse-9', owners: { iaflow: { meta: { role: 'custodia' } } } }], ''),
+    ).toEqual({
+      pane: 'pulse-9',
+      custodia: true,
+    })
+  })
+
+  test('✋ N y ▶ N, o uno solo si el runner cae', () => {
+    const s = snapshot()
+    const ind = indicators(s, NOW)
+    expect(ind.needs?.text).toBe('✋ 3')
+    expect(ind.running?.text).toBe('▶ 1')
+    expect(ind.runner).toBeNull()
+    const down = indicators(
+      { ...s, runner: { ...s.runner, live: false, down_since: NOW - 60_000 } },
+      NOW,
+    )
+    expect(down.runner).toMatchObject({ text: 'runner caído', tone: 'bad' })
+    expect(down.needs).toBeNull()
+    const meta = annotation(s, true, NOW)
+    expect((meta.summary as any).text).toBe(phase(s))
+    expect(meta.icon).toEqual({ glyph: '▤', name: 'runner' })
+  })
+})
+
+describe('la vista', () => {
+  test('Activas: épicas arriba, después Review, Build, Refined, Refine', () => {
+    const v = runnerView({ snap: snapshot(), segment: 'activas', cfg: DEFAULTS, now: NOW }) as any
+    expect(v.v).toBe(1)
+    expect(v.sections.map((s: any) => s.label)).toEqual([
+      'Épicas',
+      'Review',
+      'Build',
+      'Refined',
+      'Refine',
+    ])
+    expect(v.summary.counts.map((c: any) => c.text)).toContain('3 te necesitan')
+    const build = v.sections.find((s: any) => s.label === 'Build')
+    expect(build.rows[0].id).toBe('julianjab/ia-flow#88') // lo tuyo primero
+    const merge = v.sections.find((s: any) => s.label === 'Review').rows[0]
+    expect(merge.actions[0]).toMatchObject({ id: 'merge', confirm: { button: 'Mergear' } })
+    const stuck = build.rows.find((r: any) => r.id === 'la-haus/lh-seller#4858')
+    expect(stuck.detail.md).toContain('Por qué no corrió:')
+    expect(stuck.detail.md).toContain('Ejecuciones · 4 · US$ 4,45:')
+    expect(stuck.chips.map((c: any) => c.text)).toContain('épica 4/5')
+    expect(JSON.stringify(v).length).toBeLessThan(128 * 1024)
+  })
+
+  test('Falló y Hoy', () => {
+    const fallo = runnerView({ snap: snapshot(), segment: 'fallo', cfg: DEFAULTS, now: NOW }) as any
+    expect(fallo.sections[0].rows.map((r: any) => r.id)).toEqual(['la-haus/lh-seller#4858'])
+    expect(fallo.sections[0].rows[0].sub).toStartWith('✗ ci_failed ×3 · Build')
+    const s = {
+      ...snapshot(),
+      done_today: [{ ref: 'a/b#1', title: 'Hecha', url: 'https://x', at: NOW - 1000, pr: 1 }],
+    }
+    const hoy = runnerView({ snap: s, segment: 'hoy', cfg: DEFAULTS, now: NOW }) as any
+    expect(hoy.sections[0].rows[0].sub).toStartWith('✓ mergeado')
+  })
+
+  test('ancha: el orden del tablero y layout board', () => {
+    const v = runnerView({
+      snap: snapshot(),
+      segment: 'activas',
+      cfg: DEFAULTS,
+      now: NOW,
+      width: 880,
+    }) as any
+    expect(v.layout).toBe('board')
+    expect(v.sections.map((s: any) => s.label)).toEqual([
+      'Épicas',
+      'Refine',
+      'Refined',
+      'Build',
+      'Review',
+      'Done hoy',
+    ])
+  })
+
+  test('runner caído: aviso arriba y badge en rojo', () => {
+    const s = snapshot()
+    const v = runnerView({
+      snap: { ...s, runner: { ...s.runner, live: false, down_since: NOW - 4 * 60_000 } },
+      segment: 'activas',
+      cfg: DEFAULTS,
+      now: NOW,
+    }) as any
+    expect(v.notices[0].text).toStartWith('El runner de ia-flow no contesta hace 4 min')
+    expect(v.badge).toEqual({ dot: 'bad', hint: 'el runner no contesta' })
+  })
+
+  test('el porqué en una frase', () => {
+    expect(
+      explainSentence('El implementer salió con ci_failed', {
+        ref: 'a/b#1',
+        event: { type: 'x', summary: {} },
+        source: 'last_event',
+        decisions: [
+          { pipeline_id: 'p', source_id: 's', verdict: 'mismatch', reason: 'maxRuns alcanzado' },
+        ],
+      }),
+    ).toBe('El implementer salió con ci_failed; ninguna pipeline la toma: maxRuns alcanzado.')
+  })
+})
