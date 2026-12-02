@@ -223,8 +223,14 @@ export class TaskActions {
       }
       case 'approve_prd':
         return update({ status: statuses.build })
-      case 'back_to_refine':
-        return update({ status: statuses.refine })
+      // Con texto (los cambios que pide la persona), el comentario primero y después la columna:
+      // el pipeline de Refine que arranca con el cambio de columna lo lee en `task.comments`.
+      case 'back_to_refine': {
+        if (!request.comment?.trim()) return update({ status: statuses.refine })
+        await postComment()
+        await update({ status: statuses.refine })
+        return `comentado y de vuelta en ${statuses.refine}`
+      }
       case 'answer_and_unblock': {
         // Sin `redispatch`: devolver la tarea a su etapa con `blocked` ya quitado es un cambio de
         // columna, y ese evento arranca el pipeline de la etapa, que lee la respuesta en
