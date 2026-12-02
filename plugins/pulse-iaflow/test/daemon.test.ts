@@ -134,6 +134,7 @@ for (const backend of backends) {
         termSocket: own(term.sock),
         exec,
         env: { IA_FLOW_API_TOKEN: RUNNER_TOKEN },
+        tokenFile: join(dir, 'no-hay-token'),
         timing: { downGraceMs: 300, slowMs: 60_000, tickMs: 50, debounceMs: 50 },
       })
       await d.start()
@@ -204,7 +205,7 @@ for (const backend of backends) {
         expect(merge.confirms).toEqual([
           { option: 0, text: '¿Mergear lh-seller#4861 a main? Squash, y se borra la rama.' },
         ])
-        await t.request('answer', { ask: merge.id, option: 0, by: 'test' })
+        await t.request('answer', { ask: merge.id, option: 0, by: 'window' })
       } else {
         await t.request('answer', { ask: merge.id, option: 0, by: 'test' })
         const confirm = await waitFor(

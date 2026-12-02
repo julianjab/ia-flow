@@ -109,15 +109,13 @@ describe('las preguntas', () => {
     ])
     const doubt = desiredAsks(snapshot()).find((a) => a.kind === 'doubt')!
     expect(doubt.options).toEqual(['Exponencial con jitter', 'Lineal cada 30 s', 'Otra respuesta'])
-    expect(
-      planFor(doubt, { option: 1, text: 'Lineal cada 30 s' }, { confirmInAsk: false }),
-    ).toEqual({
+    expect(planFor(doubt, { option: 1, text: 'Lineal cada 30 s' })).toEqual({
       do: 'action',
       ref: 'julianjab/ia-flow#88',
       action: 'answer_and_unblock',
       comment: 'Lineal cada 30 s',
     })
-    expect(planFor(doubt, { text: 'usa el de la lib' }, { confirmInAsk: false })).toMatchObject({
+    expect(planFor(doubt, { text: 'usa el de la lib' })).toMatchObject({
       action: 'answer_and_unblock',
       comment: 'usa el de la lib',
     })
@@ -126,19 +124,30 @@ describe('las preguntas', () => {
   test('el merge nunca corre sin confirmación', () => {
     const merge = desiredAsks(snapshot()).find((a) => a.kind === 'merge')!
     expect(merge.confirms?.[0]).toBe('¿Mergear lh-seller#4861 a main? Squash, y se borra la rama.')
-    const first = planFor(merge, { option: 0, text: 'Mergear…' }, { confirmInAsk: false })
+    const first = planFor(merge, { option: 0, text: 'Mergear…' })
     expect(first.do).toBe('ask')
     if (first.do !== 'ask') return
     expect(first.spec.options).toEqual(['Cancelar', 'Mergear'])
-    expect(planFor(first.spec, { option: 0, text: 'Cancelar' }, { confirmInAsk: false })).toEqual({
+    expect(planFor(first.spec, { option: 0, text: 'Cancelar' })).toEqual({
       do: 'nothing',
     })
-    expect(
-      planFor(first.spec, { option: 1, text: 'Mergear' }, { confirmInAsk: false }),
-    ).toMatchObject({ action: 'merge' })
-    // con la confirmación en el ask (ask_lane), la ventana ya preguntó
-    expect(planFor(merge, { option: 0, text: 'Mergear…' }, { confirmInAsk: true })).toMatchObject({
+    expect(planFor(first.spec, { option: 1, text: 'Mergear' })).toMatchObject({ action: 'merge' })
+    // creada con confirms (ask_lane): sólo la ventana, que confirma antes, mergea en un paso
+    const lane = { ...merge, confirm_in_ask: true }
+    expect(planFor(lane, { option: 0, text: 'Mergear…', where: 'window' })).toMatchObject({
       action: 'merge',
+    })
+    for (const where of ['cli', 'phone', 'pulse-agent', undefined])
+      expect(planFor(lane, { option: 0, text: 'Mergear…', where }).do).toBe('ask')
+  })
+
+  test('un texto libre igual a una opción cuenta como esa opción', () => {
+    const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
+    expect(planFor(prd, { text: 'aprobar' })).toMatchObject({ action: 'approve_prd' })
+    expect(planFor(prd, { text: 'Pedir cambios' }).do).toBe('ask')
+    expect(planFor(prd, { text: 'falta el caso sin teléfono' })).toMatchObject({
+      action: 'back_to_refine',
+      comment: 'falta el caso sin teléfono',
     })
   })
 

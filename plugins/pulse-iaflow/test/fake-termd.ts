@@ -111,6 +111,13 @@ export class FakeTermd {
           req.option !== undefined
             ? { option: req.option, text: a.options[req.option], by: req.by }
             : { text: req.text, by: req.by }
+        if (this.features.includes('ask_lane'))
+          a.answered = {
+            where: req.by ?? 'unknown',
+            option: req.option,
+            text: a.answer.text,
+            at: Date.now(),
+          }
         this.emit({ event: 'ask_changed', ask: a })
         return a
       }

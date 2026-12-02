@@ -17,6 +17,12 @@ export class FakeRunner {
   state: { tasks: Tasks; inbox: Inbox } = { tasks: tasks(), inbox: inbox() }
   /** Lo que contesta una acción. */
   actionResult = { ok: true, message: 'hecho', github_login: 'julianjab' }
+  /** Con otro status, la acción contesta eso (502: el runner falló). */
+  actionStatus = 200
+  /** `/api/inbox` contesta 500. */
+  inboxFails = false
+  /** `/api/stream` contesta este status (401: token rechazado). */
+  streamStatus = 200
   private streams = new Set<ReadableStreamDefaultController<Uint8Array>>()
   private server: ReturnType<typeof Bun.serve> | null = null
   private port = 0
@@ -60,6 +66,8 @@ export class FakeRunner {
     if (headers['x-ia-flow-token'] !== RUNNER_TOKEN)
       return Response.json({ error: 'token' }, { status: 401 })
     const p = url.pathname
+    if (p === '/api/stream' && this.streamStatus !== 200)
+      return Response.json({ error: 'token' }, { status: this.streamStatus })
     if (p === '/api/stream') {
       let ctl: ReadableStreamDefaultController<Uint8Array>
       const stream = new ReadableStream<Uint8Array>({
@@ -83,7 +91,10 @@ export class FakeRunner {
         assistant: false,
       })
     if (p === '/api/tasks') return Response.json(this.state.tasks)
-    if (p === '/api/inbox') return Response.json(this.state.inbox)
+    if (p === '/api/inbox')
+      return this.inboxFails
+        ? Response.json({ error: 'se cayó' }, { status: 500 })
+        : Response.json(this.state.inbox)
     if (p === '/api/explain')
       return Response.json({
         ref: url.searchParams.get('ref'),
@@ -105,6 +116,8 @@ export class FakeRunner {
       if (m[4] === '/actions') {
         if (!headers['x-github-token'])
           return Response.json({ ok: false, message: 'falta GitHub' }, { status: 401 })
+        if (this.actionStatus >= 500)
+          return new Response('bad gateway', { status: this.actionStatus })
         return Response.json(this.actionResult, { status: this.actionResult.ok ? 200 : 409 })
       }
       if (!this.state.tasks.tasks.some((t) => t.ref === ref))
