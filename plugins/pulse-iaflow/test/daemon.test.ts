@@ -13,11 +13,23 @@ import { join } from 'node:path'
 import { DEFAULTS } from '../src/config.js'
 import { ControlClient } from '../src/control.js'
 import { Daemon } from '../src/daemon/daemon.js'
+import { termSocket } from '../src/pulse/link.js'
 import type { Exec } from '../src/runner/token.js'
 import { FakeRunner, RUNNER_TOKEN } from './fake-runner.js'
 import { FakeTermd } from './fake-termd.js'
 
 setDefaultTimeout(30_000)
+
+// Regla: los tests nunca tocan el pulse-termd de Julián (su socket, sus paneles ni sus asks).
+// Dentro de un panel, PULSE_TERM_SOCK apunta a ese pulse-termd: se borra para que nada lo tome por
+// omisión, y cada socket que usa el test pasa por `own`, que falla con el de siempre.
+const USER_SOCKET = termSocket({})
+delete process.env.PULSE_TERM_SOCK
+const own = (sock: string): string => {
+  if (sock === USER_SOCKET || !sock.startsWith('/tmp/'))
+    throw new Error(`socket de prueba fuera de /tmp: ${sock}`)
+  return sock
+}
 
 const GH_TOKEN = 'gho_tokendepruebadejulian0000000000'
 
@@ -112,14 +124,14 @@ for (const backend of backends) {
     beforeAll(async () => {
       runner.start()
       term = await backend.start(dir)
-      t = await ControlClient.connect(term.sock, 3000, 'pulse-termd')
+      t = await ControlClient.connect(own(term.sock), 3000, 'pulse-termd')
       pane = (await t.request('create', { cwd: dir, mode: 'tab' })).pane.id
       await t.request('annotate', { pane, owner: 'iaflow', meta: { role: 'custodia' } })
       d = new Daemon({
         cfg: { ...DEFAULTS, runner_url: runner.url },
         socket: join(dir, 'c.sock'),
         files: null,
-        termSocket: term.sock,
+        termSocket: own(term.sock),
         exec,
         env: { IA_FLOW_API_TOKEN: RUNNER_TOKEN },
         timing: { downGraceMs: 300, slowMs: 60_000, tickMs: 50, debounceMs: 50 },
