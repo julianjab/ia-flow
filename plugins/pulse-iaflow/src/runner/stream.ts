@@ -27,6 +27,8 @@ export type StreamHandlers = {
   onEvent: (e: RunnerStreamEvent) => void
   /** Cayó (o no pudo abrir); `delayMs` es cuánto espera antes del próximo intento. */
   onDown: (reason: string, delayMs: number) => void
+  /** El runner rechazó el token (401/403): no se reintenta hasta `restart()`. */
+  onRejected?: (reason: string) => void
   /** Llegó algo (un ping o un evento): para medir si está lento. */
   onBeat?: () => void
 }
@@ -41,9 +43,13 @@ export type StreamOptions = {
 }
 
 /** Lee el stream hasta `stop()`. */
-export function followStream(opts: StreamOptions, h: StreamHandlers): { stop: () => void } {
+export function followStream(
+  opts: StreamOptions,
+  h: StreamHandlers,
+): { stop: () => void; restart: () => void } {
   const fetchImpl = opts.fetchImpl ?? fetch
   let stopped = false
+  let rejected = false
   let controller: AbortController | null = null
   let delay = 1000
   const max = opts.maxDelayMs ?? 30_000
@@ -59,10 +65,20 @@ export function followStream(opts: StreamOptions, h: StreamHandlers): { stop: ()
         timer = setTimeout(() => controller?.abort(new Error('sin pings')), idle)
       }
       try {
+        // el tope corre desde antes de pedir: un runner que no contesta ni las cabeceras también cae
+        arm()
         const res = await fetchImpl(`${opts.url}/api/stream`, {
           headers: { ...(await opts.headers()), accept: 'text/event-stream' },
           signal: controller.signal,
         })
+        if (res.status === 401 || res.status === 403) {
+          if (timer) clearTimeout(timer)
+          rejected = true
+          h.onRejected?.(
+            `token inválido (${res.status}): revisa IA_FLOW_API_TOKEN, ~/.config/ia-flow/token o el Llavero`,
+          )
+          return
+        }
         if (!res.ok || !res.body) throw new Error(`GET /api/stream → ${res.status}`)
         h.onOpen()
         delay = 1000
@@ -88,7 +104,8 @@ export function followStream(opts: StreamOptions, h: StreamHandlers): { stop: ()
           }
         }
       } catch (err) {
-        reason = stopped ? 'parado' : (err as Error).message || String(err)
+        const e = controller?.signal.reason ?? err
+        reason = stopped ? 'parado' : (e as Error).message || String(e)
       } finally {
         if (timer) clearTimeout(timer)
       }
@@ -103,6 +120,13 @@ export function followStream(opts: StreamOptions, h: StreamHandlers): { stop: ()
     stop: () => {
       stopped = true
       controller?.abort()
+    },
+    /** Vuelve a intentar tras un token rechazado (otro token, `refresh`). */
+    restart: () => {
+      if (!rejected || stopped) return
+      rejected = false
+      delay = 1000
+      void loop()
     },
   }
 }

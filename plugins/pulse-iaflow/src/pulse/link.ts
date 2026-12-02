@@ -25,6 +25,8 @@ export type AskEvent = {
   owner?: string
   state: string
   answer?: { option?: number; text: string; by?: string }
+  /** `ask_lane`: por dónde se contestó (`window`, `cli`, `phone`…). */
+  answered?: { where?: string; option?: number; text?: string; at?: number }
 }
 
 export type LinkHandlers = {

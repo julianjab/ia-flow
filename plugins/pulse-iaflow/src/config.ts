@@ -66,7 +66,20 @@ function env(name: string): string | undefined {
   return v ? v : undefined
 }
 
-/** La config de la carpeta, con lo que falte por omisión. */
+/** El runner va por https; http sólo contra esta Mac (los tests, un runner local). */
+export function safeRunnerUrl(url: string): boolean {
+  try {
+    const u = new URL(url)
+    if (u.protocol === 'https:') return true
+    return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
+  } catch {
+    return false
+  }
+}
+
+export class ConfigError extends Error {}
+
+/** La config de la carpeta, con lo que falte por omisión. Un runner sin https no se acepta. */
 export function loadConfig(path: string | null, envVars: NodeJS.ProcessEnv = process.env): Config {
   let raw: Partial<Config> = {}
   if (path && existsSync(path)) {
@@ -79,12 +92,18 @@ export function loadConfig(path: string | null, envVars: NodeJS.ProcessEnv = pro
   cfg.stage_limit_min = { ...DEFAULTS.stage_limit_min, ...(raw.stage_limit_min ?? {}) }
   if (envVars.IA_FLOW_API_URL) cfg.runner_url = envVars.IA_FLOW_API_URL
   cfg.runner_url = cfg.runner_url.replace(/\/+$/, '')
+  if (!safeRunnerUrl(cfg.runner_url))
+    throw new ConfigError(
+      `el runner tiene que ir por https (o http a localhost): ${cfg.runner_url}`,
+    )
   return cfg
 }
 
 /** Guarda una clave (`config set`); devuelve la config que quedó. */
 export function saveKey(path: string, key: string, value: unknown): Config {
   if (!(key in DEFAULTS)) throw new Error(`no hay una clave ${key}`)
+  if (key === 'runner_url' && (typeof value !== 'string' || !safeRunnerUrl(value)))
+    throw new ConfigError('el runner tiene que ir por https (o http a localhost)')
   let raw: Record<string, unknown> = {}
   if (existsSync(path)) {
     try {

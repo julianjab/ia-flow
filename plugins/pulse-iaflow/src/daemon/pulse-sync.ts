@@ -1,8 +1,12 @@
 /**
  * Lo que pulse-iaflowd mantiene en pulse-termd: las preguntas abiertas (una por decisión que espera
  * a Julián; se retiran solas cuando la card deja de esperar), lo que pasa al contestarlas (corre la
- * acción en el runner y deja un `notice` con lo que pasó) y los indicadores de la custodia. Guarda
- * en `asks.json` qué pregunta es de qué card, para entender una respuesta que llega tras un reinicio.
+ * acción en el runner y deja un `notice` con lo que pasó) y los indicadores de la custodia.
+ *
+ * Guarda en `asks.json` qué pregunta es de qué card y qué respuestas ya se ejecutaron: una misma
+ * `key` nunca corre dos veces (un reinicio, una bandeja que falló y volvió, o la misma pregunta que
+ * pulse-termd devuelve por su `key`). Al conectarse cruza eso con las preguntas de pulse-termd para
+ * levantar lo que se contestó con el daemon caído. Una sola sincronización a la vez.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 
@@ -23,16 +27,21 @@ import type { AskEvent, PulseLink } from '../pulse/link.js'
 
 type Open = { id: string; spec: AskSpec; handled?: boolean }
 
-export type ActionRunner = (
-  ref: string,
-  action: string,
-  comment?: string,
-) => Promise<{ ok: boolean; message: string }>
+export type ActionResult = { ok: boolean; message: string; status?: number }
+export type ActionRunner = (ref: string, action: string, comment?: string) => Promise<ActionResult>
+
+/** Los sufijos de las preguntas de seguimiento: se quitan para saber de qué pregunta base son. */
+const FOLLOW = /(:(changes|confirm|text|again-\d+))+$/
+const DONE_DAYS = 14
 
 export class PulseSync {
   private open = new Map<string, Open>()
+  /** Las keys cuya respuesta ya se ejecutó, con cuándo (ms). */
+  private done = new Map<string, number>()
   private custodia: { pane: string; custodia: boolean } | null = null
   private lastMeta = ''
+  private running: Promise<void> | null = null
+  private queued: Snapshot | null = null
 
   constructor(
     private readonly link: PulseLink,
@@ -49,12 +58,50 @@ export class PulseSync {
     this.load()
   }
 
-  /** Pone al día preguntas e indicadores con lo que se sabe del runner. */
-  async sync(snap: Snapshot, now = Date.now()): Promise<void> {
+  /**
+   * Pone al día preguntas e indicadores. Si ya hay una corriendo, ésta queda en cola (sólo la
+   * última) y corre al terminar: nunca dos a la vez.
+   */
+  sync(snap: Snapshot, now = Date.now()): Promise<void> {
+    if (this.running) {
+      this.queued = snap
+      return this.running
+    }
+    this.running = (async () => {
+      let next: Snapshot | null = snap
+      while (next) {
+        this.queued = null
+        await this.syncOnce(next, now)
+        next = this.queued
+      }
+    })().finally(() => {
+      this.running = null
+    })
+    return this.running
+  }
+
+  private async syncOnce(snap: Snapshot, now: number): Promise<void> {
     if (!this.link.up) return
     await this.annotate(snap, now).catch((e) => this.opts.log(`annotate: ${(e as Error).message}`))
-    if (this.opts.enabled())
+    // sin una lectura buena del runner no se pregunta ni se retira nada
+    if (this.opts.enabled() && snap.at > 0)
       await this.syncAsks(snap).catch((e) => this.opts.log(`asks: ${(e as Error).message}`))
+  }
+
+  /** Al conectarse: las preguntas que se contestaron o se retiraron con el daemon caído. */
+  async recover(): Promise<void> {
+    if (!this.link.up || !this.open.size) return
+    const asks = await this.link.asks().catch(() => null)
+    if (!asks) return
+    const byId = new Map(asks.filter((a) => a.owner === OWNER).map((a) => [a.id, a]))
+    for (const [key, o] of [...this.open]) {
+      const a = byId.get(o.id)
+      if (!a || a.state === 'withdrawn') {
+        this.open.delete(key)
+        if (a) this.done.set(key, Date.now())
+      } else if (a.state === 'answered') await this.onAsk({ ...a, key })
+    }
+    this.save()
   }
 
   private async annotate(snap: Snapshot, now: number): Promise<void> {
@@ -89,29 +136,38 @@ export class PulseSync {
     }
     const want = desiredAsks(snap, prFacts)
     const keys = new Set(want.map((s) => s.key))
-    // las que ya no hacen falta (la card avanzó por otro lado): se retiran; las de seguimiento,
-    // mientras su card siga esperando
-    for (const [key, o] of this.open) {
-      const base = key.replace(/:(changes|confirm|text)$/, '')
-      if (keys.has(key) || keys.has(base)) continue
+    // las que ya no hacen falta (la card avanzó por otro lado) se retiran; las de seguimiento
+    // siguen mientras su card espere
+    for (const [key, o] of [...this.open]) {
+      if (keys.has(key.replace(FOLLOW, ''))) continue
       if (!o.handled) {
         await this.link.unask(o.id).catch(() => {})
         this.opts.log(`retirada ${o.spec.kind} de ${o.spec.ref}`)
       }
       this.open.delete(key)
     }
-    for (const spec of want) if (!this.open.has(spec.key)) await this.ask(spec)
+    for (const spec of want)
+      if (!this.open.has(spec.key) && !this.done.has(spec.key)) await this.ask(spec)
     this.save()
   }
 
-  private async ask(spec: AskSpec): Promise<void> {
+  private async ask(raw: AskSpec): Promise<void> {
+    // con ask_lane, la ventana confirma el merge; se decide al crearla, no al contestarla
+    const spec = raw.confirms ? { ...raw, confirm_in_ask: confirmsInAsk(this.link.features) } : raw
     const ask = await this.link.ask(askRequest(spec))
+    if (ask.state === 'withdrawn') {
+      // la misma key ya existía y alguien la retiró: no se vuelve a preguntar
+      this.done.set(spec.key, Date.now())
+      this.save()
+      return
+    }
     this.open.set(spec.key, { id: ask.id, spec })
+    this.save()
     this.opts.log(`pregunta ${spec.kind} de ${spec.ref} (${ask.id})`)
-    if (ask.state === 'answered' && ask.answer) await this.onAsk(ask)
+    if (ask.state === 'answered' && ask.answer) await this.onAsk({ ...ask, key: spec.key })
   }
 
-  /** Una pregunta cambió en pulse-termd: si es nuestra y la contestaron, se hace lo que dijo. */
+  /** Una pregunta cambió en pulse-termd: si es nuestra y la contestaron, se hace lo que dijo, una vez. */
   async onAsk(ask: AskEvent): Promise<void> {
     if (ask.owner !== OWNER || !ask.key) return
     const o = this.open.get(ask.key)
@@ -123,26 +179,35 @@ export class PulseSync {
     }
     if (ask.state !== 'answered' || !ask.answer || o.handled) return
     o.handled = true
+    if (this.done.has(ask.key)) {
+      this.save()
+      return
+    }
+    this.done.set(ask.key, Date.now())
     this.save()
-    const confirmInAsk = confirmsInAsk(this.link.features)
-    const plan = planFor(o.spec, ask.answer, { confirmInAsk })
-    this.opts.log(
-      `respuesta a ${o.spec.kind} de ${o.spec.ref} por ${ask.answer.by ?? '?'}: ${plan.do}`,
-    )
-    await this.execute(plan)
+    const where = ask.answered?.where ?? ask.answer.by
+    const plan = planFor(o.spec, { ...ask.answer, where })
+    this.opts.log(`respuesta a ${o.spec.kind} de ${o.spec.ref} por ${where ?? '?'}: ${plan.do}`)
+    await this.execute(plan, o.spec)
   }
 
-  private async execute(plan: Plan): Promise<void> {
-    if (plan.do === 'ask') return this.ask(plan.spec).then(() => this.save())
+  private async execute(plan: Plan, from: AskSpec): Promise<void> {
+    if (plan.do === 'ask') return this.ask(plan.spec)
     if (plan.do === 'nothing') return
-    let result: { ok: boolean; message: string }
+    let result: ActionResult
     try {
       result = await this.opts.runAction(plan.ref, plan.action, plan.comment)
     } catch (err) {
-      result = { ok: false, message: (err as Error).message }
+      result = {
+        ok: false,
+        message: (err as Error).message,
+        status: (err as { status?: number }).status,
+      }
     }
     const n = noticeFor(plan.action, plan.ref, result)
-    this.opts.log(`${plan.action} ${plan.ref}: ${result.ok ? 'ok' : 'falló'}`)
+    this.opts.log(
+      `${plan.action} ${plan.ref}: ${result.ok ? 'ok' : `falló (${result.status ?? 'sin respuesta'})`}`,
+    )
     await this.link
       .notice({
         title: n.title,
@@ -151,6 +216,9 @@ export class PulseSync {
         ...(result.ok ? {} : { detail: result.message.slice(0, 600) }),
       })
       .catch(() => {})
+    // el runner no contestó o falló él (5xx): la decisión no se pierde, vuelve a preguntarse
+    if (!result.ok && (result.status === undefined || result.status >= 500))
+      await this.ask({ ...from, key: `${from.key.replace(/:again-\d+$/, '')}:again-${Date.now()}` })
     this.opts.afterAction()
   }
 
@@ -168,8 +236,12 @@ export class PulseSync {
     const p = this.opts.asksPath
     if (!p || !existsSync(p)) return
     try {
-      const raw = JSON.parse(readFileSync(p, 'utf8')) as Record<string, Open>
-      for (const [k, v] of Object.entries(raw)) if (v?.id && v.spec) this.open.set(k, v)
+      const raw = JSON.parse(readFileSync(p, 'utf8'))
+      const open = (raw?.open ?? raw) as Record<string, Open>
+      for (const [k, v] of Object.entries(open ?? {})) if (v?.id && v.spec) this.open.set(k, v)
+      const cut = Date.now() - DONE_DAYS * 86_400_000
+      for (const [k, at] of Object.entries((raw?.done ?? {}) as Record<string, number>))
+        if (typeof at === 'number' && at > cut) this.done.set(k, at)
     } catch {}
   }
 
@@ -177,7 +249,8 @@ export class PulseSync {
     const p = this.opts.asksPath
     if (!p) return
     try {
-      writeFileSync(`${p}.tmp`, JSON.stringify(Object.fromEntries(this.open)), { mode: 0o600 })
+      const body = { open: Object.fromEntries(this.open), done: Object.fromEntries(this.done) }
+      writeFileSync(`${p}.tmp`, JSON.stringify(body), { mode: 0o600 })
       renameSync(`${p}.tmp`, p)
     } catch {}
   }

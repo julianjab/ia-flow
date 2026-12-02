@@ -53,6 +53,8 @@ export type DaemonOptions = {
   fetchImpl?: typeof fetch
   exec?: Exec
   env?: NodeJS.ProcessEnv
+  /** El archivo del token (por omisión `~/.config/ia-flow/token`; los tests usan otro). */
+  tokenFile?: string
   /** Para los tests: tiempos más cortos. */
   timing?: { downGraceMs?: number; slowMs?: number; tickMs?: number; debounceMs?: number }
 }
@@ -69,7 +71,8 @@ export class Daemon {
   snap: Snapshot
   private seq = 0
   private server: Server | null = null
-  private stream: { stop: () => void } | null = null
+  private stream: { stop: () => void; restart: () => void } | null = null
+  private token: Promise<string> | null = null
   private timers: ReturnType<typeof setInterval>[] = []
   private failingSince: number | null = null
   private lastBeat = 0
@@ -91,7 +94,17 @@ export class Daemon {
       tickMs: opts.timing?.tickMs ?? 15_000,
       debounceMs: opts.timing?.debounceMs ?? 800,
     }
-    const token = () => runnerToken({ env: opts.env, run: this.exec })
+    // el token se lee una vez y queda en memoria (no se corre `security` por pedido); un rechazo
+    // del runner lo olvida para releerlo
+    const token = () => {
+      this.token ??= runnerToken({ env: opts.env, file: opts.tokenFile, run: this.exec }).catch(
+        (e) => {
+          this.token = null
+          throw e
+        },
+      )
+      return this.token
+    }
     this.client = new RunnerClient({ url: opts.cfg.runner_url, token, fetchImpl: opts.fetchImpl })
     this.reader = new Reader(this.client, opts.cfg, (m) => this.log.write(m))
     this.snap = this.loadCache() ?? emptySnapshot(opts.cfg.runner_url)
@@ -112,7 +125,7 @@ export class Daemon {
           {
             onAsk: (a) => void this.sync?.onAsk(a),
             onPanes: () => this.schedulePulse(),
-            onUp: () => void this.sync?.sync(this.snap),
+            onUp: () => void this.sync?.recover().then(() => this.sync?.sync(this.snap)),
           },
           (m) => this.log.write(m),
         )
@@ -145,6 +158,7 @@ export class Daemon {
       {
         onOpen: () => this.onOpen(),
         onDown: (reason) => this.onDown(reason),
+        onRejected: (reason) => this.onRejected(reason),
         onBeat: () => this.onBeat(),
         onEvent: (e) => {
           if (e.type === 'inbox') this.schedule(new Set(e.refs))
@@ -194,6 +208,26 @@ export class Daemon {
     this.failingSince ??= now
     this.snap.runner = { ...this.snap.runner, live: false, error: reason.slice(0, 120) }
     this.log.write(`stream caído: ${reason}`)
+    this.schedulePulse()
+  }
+
+  /** El runner rechazó el token: caído ya (sin esperar la gracia) y sin reintentar hasta `refresh`. */
+  private onRejected(reason: string): void {
+    this.token = null
+    const now = Date.now()
+    this.failingSince ??= now
+    const wasDown = !!this.snap.runner.down_since
+    this.snap.runner = {
+      ...this.snap.runner,
+      live: false,
+      down_since: this.snap.runner.down_since ?? now,
+      error: reason,
+    }
+    this.log.write(`stream: ${reason}`)
+    if (!wasDown)
+      this.publish([
+        { type: 'ia-flow.runner.down', payload: { url: this.opts.cfg.runner_url, error: reason } },
+      ])
     this.schedulePulse()
   }
 
@@ -390,6 +424,8 @@ export class Daemon {
           width: Number(req.width) || undefined,
         })
       case 'refresh':
+        this.token = null
+        this.stream?.restart()
         await this.refresh('all')
         return { at: this.snap.at }
       case 'status':

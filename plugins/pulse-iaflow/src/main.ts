@@ -238,4 +238,8 @@ async function main(): Promise<void> {
   }
 }
 
-await main()
+try {
+  await main()
+} catch (e) {
+  fail((e as Error).message)
+}

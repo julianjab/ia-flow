@@ -47,7 +47,7 @@ export class Reader {
    */
   async read(
     refs?: string[],
-  ): Promise<{ cards: Card[]; tasks: Tasks; inbox: Inbox | null; version?: string }> {
+  ): Promise<{ cards: Card[]; tasks: Tasks; inbox: Inbox; version?: string }> {
     if (!refs || !this.version) {
       try {
         this.version = (await this.client.info()).version
@@ -57,10 +57,8 @@ export class Reader {
     }
     const [tasks, inbox] = await Promise.all([
       this.client.tasks(),
-      this.client.inbox().catch((err) => {
-        this.log(`GET /api/inbox: ${(err as Error).message}`)
-        return null
-      }),
+      // sin la bandeja no se sabe qué espera a Julián: la lectura entera falla y nada se toca
+      this.client.inbox(),
     ])
     const open = new Set(tasks.tasks.map((t) => t.ref))
     for (const ref of [...this.details.keys()]) if (!open.has(ref)) this.details.delete(ref)
