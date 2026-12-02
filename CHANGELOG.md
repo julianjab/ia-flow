@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.42.0](https://github.com/julianjab/ia-flow/compare/v2.41.0...v2.42.0) (2026-12-02)
+
+
+### Features
+
+* **pulse-iaflow:** «Lo veo después» pospone la pregunta en vez de contestarla (T615) ([#388](https://github.com/julianjab/ia-flow/issues/388)) ([e24adad](https://github.com/julianjab/ia-flow/commit/e24adad8c914fc52d12e1e3eba052df7dec3fb95))
+* **pulse-iaflow:** el runner de ia-flow en pulse-term (T552) ([#385](https://github.com/julianjab/ia-flow/issues/385)) ([ac2804f](https://github.com/julianjab/ia-flow/commit/ac2804f95f5e0d93a293da3ec2b7368cc041501a))
+* **pulse-iaflow:** pulse-iaflow como fuente de pulse-flow: flow_socket y la op seen (T607, T608) ([#387](https://github.com/julianjab/ia-flow/issues/387)) ([5abc8a7](https://github.com/julianjab/ia-flow/commit/5abc8a71cacb9ce2d12fa08482da1312a8c7826d))
+
+
+### Bug Fixes
+
+* la otra respuesta de un PRD publica el comentario (pulse-term T645) ([#389](https://github.com/julianjab/ia-flow/issues/389)) ([2fea4b5](https://github.com/julianjab/ia-flow/commit/2fea4b5a71bb952c41caa4d5772439f905960c5b))
+* **pulse-iaflow:** una decisión que el runner no pudo ejecutar vuelve cuando contesta y dice por qué (pulse-term T656) ([#391](https://github.com/julianjab/ia-flow/issues/391)) ([f3cf024](https://github.com/julianjab/ia-flow/commit/f3cf0245bcb119eefc3d013a51323bd1f148553b))
+* **pulse-iaflow:** una duda sin su texto no se pregunta vacía (pulse-term T652) ([#390](https://github.com/julianjab/ia-flow/issues/390)) ([ae8cdb7](https://github.com/julianjab/ia-flow/commit/ae8cdb7c5d186080b81fa44b8048f6154a8e2f62))
+* **runner:** la rama propuesta no repite la de otra task ni una del remoto (pulse-term T654) ([#392](https://github.com/julianjab/ia-flow/issues/392)) ([e67e5e5](https://github.com/julianjab/ia-flow/commit/e67e5e5acbd39538fa7c037e0cd31a4e3ebfad47))
+
 ## [2.41.0](https://github.com/julianjab/ia-flow/compare/v2.40.0...v2.41.0) (2026-11-30)
 
 
