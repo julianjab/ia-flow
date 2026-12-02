@@ -21,7 +21,8 @@ import { OWNER } from './pulse/asks.js'
 import { termSocket } from './pulse/link.js'
 import { RunnerClient } from './runner/client.js'
 import { exec, githubToken, runnerToken } from './runner/token.js'
-import { parseSegment, runnerView } from './view/runner.js'
+import { complete } from './view/complete.js'
+import { runnerView, segmentQuery } from './view/runner.js'
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   .version as string
@@ -85,13 +86,13 @@ async function cmdDaemon(args: string[]): Promise<void> {
   await d.start()
 }
 
-async function cmdView(args: string[]): Promise<void> {
-  const segment = parseSegment(args[0])
+/** La vista con `query` escrito en el campo (`view` viene sin él, o con el `{segment}` de un manifiesto viejo). */
+async function cmdView(query: string): Promise<void> {
   const width = Number(process.env.PULSE_TERM_VIEW_WIDTH) || undefined
   const c = await control()
   if (c) {
     try {
-      return out(await c.request('view', { segment, width }, 4000))
+      return out(await c.request('view', { query, width }, 4000))
     } finally {
       c.close()
     }
@@ -117,13 +118,33 @@ async function cmdView(args: string[]): Promise<void> {
   out(
     runnerView({
       snap,
-      segment,
+      query,
       cfg: cfg(false),
       now: Date.now(),
       width,
       stale: { since: snap.at },
     }),
   )
+}
+
+/** El autocompletado del campo: lo arma el daemon con lo que tiene; sin él, del cache; sin nada, `null`. */
+async function cmdComplete(args: string[]): Promise<void> {
+  const query = args[0] ?? ''
+  const cursor = Number(args[1]) || 0
+  const c = await control()
+  if (c) {
+    try {
+      return out(await c.request('complete', { query, cursor }, 4000))
+    } finally {
+      c.close()
+    }
+  }
+  try {
+    const snap: Snapshot = JSON.parse(readFileSync(p.cache, 'utf8'))
+    return out(complete(query, cursor, snap, cfg(false), Date.now()))
+  } catch {
+    return out(null)
+  }
 }
 
 async function cmdAction(args: string[]): Promise<void> {
@@ -232,7 +253,11 @@ async function main(): Promise<void> {
     case 'daemon':
       return cmdDaemon(args)
     case 'view':
-      return cmdView(args)
+      return cmdView(segmentQuery(args[0]))
+    case 'search':
+      return cmdView(args[0] ?? '')
+    case 'complete':
+      return cmdComplete(args)
     case 'action':
       return cmdAction(args)
     case 'refresh':
@@ -249,7 +274,7 @@ async function main(): Promise<void> {
       return out({ version: VERSION })
     default:
       fail(
-        `no conozco «${cmd}»: daemon, view, action, refresh, status, quit, custodia, config, self`,
+        `no conozco «${cmd}»: daemon, view, search, complete, action, refresh, status, quit, custodia, config, self`,
         2,
       )
   }

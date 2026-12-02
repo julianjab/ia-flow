@@ -32,7 +32,8 @@ import { PulseLink } from '../pulse/link.js'
 import { RunnerClient } from '../runner/client.js'
 import { followStream } from '../runner/stream.js'
 import { type Exec, githubToken, exec as realExec, runnerToken } from '../runner/token.js'
-import { parseSegment, runnerView } from '../view/runner.js'
+import { complete } from '../view/complete.js'
+import { runnerView, segmentQuery } from '../view/runner.js'
 import { PrFactsCache } from './prfacts.js'
 import { PulseSync } from './pulse-sync.js'
 import { Reader } from './reader.js'
@@ -445,11 +446,20 @@ export class Daemon {
       case 'view':
         return runnerView({
           snap: this.snap,
-          segment: parseSegment(req.segment),
+          // `query` (T647); `segment`, el de un manifiesto de antes
+          query: typeof req.query === 'string' ? req.query : segmentQuery(req.segment),
           cfg: this.opts.cfg,
           now: Date.now(),
           width: Number(req.width) || undefined,
         })
+      case 'complete':
+        return complete(
+          String(req.query ?? ''),
+          Number(req.cursor) || 0,
+          this.snap,
+          this.opts.cfg,
+          Date.now(),
+        )
       case 'refresh':
         this.token = null
         this.stream?.restart()

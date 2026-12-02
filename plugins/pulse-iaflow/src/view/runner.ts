@@ -1,25 +1,28 @@
 /**
  * La vista `iaflow.runner` (SPEC-39 §3, Runner.html): el JSON del kit de vistas de pulse-term
- * (SPEC 33, «La vista (JSON)»). Responde «¿quién tiene la pelota en cada card?». Tres segmentos:
- * Activas (por etapa, lo que espera primero, con las épicas arriba), Falló y Hoy. Con la vista
- * ancha (`PULSE_TERM_VIEW_WIDTH` ≥ 800) manda las secciones en el orden del tablero y
- * `layout: "board"`, que el kit todavía no pinta (cae a la lista). Puro.
+ * (SPEC 33, «La vista (JSON)»). Responde «¿quién tiene la pelota en cada card?». Sin segmentos
+ * (pulse-term T647): lo que se escribe en el campo (`query.ts`) elige qué se ve; vacío es Activas (por
+ * etapa, lo que espera primero, con las épicas arriba), `is:failed` lo que falló e `is:today` lo
+ * hecho hoy. Con el campo vacío (o `is:active`) y la vista ancha (`PULSE_TERM_VIEW_WIDTH` ≥ 800)
+ * manda las secciones en el orden del tablero y `layout: "board"`, que el kit todavía no pinta (cae
+ * a la lista). Puro.
  */
 import type { Config } from '../config.js'
 import { ballOf, type Card, failed, mergeOrder, short } from '../model/cards.js'
 import { clip, hhmm, span, today, usd } from '../model/format.js'
 import type { Snapshot } from '../model/snapshot.js'
+import { type Cond, domainOf, matchCard, matchDone, parse, plain } from './query.js'
 import { BIN, type Ctx, cardRow, failedRow } from './rows.js'
 
-export type Segment = 'activas' | 'fallo' | 'hoy'
-
-export function parseSegment(raw: string | undefined): Segment {
-  return raw === 'fallo' || raw === 'hoy' ? raw : 'activas'
+/** Lo que pide un `{segment}` de antes de T647 (un manifiesto viejo), escrito como en el campo. */
+export function segmentQuery(raw: string | undefined): string {
+  return raw === 'fallo' ? 'is:failed' : raw === 'hoy' ? 'is:today' : ''
 }
 
 export type ViewInput = {
   snap: Snapshot
-  segment: Segment
+  /** Lo escrito en el campo; vacío es Activas. */
+  query: string
   cfg: Config
   now: number
   width?: number
@@ -113,9 +116,14 @@ function epicSection(snap: Snapshot): Record<string, unknown> | null {
   return { id: 'epicas', label: 'Épicas', count: rows.length, open: true, first: true, rows }
 }
 
-function stageSections(snap: Snapshot, ctx: Ctx, board: boolean): Record<string, unknown>[] {
+function stageSections(
+  snap: Snapshot,
+  ctx: Ctx,
+  board: boolean,
+  conds: Cond[] = [],
+): Record<string, unknown>[] {
   const order = board ? ctx.cfg.stages : [...ctx.cfg.stages].reverse()
-  const cards = active(snap, ctx.cfg)
+  const cards = active(snap, ctx.cfg).filter((c) => matchCard(c, conds, ctx.cfg))
   return order
     .map((stage) => {
       const rows = cards
@@ -133,9 +141,9 @@ function stageSections(snap: Snapshot, ctx: Ctx, board: boolean): Record<string,
     .filter((s) => board || s.rows.length > 0)
 }
 
-function doneRows(snap: Snapshot, now: number): Record<string, unknown>[] {
+function doneRows(snap: Snapshot, now: number, conds: Cond[] = []): Record<string, unknown>[] {
   return snap.done_today
-    .filter((d) => today(new Date(d.at).toISOString(), now))
+    .filter((d) => today(new Date(d.at).toISOString(), now) && matchDone(d, conds))
     .sort((a, b) => b.at - a.at)
     .map((d) => ({
       id: d.ref,
@@ -171,19 +179,6 @@ export function counts(snap: Snapshot, cfg: Config, now: number) {
   }
 }
 
-function repoMenu(snap: Snapshot) {
-  const repos = [...new Set(snap.cards.map((c) => c.repo.split('/')[1] ?? c.repo))].sort()
-  return repos.length > 1
-    ? [
-        {
-          id: 'repo',
-          label: 'Repo',
-          options: repos.slice(0, 30).map((r) => ({ id: `r-${r}`, label: r })),
-        },
-      ]
-    : []
-}
-
 function notices(input: ViewInput): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = []
   const r = input.snap.runner
@@ -215,19 +210,26 @@ function notices(input: ViewInput): Record<string, unknown>[] {
 }
 
 export function runnerView(input: ViewInput): Record<string, unknown> {
-  const { snap, segment, cfg, now } = input
+  const { snap, cfg, now } = input
   const ctx: Ctx = { now, cfg, explains: snap.explains }
   const n = counts(snap, cfg, now)
-  const board = segment === 'activas' && (input.width ?? 0) >= BOARD_MIN_WIDTH
+  const conds = parse(input.query)
+  const domain = domainOf(conds)
+  const all = plain(conds)
+  const board = all && (input.width ?? 0) >= BOARD_MIN_WIDTH
   const down = !!snap.runner.down_since || !!input.stale
   const live = snap.runner.live && !down
   let sections: Record<string, unknown>[]
-  if (segment === 'fallo') {
-    const rows = snap.cards.filter(failed).map((c) => failedRow(c, ctx))
+  if (domain === 'failed') {
+    const rows = snap.cards
+      .filter((c) => failed(c) && matchCard(c, conds, cfg))
+      .map((c) => failedRow(c, ctx))
     sections = [{ id: 'fallo', label: 'Falló', count: rows.length, open: true, rows }]
-  } else if (segment === 'hoy') {
-    const rows = doneRows(snap, now)
+  } else if (domain === 'today') {
+    const rows = doneRows(snap, now, conds)
     sections = [{ id: 'hoy', label: 'Hecho hoy', count: rows.length, open: true, rows }]
+  } else if (!all) {
+    sections = stageSections(snap, ctx, false, conds)
   } else {
     const epics = epicSection(snap)
     sections = [...(epics ? [epics] : []), ...stageSections(snap, ctx, board)]
@@ -269,12 +271,6 @@ export function runnerView(input: ViewInput): Record<string, unknown> {
         ? { badge: { count: n.needs, tone: 'warn', hint: `${n.needs} te necesitan` } }
         : {}),
     notices: notices(input),
-    menus: repoMenu(snap),
-    segments: [
-      { id: 'activas', label: 'Activas', count: n.active },
-      { id: 'fallo', label: 'Falló', count: n.failed },
-      { id: 'hoy', label: 'Hoy', count: n.done },
-    ],
     header_actions: [
       {
         id: 'refresh',
@@ -285,26 +281,33 @@ export function runnerView(input: ViewInput): Record<string, unknown> {
       },
     ],
     empty:
-      segment === 'fallo'
+      !all && domain === 'active'
         ? {
-            title: 'Nada falló',
-            help: 'Ninguna card terminó su última ejecución en falla.',
-            glyph: '✓',
-            tone: 'ok',
+            title: `Nada con «${clip(input.query.trim(), 60)}»`,
+            help: 'Prueba con menos o limpia la búsqueda: vacío es Activas.',
+            glyph: '·',
+            tone: 'muted',
           }
-        : segment === 'hoy'
+        : domain === 'failed'
           ? {
-              title: 'Nada terminado hoy',
-              help: 'Las cards que se cierren hoy salen aquí.',
-              glyph: '·',
-              tone: 'muted',
-            }
-          : {
-              title: 'Nada activo',
-              help: 'El runner no tiene cards en Refine, Build ni Review.',
+              title: 'Nada falló',
+              help: 'Ninguna card terminó su última ejecución en falla.',
               glyph: '✓',
               tone: 'ok',
-            },
+            }
+          : domain === 'today'
+            ? {
+                title: 'Nada terminado hoy',
+                help: 'Las cards que se cierren hoy salen aquí.',
+                glyph: '·',
+                tone: 'muted',
+              }
+            : {
+                title: 'Nada activo',
+                help: 'El runner no tiene cards en Refine, Build ni Review.',
+                glyph: '✓',
+                tone: 'ok',
+              },
     sections,
   }
 }
