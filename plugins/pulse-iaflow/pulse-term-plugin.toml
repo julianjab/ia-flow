@@ -13,9 +13,10 @@ status = ["<bin>", "self", "status", "--json"]
 enable = ["<bin>", "daemon", "--detach"]
 disable = ["<bin>", "quit"]
 
-# Los eventos que publica pulse-iaflowd por su control.sock (para Flujo, SPEC-39 §4). pulse-term
-# todavía no lo lee: va aquí para que el contrato esté en un solo lugar. El payload de las card.*
-# trae ref, title, url, status, group, kind, why, pr y usd.
+# Los eventos que publica pulse-iaflowd por su control.sock (para Flujo, SPEC-39 §4). pulse-flow (en
+# pulse-githubd) se suscribe a `flow_socket` como `pulse-flow`, con `since: "cursor"`, y un disparo con
+# `source = "ia-flow"` pasa con estos ids (docs/plugins.md y docs/flow.md de pulse-term, «Otras
+# fuentes»). El payload de las card.* trae ref, title, url, status, group, kind, why, pr y usd.
 flow_events = [
   { id = "ia-flow.card.needs_you", label = "Una card te necesita" },
   { id = "ia-flow.card.prd_ready", label = "Un PRD quedó para aprobar" },
@@ -28,6 +29,9 @@ flow_events = [
   { id = "ia-flow.runner.up", label = "El runner volvió", payload = ["url", "away_ms"] },
   { id = "ia-flow.cost", label = "Una card pasó el tope de costo", payload = ["threshold"] },
 ]
+# El control.sock de pulse-iaflowd (src/config.ts, `paths`): PULSE_IAFLOW_SOCK lo mueve en las pruebas.
+flow_socket = "~/Library/Application Support/pulse-term/iaflow/control.sock"
+flow_socket_env = "PULSE_IAFLOW_SOCK"
 
 [settings]
 get = ["<bin>", "config", "get", "--json"]
