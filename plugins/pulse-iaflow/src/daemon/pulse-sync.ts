@@ -33,11 +33,46 @@ export type ActionRunner = (ref: string, action: string, comment?: string) => Pr
 /** Los sufijos de las preguntas de seguimiento: se quitan para saber de qué pregunta base son. */
 const FOLLOW = /(:(changes|confirm|text|again-\d+|later-\d+))+$/
 const DONE_DAYS = 14
+/**
+ * Una decisión que el runner no pudo ejecutar (no contestó o dio 5xx) se vuelve a preguntar cuando
+ * el runner contesta de nuevo: una lectura buena posterior al fallo y al menos `RETRY_MIN_MS`; o,
+ * si sigue caído, a los `RETRY_MAX_MS`. Antes volvía al instante y, con el runner caído, la misma
+ * pregunta llegaba tres veces seguidas sin decir por qué (pulse-term T656).
+ */
+export const RETRY_MIN_MS = 30_000
+export const RETRY_MAX_MS = 10 * 60_000
+
+/** Una pregunta que espera al runner para volver: la que se hará, cuándo falló y con qué. */
+type Retry = { spec: AskSpec; at: number }
+
+/** Lo que dice la pregunta que vuelve: que el runner no contestó, con qué error, y su detalle de antes. */
+export function retryDetail(spec: AskSpec, result: ActionResult): string {
+  const why = result.status === undefined ? 'no contestó' : `contestó ${result.status}`
+  const msg = result.message.replace(/\s+/g, ' ').trim().slice(0, 200)
+  const note = `La última vez el runner ${why}${msg ? ` («${msg}»)` : ''} y no se hizo nada: vuelve a decidir.`
+  return [note, spec.detail].filter(Boolean).join('\n\n')
+}
+
+/** Las que esperaban al runner, de `asks.json`. */
+function retriesOf(raw: unknown): Map<string, Retry> {
+  const out = new Map<string, Retry>()
+  for (const [k, r] of Object.entries((raw ?? {}) as Record<string, Retry>))
+    if (r?.spec && typeof r.at === 'number') out.set(k, r)
+  return out
+}
+
+/** Si la que espera al runner ya puede volver, con la última lectura `snap` y la hora `now`. */
+export function retryDue(r: Pick<Retry, 'at'>, snap: Snapshot, now: number): boolean {
+  if (now - r.at >= RETRY_MAX_MS) return true
+  return snap.at > r.at && snap.runner.down_since === undefined && now - r.at >= RETRY_MIN_MS
+}
 
 export class PulseSync {
   private open = new Map<string, Open>()
   /** Las keys cuya respuesta ya se ejecutó, con cuándo (ms). */
   private done = new Map<string, number>()
+  /** Las que esperan al runner para volver a preguntarse, por la key de su pregunta base. */
+  private retry = new Map<string, Retry>()
   private custodia: { pane: string; custodia: boolean } | null = null
   private lastMeta = ''
   private running: Promise<void> | null = null
@@ -85,7 +120,7 @@ export class PulseSync {
     await this.annotate(snap, now).catch((e) => this.opts.log(`annotate: ${(e as Error).message}`))
     // sin una lectura buena del runner no se pregunta ni se retira nada
     if (this.opts.enabled() && snap.at > 0)
-      await this.syncAsks(snap).catch((e) => this.opts.log(`asks: ${(e as Error).message}`))
+      await this.syncAsks(snap, now).catch((e) => this.opts.log(`asks: ${(e as Error).message}`))
   }
 
   /** Al conectarse: las preguntas que se contestaron o se retiraron con el daemon caído. */
@@ -127,7 +162,7 @@ export class PulseSync {
     await this.link.annotate(next.pane, meta)
   }
 
-  private async syncAsks(snap: Snapshot): Promise<void> {
+  private async syncAsks(snap: Snapshot, now: number): Promise<void> {
     const prFacts: Record<string, PrFacts> = {}
     for (const c of snap.cards) {
       if (c.kind !== 'merge') continue
@@ -148,7 +183,19 @@ export class PulseSync {
     }
     for (const spec of want)
       if (!this.open.has(spec.key) && !this.done.has(spec.key)) await this.ask(spec)
+    await this.retryAsks(keys, snap, now)
     this.save()
+  }
+
+  /** Las que esperan al runner: se olvidan si la card ya no espera esa decisión, vuelven cuando toca. */
+  private async retryAsks(keys: Set<string>, snap: Snapshot, now: number): Promise<void> {
+    for (const [base, r] of [...this.retry]) {
+      if (!keys.has(base)) this.retry.delete(base)
+      else if (retryDue(r, snap, now)) {
+        this.retry.delete(base)
+        await this.ask(r.spec)
+      }
+    }
   }
 
   private async ask(raw: AskSpec): Promise<void> {
@@ -223,9 +270,18 @@ export class PulseSync {
         ...(result.ok ? {} : { detail: result.message.slice(0, 600) }),
       })
       .catch(() => {})
-    // el runner no contestó o falló él (5xx): la decisión no se pierde, vuelve a preguntarse
-    if (!result.ok && (result.status === undefined || result.status >= 500))
-      await this.ask({ ...from, key: `${from.key.replace(/:again-\d+$/, '')}:again-${Date.now()}` })
+    // el runner no contestó o falló él (5xx): la decisión no se pierde, vuelve a preguntarse cuando
+    // el runner conteste, diciendo qué pasó (`retryDue`, T656)
+    if (!result.ok && (result.status === undefined || result.status >= 500)) {
+      const at = Date.now()
+      const key = `${from.key.replace(/:again-\d+$/, '')}:again-${at}`
+      this.retry.set(from.key.replace(FOLLOW, ''), {
+        spec: { ...from, key, detail: retryDetail(from, result) },
+        at,
+      })
+      this.save()
+      this.opts.log(`${from.kind} de ${from.ref}: vuelve cuando el runner conteste`)
+    }
     this.opts.afterAction()
   }
 
@@ -249,6 +305,7 @@ export class PulseSync {
       const cut = Date.now() - DONE_DAYS * 86_400_000
       for (const [k, at] of Object.entries((raw?.done ?? {}) as Record<string, number>))
         if (typeof at === 'number' && at > cut) this.done.set(k, at)
+      this.retry = retriesOf(raw?.retry)
     } catch {}
   }
 
@@ -256,7 +313,11 @@ export class PulseSync {
     const p = this.opts.asksPath
     if (!p) return
     try {
-      const body = { open: Object.fromEntries(this.open), done: Object.fromEntries(this.done) }
+      const body = {
+        open: Object.fromEntries(this.open),
+        done: Object.fromEntries(this.done),
+        retry: Object.fromEntries(this.retry),
+      }
       writeFileSync(`${p}.tmp`, JSON.stringify(body), { mode: 0o600 })
       renameSync(`${p}.tmp`, p)
     } catch {}
