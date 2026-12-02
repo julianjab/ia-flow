@@ -83,6 +83,8 @@ describe('los eventos', () => {
   })
 })
 
+const LATER = 'Lo veo después'
+
 describe('las preguntas', () => {
   test('una por decisión, con la key de la card y desde cuándo espera', () => {
     const asks = desiredAsks(snapshot())
@@ -139,6 +141,26 @@ describe('las preguntas', () => {
     })
     for (const where of ['cli', 'phone', 'pulse-agent', undefined])
       expect(planFor(lane, { option: 0, text: 'Mergear…', where }).do).toBe('ask')
+  })
+
+  test('«Lo veo después» no contesta: pide volver a preguntar en «pueden esperar»', () => {
+    const asks = desiredAsks(snapshot())
+    // la duda con opciones del agente no ofrece «Lo veo después»; sin ellas sí
+    const doubt = { ...asks.find((x) => x.kind === 'doubt')!, options: ['Contestar…', LATER] }
+    for (const a of [
+      asks.find((x) => x.kind === 'prd')!,
+      asks.find((x) => x.kind === 'merge')!,
+      doubt,
+    ]) {
+      const i = a.options.indexOf(LATER)
+      expect(i).toBeGreaterThanOrEqual(0)
+      expect(planFor(a, { option: i, text: LATER, where: 'window' })).toEqual({
+        do: 'later',
+      })
+      expect(planFor(a, { text: 'lo veo después' })).toEqual({ do: 'later' })
+      expect(askRequest(a).lane).toBe('now')
+      expect(askRequest({ ...a, lane: 'later' }).lane).toBe('later')
+    }
   })
 
   test('un texto libre igual a una opción cuenta como esa opción', () => {
