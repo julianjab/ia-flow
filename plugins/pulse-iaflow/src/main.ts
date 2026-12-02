@@ -1,0 +1,241 @@
+#!/usr/bin/env bun
+/**
+ * `pulse-iaflow`: la CLI del plugin. Lo que corre pulse-term por la op `run` (el manifiesto) y lo que
+ * usa Julián a mano.
+ *
+ *   daemon [--detach]              pulse-iaflowd en primer plano (o suelto, si no corre)
+ *   view [activas|fallo|hoy]       la vista Runner (el JSON del kit); sin daemon, la del cache
+ *   action <ref> <acción> [--comment <texto>]   una acción del runner firmada con `gh auth token`
+ *   refresh | status [--json] | quit
+ *   custodia choices <pane> | custodia on|off <pane>   marcar el panel como custodia del runner
+ *   config get --json | config set <clave> <valor>
+ *   self status --json             para Ajustes › Plugins
+ */
+import { existsSync, readFileSync } from 'node:fs'
+
+import { homeDir, loadConfig, paths, saveKey } from './config.js'
+import { ControlClient } from './control.js'
+import { Daemon } from './daemon/daemon.js'
+import type { Snapshot } from './model/snapshot.js'
+import { OWNER } from './pulse/asks.js'
+import { termSocket } from './pulse/link.js'
+import { RunnerClient } from './runner/client.js'
+import { exec, githubToken, runnerToken } from './runner/token.js'
+import { parseSegment, runnerView } from './view/runner.js'
+
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  .version as string
+
+const home = homeDir()
+const p = paths(home)
+const cfg = () => loadConfig(p.config)
+
+const out = (v: unknown): void => {
+  process.stdout.write(`${JSON.stringify(v)}\n`)
+}
+const fail = (msg: string, code = 1): never => {
+  process.stderr.write(`${msg}\n`)
+  process.exit(code)
+}
+
+async function control(timeoutMs = 1000): Promise<ControlClient | null> {
+  if (!existsSync(p.socket)) return null
+  try {
+    return await ControlClient.connect(p.socket, timeoutMs)
+  } catch {
+    return null
+  }
+}
+
+function flag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name)
+  return i >= 0 ? args[i + 1] : undefined
+}
+
+async function cmdDaemon(args: string[]): Promise<void> {
+  if (await control()) {
+    if (args.includes('--detach')) return out({ ok: true, running: true })
+    fail('pulse-iaflowd ya corre')
+  }
+  if (args.includes('--detach')) {
+    const child = Bun.spawn([process.execPath, import.meta.path, 'daemon'], {
+      stdio: ['ignore', 'ignore', 'ignore'],
+      env: process.env,
+    })
+    child.unref()
+    return out({ ok: true, pid: child.pid })
+  }
+  const d = new Daemon({
+    cfg: cfg(),
+    socket: p.socket,
+    files: { journal: p.journal, cache: p.cache, cursors: p.cursors, asks: p.asks, log: p.log },
+    termSocket: process.env.PULSE_IAFLOW_NO_TERM ? null : termSocket(),
+  })
+  const bye = () => void d.stop().then(() => process.exit(0))
+  process.on('SIGTERM', bye)
+  process.on('SIGINT', bye)
+  await d.start()
+}
+
+async function cmdView(args: string[]): Promise<void> {
+  const segment = parseSegment(args[0])
+  const width = Number(process.env.PULSE_TERM_VIEW_WIDTH) || undefined
+  const c = await control()
+  if (c) {
+    try {
+      return out(await c.request('view', { segment, width }, 4000))
+    } finally {
+      c.close()
+    }
+  }
+  let snap: Snapshot | null = null
+  try {
+    snap = JSON.parse(readFileSync(p.cache, 'utf8'))
+  } catch {}
+  if (!snap)
+    return out({
+      v: 1,
+      summary: { title: 'Runner', meta: 'ia-flow · sin datos', settings: true },
+      gate: {
+        kind: 'start',
+        title: 'pulse-iaflowd no corre',
+        help: 'Arráncalo para ver el runner de ia-flow. Lee el token de IA_FLOW_API_TOKEN, de ~/.config/ia-flow/token o del Llavero (servicio ia-flow).',
+        actions: [
+          { id: 'start', label: 'Arrancar', primary: true, argv: ['<bin>', 'daemon', '--detach'] },
+        ],
+      },
+      sections: [],
+    })
+  out(runnerView({ snap, segment, cfg: cfg(), now: Date.now(), width, stale: { since: snap.at } }))
+}
+
+async function cmdAction(args: string[]): Promise<void> {
+  const [ref, action] = args
+  if (!ref || !action)
+    fail('uso: pulse-iaflow action <owner/repo#n> <acción> [--comment <texto>]', 2)
+  const comment = flag(args, '--comment')
+  const client = new RunnerClient({ url: cfg().runner_url, token: () => runnerToken() })
+  const gh = await githubToken().catch((e) => fail((e as Error).message))
+  const res = await client
+    .action(ref as string, action as string, gh, comment ? { comment } : {})
+    .catch((e) => fail((e as Error).message))
+  // que la vista y las preguntas se pongan al día ya, sin esperar al stream
+  const c = await control()
+  if (c) {
+    await c.request('refresh', {}, 30_000).catch(() => {})
+    c.close()
+  }
+  if (!res.ok) fail(res.message)
+  out(res)
+}
+
+async function cmdSimple(op: string, args: string[]): Promise<void> {
+  const c = await control()
+  if (!c) {
+    if (op === 'status')
+      return args.includes('--json') ? out({ running: false }) : fail('pulse-iaflowd no corre')
+    return fail('pulse-iaflowd no corre')
+  }
+  try {
+    out(await c.request(op, {}, op === 'refresh' ? 60_000 : 5000))
+  } finally {
+    c.close()
+  }
+}
+
+/** Marca (o desmarca) un panel como la custodia del runner: `meta.role` con el owner del plugin. */
+async function cmdCustodia(args: string[]): Promise<void> {
+  const [sub, pane] = args
+  if (!pane) fail('uso: pulse-iaflow custodia choices|on|off <pane>', 2)
+  const term = await ControlClient.connect(termSocket(), 2000, 'pulse-termd').catch(() =>
+    fail('pulse-termd no contesta'),
+  )
+  try {
+    if (sub === 'choices') {
+      const list = await term.request('list')
+      const me = (list.panes ?? []).find((x: any) => x.id === pane)
+      const on = me?.owners?.[OWNER]?.meta?.role === 'custodia'
+      return out({
+        choices: [
+          { value: 'on', label: 'Es la custodia del runner', selected: on },
+          { value: 'off', label: 'No es la custodia', selected: !on },
+        ],
+        selected: on ? 'on' : 'off',
+      })
+    }
+    if (sub !== 'on' && sub !== 'off') fail('uso: pulse-iaflow custodia choices|on|off <pane>', 2)
+    await term.request('annotate', {
+      pane,
+      owner: OWNER,
+      meta: { role: sub === 'on' ? 'custodia' : null },
+    })
+    out({ ok: true })
+  } finally {
+    term.close()
+  }
+  const c = await control()
+  if (c) {
+    await c.request('refresh', {}, 30_000).catch(() => {})
+    c.close()
+  }
+}
+
+async function cmdConfig(args: string[]): Promise<void> {
+  if (args[0] === 'get') return out(cfg())
+  if (args[0] === 'set') {
+    const [, key, raw] = args
+    if (!key || raw === undefined) fail('uso: pulse-iaflow config set <clave> <valor>', 2)
+    let value: unknown = raw
+    try {
+      value = JSON.parse(raw as string)
+    } catch {}
+    try {
+      saveKey(p.config, key as string, value)
+    } catch (e) {
+      fail((e as Error).message)
+    }
+    return out({ ok: true })
+  }
+  fail('uso: pulse-iaflow config get --json | config set <clave> <valor>', 2)
+}
+
+async function cmdSelf(): Promise<void> {
+  const problems: string[] = []
+  await runnerToken().catch((e) => problems.push((e as Error).message))
+  const gh = await exec(['gh', '--version'])
+  if (gh.code !== 0) problems.push('falta gh: las acciones van firmadas con `gh auth token`')
+  const c = await control()
+  c?.close()
+  out({ installed: true, version: VERSION, enabled: !!c, problems })
+}
+
+async function main(): Promise<void> {
+  const [cmd = 'status', ...args] = process.argv.slice(2)
+  switch (cmd) {
+    case 'daemon':
+      return cmdDaemon(args)
+    case 'view':
+      return cmdView(args)
+    case 'action':
+      return cmdAction(args)
+    case 'refresh':
+    case 'status':
+    case 'quit':
+      return cmdSimple(cmd, args)
+    case 'custodia':
+      return cmdCustodia(args)
+    case 'config':
+      return cmdConfig(args)
+    case 'self':
+      return cmdSelf()
+    case '--version':
+      return out({ version: VERSION })
+    default:
+      fail(
+        `no conozco «${cmd}»: daemon, view, action, refresh, status, quit, custodia, config, self`,
+        2,
+      )
+  }
+}
+
+await main()
