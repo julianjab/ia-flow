@@ -89,6 +89,13 @@ export function mergeConfirm(c: Pick<Card, 'ref'>): string {
   return `¿Mergear ${short(c.ref)} a main? Squash, y se borra la rama.`
 }
 
+/**
+ * Cuánto se espera la duda del agente (`agent_said`) antes de preguntar sin ella: con el runner lento o caído
+ * (ENOTFOUND, timeouts) la card llega sin el detalle, y una pregunta que sólo dice «tiene una duda» no sirve
+ * (pulse-term T652).
+ */
+export const DOUBT_TEXT_WAIT_MS = 5 * 60_000
+
 /** Las preguntas que tienen que estar abiertas ahora. */
 export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {}): AskSpec[] {
   const out: AskSpec[] = []
@@ -131,14 +138,33 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
       (ball.ask === 'doubt' || ball.ask === 'prerequisite') &&
       c.actions.includes('answer_and_unblock')
     ) {
-      const opts = agentOptions(c.agent_said)
       const agent = c.last?.agent_id ?? 'el agente'
+      const title = clip(`Duda de ${agent} en ${short(c.ref)}: ${c.title}`, 200)
+      const said = c.agent_said?.trim()
+      if (!said) {
+        // sin la duda todavía: un rato, nada; después, una pregunta que lo dice, con otra key, que se cambia sola
+        // por la de la duda cuando llegue (la sync retira la que ya no hace falta y abre la nueva)
+        const since = Date.parse(c.since)
+        if (!Number.isNaN(since) && snap.at - since < DOUBT_TEXT_WAIT_MS) continue
+        out.push({
+          key: `${keyOf('doubt', c)}:sin-texto`,
+          ref: c.ref,
+          kind: 'doubt',
+          title,
+          detail: `${agent} dejó una duda, pero el runner todavía no la mandó. Léela en GitHub o espera: esta pregunta se cambia por la duda cuando llegue.`,
+          options: ['Contestar…', LATER],
+          link: c.url,
+          detail_kind: 'text',
+        })
+        continue
+      }
+      const opts = agentOptions(said)
       out.push({
         key: keyOf('doubt', c),
         ref: c.ref,
         kind: 'doubt',
-        title: clip(`Duda de ${agent} en ${short(c.ref)}: ${c.title}`, 200),
-        detail: clip(c.agent_said ?? c.why ?? '', 3800) || undefined,
+        title,
+        detail: clip(said, 3800),
         options: opts.length ? [...opts, OTHER] : ['Contestar…', LATER],
         recommended: opts.length ? 0 : undefined,
         link: c.url,

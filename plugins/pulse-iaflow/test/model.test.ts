@@ -5,7 +5,14 @@ import { ballOf, buildCards, mergeOrder } from '../src/model/cards.js'
 import { diff } from '../src/model/events.js'
 import { usd } from '../src/model/format.js'
 import { emptySnapshot, explainSentence, type Snapshot } from '../src/model/snapshot.js'
-import { agentOptions, askRequest, desiredAsks, noticeFor, planFor } from '../src/pulse/asks.js'
+import {
+  agentOptions,
+  askRequest,
+  DOUBT_TEXT_WAIT_MS,
+  desiredAsks,
+  noticeFor,
+  planFor,
+} from '../src/pulse/asks.js'
 import { annotation, indicators, phase, target } from '../src/pulse/custodia.js'
 import { runnerView } from '../src/view/runner.js'
 import { detail, epic, inbox, NOW, tasks } from './fixtures.js'
@@ -274,5 +281,36 @@ describe('la vista', () => {
         ],
       }),
     ).toBe('El implementer salió con ci_failed; ninguna pipeline la toma: maxRuns alcanzado.')
+  })
+})
+
+describe('una duda sin su texto (T652)', () => {
+  const doubtOf = (agent_said: string | undefined, sinceMin: number) => {
+    const snap = snapshot()
+    const card = snap.cards.find((c) => c.ref === 'julianjab/ia-flow#88')!
+    card.agent_said = agent_said
+    card.since = new Date(snap.at - sinceMin * 60_000).toISOString()
+    return desiredAsks(snap).filter((a) => a.kind === 'doubt')
+  }
+
+  test('recién llegada no se pregunta: puede ser el runner lento', () => {
+    expect(doubtOf(undefined, 1)).toEqual([])
+    expect(doubtOf('  ', 1)).toEqual([])
+  })
+
+  test('pasado el rato se pregunta diciendo que falta, con otra key y sin la frase vacía', () => {
+    const [d] = doubtOf(undefined, DOUBT_TEXT_WAIT_MS / 60_000 + 1)
+    expect(d?.key).toEndWith(':sin-texto')
+    expect(d?.detail).toContain('el runner todavía no la mandó')
+    expect(d?.detail).not.toContain('tiene una duda')
+    expect(d?.options).toEqual(['Contestar…', 'Lo veo después'])
+    expect(d?.recommended).toBeUndefined()
+  })
+
+  test('cuando llega la duda la key vuelve a la de siempre, con sus opciones', () => {
+    const [d] = doubtOf('¿Qué backoff uso?\n1. Exponencial\n2. Lineal', 30)
+    expect(d?.key.endsWith(':sin-texto')).toBe(false)
+    expect(d?.detail).toContain('¿Qué backoff uso?')
+    expect(d?.options).toEqual(['Exponencial', 'Lineal', 'Otra respuesta'])
   })
 })
