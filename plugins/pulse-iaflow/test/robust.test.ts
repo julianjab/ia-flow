@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { ConfigError, DEFAULTS, loadConfig, safeRunnerUrl, saveKey } from '../src/config.js'
 import { ControlClient } from '../src/control.js'
 import { Daemon } from '../src/daemon/daemon.js'
+import { RETRY_MIN_MS } from '../src/daemon/pulse-sync.js'
 import type { Exec } from '../src/runner/token.js'
 import { KEYCHAIN } from '../src/runner/token.js'
 import { FakeRunner, RUNNER_TOKEN } from './fake-runner.js'
@@ -194,22 +195,28 @@ describe('pulse-iaflowd cuando algo falla', () => {
     expect(r.runner.seen.filter((s) => s.path === '/api/stream').length).toBe(1)
   })
 
-  test('5b · una acción que falla con 5xx vuelve a preguntar', async () => {
+  test('5b · una acción que falla con 5xx vuelve a preguntar cuando el runner contesta, diciendo qué pasó', async () => {
     const r = await rig()
     await r.start()
     await waitFor(() => askOf(r, 'prd'), 'la pregunta del PRD')
     r.runner.actionStatus = 502
     await answer(r, askOf(r, 'prd')!.id, 0, 'window')
-    const again = await waitFor(
-      () =>
-        r.termd.asks.find(
-          (a) => a.meta?.kind === 'prd' && /:again-\d+$/.test(a.key) && a.state === 'open',
-        ),
-      'la pregunta otra vez',
-    )
+    await waitFor(() => (r.termd.notices[0] ? true : undefined), 'el aviso del fallo')
     expect(r.termd.notices[0]?.title).toStartWith('No se pudo aprobar el PRD de subscriptions#2452')
+    const again = () =>
+      r.termd.asks.find(
+        (a) => a.meta?.kind === 'prd' && /:again-\d+$/.test(a.key) && a.state === 'open',
+      )
+    // al instante no vuelve (T656): ni con otra vuelta de la sync
+    await r.d.sync!.sync(r.d.snap)
+    expect(again()).toBeUndefined()
+    // con una lectura buena del runner pasados RETRY_MIN_MS, sí, y dice qué pasó
+    const later = Date.now() + RETRY_MIN_MS + 1_000
+    await r.d.sync!.sync({ ...r.d.snap, at: later }, later)
+    const back = await waitFor(again, 'la pregunta otra vez')
+    expect(back.detail).toStartWith('La última vez el runner contestó 502')
     r.runner.actionStatus = 200
-    await answer(r, again.id, 0, 'window')
+    await answer(r, back.id, 0, 'window')
     await waitFor(
       () => (posts(r, 'approve_prd').length === 2 ? true : undefined),
       'el segundo intento',
