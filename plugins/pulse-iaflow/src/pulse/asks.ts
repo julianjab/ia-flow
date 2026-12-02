@@ -6,8 +6,9 @@
  * es otra pregunta. Puro.
  *
  * Van con `lane`, `source`, `detail_kind` y `confirms` (feature `ask_lane` de pulse-termd). Si el
- * daemon no la anuncia, los ignora y la confirmación del merge es una segunda pregunta («¿Mergear
- * #4861 a main?»): el merge nunca corre con un solo toque.
+ * daemon no la anuncia, o la respuesta no llega de la ventana (que confirma con `confirms`), la
+ * confirmación del merge es una segunda pregunta («¿Mergear #4861 a main?»): el merge nunca corre
+ * con un solo toque.
  */
 import { ballOf, type Card, short } from '../model/cards.js'
 import { clip } from '../model/format.js'
@@ -38,7 +39,12 @@ export type AskSpec = {
   confirms?: (string | null)[]
   detail_kind?: 'prd' | 'pr' | 'text'
   detail_data?: Record<string, unknown>
+  /** Se fija al crearla: pulse-termd tenía `ask_lane`, así que la ventana confirma con `confirms`. */
+  confirm_in_ask?: boolean
 }
+
+/** Una respuesta: `option` (índice) o `text`, y por dónde llegó (`answered.where`: window, cli, phone…). */
+export type AnswerIn = { option?: number; text: string; where?: string }
 
 /** Lo que se hace al contestar. */
 export type Plan =
@@ -143,13 +149,29 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
   return out
 }
 
-/** Qué hacer con la respuesta (`option`: índice; `text`: lo que se eligió o se escribió). */
-export function planFor(
-  spec: AskSpec,
-  answer: { option?: number; text: string },
-  opts: { confirmInAsk: boolean },
-): Plan {
-  const picked = answer.option !== undefined ? spec.options[answer.option] : undefined
+const norm = (t: string) =>
+  t
+    .replace(/[…*]+$/u, '')
+    .trim()
+    .toLowerCase()
+
+/** La opción que se eligió: el índice, o un texto libre igual a una opción («Aprobar»). */
+export function optionOf(spec: AskSpec, answer: AnswerIn): number | undefined {
+  if (answer.option !== undefined && spec.options[answer.option] !== undefined) return answer.option
+  const t = norm(answer.text)
+  const i = spec.options.findIndex((o) => norm(o) === t)
+  return i >= 0 ? i : undefined
+}
+
+/**
+ * Qué hacer con la respuesta. El merge corre en un paso sólo si la pregunta se creó con
+ * `confirms` (`confirm_in_ask`) y la contestó la ventana, que confirma antes; desde la CLI, el
+ * teléfono u otro cliente, pasa por una segunda pregunta.
+ */
+export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
+  const option = optionOf(spec, raw)
+  const answer = { ...raw, option }
+  const picked = option !== undefined ? spec.options[option] : undefined
   const free = picked === undefined && answer.text.trim() ? answer.text.trim() : undefined
   const ref = spec.ref
   const s = short(ref)
@@ -178,7 +200,8 @@ export function planFor(
         : { do: 'nothing' }
     case 'merge':
       if (answer.option !== 0) return { do: 'nothing' }
-      if (opts.confirmInAsk) return { do: 'action', ref, action: 'merge' }
+      if (spec.confirm_in_ask && answer.where === 'window')
+        return { do: 'action', ref, action: 'merge' }
       return {
         do: 'ask',
         spec: {
@@ -275,5 +298,5 @@ export function askRequest(spec: AskSpec): Record<string, unknown> {
 
 export const SOURCE = { kind: 'runner', label: 'ia-flow', icon: 'runner' }
 
-/** Con `ask_lane`, quien muestra la pregunta confirma el merge (`confirms`) antes de contestarla. */
+/** Con `ask_lane`, la ventana confirma el merge (`confirms`) antes de contestar la pregunta. */
 export const confirmsInAsk = (features: string[]) => features.includes('ask_lane')
