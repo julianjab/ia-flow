@@ -28,6 +28,8 @@ export type ViewInput = {
   width?: number
   /** La vista sale del cache porque pulse-iaflowd no corre. */
   stale?: { since: number }
+  /** La carpeta de cada repo para «⤓ Aquí» (`pulse/dirs.ts`). */
+  dirs?: Ctx['dirs']
 }
 
 const BOARD_MIN_WIDTH = 800
@@ -211,7 +213,7 @@ function notices(input: ViewInput): Record<string, unknown>[] {
 
 export function runnerView(input: ViewInput): Record<string, unknown> {
   const { snap, cfg, now } = input
-  const ctx: Ctx = { now, cfg, explains: snap.explains }
+  const ctx: Ctx = { now, cfg, explains: snap.explains, dirs: input.dirs }
   const n = counts(snap, cfg, now)
   const conds = parse(input.query)
   const domain = domainOf(conds)

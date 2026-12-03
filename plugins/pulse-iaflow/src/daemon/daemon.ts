@@ -35,6 +35,7 @@ import { followStream } from '../runner/stream.js'
 import { type Exec, githubToken, exec as realExec, runnerToken } from '../runner/token.js'
 import { complete } from '../view/complete.js'
 import { runnerView, segmentQuery } from '../view/runner.js'
+import { ClaimDirs } from './claim-dirs.js'
 import { lockPath, takeLock } from './lock.js'
 import { PrFactsCache } from './prfacts.js'
 import { PulseSync } from './pulse-sync.js'
@@ -59,6 +60,8 @@ export type DaemonOptions = {
     log: string
     /** La cuenta por día de `seen` (opcional: sin ella, sólo en memoria). */
     counts?: string
+    /** Los checkouts de cada repo para «⤓ Aquí» (opcional: sin ella, sólo en memoria). */
+    dirs?: string
   } | null
   /** `null`: sin pulse-termd. */
   termSocket: string | null
@@ -81,6 +84,8 @@ export class Daemon {
   readonly reader: Reader
   readonly link: PulseLink | null
   readonly sync: PulseSync | null
+  /** La carpeta de cada repo para «⤓ Aquí» (T685). */
+  readonly dirs: ClaimDirs
   snap: Snapshot
   private seq = 0
   private server: Server | null = null
@@ -107,6 +112,7 @@ export class Daemon {
     this.journal = new Journal(f?.journal ?? null, opts.cfg.journal_hours)
     this.cursors = new Cursors(f?.cursors ?? null)
     this.counts = new Counts(f?.counts ?? null)
+    this.dirs = new ClaimDirs(f?.dirs ?? null, opts.env)
     this.exec = opts.exec ?? realExec
     this.t = {
       downGraceMs: opts.timing?.downGraceMs ?? DOWN_GRACE_MS,
@@ -166,6 +172,7 @@ export class Daemon {
           prFacts: (ref, fresh) => prFacts.get(ref, Date.now(), fresh),
           afterAction: () => this.schedule('all'),
           log: (m) => this.log.write(m),
+          panes: (panes) => this.dirs.update(panes),
         })
       : null
   }
@@ -490,6 +497,7 @@ export class Daemon {
           cfg: this.opts.cfg,
           now: Date.now(),
           width: Number(req.width) || undefined,
+          dirs: this.dirs.resolve(this.snap.cards.map((c) => c.repo)),
         })
       case 'complete':
         return complete(

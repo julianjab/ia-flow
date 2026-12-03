@@ -9,10 +9,33 @@ import type { ExecutionSummary } from '@ia-flow/shared'
 import type { Config } from '../config.js'
 import { type Ball, ballOf, type Card, failed, short, streak } from '../model/cards.js'
 import { ago, clip, hhmm, span, usd } from '../model/format.js'
+import { type ClaimDir, claimDirOf } from '../pulse/dirs.js'
 
 export const BIN = '<bin>'
 
-export type Ctx = { now: number; cfg: Config; explains: Record<string, string> }
+export type Ctx = {
+  now: number
+  cfg: Config
+  explains: Record<string, string>
+  /** La carpeta de cada repo para «⤓ Aquí» (`pulse/dirs.ts`); sin ella, `claim_cwd`. */
+  dirs?: Record<string, ClaimDir>
+}
+
+/** Lo que recibe Claude al tomar la card en local. */
+export const claimPrompt = (ref: string) => `/ai-development-flow:aiflow-orchestrate ${ref}`
+
+/**
+ * Cómo abre «⤓ Aquí» la sesión con la card: en el checkout del repo; si Claude Code todavía no confía
+ * en esa carpeta, por `pulse-iaflow claim`, que la marca antes de arrancar Claude (si no, la sesión
+ * se queda en «trust this folder?»). Sin checkout conocido, en `claim_cwd`.
+ */
+export function claimSpawn(c: Card, ctx: Ctx, name: string): Record<string, unknown> {
+  const at = claimDirOf(ctx.dirs, c.repo)
+  const argv = ['claude', claimPrompt(c.ref)]
+  if (!at) return { argv, cwd: ctx.cfg.claim_cwd, name }
+  if (at.trusted) return { argv, cwd: at.dir, name }
+  return { argv: [BIN, 'claim', c.ref, at.dir], cwd: at.dir, name }
+}
 
 const chipStyle = (b: Ball) =>
   b.who === 'you' ? 'accent' : b.who === 'nobody' ? 'dashed' : 'plain'
@@ -103,11 +126,7 @@ export function cardActions(c: Card, ball: Ball, ctx: Ctx): Record<string, unkno
       id: 'claim',
       label: '⤓ Aquí',
       place: ['detail', 'menu'],
-      spawn: {
-        argv: ['claude', `/ai-development-flow:aiflow-orchestrate ${c.ref}`],
-        cwd: ctx.cfg.claim_cwd,
-        name: `${s} aquí`,
-      },
+      spawn: claimSpawn(c, ctx, `${s} aquí`),
     })
   if (c.pr)
     out.push({ id: 'pr', label: `PR #${c.pr.number} ↗`, place: ['detail', 'menu'], open: c.pr.url })

@@ -8,13 +8,16 @@
  *   action <ref> <acción> [--comment <texto>]   una acción del runner firmada con `gh auth token`
  *   refresh | status [--json] | quit
  *   custodia choices <pane> | custodia on|off <pane>   marcar el panel como custodia del runner
+ *   claim <dueño/repo#n> <carpeta> «⤓ Aquí» en un checkout sin confianza: la marca y arranca Claude
  *   config get --json | config set <clave> <valor>
  *   self status --json             para Ajustes › Plugins
  */
 import { existsSync, readFileSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 
 import { configProblems, homeDir, loadConfig, paths, saveKey } from './config.js'
 import { ControlClient } from './control.js'
+import { ClaimDirs, claudeConfigFile, trust } from './daemon/claim-dirs.js'
 import { Daemon } from './daemon/daemon.js'
 import { lockHolder, lockPath, pidAlive } from './daemon/lock.js'
 import type { Snapshot } from './model/snapshot.js'
@@ -23,6 +26,7 @@ import { termSocket } from './pulse/link.js'
 import { RunnerClient } from './runner/client.js'
 import { exec, githubToken, runnerToken } from './runner/token.js'
 import { complete } from './view/complete.js'
+import { claimPrompt } from './view/rows.js'
 import { runnerView, segmentQuery } from './view/runner.js'
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
@@ -80,6 +84,7 @@ async function cmdDaemon(args: string[]): Promise<void> {
       asks: p.asks,
       log: p.log,
       counts: p.counts,
+      dirs: p.dirs,
     },
     termSocket: process.env.PULSE_IAFLOW_NO_TERM ? null : termSocket(),
   })
@@ -129,6 +134,7 @@ async function cmdView(query: string): Promise<void> {
       now: Date.now(),
       width,
       stale: { since: snap.at },
+      dirs: new ClaimDirs(p.dirs).resolve(snap.cards.map((c) => c.repo)),
     }),
   )
 }
@@ -269,6 +275,31 @@ async function cmdConfig(args: string[]): Promise<void> {
   fail('uso: pulse-iaflow config get --json | config set <clave> <valor>', 2)
 }
 
+/**
+ * `claim <dueño/repo#n> <carpeta>` (pulse-term T685): lo que corre «⤓ Aquí» en el panel nuevo cuando
+ * Claude Code todavía no confía en el checkout de la card. La marca como de confianza (si no, Claude
+ * arranca en «trust this folder?» y la card no le llega) y corre Claude con la card en esa carpeta.
+ * Ctrl-C es de Claude: éste lo ignora y sale cuando Claude sale, con su código.
+ */
+async function cmdClaim(args: string[]): Promise<void> {
+  const [ref = '', dir = ''] = args
+  if (!/^[\w.-]+\/[\w.-]+#\d+$/.test(ref) || !isAbsolute(dir) || !existsSync(dir))
+    fail('uso: claim <dueño/repo#n> <carpeta absoluta que exista>', 2)
+  try {
+    trust(claudeConfigFile(), dir)
+  } catch (e) {
+    process.stderr.write(`no pude marcar ${dir} como de confianza: ${(e as Error).message}\n`)
+  }
+  const child = Bun.spawn(['claude', claimPrompt(ref)], {
+    cwd: dir,
+    stdio: ['inherit', 'inherit', 'inherit'],
+    env: process.env,
+  })
+  process.on('SIGINT', () => {})
+  for (const sig of ['SIGTERM', 'SIGHUP'] as const) process.on(sig, () => child.kill(sig))
+  process.exit(await child.exited)
+}
+
 async function cmdSelf(): Promise<void> {
   const problems: string[] = [...configProblems(cfg(false))]
   await runnerToken().catch((e) => problems.push((e as Error).message))
@@ -299,6 +330,8 @@ async function main(): Promise<void> {
       return cmdQuit()
     case 'custodia':
       return cmdCustodia(args)
+    case 'claim':
+      return cmdClaim(args)
     case 'config':
       return cmdConfig(args)
     case 'self':
@@ -307,7 +340,7 @@ async function main(): Promise<void> {
       return out({ version: VERSION })
     default:
       fail(
-        `no conozco «${cmd}»: daemon, view, search, complete, action, refresh, status, quit, custodia, config, self`,
+        `no conozco «${cmd}»: daemon, view, search, complete, action, refresh, status, quit, custodia, claim, config, self`,
         2,
       )
   }
