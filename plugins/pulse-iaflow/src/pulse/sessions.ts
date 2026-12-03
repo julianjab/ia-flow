@@ -44,13 +44,30 @@ export function refsOf(p: Pane): Set<string> {
   return out
 }
 
+/**
+ * Un nombre en una línea (pulse-term T728): la primera con algo, sin espacios a los lados ni caracteres de control. Lo
+ * mismo que `proto::one_line` de pulse-term, por si un pulse-termd viejo manda el nombre con saltos.
+ */
+export function oneLine(s: string): string {
+  const line =
+    s
+      .split(/\r?\n|\r/)
+      .map((l) => l.trim())
+      .find((l) => l) ?? ''
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: se quitan justamente los de control
+  return line.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim()
+}
+
+/** El nombre de un panel para `session:`, en una línea. */
+export const nameOf = (p: Pane) => oneLine(p.name ?? '')
+
 /** El panel de `session:<sel>`: `current` es el del foco; si no, por id o por nombre, sin mayúsculas. */
 export function paneOf(sel: string, s: Sessions): Pane | undefined {
   const want = (sel.toLowerCase() === CURRENT ? s.focus : sel)?.toLowerCase()
   if (!want) return undefined
   return (
     s.panes.find((p) => p.id.toLowerCase() === want) ??
-    s.panes.find((p) => (p.name ?? '').toLowerCase() === want)
+    s.panes.find((p) => nameOf(p).toLowerCase() === want)
   )
 }
 
