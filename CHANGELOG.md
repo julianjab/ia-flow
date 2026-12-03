@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.43.0](https://github.com/julianjab/ia-flow/compare/v2.42.0...v2.43.0) (2026-12-03)
+
+
+### Features
+
+* **pulse-iaflow:** el campo de la vista Runner con is:, repo:, status: y Atajos, sin segmentos (pulse-term T647) ([#393](https://github.com/julianjab/ia-flow/issues/393)) ([3c4dff2](https://github.com/julianjab/ia-flow/commit/3c4dff20b994da4971e9a148dbae07c272c2ea9a))
+* **pulse-iaflow:** session: en el campo del Runner (pulse-term T708) ([#399](https://github.com/julianjab/ia-flow/issues/399)) ([fda4cd5](https://github.com/julianjab/ia-flow/commit/fda4cd55ff42334f969570db157228ad4db4f533))
+
+
+### Bug Fixes
+
+* **pulse-iaflow:** «⤓ Aquí» abre la sesión en el checkout del repo de la card (pulse-term T685) ([#397](https://github.com/julianjab/ia-flow/issues/397)) ([8fe6533](https://github.com/julianjab/ia-flow/commit/8fe653316e1a6cc2d2bd17acdbb625d09d9b5746))
+* **pulse-iaflow:** pulse-iaflowd corre una sola vez y quit espera a que termine (pulse-term T660) ([#396](https://github.com/julianjab/ia-flow/issues/396)) ([4ded683](https://github.com/julianjab/ia-flow/commit/4ded683a19b433827a3bcf036dbf0377dde75829))
+* **pulse-iaflow:** sin el .env del cwd y con la fuente del token en el log (pulse-term T686) ([#398](https://github.com/julianjab/ia-flow/issues/398)) ([235fb73](https://github.com/julianjab/ia-flow/commit/235fb738c837bb13599d6ab12a1093d1d8d4b4b6))
+* **pulse-iaflow:** sin preguntas con el runner caído ni merge de un PR cerrado (pulse-term T661) ([#395](https://github.com/julianjab/ia-flow/issues/395)) ([fe81651](https://github.com/julianjab/ia-flow/commit/fe81651825fc3ed1478b4136dd3449ba71b31f5c))
+
 ## [2.42.0](https://github.com/julianjab/ia-flow/compare/v2.41.0...v2.42.0) (2026-12-02)
 
 
