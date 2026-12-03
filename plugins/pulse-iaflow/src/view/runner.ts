@@ -11,6 +11,7 @@ import type { Config } from '../config.js'
 import { ballOf, type Card, failed, mergeOrder, short } from '../model/cards.js'
 import { clip, hhmm, span, today, usd } from '../model/format.js'
 import type { Snapshot } from '../model/snapshot.js'
+import type { Sessions } from '../pulse/sessions.js'
 import { type Cond, domainOf, matchCard, matchDone, parse, plain } from './query.js'
 import { BIN, type Ctx, cardRow, failedRow } from './rows.js'
 
@@ -30,6 +31,8 @@ export type ViewInput = {
   stale?: { since: number }
   /** La carpeta de cada repo para «⤓ Aquí» (`pulse/dirs.ts`). */
   dirs?: Ctx['dirs']
+  /** Los paneles de pulse-termd y el del foco, para `session:` (T708). */
+  sessions?: Sessions
 }
 
 const BOARD_MIN_WIDTH = 800
@@ -215,7 +218,7 @@ export function runnerView(input: ViewInput): Record<string, unknown> {
   const { snap, cfg, now } = input
   const ctx: Ctx = { now, cfg, explains: snap.explains, dirs: input.dirs }
   const n = counts(snap, cfg, now)
-  const conds = parse(input.query)
+  const conds = parse(input.query, input.sessions)
   const domain = domainOf(conds)
   const all = plain(conds)
   const board = all && (input.width ?? 0) >= BOARD_MIN_WIDTH

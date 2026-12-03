@@ -107,7 +107,9 @@ async function cmdView(query: string): Promise<void> {
   const c = await control()
   if (c) {
     try {
-      return out(await c.request('view', { query, width }, 4000))
+      // T708: la sesión con foco, para `session:current`
+      const focus = process.env.PULSE_TERM_FOCUS ?? ''
+      return out(await c.request('view', { query, width, focus }, 4000))
     } finally {
       c.close()
     }
@@ -150,7 +152,8 @@ async function cmdComplete(args: string[]): Promise<void> {
   const c = await control()
   if (c) {
     try {
-      return out(await c.request('complete', { query, cursor }, 4000))
+      const focus = process.env.PULSE_TERM_FOCUS ?? ''
+      return out(await c.request('complete', { query, cursor, focus }, 4000))
     } finally {
       c.close()
     }

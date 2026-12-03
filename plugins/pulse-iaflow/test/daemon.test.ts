@@ -270,6 +270,30 @@ for (const backend of backends) {
       c3.close()
     })
 
+    test('session: filtra por los refs que anotó la sesión y current es la del foco (T708)', async () => {
+      await t.request('annotate', {
+        pane,
+        owner: 'claude-code',
+        meta: {
+          github: {
+            refs: [{ repo: 'julianjab/ia-flow', number: 88, kind: 'issue', role: 'touched' }],
+          },
+        },
+      })
+      const c = await ControlClient.connect(join(dir, 'c.sock'))
+      const rows = (v: any) => v.sections.flatMap((x: any) => x.rows.map((r: any) => r.id))
+      const mine = await waitFor(async () => {
+        const v = await c.request('view', { query: 'session:current', focus: pane })
+        return rows(v).length ? rows(v) : undefined
+      }, 'las cards de la sesión')
+      expect(mine).toEqual(['julianjab/ia-flow#88'])
+      // sin foco, current no es ninguna
+      expect(rows(await c.request('view', { query: 'session:current' }))).toEqual([])
+      const opts = await c.request('complete', { query: 'session:', cursor: 8, focus: pane })
+      expect(opts.options.map((o: any) => o.label)).toContain('current')
+      c.close()
+    })
+
     test('runner caído: publica runner.down y la custodia dice «runner caído»; al volver, runner.up', async () => {
       const c = await ControlClient.connect(join(dir, 'c.sock'))
       const got: any[] = []
