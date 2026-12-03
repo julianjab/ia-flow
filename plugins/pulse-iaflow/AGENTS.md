@@ -11,7 +11,7 @@ este paquete importa el runner ni código de pulse-term.
 | --- | --- |
 | `src/model/` | puro: las cards y la pelota (`cards.ts`), los eventos `ia-flow.*` (`events.ts`), el `Snapshot` y el «por qué no corrió» |
 | `src/view/` | puro: el JSON del kit de vistas (`runner.ts` la vista, `rows.ts` una card y sus acciones) |
-| `src/pulse/` | lo de pulse-termd: las preguntas y qué hacer con cada respuesta (`asks.ts`, puro), la custodia y sus indicadores (`custodia.ts`, puro), el checkout de cada repo para «⤓ Aquí» (`dirs.ts`, puro: `meta.git` de los paneles, `[github] work_dirs` y la confianza de Claude Code), la conexión (`link.ts`) |
+| `src/pulse/` | lo de pulse-termd: las preguntas y qué hacer con cada respuesta (`asks.ts`, puro), la custodia y sus indicadores (`custodia.ts`, puro), el checkout de cada repo para «⤓ Aquí» (`dirs.ts`, puro: `meta.git` de los paneles, `[github] work_dirs` y la confianza de Claude Code), las cards de cada sesión para `session:` (`sessions.ts`, puro), la conexión (`link.ts`) |
 | `src/runner/` | la API del runner (`client.ts`), el SSE (`stream.ts`) y los tokens (`token.ts`) |
 | `src/bus/` | el diario, los cursores, la cuenta por día de `seen` y los suscriptores de `control.sock` (como pulse-slackd) |
 | `src/daemon/` | pulse-iaflowd: arma todo (`daemon.ts`), lee el runner (`reader.ts`), sincroniza pulse-termd (`pulse-sync.ts`), una sola instancia (`lock.ts`), las carpetas de «⤓ Aquí» con su I/O (`claim-dirs.ts`: `dirs.json`, `~/.claude.json`, `trust`) |

@@ -11,6 +11,8 @@ import type { Snapshot } from '../model/snapshot.js'
 
 export type Pane = {
   id: string
+  /** El nombre de la barra (para `session:<nombre>`, T708). */
+  name?: string | null
   group?: string | null
   meta?: Record<string, unknown> | null
   owners?: Record<string, { meta?: Record<string, unknown> | null } | undefined> | null

@@ -81,6 +81,14 @@ y el menú de repo se escribe en el campo. Vacío es Activas (con épicas y, anc
 `fallo`. Con el campo vacío y el teclado, el autocompletado muestra los «Atajos» con su cuenta. Lo parte
 `src/view/query.ts` (`words` y `term`, los de `plugins::query` de pulse-term, con los mismos casos).
 
+`session:` (pulse-term T708, alias `sesion:`) deja las cards de una sesión de pulse-term: las que tienen su issue o su
+PR en los refs del panel, los que anota el hook de Claude Code (`meta.github.refs`) y los que sigue pulse-github
+(`meta.github_follow.refs`). `session:current` es el panel con foco (`PULSE_TERM_FOCUS`, que la CLI le pasa al daemon);
+si no, por id o por nombre, sin mayúsculas, y un nombre con espacios va entre comillas. Una sesión sin cards, o una
+que no está, deja la vista vacía. Los paneles los tiene pulse-iaflowd de su última vuelta con pulse-termd; sin él (la
+vista del cache) no se sabe de ninguna. El autocompletado ofrece `session:current` en los Atajos y, tras `session:`,
+`current` y las sesiones con alguna card; la ventana suma las demás abiertas. Lo puro está en `src/pulse/sessions.ts`.
+
 ## El control (`control.sock`)
 
 En `~/Library/Application Support/pulse-term/iaflow/control.sock` (`PULSE_IAFLOW_HOME` cambia la

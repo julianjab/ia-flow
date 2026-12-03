@@ -29,7 +29,9 @@ import { Log } from '../log.js'
 import type { Card } from '../model/cards.js'
 import { diff, type FlowEvent } from '../model/events.js'
 import { emptySnapshot, type Snapshot } from '../model/snapshot.js'
+import type { Pane } from '../pulse/custodia.js'
 import { PulseLink } from '../pulse/link.js'
+import type { Sessions } from '../pulse/sessions.js'
 import { RunnerClient } from '../runner/client.js'
 import { followStream } from '../runner/stream.js'
 import {
@@ -92,6 +94,8 @@ export class Daemon {
   readonly sync: PulseSync | null
   /** La carpeta de cada repo para «⤓ Aquí» (T685). */
   readonly dirs: ClaimDirs
+  /** Los paneles de pulse-termd de la última vuelta de `PulseSync`, para `session:` (T708). */
+  panes: Pane[] = []
   snap: Snapshot
   private seq = 0
   private server: Server | null = null
@@ -182,7 +186,10 @@ export class Daemon {
           prFacts: (ref, fresh) => prFacts.get(ref, Date.now(), fresh),
           afterAction: () => this.schedule('all'),
           log: (m) => this.log.write(m),
-          panes: (panes) => this.dirs.update(panes),
+          panes: (panes) => {
+            this.dirs.update(panes)
+            this.panes = panes
+          },
         })
       : null
   }
@@ -508,6 +515,7 @@ export class Daemon {
           now: Date.now(),
           width: Number(req.width) || undefined,
           dirs: this.dirs.resolve(this.snap.cards.map((c) => c.repo)),
+          sessions: this.sessions(req.focus),
         })
       case 'complete':
         return complete(
@@ -516,6 +524,7 @@ export class Daemon {
           this.snap,
           this.opts.cfg,
           Date.now(),
+          this.sessions(req.focus),
         )
       case 'refresh':
         this.token = null
@@ -534,6 +543,11 @@ export class Daemon {
       default:
         throw Object.assign(new Error(`no hay una op ${req.op}`), { code: 'unknown_op' })
     }
+  }
+
+  /** Los paneles y el del foco (`focus`, el `PULSE_TERM_FOCUS` de quien pide la vista) para `session:`. */
+  private sessions(focus: unknown): Sessions {
+    return { panes: this.panes, ...(typeof focus === 'string' && focus ? { focus } : {}) }
   }
 
   status() {

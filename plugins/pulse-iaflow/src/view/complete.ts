@@ -8,6 +8,7 @@ import type { Config } from '../config.js'
 import { type Card, failed } from '../model/cards.js'
 import { today } from '../model/format.js'
 import type { Snapshot } from '../model/snapshot.js'
+import { inSession, quoted, refsOf, type Sessions } from '../pulse/sessions.js'
 import { fold, IS, type Is, KEYS, keyOf, matchCard, parse } from './query.js'
 
 type Opt = { label: string; side?: string; value: string; cursor: number }
@@ -30,11 +31,18 @@ const KEY_HELP: Record<(typeof KEYS)[number], string> = {
   is: 'need, running, nobody, queued, failed, today, epic',
   repo: 'el repo de la card',
   status: 'la etapa: Refine, Refined, Build, Review',
+  session: 'las de una sesión: current o su nombre',
 }
 
 /** Cuántas pasan `query` (la vista con eso escrito). */
-function count(snap: Snapshot, cfg: Config, now: number, query: string): number {
-  const conds = parse(query)
+function count(
+  snap: Snapshot,
+  cfg: Config,
+  now: number,
+  query: string,
+  sessions?: Sessions,
+): number {
+  const conds = parse(query, sessions)
   if (conds.some((c) => c.kind === 'is' && c.is === 'today' && !c.not))
     return snap.done_today.filter((d) => today(new Date(d.at).toISOString(), now)).length
   const failing = conds.some((c) => c.kind === 'is' && c.is === 'failed' && !c.not)
@@ -48,6 +56,20 @@ const repos = (snap: Snapshot) =>
   [...new Set(snap.cards.map((c) => c.repo.split('/')[1] ?? c.repo))].sort()
 
 const len = (s: string) => [...s].length
+
+/**
+ * Los valores de `session:` que ofrece la vista (T708): `current` y las sesiones con alguna card, por nombre. La
+ * ventana suma después las demás sesiones abiertas.
+ */
+function sessionValues(snap: Snapshot, sessions: Sessions | undefined): string[] {
+  const out = ['current']
+  for (const p of sessions?.panes ?? []) {
+    const refs = refsOf(p)
+    const name = p.name || p.id
+    if (snap.cards.some((c) => inSession(refs, c)) && !out.includes(name)) out.push(name)
+  }
+  return out
+}
 
 function popover(
   typed: string,
@@ -66,6 +88,29 @@ function popover(
   }
 }
 
+/** Los valores de `key` con su cuenta (o su nombre y su cuenta, en `is:`). */
+function candidates(
+  key: (typeof KEYS)[number],
+  snap: Snapshot,
+  cfg: Config,
+  sessions: Sessions | undefined,
+  n: (q: string) => number,
+): [string, string][] {
+  switch (key) {
+    case 'is':
+      return IS.map((is) => [is, `${IS_LABEL[is]} · ${n(`is:${is}`)}`])
+    case 'repo':
+      return repos(snap).map((r) => [r, String(n(`repo:${r}`))])
+    case 'session':
+      return sessionValues(snap, sessions).map((v) => [
+        quoted(v),
+        String(n(`session:${quoted(v)}`)),
+      ])
+    case 'status':
+      return cfg.stages.map((s) => [s, String(n(`status:${s}`))])
+  }
+}
+
 /** El popover para `query` con el cursor en `cursor` (caracteres); `null` si no hay nada que ofrecer. */
 export function complete(
   query: string,
@@ -73,8 +118,9 @@ export function complete(
   snap: Snapshot,
   cfg: Config,
   now: number,
+  sessions?: Sessions,
 ): Record<string, unknown> | null {
-  const n = (q: string) => count(snap, cfg, now, q)
+  const n = (q: string) => count(snap, cfg, now, q, sessions)
   if (!query.trim()) {
     const atajos: Opt[] = (['need', 'running', 'nobody', 'failed', 'today'] as Is[]).map((is) => {
       const text = `is:${is}`
@@ -84,6 +130,14 @@ export function complete(
         value: `${text} `,
         cursor: len(text) + 1,
       }
+    })
+    // T708: las de la sesión con foco, antes de los repos (el popover muestra 8)
+    const mine = 'session:current'
+    atajos.push({
+      label: mine,
+      side: `Esta sesión · ${n(mine)}`,
+      value: `${mine} `,
+      cursor: len(mine) + 1,
     })
     for (const r of repos(snap)) {
       const text = `repo:${r}`
@@ -116,18 +170,19 @@ export function complete(
   }
   const key = keyOf(fold(word.slice(0, i)))
   if (!key) return null
-  const typed = fold(word.slice(i + 1))
-  const cands: [string, string][] =
-    key === 'is'
-      ? IS.map((is) => [is, `${IS_LABEL[is]} · ${n(`is:${is}`)}`])
-      : key === 'repo'
-        ? repos(snap).map((r) => [r, String(n(`repo:${r}`))])
-        : cfg.stages.map((s) => [s, String(n(`status:${s}`))])
-  const opts = cands
-    .filter(([v]) => fold(v).startsWith(typed) && fold(v) !== typed)
+  // un nombre con espacios va entre comillas: se compara sin ellas
+  const bare = (v: string) => fold(v.replace(/"/g, ''))
+  const typed = bare(word.slice(i + 1))
+  const opts = candidates(key, snap, cfg, sessions, n)
+    .filter(([v]) => bare(v).startsWith(typed) && bare(v) !== typed)
     .map(([v, side]) => {
       const [value, cur] = put(`${key}:${v}`, true)
       return { label: v, side, value, cursor: cur }
     })
-  return popover(typed, 'values', opts, { is: 'Es', repo: 'Repo', status: 'Etapa' }[key])
+  return popover(
+    typed,
+    'values',
+    opts,
+    { is: 'Es', repo: 'Repo', status: 'Etapa', session: 'Sesión' }[key],
+  )
 }

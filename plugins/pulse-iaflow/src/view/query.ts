@@ -3,11 +3,13 @@
  * campo»), que reemplaza a los segmentos Activas · Falló · Hoy y al menú de repo. La misma forma que el campo de
  * GitHub y el de Tareas: `clave:valor`, `-` niega, comillas para un valor con espacios, una palabra busca en el título
  * y un número va a `#n`; vacío es Activas. Claves: `is:` (`active`, `failed`, `today`, `epic`, `need`, `running`,
- * `nobody`, `queued`), `repo:` y `status:` (una etapa); con alias en español. `words` y `term` repiten los de
+ * `nobody`, `queued`), `repo:`, `status:` (una etapa) y `session:` (las cards de una sesión de pulse-term, T708:
+ * `pulse/sessions.ts`); con alias en español. `words` y `term` repiten los de
  * `plugins::query` de pulse-term, con los mismos casos en los tests. Puro.
  */
 import type { Config } from '../config.js'
 import { ballOf, type Card, failed } from '../model/cards.js'
+import { inSession, type Sessions, sessionRefs } from '../pulse/sessions.js'
 
 /** Las palabras de `text`: separadas por espacios salvo entre comillas, que no quedan. */
 export function words(text: string): string[] {
@@ -55,18 +57,20 @@ const IS_ALIAS: Record<string, Is> = {
   nadie: 'nobody',
   cola: 'queued',
 }
-const KEY_ALIAS: Record<string, string> = { es: 'is', estado: 'status' }
+const KEY_ALIAS: Record<string, string> = { es: 'is', estado: 'status', sesion: 'session' }
 
-export const KEYS = ['is', 'repo', 'status'] as const
+export const KEYS = ['is', 'repo', 'status', 'session'] as const
 
 export type Cond =
   | { kind: 'is'; is: Is; not: boolean }
   | { kind: 'repo' | 'status' | 'word'; value: string; not: boolean }
   | { kind: 'num'; n: number; not: boolean }
+  /** `session:<sel>`: los refs de esa sesión (vacío si no está). */
+  | { kind: 'session'; value: string; refs: Set<string>; not: boolean }
 
 /** La clave en inglés (`estado` → `status`); `undefined` si no es una. */
 export function keyOf(k: string): (typeof KEYS)[number] | undefined {
-  const key = KEY_ALIAS[k] ?? k
+  const key = KEY_ALIAS[fold(k)] ?? k
   return (KEYS as readonly string[]).includes(key) ? (key as (typeof KEYS)[number]) : undefined
 }
 
@@ -75,18 +79,23 @@ export function isOf(v: string): Is | undefined {
   return (IS as string[]).includes(f) ? (f as Is) : IS_ALIAS[f]
 }
 
-/** Lo escrito, leído. Una clave que no se conoce es una palabra; una a medio escribir (`repo:`) no filtra. */
-export function parse(text: string): Cond[] {
-  return words(text).flatMap((w) => condOf(term(w)) ?? [])
+/**
+ * Lo escrito, leído. Una clave que no se conoce es una palabra; una a medio escribir (`repo:`) no filtra. `sessions`:
+ * los paneles de pulse-termd y el del foco, para `session:`; sin ellos, ninguna card es de una sesión.
+ */
+export function parse(text: string, sessions?: Sessions): Cond[] {
+  return words(text).flatMap((w) => condOf(term(w), sessions) ?? [])
 }
 
 /** Una palabra leída como condición; `null` si no filtra todavía. */
-function condOf(t: Term): Cond | null {
+function condOf(t: Term, sessions?: Sessions): Cond | null {
   const key = t.key ? keyOf(t.key) : undefined
   if (key && !t.value) return null
+  if (key === 'session')
+    return { kind: 'session', value: t.value, refs: sessionRefs(t.value, sessions), not: t.not }
   const is = key === 'is' ? isOf(t.value) : undefined
   if (is) return { kind: 'is', is, not: t.not }
-  if (key && key !== 'is') return { kind: key, value: fold(t.value), not: t.not }
+  if (key === 'repo' || key === 'status') return { kind: key, value: fold(t.value), not: t.not }
   const body = t.key ? `${t.key}:${t.value}` : t.value
   const num = /^[#t]?(\d+)$/i.exec(body)
   return num
@@ -150,6 +159,9 @@ export function matchCard(c: Card, conds: Cond[], cfg: Config): boolean {
       case 'word':
         ok = fold(c.title).includes(q.value) || fold(c.ref).includes(q.value)
         break
+      case 'session':
+        ok = inSession(q.refs, c)
+        break
     }
     return ok !== q.not
   })
@@ -157,14 +169,23 @@ export function matchCard(c: Card, conds: Cond[], cfg: Config): boolean {
 
 /** Lo mismo para una de «Hecho hoy», que sólo tiene ref y título. */
 export function matchDone(d: { ref: string; title: string }, conds: Cond[]): boolean {
-  return conds.every((q) => {
-    let ok = true
-    if (q.kind === 'repo') ok = repoName(d.ref.split('#')[0] ?? '').startsWith(q.value)
-    else if (q.kind === 'num') ok = d.ref.endsWith(`#${q.n}`)
-    else if (q.kind === 'word')
-      ok = fold(d.title).includes(q.value) || fold(d.ref).includes(q.value)
-    else if (q.kind === 'status') ok = false
-    else if (q.kind === 'is') return q.is === 'today' ? !q.not : true
-    return ok !== q.not
-  })
+  return conds.every((q) =>
+    q.kind === 'is' ? q.is !== 'today' || !q.not : doneHas(d, q) !== q.not,
+  )
+}
+
+/** Si una de «Hecho hoy» cumple `q` (sin negar); no tiene etapa. */
+function doneHas(d: { ref: string; title: string }, q: Exclude<Cond, { kind: 'is' }>): boolean {
+  switch (q.kind) {
+    case 'repo':
+      return repoName(d.ref.split('#')[0] ?? '').startsWith(q.value)
+    case 'num':
+      return d.ref.endsWith(`#${q.n}`)
+    case 'word':
+      return fold(d.title).includes(q.value) || fold(d.ref).includes(q.value)
+    case 'session':
+      return inSession(q.refs, d)
+    case 'status':
+      return false
+  }
 }
