@@ -6,7 +6,7 @@
  * falso y el pulse-termd de mentira con `ask_lane`, en sockets de /tmp.
  */
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { ConfigError, DEFAULTS, loadConfig, safeRunnerUrl, saveKey } from '../src/config.js'
@@ -255,6 +255,10 @@ describe('pulse-iaflowd cuando algo falla', () => {
     await waitFor(() => (open(r).length === 3 ? true : undefined), 'las tres preguntas')
     await r.d.refresh('all')
     expect(r.ran.filter((a) => a.join(' ') === KEYCHAIN.join(' ')).length).toBe(1)
+    // el log dice de dónde salió, nunca el valor (pulse-term T686)
+    const log = readFileSync(join(r.dir, 'd.log'), 'utf8')
+    expect(log).toContain('credencial del runner desde el Llavero (servicio ia-flow)')
+    expect(log).not.toContain(RUNNER_TOKEN)
   })
 })
 

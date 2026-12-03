@@ -3,4 +3,5 @@
 # (o junto a PulseTerm.app) y agrega «pulse-iaflow» a [gui] plugin_programs. Corre la CLI con bun
 # desde este checkout, sin copiar nada.
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
-exec bun "$here/../src/main.ts" "$@"
+# --no-env-file: bun cargaría el .env del cwd, y el de ia-flow trae un IA_FLOW_API_TOKEN viejo (pulse-term T686)
+exec bun --no-env-file "$here/../src/main.ts" "$@"

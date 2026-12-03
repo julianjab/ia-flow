@@ -5,6 +5,9 @@
  *
  * - El del runner (`x-ia-flow-token`): `IA_FLOW_API_TOKEN`, si no `~/.config/ia-flow/token`, si no el
  *   Llavero (`security find-generic-password -s ia-flow -w`).
+ *   Nunca de un `.env`: bun carga el del cwd por su cuenta y el de ia-flow trae uno viejo (un 401
+ *   en pulse-term T686), así que el lanzador, el shebang y el daemon suelto corren con
+ *   `--no-env-file`. El daemon loguea de qué fuente salió (`TokenSource`), nunca el valor.
  * - El de GitHub de Julián (`x-github-token`, para que una acción quede a su nombre): `gh auth token`,
  *   sólo al correr una acción.
  */
@@ -28,25 +31,45 @@ export const exec: Exec = async (argv) => {
 export const TOKEN_FILE = join(homedir(), '.config', 'ia-flow', 'token')
 export const KEYCHAIN = ['security', 'find-generic-password', '-s', 'ia-flow', '-w']
 
+/**
+ * Cómo se dice cada fuente en el log y en `self status`. Va al final de la línea del log: `redact`
+ * tapa lo que sigue a «token».
+ */
+export const SOURCE_TEXT: Record<TokenSource, string> = {
+  env: 'la variable IA_FLOW_API_TOKEN',
+  file: TOKEN_FILE.replace(homedir(), '~'),
+  keychain: 'el Llavero (servicio ia-flow)',
+}
+
 export class TokenError extends Error {
   readonly code = 'no_token'
 }
 
+/** De dónde salió el token del runner (lo que se puede loguear). */
+export type TokenSource = 'env' | 'file' | 'keychain'
+
+type TokenOpts = { env?: NodeJS.ProcessEnv; file?: string; run?: Exec }
+
 /** El token del runner, de la primera fuente que lo tenga. */
-export async function runnerToken(
-  opts: { env?: NodeJS.ProcessEnv; file?: string; run?: Exec } = {},
-): Promise<string> {
+export async function runnerToken(opts: TokenOpts = {}): Promise<string> {
+  return (await runnerTokenFrom(opts)).token
+}
+
+/** El token del runner y de qué fuente salió. */
+export async function runnerTokenFrom(
+  opts: TokenOpts = {},
+): Promise<{ token: string; source: TokenSource }> {
   const env = opts.env ?? process.env
   const fromEnv = env.IA_FLOW_API_TOKEN?.trim()
-  if (fromEnv) return fromEnv
+  if (fromEnv) return { token: fromEnv, source: 'env' }
   const file = opts.file ?? TOKEN_FILE
   if (existsSync(file)) {
     const fromFile = readFileSync(file, 'utf8').trim()
-    if (fromFile) return fromFile
+    if (fromFile) return { token: fromFile, source: 'file' }
   }
   const out = await (opts.run ?? exec)(KEYCHAIN)
   const fromKeychain = out.code === 0 ? out.stdout.trim() : ''
-  if (fromKeychain) return fromKeychain
+  if (fromKeychain) return { token: fromKeychain, source: 'keychain' }
   throw new TokenError(
     `falta el token del runner: exporta IA_FLOW_API_TOKEN, guárdalo en ${file} (0600) o en el Llavero (security add-generic-password -s ia-flow -a "$USER" -w)`,
   )
