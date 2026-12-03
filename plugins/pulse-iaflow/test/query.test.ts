@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { DEFAULTS } from '../src/config.js'
 import { buildCards } from '../src/model/cards.js'
 import { emptySnapshot, type Snapshot } from '../src/model/snapshot.js'
-import type { Sessions } from '../src/pulse/sessions.js'
+import { oneLine, type Sessions } from '../src/pulse/sessions.js'
 import { complete } from '../src/view/complete.js'
 import { domainOf, parse, plain, term, words } from '../src/view/query.js'
 import { runnerView } from '../src/view/runner.js'
@@ -160,6 +160,14 @@ describe('session:', () => {
         },
       },
       { id: 'pulse-3', name: 'vacía' },
+      // T728: de un pulse-termd viejo, con saltos en el nombre
+      {
+        id: 'pulse-12',
+        name: 'Agente: ajustar\n\n1. tags',
+        owners: {
+          x: { meta: { github: { refs: [{ repo: 'la-haus/ai-mobile-app', number: 917 }] } } },
+        },
+      },
     ],
   }
   const ids = (query: string, s: Sessions | undefined = sessions) =>
@@ -175,6 +183,8 @@ describe('session:', () => {
     expect(rows('-session:current')).not.toContain('julianjab/ia-flow#88')
     // una sesión abierta sin cards, o una que no está, es un vacío
     expect(rows('session:vacía')).toEqual([])
+    // un nombre con saltos se busca por su primera línea (T728)
+    expect(rows('session:"agente: ajustar"')).toEqual(['la-haus/ai-mobile-app#917'])
     expect(rows('session:nadie')).toEqual([])
     // sin saber de las sesiones (sin pulse-termd), tampoco
     expect(rows('session:current', { panes: [] })).toEqual([])
@@ -186,11 +196,23 @@ describe('session:', () => {
     expect(c.options.find((o: any) => o.label === 'session:current').side).toBe('Esta sesión · 1')
     const v = complete('session:', 8, snapshot(), DEFAULTS, NOW, sessions) as any
     expect(v.title).toBe('Sesión')
-    expect(v.options.map((o: any) => o.label)).toEqual(['current', '"ia-flow 88"', 'lh'])
+    // T728: un nombre con saltos se ofrece en una línea
+    expect(v.options.map((o: any) => o.label)).toEqual([
+      'current',
+      '"ia-flow 88"',
+      'lh',
+      '"Agente: ajustar"',
+    ])
     const typed = complete('session:ia', 10, snapshot(), DEFAULTS, NOW, sessions) as any
     expect(typed.options[0]).toMatchObject({
       label: '"ia-flow 88"',
       value: 'session:"ia-flow 88" ',
     })
   })
+})
+
+test('oneLine: la primera línea con algo, sin control (T728)', () => {
+  expect(oneLine('\nAgente: hola\r\n\n1. tags')).toBe('Agente: hola')
+  expect(oneLine('a\u0007b')).toBe('a b')
+  expect(oneLine(' \n ')).toBe('')
 })
