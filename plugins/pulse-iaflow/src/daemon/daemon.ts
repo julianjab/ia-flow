@@ -32,7 +32,13 @@ import { emptySnapshot, type Snapshot } from '../model/snapshot.js'
 import { PulseLink } from '../pulse/link.js'
 import { RunnerClient } from '../runner/client.js'
 import { followStream } from '../runner/stream.js'
-import { type Exec, githubToken, exec as realExec, runnerToken } from '../runner/token.js'
+import {
+  type Exec,
+  githubToken,
+  exec as realExec,
+  runnerTokenFrom,
+  SOURCE_TEXT,
+} from '../runner/token.js'
 import { complete } from '../view/complete.js'
 import { runnerView, segmentQuery } from '../view/runner.js'
 import { ClaimDirs } from './claim-dirs.js'
@@ -123,12 +129,16 @@ export class Daemon {
     // el token se lee una vez y queda en memoria (no se corre `security` por pedido); un rechazo
     // del runner lo olvida para releerlo
     const token = () => {
-      this.token ??= runnerToken({ env: opts.env, file: opts.tokenFile, run: this.exec }).catch(
-        (e) => {
+      this.token ??= runnerTokenFrom({ env: opts.env, file: opts.tokenFile, run: this.exec })
+        .then(({ token, source }) => {
+          // de dónde salió, nunca el valor: un token viejo de otra fuente da 401 (pulse-term T686)
+          this.log.write(`credencial del runner desde ${SOURCE_TEXT[source]}`)
+          return token
+        })
+        .catch((e) => {
           this.token = null
           throw e
-        },
-      )
+        })
       return this.token
     }
     this.client = new RunnerClient({

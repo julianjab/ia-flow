@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file
 /**
  * `pulse-iaflow`: la CLI del plugin. Lo que corre pulse-term por la op `run` (el manifiesto) y lo que
  * usa Julián a mano.
@@ -13,6 +13,7 @@
  *   self status --json             para Ajustes › Plugins
  */
 import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { isAbsolute } from 'node:path'
 
 import { configProblems, homeDir, loadConfig, paths, saveKey } from './config.js'
@@ -24,7 +25,7 @@ import type { Snapshot } from './model/snapshot.js'
 import { OWNER } from './pulse/asks.js'
 import { termSocket } from './pulse/link.js'
 import { RunnerClient } from './runner/client.js'
-import { exec, githubToken, runnerToken } from './runner/token.js'
+import { exec, githubToken, runnerToken, runnerTokenFrom, SOURCE_TEXT } from './runner/token.js'
 import { complete } from './view/complete.js'
 import { claimPrompt } from './view/rows.js'
 import { runnerView, segmentQuery } from './view/runner.js'
@@ -67,9 +68,12 @@ async function cmdDaemon(args: string[]): Promise<void> {
     fail(`pulse-iaflowd ya corre${holder ? ` (pid ${holder})` : ''}`)
   }
   if (args.includes('--detach')) {
-    const child = Bun.spawn([process.execPath, import.meta.path, 'daemon'], {
+    // sin el .env del cwd y fuera del repo: bun cargaba ia-flow/.env, con un IA_FLOW_API_TOKEN viejo
+    // que le ganaba al del Llavero (401, pulse-term T686)
+    const child = Bun.spawn([process.execPath, '--no-env-file', import.meta.path, 'daemon'], {
       stdio: ['ignore', 'ignore', 'ignore'],
       env: process.env,
+      cwd: homedir(),
     })
     child.unref()
     return out({ ok: true, pid: child.pid })
@@ -302,12 +306,21 @@ async function cmdClaim(args: string[]): Promise<void> {
 
 async function cmdSelf(): Promise<void> {
   const problems: string[] = [...configProblems(cfg(false))]
-  await runnerToken().catch((e) => problems.push((e as Error).message))
+  const token = await runnerTokenFrom().catch((e) => {
+    problems.push((e as Error).message)
+    return null
+  })
   const gh = await exec(['gh', '--version'])
   if (gh.code !== 0) problems.push('falta gh: las acciones van firmadas con `gh auth token`')
   const c = await control()
   c?.close()
-  out({ installed: true, version: VERSION, enabled: !!c, problems })
+  out({
+    installed: true,
+    version: VERSION,
+    enabled: !!c,
+    problems,
+    token_source: token ? SOURCE_TEXT[token.source] : null,
+  })
 }
 
 async function main(): Promise<void> {
