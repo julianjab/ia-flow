@@ -1,8 +1,8 @@
 /**
  * Dónde vive pulse-iaflow y qué se puede ajustar. Todo en `PULSE_IAFLOW_HOME` (por omisión
  * `~/Library/Application Support/pulse-term/iaflow/`, junto a los demás plugins de pulse-term):
- * `control.sock`, `journal/` (el diario), `cache.json`, `cursors.json`, `asks.json`, `config.json`
- * y `iaflowd.log`. Un `config.json` que falta o no se entiende da los valores por omisión.
+ * `control.sock`, `journal/` (el diario), `cache.json`, `cursors.json`, `asks.json`, `dirs.json` (el
+ * checkout de cada repo para «⤓ Aquí»), `config.json` y `iaflowd.log`. Un `config.json` que falta o no se entiende da los valores por omisión.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -58,6 +58,7 @@ export const paths = (home: string) => ({
   cursors: join(home, 'cursors.json'),
   counts: join(home, 'counts.json'),
   asks: join(home, 'asks.json'),
+  dirs: join(home, 'dirs.json'),
   config: join(home, 'config.json'),
   log: join(home, 'iaflowd.log'),
 })

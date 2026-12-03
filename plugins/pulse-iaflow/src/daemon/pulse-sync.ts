@@ -22,7 +22,7 @@ import {
   type PrFacts,
   planFor,
 } from '../pulse/asks.js'
-import { annotation, target } from '../pulse/custodia.js'
+import { annotation, type Pane, target } from '../pulse/custodia.js'
 import type { AskEvent, PulseLink } from '../pulse/link.js'
 
 type Open = { id: string; spec: AskSpec; handled?: boolean }
@@ -90,6 +90,8 @@ export class PulseSync {
       prFacts: (ref: string, fresh?: boolean) => Promise<PrFacts | undefined>
       afterAction: () => void
       log: (msg: string) => void
+      /** Los paneles de cada sincronización (los checkouts de «⤓ Aquí»). */
+      panes?: (panes: Pane[]) => void
     },
   ) {
     this.load()
@@ -145,6 +147,7 @@ export class PulseSync {
 
   private async annotate(snap: Snapshot, now: number): Promise<void> {
     const panes = await this.link.panes()
+    this.opts.panes?.(panes)
     const next = target(panes, this.opts.group())
     if (this.custodia && (!next || next.pane !== this.custodia.pane)) {
       // la custodia cambió de panel: se limpia lo anotado en el anterior
