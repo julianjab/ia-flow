@@ -8,7 +8,7 @@ import type { Config } from '../config.js'
 import { type Card, failed } from '../model/cards.js'
 import { today } from '../model/format.js'
 import type { Snapshot } from '../model/snapshot.js'
-import { inSession, quoted, refsOf, type Sessions } from '../pulse/sessions.js'
+import { inSession, nameOf, quoted, refsOf, type Sessions } from '../pulse/sessions.js'
 import { fold, IS, type Is, KEYS, keyOf, matchCard, parse } from './query.js'
 
 type Opt = { label: string; side?: string; value: string; cursor: number }
@@ -65,7 +65,7 @@ function sessionValues(snap: Snapshot, sessions: Sessions | undefined): string[]
   const out = ['current']
   for (const p of sessions?.panes ?? []) {
     const refs = refsOf(p)
-    const name = p.name || p.id
+    const name = nameOf(p) || p.id
     if (snap.cards.some((c) => inSession(refs, c)) && !out.includes(name)) out.push(name)
   }
   return out
