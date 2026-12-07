@@ -668,6 +668,37 @@ describe('ensureLocalClone', () => {
     ])
   })
 
+  it('sets the identity on an already-cloned repo too — a signature needs the key owner email', async () => {
+    const dest = join(REPOS_BASE, 'acme', 'already-cloned')
+    mkdirSync(join(dest, '.git'), { recursive: true })
+    const shell = new StubShell(() => ok())
+    const mgr = new WorkspaceManager(shell, {
+      reposBase: REPOS_BASE,
+      gitAuthorName: 'ai-agents-lahaus',
+      gitAuthorEmail: 'ai-agents@lahaus.com',
+    })
+
+    await mgr.ensureLocalClone({
+      name: 'already-cloned',
+      githubOwner: 'acme',
+      githubRepo: 'already-cloned',
+    })
+
+    expect(shell.ran(['git', 'clone'])).toBe(false)
+    expect(shell.find(['git', 'config', 'user.name'])?.args).toEqual([
+      'git',
+      'config',
+      'user.name',
+      'ai-agents-lahaus',
+    ])
+    expect(shell.find(['git', 'config', 'user.email'])?.args).toEqual([
+      'git',
+      'config',
+      'user.email',
+      'ai-agents@lahaus.com',
+    ])
+  })
+
   it('skips signing (does not set commit.gpgsign) when the key file is missing', async () => {
     const shell = new StubShell(async (args) => {
       if (args.includes('clone') || args.includes('config')) return ok()

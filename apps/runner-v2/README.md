@@ -272,6 +272,7 @@ todas, comentadas: copialo a `.env`. Las principales:
 | `RUNNER_CONFIG` | el `runner.yaml` a correr, o su carpeta (default: `.config`, local y no versionada; alias `RUNNER_CONFIG_DIR`) |
 | `IA_FLOW_HOME` | el estado de esta máquina, fuera del repo: `runner.sqlite`, `workspaces/`, `memory.json` (default: `~/.local/state/ia-flow/runner`) |
 | `WORKSPACE_DIR` | dónde van clones y worktrees (default: `<IA_FLOW_HOME>/workspaces`; con `--host`, `<IA_FLOW_HOME>/host-workspaces`) |
+| `IA_FLOW_GIT_AUTHOR_NAME`, `IA_FLOW_GIT_AUTHOR_EMAIL`, `IA_FLOW_GIT_SIGNING_KEY` | con quién commitean los agentes en los clones de esta máquina (runner o host) y la llave SSH con que firman: ver [La identidad de los commits](#la-identidad-de-los-commits-y-su-firma) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | trazas y logs por OTLP — `bun run otel` levanta el Grafana local con los dashboards ([otel/](otel/README.md)) |
 | `LOG_LEVEL` | nivel mínimo de los logs (pisa `settings.telemetry.logLevel` de `runner.yaml`): `debug`, `info` (default), `warn`, `error`. En `debug` el provider `anthropic-api` vuelca cada request y respuesta de la API, con las credenciales tapadas |
 | `CLAUDE_CODE_OAUTH_TOKEN` | la credencial del provider `claude-cli` (el CLI `claude`) |
@@ -282,6 +283,48 @@ todas, comentadas: copialo a `.env`. Las principales:
 | `IA_FLOW_API_TOKEN` | el token de la API de la web (`x-ia-flow-token`); sin él, la API responde 503 |
 | `IA_FLOW_GITHUB_CLIENT_ID` | (o `github.clientId`) el client id del login de cada persona en la web (device flow). De una GitHub App: el token actúa donde la App está instalada. De una OAuth App (con «Enable Device Flow»): actúa en todo lo que la persona ve, en cualquier cuenta |
 | `IA_FLOW_GITHUB_SCOPES` | (o `github.scopes`) sólo con una OAuth App: los scopes del login, p. ej. `repo project read:org` (`project` para mover cards del board; `repo` para issues y PRs privados). Una GitHub App los ignora |
+
+### La identidad de los commits y su firma
+
+Los agentes commitean en los clones del workspace de la máquina donde corren: el runner, o el host
+(`--host`) que tomó la corrida. Cada clone lleva su `user.name`/`user.email` y, si hay llave, la
+firma, en su `.git/config` (los worktrees la heredan). Se reconcilian en cada uso del clone, no sólo
+al clonar: cambiar las variables y reiniciar alcanza, sin re-clonar.
+
+| Variable | Qué |
+| --- | --- |
+| `IA_FLOW_GIT_AUTHOR_NAME` | `user.name` (default `ia-tools-bot`) |
+| `IA_FLOW_GIT_AUTHOR_EMAIL` | `user.email` (default `bot@ia-tools.local`, que no es de ninguna cuenta) |
+| `IA_FLOW_GIT_SIGNING_KEY` | path a una llave SSH **privada sin passphrase** (`~` vale): prende `gpg.format=ssh`, `user.signingkey` y `commit.gpgsign`. Si el archivo no está, commitea sin firmar (con un warn) en vez de romper cada `git commit` |
+
+Sin ninguna, todo queda como antes —identidad por defecto, sin llave propia— y el arranque lo dice
+(`[workspace] git: …`). Un repo con «Require signed commits» (roomie: `staging`) rechaza esos commits.
+
+**Para que GitHub los dé por _Verified_** la firma tiene que ser de una llave registrada como
+**Signing key** en una cuenta, y `IA_FLOW_GIT_AUTHOR_EMAIL` un email **verificado de esa misma
+cuenta**. Con la cuenta del bot (`ai-agents-lahaus`):
+
+```bash
+ssh-keygen -t ed25519 -N '' -C 'ia-flow <host>' -f id_ed25519_signing
+# GitHub, logueado como ai-agents-lahaus → Settings → SSH and GPG keys → New SSH key →
+# Key type: «Signing Key», pegando id_ed25519_signing.pub
+# (o: gh ssh-key add id_ed25519_signing.pub --type signing, con un token de esa cuenta
+#  con el scope admin:ssh_signing_key)
+```
+
+y en la máquina: la privada montada (p. ej. un Secret en `/secrets/git-signing/id_ed25519`, modo
+`0400`), `IA_FLOW_GIT_SIGNING_KEY` apuntando ahí, `IA_FLOW_GIT_AUTHOR_NAME=ai-agents-lahaus` e
+`IA_FLOW_GIT_AUTHOR_EMAIL=ai-agents@lahaus.com`. Una llave por máquina: se revoca sola, sin tocar las
+demás. Ojo: el código del PR corre con el mismo uid y puede leerla (como el PEM de la App).
+git firma con `ssh-keygen` (git ≥ 2.34 y `openssh-client` en la imagen: la del e2e-host lo trae;
+una `-slim` con `--no-install-recommends git`, no).
+
+**GPG** no pasa por estas variables: lo pone la config **global** de git de la máquina (el
+entrypoint del pod importa `GPG_PRIVATE_KEY` y prende `commit.gpgsign`), y el workspace no la pisa
+mientras `IA_FLOW_GIT_SIGNING_KEY` esté vacía. Lo que sí pisa es la identidad: sin
+`IA_FLOW_GIT_AUTHOR_EMAIL` igual al email de la llave GPG, el commit sale firmado pero _Unverified_.
+Es lo que usan los deploys de La Haus (la-haus/claw-agents: el runner y `front-end-developer`, con
+la key del bot de `claw-agents-shared-secrets`): ahí sólo van las dos `IA_FLOW_GIT_AUTHOR_*`.
 
 ## La bandeja, el asistente y lo que pasó (`--serve`)
 
@@ -581,7 +624,8 @@ La bandeja (`/inbox`), la conversación en curso (`/conversation`, para retomarl
 el texto en vivo (`/text`) van por la corrida; el resultado del provider vuelve tal cual por
 `/result`. Lo de adentro del provider —la sesión del CLI, sus hooks, su transcripción, el loop de la
 API— pasa todo en el host y se ve en la traza por su telemetría (abajo). Un solo checkout, el del
-host: el `git push` sale con las credenciales de esa máquina. Un miembro de un grupo `parallel`
+host: el `git push` sale con las credenciales de esa máquina, y el commit con su identidad y su
+llave (`IA_FLOW_GIT_*` del host, ver [La identidad de los commits](#la-identidad-de-los-commits-y-su-firma)). Un miembro de un grupo `parallel`
 lleva su carril en la tarea (`lane`), así que en el host también trabaja en su propio worktree
 (`<worktree>--<carril>`). Si el runner da la corrida por terminada (venció, se perdió), se la saca
 al host en el poll y el provider se corta (`ProviderRunContext.signal`).

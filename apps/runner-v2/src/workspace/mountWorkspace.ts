@@ -2,16 +2,19 @@
  * El workspace de una máquina: clones persistentes en `<root>/repos` y un worktree por task en
  * `<root>/worktrees`, con la identidad de GitHub de esa máquina para clonar y traer. Lo arman el
  * runner (`boot.ts`) y el host de providers (`--host`, `providers/providerHost.ts`): cada uno el
- * suyo, en su disco.
+ * suyo, en su disco. La identidad y la llave con que commitean los agentes salen del entorno de
+ * esa máquina (`gitIdentity.ts`).
  */
 import { join } from 'node:path'
 import {
   NodeShellRunner,
+  type ShellRunner,
   type WorkspaceLogger,
   WorkspaceManager,
   WorkspaceSession,
 } from '@ia-flow/workspace'
 import { defaultWorkspaceRoot } from '../config/runnerHome.js'
+import { gitIdentityFromEnv } from './gitIdentity.js'
 import { workspaceTargetFor } from './workspaceTarget.js'
 
 /** Los logs del `WorkspaceManager` por el log del runner: `[workspace] <mensaje> <contexto>`. */
@@ -25,10 +28,19 @@ export function mountWorkspace(opts: {
   root?: string
   githubToken: () => Promise<string>
   log: (line: string) => void
+  /** De dónde sale la identidad de git (default `process.env`). */
+  env?: Record<string, string | undefined>
+  /** Inyectables para los tests: los `git` del workspace y si la llave está en disco. */
+  shell?: ShellRunner
+  exists?: (path: string) => boolean
 }): { workspace: WorkspaceManager; session: WorkspaceSession } {
   // Sin `WORKSPACE_DIR`: <IA_FLOW_HOME>/workspaces.
   const root = opts.root ?? defaultWorkspaceRoot()
-  const workspace = new WorkspaceManager(new NodeShellRunner(), {
+  const git = gitIdentityFromEnv(opts.env, opts.exists)
+  opts.log(`[workspace${git.warn ? ' warn' : ''}] ${git.summary}`)
+  const workspace = new WorkspaceManager(opts.shell ?? new NodeShellRunner(), {
+    ...git.identity,
+    ...(opts.exists ? { exists: opts.exists } : {}),
     reposBase: join(root, 'repos'),
     worktreeBase: join(root, 'worktrees'),
     githubToken: opts.githubToken,
