@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.43.1](https://github.com/julianjab/ia-flow/compare/v2.43.0...v2.43.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **pulse-iaflow:** session: con el nombre de una sesión en una línea (pulse-term T728) ([#400](https://github.com/julianjab/ia-flow/issues/400)) ([fb7244e](https://github.com/julianjab/ia-flow/commit/fb7244ef48bde2f8300c4470f25fdc2839ef5358))
+* **runner-v2:** identidad y firma de los commits del workspace desde el entorno ([#404](https://github.com/julianjab/ia-flow/issues/404)) ([c3eb46e](https://github.com/julianjab/ia-flow/commit/c3eb46e894b0ce776c37a3ffdaa222434f8bf655))
+
 ## [2.43.0](https://github.com/julianjab/ia-flow/compare/v2.42.0...v2.43.0) (2026-12-03)
 
 
