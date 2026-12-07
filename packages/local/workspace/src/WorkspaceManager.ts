@@ -1067,11 +1067,14 @@ export class WorkspaceManager {
 
   async #doEnsureLocalClone(dest: string, repo: CloneableRepo): Promise<string> {
     if (existsSync(join(dest, '.git'))) {
-      // Un repo ya clonado antes de que `gitSigningKeyPath` se configurara
-      // (el caso normal: `reposBase` persiste entre restarts) nunca pasaría
-      // por el bloque de abajo — idempotente, así que correrlo también acá
-      // es gratis y es lo que hace que activar la firma en un deploy
-      // existente no dependa de re-clonar todo a mano.
+      // Un repo ya clonado antes de que la identidad o `gitSigningKeyPath` se
+      // configuraran (el caso normal: `reposBase` persiste entre restarts)
+      // nunca pasaría por el bloque de abajo — idempotente, así que correrlo
+      // también acá es gratis y es lo que hace que activar la firma en un
+      // deploy existente no dependa de re-clonar todo a mano. La identidad
+      // también: una firma con un email que no es el de la llave no sale
+      // Verified (roomie#980).
+      await this.#configureIdentity(dest)
       await this.#configureSigning(dest)
       return dest
     }
@@ -1093,12 +1096,16 @@ export class WorkspaceManager {
     if (clone.exitCode !== 0) {
       throw new Error(`git clone failed for ${repo.name}: ${clone.stderr || clone.stdout}`)
     }
-    // Local (not global) identity — worktrees created off this repo inherit
-    // it from the shared `.git` config, so this is the only place it's set.
-    await this.#shell.run(['git', 'config', 'user.name', this.#gitAuthorName], dest)
-    await this.#shell.run(['git', 'config', 'user.email', this.#gitAuthorEmail], dest)
+    await this.#configureIdentity(dest)
     await this.#configureSigning(dest)
     return dest
+  }
+
+  /** Local (not global) identity — worktrees created off this repo inherit
+   *  it from the shared `.git` config, so the clone is the only place it's set. */
+  async #configureIdentity(dest: string): Promise<void> {
+    await this.#shell.run(['git', 'config', 'user.name', this.#gitAuthorName], dest)
+    await this.#shell.run(['git', 'config', 'user.email', this.#gitAuthorEmail], dest)
   }
 
   /**

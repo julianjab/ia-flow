@@ -14,7 +14,7 @@ import { join } from 'node:path'
 
 export const DEFAULT_RUNNER_HOME = join(homedir(), '.local', 'state', 'ia-flow', 'runner')
 
-function expandHome(path: string): string {
+export function expandHome(path: string): string {
   return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path
 }
 
