@@ -323,6 +323,8 @@ una `-slim` con `--no-install-recommends git`, no).
 entrypoint del pod importa `GPG_PRIVATE_KEY` y prende `commit.gpgsign`), y el workspace no la pisa
 mientras `IA_FLOW_GIT_SIGNING_KEY` esté vacía. Lo que sí pisa es la identidad: sin
 `IA_FLOW_GIT_AUTHOR_EMAIL` igual al email de la llave GPG, el commit sale firmado pero _Unverified_.
+Es lo que usan los deploys de La Haus (la-haus/claw-agents: el runner y `front-end-developer`, con
+la key del bot de `claw-agents-shared-secrets`): ahí sólo van las dos `IA_FLOW_GIT_AUTHOR_*`.
 
 ## La bandeja, el asistente y lo que pasó (`--serve`)
 
