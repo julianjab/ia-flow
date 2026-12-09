@@ -666,7 +666,12 @@ la task del que cuelga: el host lo anota igual, y lo barre cuando nadie lo usa.
 | --- | --- |
 | alguno abierto, o ninguno | quedan |
 | el último, mergeado hace más de 15 min | se borran con `--force`: lo que tenía ya está en la base (tras un squash, sus commits no están en ninguna branch remota y el chequeo de "sin pushear" nunca daría el visto bueno) |
-| el último, cerrado sin merge hace más de 15 min | se borran sólo si no tienen trabajo afuera del remoto: un PR cerrado se puede reabrir |
+| el último, cerrado sin merge hace más de 15 min | se borran si no tienen trabajo afuera del remoto: un PR cerrado se puede reabrir |
+| el último, cerrado sin merge hace más de 7 días, con trabajo afuera del remoto | se guarda en `salvage/<owner>/<repo>/<worktree>-pr<n>.{bundle,patch}`, junto a `repos/` (los commits sin pushear y los cambios sin commitear, archivos nuevos incluidos), y se borran. Si no se puede guardar, quedan |
+
+Un carril cuyo worktree de task no está (la task corrió en otro host, o se borró por otro camino)
+no cuelga de ninguna branch: se decide por los PRs de su commit, y con el último cerrado hace más
+de 15 min se borra, mergeado o no — es de lectura. Sin esto quedaban para siempre.
 
 Los 15 min cubren lo que corre por el merge mismo; en el host, además, nunca toca un worktree (ni
 uno de sus carriles) que una corrida está usando. Si GitHub no contesta, queda para el próximo
