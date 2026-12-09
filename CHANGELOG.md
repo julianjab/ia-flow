@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.43.2](https://github.com/julianjab/ia-flow/compare/v2.43.1...v2.43.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **runner-v2:** barrer carriles sin su task y PRs cerrados con trabajo sin pushear ([#405](https://github.com/julianjab/ia-flow/issues/405)) ([17bfe80](https://github.com/julianjab/ia-flow/commit/17bfe804e21998db46b51980d7ce29cc9a85edfe))
+
 ## [2.43.1](https://github.com/julianjab/ia-flow/compare/v2.43.0...v2.43.1) (2026-12-07)
 
 
