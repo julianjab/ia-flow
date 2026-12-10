@@ -10,6 +10,7 @@ import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
 import type { MountedRunner } from '../boot.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
+import { githubAppAccessFromEnv } from '../flows/appCredentials.js'
 import { buildFlowCatalog } from '../flows/flowCatalog.js'
 import { runnerProjects } from '../flows/runnerProjects.js'
 import { DeviceFlow } from '../github/deviceFlow.js'
@@ -377,6 +378,7 @@ export function mountInbox(
           projects: await runnerProjects(specs.map((spec) => boards.of(spec.projectId))),
         }),
     },
+    ...appFlows(store),
     hub,
     log: options.log,
   })
@@ -398,4 +400,10 @@ export function mountInbox(
       hub.close()
     },
   }
+}
+
+/** La página de config de la GitHub App, si el ambiente trae sus credenciales. */
+function appFlows(store: ActivityStore) {
+  const access = githubAppAccessFromEnv()
+  return access ? { appFlows: { access, flowsIn: store.flowsIn } } : {}
 }

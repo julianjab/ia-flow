@@ -131,3 +131,39 @@ export const FlowsResponseSchema = z.object({
   catalog: FlowCatalogSchema,
 })
 export type FlowsResponse = z.infer<typeof FlowsResponseSchema>
+
+/**
+ * La GitHub App: quien la instala entra con su login de GitHub y configura los flujos de cada
+ * instalación (una organización o una cuenta) desde la página de config, sin token del runner.
+ */
+
+/** `POST /api/app/auth/token`: el `code` que GitHub dejó en el callback, a cambio del token. */
+export const AppTokenRequestSchema = z.object({
+  code: z.string().min(1),
+  redirect_uri: z.string().url(),
+})
+export type AppTokenRequest = z.infer<typeof AppTokenRequestSchema>
+
+export const AppTokenSchema = z.object({
+  access_token: z.string(),
+  /** Segundos hasta que vence (el token de usuario de una GitHub App dura 8 h). */
+  expires_in: z.number().optional(),
+  refresh_token: z.string().optional(),
+  login: z.string(),
+})
+export type AppToken = z.infer<typeof AppTokenSchema>
+
+export const AppInstallationSchema = z.object({
+  id: z.number(),
+  account: z.string(),
+  account_type: z.enum(['Organization', 'User']),
+  /** Si quien pregunta puede editar sus flujos: admin de la organización, o la cuenta misma. */
+  can_admin: z.boolean(),
+})
+export type AppInstallation = z.infer<typeof AppInstallationSchema>
+
+export const AppInstallationsResponseSchema = z.object({
+  login: z.string(),
+  installations: z.array(AppInstallationSchema),
+})
+export type AppInstallationsResponse = z.infer<typeof AppInstallationsResponseSchema>

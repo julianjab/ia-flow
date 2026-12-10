@@ -43,6 +43,8 @@ export interface ActivityStore {
   improvements: ImprovementStore
   /** Los flujos que se editan desde la web. */
   flows: FlowStore
+  /** Los flujos de otro ámbito (`installation:<id>`, los de la GitHub App). */
+  flowsIn(scope: string): FlowStore
   /** Búsquedas sobre las trazas de todas las ejecuciones, y cada agente de una por separado. */
   traceInsight: TraceInsight
   /** El journal del engine: anota y avisa. */
@@ -107,6 +109,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     conversations,
     improvements,
     flows: new SqliteFlowStore(database),
+    flowsIn: (scope) => new SqliteFlowStore(database).forScope(scope),
     traceInsight: new SqliteTraceInsight(database),
     dispatchJournal: {
       record: (entry) => {
