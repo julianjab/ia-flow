@@ -59,6 +59,7 @@ async function render() {
           { path: 'proximo', name: 'next', component: Blank },
           { path: 'mejoras', name: 'improvements', component: Blank },
           { path: 'buscar', name: 'github-search', component: Blank },
+          { path: 'flujos', name: 'flows', component: Blank },
           { path: 'config', name: 'config', component: Blank },
           { path: 'webhooks', name: 'webhooks', component: Blank },
           { path: 'estado', name: 'health', component: Blank },
@@ -99,6 +100,7 @@ describe('AppShell', () => {
       'Mejoras',
       'Buscar en GitHub',
       'Webhooks',
+      'Flujos',
       'Config',
       'Runners',
     ])
@@ -164,6 +166,7 @@ describe('AppShell', () => {
       'Mejoras',
       'Buscar en GitHub',
       'Webhooks',
+      'Flujos',
       'Config',
       'Runners',
     ])
