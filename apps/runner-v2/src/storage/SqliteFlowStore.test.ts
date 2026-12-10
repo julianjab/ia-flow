@@ -60,3 +60,15 @@ describe('SqliteFlowStore', () => {
     expect(store.get(flow.id)).toBeUndefined()
   })
 })
+
+describe('SqliteFlowStore scopes', () => {
+  it('only sees and touches the flows of its own scope', () => {
+    const runner = storeAt(['2026-12-10T10:00:00.000Z'])
+    const acme = runner.forScope('installation:1')
+    const mine = acme.create(input())
+    expect(runner.list()).toEqual([])
+    expect(runner.get(mine.id)).toBeUndefined()
+    expect(runner.remove(mine.id)).toBe(false)
+    expect(acme.list().map((flow) => flow.id)).toEqual([mine.id])
+  })
+})
