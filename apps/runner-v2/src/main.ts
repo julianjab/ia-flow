@@ -25,8 +25,10 @@ import { NodeShellRunner } from '@ia-flow/workspace'
 import { type MountedRunner, mountRunner } from './boot.js'
 import { registerVirtualModules } from './bundle/register.js'
 import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
+import { type GitConfigSource, openGitConfig, watchConfig } from './config/gitConfigSource.js'
 import { applyRunnerEnv, loadRunnerConfig, type RunnerConfig } from './config/RunnerConfig.js'
 import { defaultWorkspaceRoot, runnerHome } from './config/runnerHome.js'
+import { resolveGithubAuth } from './github/githubAuth.js'
 import { serve } from './http/serve.js'
 import { mountInbox } from './inbox/mountInbox.js'
 import { listPriceUsd, pricingTable } from './inbox/pricing.js'
@@ -320,15 +322,37 @@ function hostIngest(journal: TraceJournal) {
   })
 }
 
+/** Un token de la identidad de GitHub del ambiente, si hay. */
+async function githubToken(): Promise<string | undefined> {
+  try {
+    return await (await resolveGithubAuth(process.env)).auth.getToken()
+  } catch {
+    return undefined
+  }
+}
+
+/** De dónde sale la config: `--config`, un repo (`IA_FLOW_CONFIG_REPO`) o `RUNNER_CONFIG`. */
+async function resolveConfig(
+  args: RunnerArgs,
+): Promise<{ configPath: string; gitSource: GitConfigSource | undefined }> {
+  // El clon usa la identidad de GitHub del ambiente (la de `runner.yaml` todavía no se leyó).
+  const gitSource = args.config
+    ? undefined
+    : await openGitConfig(process.env, runnerHome(), githubToken)
+  if (gitSource) return { configPath: gitSource.configPath(), gitSource }
+  const path =
+    args.config ?? process.env.RUNNER_CONFIG ?? process.env.RUNNER_CONFIG_DIR ?? DEFAULT_CONFIG_DIR
+  return { configPath: expandHome(path), gitSource }
+}
+
 async function main(): Promise<'serving' | 'done'> {
   // Antes de cargar la config: sus actions resuelven `@ia-flow/*` y `zod` por acá, vivan donde vivan.
   registerVirtualModules()
   const args = parseArgs(process.argv.slice(2))
   // El runner.yaml a correr, o su carpeta. RUNNER_CONFIG_DIR queda como alias (el Dockerfile de un
   // deploy lo fija a la carpeta que hornea).
-  const configPath = expandHome(
-    args.config ?? process.env.RUNNER_CONFIG ?? process.env.RUNNER_CONFIG_DIR ?? DEFAULT_CONFIG_DIR,
-  )
+  // O de un repo (`IA_FLOW_CONFIG_REPO`): se clona antes de cargarla y se vigila al servir.
+  const { configPath, gitSource } = await resolveConfig(args)
   const cfg = loadRunnerConfig(configPath)
   const envReport = applyRunnerEnv(cfg)
   // Después de la config: `telemetry:` de runner.yaml ya está en las `OTEL_*`. Un host le manda
@@ -378,6 +402,7 @@ async function main(): Promise<'serving' | 'done'> {
 
   if (args.serve) {
     await startServing(mounted, cfg, started, store, mcpHost, log)
+    if (gitSource) watchConfig(gitSource, process.env, log)
     return 'serving'
   }
   try {
