@@ -1,0 +1,63 @@
+# Publica en GitHub Pages la página de config de la GitHub App `ia-flow` (el build de `apps/web`
+# con `VITE_CONFIG_APP=1`): ahí entra quien instaló la App, con su login de GitHub, y configura
+# los flujos de su organización contra el backend de la App.
+#
+# Las URLs salen de variables del repo, con default: `APP_API_URL` (el backend), `APP_CLIENT_ID` y
+# `APP_SLUG` (la App). El client id es público: va en la URL del login de GitHub.
+name: Pages
+
+on:
+  push:
+    branches: [main, feat/web-flows]
+    paths:
+      - apps/web/**
+      - packages/shared/**
+      - packages/rules/**
+      - bun.lock
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+      - run: bun install --frozen-lockfile
+      - name: Build de la página de config
+        working-directory: apps/web
+        env:
+          IA_FLOW_WEB_BASE: /${{ github.event.repository.name }}/
+          VITE_CONFIG_APP: "1"
+          VITE_APP_API: ${{ vars.APP_API_URL || 'https://ia-flow-api.julianjab.link' }}
+          VITE_APP_CLIENT_ID: ${{ vars.APP_CLIENT_ID || 'Iv23lin4MLDo8t23vLFU' }}
+          VITE_APP_SLUG: ${{ vars.APP_SLUG || 'ia-flow' }}
+        run: bunx vite build --outDir dist-pages
+      # Pages no conoce las rutas de la SPA: /ia-flow/auth/callback sirve el 404, que es la app.
+      - run: cp apps/web/dist-pages/index.html apps/web/dist-pages/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/web/dist-pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
