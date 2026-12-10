@@ -1227,6 +1227,8 @@ export class WorkspaceManager {
         )
       } else if (status.kind === 'missing') {
         this.#log.warn({ taskId, worktree }, `sin node_modules: ${status.reason}`)
+      } else if (status.kind === 'stale') {
+        this.#log.warn({ taskId, worktree }, `node_modules desfasado: ${status.detail}`)
       }
       return status
     } catch (err) {

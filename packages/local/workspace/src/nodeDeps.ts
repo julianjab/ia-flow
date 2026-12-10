@@ -7,8 +7,10 @@
  * (lh-seller-v2-frontend#4381, #4392). Acá se REUSA lo que ya está en disco, nunca se baja nada:
  *
  * - **De dónde**: la semilla del repo para ese lockfile (`<repo>/.git/ia-flow-deps/<hash>`), o el
- *   `node_modules` de otro worktree del MISMO repo con el MISMO lockfile (sha256 del archivo). Con
- *   el lockfile igual, el árbol instalado es el mismo.
+ *   `node_modules` de otro worktree del MISMO repo con el MISMO lockfile (sha256 del archivo), y
+ *   sólo si lo instalado es lo que pide el lock ({@link staleDependencies}): un worktree que cambió
+ *   de lockfile sin reinstalar tiene el hash nuevo y el árbol viejo (lh-seller-v2-frontend#5035).
+ *   Una semilla desfasada se borra; un hermano desfasado se saltea.
  * - **Cómo**: una COPIA propia, no un symlink ni hardlinks. Un symlink compartiría `.vite`,
  *   `.cache` y lo que vitest/nuxt regeneran adentro entre corridas paralelas (el reviewer y el e2e
  *   van a la vez), y quedaría colgando cuando se borra el otro worktree. Un hardlink comparte el
@@ -16,7 +18,7 @@
  *   rompería el otro worktree y la semilla. La copia usa clone copy-on-write donde el disco lo
  *   tiene (`cp -c` en APFS, `--reflink=auto` en Linux) y si no, copia común: local, sin red.
  * - **La semilla**: al borrar un worktree, su `node_modules` se MUEVE (`rename`, instantáneo) a
- *   `.git/ia-flow-deps/<hash>` si todavía no hay una para ese lockfile. Así sobrevive a un host que
+ *   `.git/ia-flow-deps/<hash>` si todavía no hay una para ese lockfile y está al día con él. Así sobrevive a un host que
  *   borra el worktree de cada corrida. Vive dentro de `.git` (nunca aparece en un `git status`) y
  *   se va con el clone; quedan las {@link MAX_SEEDS} más nuevas.
  *
@@ -35,6 +37,7 @@ import {
 } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { describeStale, expectedVersions, staleDependencies } from './lockVersions.js'
 import type { ShellRunner } from './shell.js'
 
 /** Los lockfiles que identifican un repo de Node, en orden de preferencia. */
@@ -58,6 +61,8 @@ export type DependencyStatus =
   | { kind: 'not-node' }
   /** Ya estaba. */
   | { kind: 'present'; lockfile: string }
+  /** Ya estaba, pero con versiones que no son las del lockfile (`detail`). No se toca. */
+  | { kind: 'stale'; lockfile: string; detail: string }
   /** Se copió de `from` (una semilla o un worktree hermano). */
   | { kind: 'reused'; lockfile: string; from: string; ms: number }
   /** No hay de dónde copiar, o la copia falló (`reason`). Queda sin `node_modules`. */
@@ -97,8 +102,15 @@ export function dependencyNotice(status: DependencyStatus | undefined): string |
   if (!status) return undefined
   if (status.kind === 'reused') {
     return (
-      `[workspace] node_modules copiado de otro checkout con el mismo ${status.lockfile}: ` +
-      'no hace falta instalar dependencias.'
+      `[workspace] node_modules copiado de otro checkout con el mismo ${status.lockfile} y las ` +
+      'versiones que pide: no hace falta instalar dependencias.'
+    )
+  }
+  if (status.kind === 'stale') {
+    return (
+      `[workspace] el node_modules no coincide con ${status.lockfile}: ${status.detail}. ` +
+      'Reinstalá (una vez, con timeout acotado) antes de probar; si no podés, decí en tu cierre ' +
+      'que corriste con dependencias desfasadas.'
     )
   }
   if (status.kind === 'missing') {
@@ -135,14 +147,27 @@ export class NodeDependencies {
     if (!lock) return { kind: 'not-node' }
     await this.#dropLeftovers(worktree)
     const target = join(worktree, NODE_MODULES)
-    if (existsSync(target)) return { kind: 'present', lockfile: lock.name }
+    const expected = expectedVersions(worktree, lock.name)
+    if (existsSync(target)) {
+      const stale = staleDependencies(target, expected)
+      if (stale.length > 0)
+        return { kind: 'stale', lockfile: lock.name, detail: describeStale(stale) }
+      return { kind: 'present', lockfile: lock.name }
+    }
 
-    const source = this.#sourceFor(worktree, repoBasePath, siblings, lock.hash)
+    const { source, rejected } = this.#sourceFor(
+      worktree,
+      repoBasePath,
+      siblings,
+      lock.hash,
+      expected,
+    )
     if (!source) {
+      const why = rejected ? ` al día (desfasado: ${rejected})` : ''
       return {
         kind: 'missing',
         lockfile: lock.name,
-        reason: `ningún otro checkout del repo tiene node_modules para este ${lock.name}`,
+        reason: `ningún otro checkout del repo tiene node_modules${why} para este ${lock.name}`,
       }
     }
     const started = Date.now()
@@ -187,6 +212,9 @@ export class NodeDependencies {
     if (!lock || !existsSync(source)) return undefined
     const seed = seedPathFor(repoBasePath, lock.hash)
     if (!seed || existsSync(seed)) return undefined
+    // Un árbol que no es el de su lockfile envenenaría a todas las corridas con ese lockfile.
+    if (staleDependencies(source, expectedVersions(worktree, lock.name)).length > 0)
+      return undefined
     try {
       mkdirSync(join(seed, '..'), { recursive: true })
       renameSync(source, seed)
@@ -198,27 +226,39 @@ export class NodeDependencies {
     return seed
   }
 
+  /** De dónde copiar, y si no hay, el desfase del último candidato descartado (`rejected`). */
   #sourceFor(
     worktree: string,
     repoBasePath: string,
     siblings: readonly string[],
     hash: string,
-  ): string | undefined {
+    expected: ReadonlyMap<string, string>,
+  ): { source?: string; rejected?: string } {
+    let rejected: string | undefined
     const seed = seedPathFor(repoBasePath, hash)
     if (seed && existsSync(seed)) {
-      // Usada recién: la poda la cuenta entre las nuevas.
-      const now = new Date()
-      try {
-        utimesSync(join(seed, '..'), now, now)
-      } catch {}
-      return seed
+      const stale = staleDependencies(seed, expected)
+      if (stale.length === 0) {
+        // Usada recién: la poda la cuenta entre las nuevas.
+        const now = new Date()
+        try {
+          utimesSync(join(seed, '..'), now, now)
+        } catch {}
+        return { source: seed }
+      }
+      // Envenenada: se va, y un harvest al día puede volver a sembrar.
+      rejected = describeStale(stale)
+      void rm(join(seed, '..'), { recursive: true, force: true }).catch(() => {})
     }
     for (const sibling of siblings) {
       if (sibling === worktree) continue
       const candidate = join(sibling, NODE_MODULES)
-      if (existsSync(candidate) && lockfileOf(sibling)?.hash === hash) return candidate
+      if (!existsSync(candidate) || lockfileOf(sibling)?.hash !== hash) continue
+      const stale = staleDependencies(candidate, expected)
+      if (stale.length === 0) return { source: candidate }
+      rejected = describeStale(stale)
     }
-    return undefined
+    return { rejected }
   }
 
   #copyArgs(source: string, dest: string): string[] {
