@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import type { FlowAgent, FlowCatalog, FlowColumn, FlowCondition } from '@ia-flow/shared';
 import { computed } from 'vue';
+import { isCustom } from '@/features/flows/draft';
 
 // Un agente dentro de su flujo, en las franjas del formulario de configuración: qué hace (sus
 // instrucciones), cuándo corre (columna y condición) y cómo (modelo y límites). Cada cambio sube
-// entero al editor del flujo, que es el que guarda.
+// entero al editor del flujo, que es el que guarda. Uno propio (no del catálogo) se nombra acá y
+// sus instrucciones son obligatorias: no hay plantilla de donde sacarlas.
 
 const props = defineProps<{ agent: FlowAgent; catalog: FlowCatalog; columns: FlowColumn[] }>();
-const emit = defineEmits<{ update: [agent: FlowAgent] }>();
+const emit = defineEmits<{ update: [agent: FlowAgent]; remove: [agent: string] }>();
 
 const known = computed(() => props.catalog.agents.find((a) => a.id === props.agent.agent));
+const custom = computed(() => isCustom(props.agent));
 const working = computed(() => props.columns.filter((column) => column.runs_agents));
 
 const set = (patch: Partial<FlowAgent>) => emit('update', { ...props.agent, ...patch });
@@ -26,7 +29,11 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
 
 <template>
   <div class="ae ff-col">
-    <div class="ae__id">
+    <div v-if="custom" class="ff-row">
+      <label class="uc-label" for="ae-name">Nombre</label>
+      <input id="ae-name" class="ff-field" maxlength="40" :value="agent.name" data-test="agent-name" @change="set({ name: value($event).trim() || agent.name })" />
+    </div>
+    <div v-else class="ae__id">
       <h3 class="ae__name">{{ known?.name ?? agent.agent }}</h3>
       <p class="ae__does">{{ known?.does }}</p>
     </div>
@@ -38,11 +45,13 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
           id="ae-prompt"
           class="ff-field ff-textarea ae__prompt"
           rows="6"
-          :placeholder="known?.default_prompt"
+          :placeholder="known?.default_prompt ?? 'Qué tiene que hacer con el issue, paso a paso.'"
+          data-test="agent-prompt"
           :value="agent.prompt ?? ''"
           @input="set({ prompt: value($event).trim() ? value($event) : null })"
         />
-        <p class="ff-hint">Vacío usa las de la plantilla. El agente ya recibe el issue y las instrucciones del repo.</p>
+        <p v-if="custom && !agent.prompt" class="ff-error">Sin instrucciones no se puede guardar: no tiene plantilla.</p>
+        <p v-else class="ff-hint">{{ custom ? 'El agente ya recibe el issue y las instrucciones del repo.' : 'Vacío usa las de la plantilla. El agente ya recibe el issue y las instrucciones del repo.' }}</p>
       </div>
     </div>
 
@@ -98,6 +107,9 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
         </div>
       </div>
     </div>
+    <div class="ae__foot">
+      <button type="button" class="btn btn--danger" data-test="remove-agent" @click="emit('remove', agent.agent)">Quitar del flujo</button>
+    </div>
   </div>
 </template>
 
@@ -110,4 +122,5 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
 .ae input,
 .ae select { font-size: var(--fs-input); }
 .ae__model { min-height: var(--tap-h); }
+.ae__foot { display: flex; justify-content: flex-start; padding-top: 0.75rem; border-top: 1px solid var(--border); }
 </style>

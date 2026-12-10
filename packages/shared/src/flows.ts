@@ -28,9 +28,15 @@ export const FlowConditionSchema = z.discriminatedUnion('op', [
 ])
 export type FlowCondition = z.infer<typeof FlowConditionSchema>
 
+/** El id de un agente propio del flujo (no del catálogo): `custom-<n>`. Lleva nombre e
+ *  instrucciones propias, porque no hay plantilla de donde sacarlas. */
+export const CUSTOM_AGENT_PREFIX = 'custom-'
+
 export const FlowAgentSchema = z.object({
-  /** El id del agente en el catálogo (`refiner`, `implementer`…). */
+  /** El id del agente en el catálogo (`refiner`, `implementer`…) o uno propio (`custom-<n>`). */
   agent: z.string().min(1),
+  /** El nombre de un agente propio. Los del catálogo usan el suyo. */
+  name: z.string().trim().min(1).max(40).optional(),
   enabled: z.boolean(),
   /** La columna donde corre: el id de una columna de la fuente del flujo. */
   column: z.string().min(1),

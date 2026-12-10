@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import type { FlowAgent, FlowCatalog, FlowInput } from '@ia-flow/shared';
 import { computed } from 'vue';
-import { columnsFor, conditionText } from '@/features/flows/draft';
+import { agentName, CUSTOM_CHOICE, columnsFor, conditionText, isCustom, missingAgents } from '@/features/flows/draft';
 
 // El board del flujo: una columna por cada estado de su fuente, con los agentes que corren ahí.
-// Tocar un agente lo abre al costado; el tilde lo prende o lo pausa sin abrirlo.
+// Tocar un agente lo abre al costado; el tilde lo prende o lo pausa sin abrirlo. En una columna
+// de trabajo se suma un agente del catálogo que el flujo no tenga, o uno propio.
 
 const props = defineProps<{ input: FlowInput; catalog: FlowCatalog; selected: string | null }>();
-const emit = defineEmits<{ select: [agent: string]; toggle: [agent: string, enabled: boolean] }>();
+const emit = defineEmits<{
+  select: [agent: string];
+  toggle: [agent: string, enabled: boolean];
+  add: [choice: string, column: string];
+}>();
 
 const columns = computed(() =>
   columnsFor(props.input.source, props.catalog).map((column) => ({
@@ -16,8 +21,16 @@ const columns = computed(() =>
   })),
 );
 
-const nameOf = (agent: FlowAgent) => props.catalog.agents.find((a) => a.id === agent.agent)?.name ?? agent.agent;
-const doesOf = (agent: FlowAgent) => props.catalog.agents.find((a) => a.id === agent.agent)?.does ?? '';
+const missing = computed(() => missingAgents(props.input, props.catalog));
+const nameOf = (agent: FlowAgent) => agentName(agent, props.catalog);
+const doesOf = (agent: FlowAgent) =>
+  isCustom(agent) ? 'Agente propio' : (props.catalog.agents.find((a) => a.id === agent.agent)?.does ?? '');
+
+function add(event: Event, column: string) {
+  const select = event.target as HTMLSelectElement;
+  if (select.value) emit('add', select.value, column);
+  select.value = '';
+}
 const modelOf = (agent: FlowAgent) => props.catalog.models.find((m) => m.id === agent.model)?.name ?? agent.model;
 </script>
 
@@ -43,6 +56,14 @@ const modelOf = (agent: FlowAgent) => props.catalog.models.find((m) => m.id === 
         </label>
       </div>
       <p v-if="!column.agents.length" class="fb__empty">{{ column.runs_agents ? 'Ningún agente. Espera a una persona.' : 'Aquí no corren agentes.' }}</p>
+      <template v-if="column.runs_agents">
+        <label class="sr-only" :for="`fb-add-${column.id}`">Agregar un agente en {{ column.name }}</label>
+        <select :id="`fb-add-${column.id}`" class="fb__add" :data-test="`add-agent-${column.id}`" @change="add($event, column.id)">
+          <option value="">+ Agregar agente</option>
+          <option v-for="known in missing" :key="known.id" :value="known.id">{{ known.name }}</option>
+          <option :value="CUSTOM_CHOICE">Agente propio…</option>
+        </select>
+      </template>
     </section>
   </div>
 </template>
@@ -68,5 +89,10 @@ const modelOf = (agent: FlowAgent) => props.catalog.models.find((m) => m.id === 
 .fb__tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .fb__tag { font-size: var(--fs-micro); line-height: var(--row-h); padding: 0 0.45rem; border-radius: var(--radius-sm); background: var(--panel-top); color: var(--fg-mute); }
 .fb__switch { display: flex; align-items: center; gap: 0.45ch; min-height: var(--tap-h); padding: 0 0.65rem; border-top: 1px solid var(--border-mute); font-size: var(--fs-chrome); color: var(--fg-mute); cursor: pointer; }
+.fb__add {
+  min-height: var(--tap-h); margin-top: auto; padding: 0 0.5rem; border: 1px dashed var(--border-hi); border-radius: var(--radius);
+  background: none; color: var(--fg-mute); font-family: var(--font-body); font-size: var(--fs-input); cursor: pointer;
+}
+.fb__add:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .fb__empty { margin: 0; font-size: var(--fs-chrome); color: var(--fg-dimmer); }
 </style>

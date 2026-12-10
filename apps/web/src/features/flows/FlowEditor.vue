@@ -6,7 +6,7 @@ import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import FlowAgentEditor from '@/features/flows/FlowAgentEditor.vue';
 import FlowBoard from '@/features/flows/FlowBoard.vue';
 import FlowSetup from '@/features/flows/FlowSetup.vue';
-import { columnsFor, freeRepos, newFlow, sameSource, toInput } from '@/features/flows/draft';
+import { addAgent, columnsFor, freeRepos, newFlow, removeAgent, sameSource, toInput } from '@/features/flows/draft';
 import { useFlowsStore } from '@/features/flows/store';
 
 // Un flujo entero: su nombre, cómo se arma (fuente, repos, plantilla), el board con sus agentes
@@ -56,6 +56,17 @@ const selectedAgent = computed(() => draft.value?.agents.find((a) => a.agent ===
 function updateAgent(agent: FlowAgent) {
   if (!draft.value) return;
   draft.value = { ...draft.value, agents: draft.value.agents.map((a) => (a.agent === agent.agent ? agent : a)) };
+}
+function add(choice: string, column: string) {
+  if (!draft.value || !store.catalog) return;
+  const result = addAgent(draft.value, choice, column, store.catalog);
+  draft.value = result.input;
+  selected.value = result.added;
+}
+function removeOne(agent: string) {
+  if (!draft.value) return;
+  draft.value = removeAgent(draft.value, agent);
+  selected.value = draft.value.agents[0]?.agent ?? null;
 }
 function toggle(agent: string, enabled: boolean) {
   const found = draft.value?.agents.find((a) => a.agent === agent);
@@ -119,10 +130,10 @@ const PR_RULES: Array<{ key: keyof FlowInput['pr_rules']; label: string }> = [
       <section class="fe__work" aria-labelledby="fe-board">
         <div class="fe__board">
           <h2 id="fe-board" class="fe__h">Cuando un issue pasa a…</h2>
-          <FlowBoard :input="draft" :catalog="store.catalog" :selected="selected" @select="selected = $event" @toggle="toggle" />
+          <FlowBoard :input="draft" :catalog="store.catalog" :selected="selected" @select="selected = $event" @toggle="toggle" @add="add" />
         </div>
         <aside v-if="selectedAgent" class="settings-section fe__agent" aria-label="Agente elegido">
-          <FlowAgentEditor :agent="selectedAgent" :catalog="store.catalog" :columns="columns" @update="updateAgent" />
+          <FlowAgentEditor :agent="selectedAgent" :catalog="store.catalog" :columns="columns" @update="updateAgent" @remove="removeOne" />
         </aside>
       </section>
 

@@ -3,13 +3,14 @@
  * que sus repos sean del runner y de nadie más, que su Project exista y que cada agente corra en
  * una columna de trabajo de esa fuente. Puro: devuelve los problemas, vacío si no hay.
  */
-import type {
-  Flow,
-  FlowAgent,
-  FlowCatalog,
-  FlowColumn,
-  FlowInput,
-  FlowSource,
+import {
+  CUSTOM_AGENT_PREFIX,
+  type Flow,
+  type FlowAgent,
+  type FlowCatalog,
+  type FlowColumn,
+  type FlowInput,
+  type FlowSource,
 } from '@ia-flow/shared'
 
 /** Las columnas de la fuente de un flujo, o `undefined` si su Project no está en el catálogo. */
@@ -39,7 +40,12 @@ function agentProblems(
   columns: FlowColumn[] | undefined,
 ): string[] {
   const problems: string[] = []
-  if (!catalog.agents.some((known) => known.id === agent.agent)) {
+  if (agent.agent.startsWith(CUSTOM_AGENT_PREFIX)) {
+    // Uno propio no tiene plantilla: sin nombre ni instrucciones no hay qué correr.
+    if (!agent.name) problems.push(`${agent.agent}: le falta el nombre`)
+    if (!agent.prompt?.trim())
+      problems.push(`${agent.name ?? agent.agent}: le faltan las instrucciones`)
+  } else if (!catalog.agents.some((known) => known.id === agent.agent)) {
     problems.push(`El agente ${agent.agent} no existe`)
   }
   if (!catalog.models.some((model) => model.id === agent.model)) {
