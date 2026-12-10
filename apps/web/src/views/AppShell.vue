@@ -92,6 +92,7 @@ const LOOKUP = [
   { to: { name: 'improvements' }, label: 'Mejoras', hint: 'lo que dejó la retro' },
   { to: { name: 'github-search' }, label: 'Buscar en GitHub', hint: 'issues y PRs de la organización' },
   { to: { name: 'webhooks' }, label: 'Webhooks', hint: 'qué llega de GitHub y Slack' },
+  { to: { name: 'flows' }, label: 'Flujos', hint: 'qué agente corre en cada columna' },
   { to: { name: 'config' }, label: 'Config', hint: 'pipelines, agentes, providers' },
   { to: '/servers', label: 'Runners', hint: 'cambiar de runner' },
 ] as const;
@@ -113,7 +114,7 @@ const LOOKUP = [
           v-if="isMobile"
           type="button"
           class="bar__avatar"
-          :aria-label="session.github ? `Más: tu cuenta (@${session.github.login}), Estado, Mejoras, Buscar en GitHub, Webhooks, Config` : 'Más: Estado, Mejoras, Buscar en GitHub, Webhooks, Config y entrar'"
+          :aria-label="session.github ? `Más: tu cuenta (@${session.github.login}), Estado, Mejoras, Buscar en GitHub, Webhooks, Flujos, Config` : 'Más: Estado, Mejoras, Buscar en GitHub, Webhooks, Flujos, Config y entrar'"
           data-test="more"
           @click="moreOpen = true"
         >

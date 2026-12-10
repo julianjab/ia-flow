@@ -1,0 +1,44 @@
+import type { Flow, FlowCatalog, FlowInput } from '@ia-flow/shared'
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import { extractErrorMessage } from '@/composables/extractErrorMessage'
+import { deleteFlow, getFlows, saveFlow } from '@/features/flows/api'
+
+// Los flujos y su catálogo: los comparten la lista y el editor, y sobreviven a ir de uno al otro.
+
+export const useFlowsStore = defineStore('flows', () => {
+  const flows = ref<Flow[]>([])
+  const catalog = ref<FlowCatalog | null>(null)
+  const loading = ref(false)
+  const error = ref<string | null>(null)
+
+  async function load() {
+    loading.value = true
+    try {
+      const response = await getFlows()
+      flows.value = response.flows
+      catalog.value = response.catalog
+      error.value = null
+    } catch (err) {
+      error.value = extractErrorMessage(err)
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /** Guarda y deja la lista al día. Tira con el mensaje del runner si no se pudo. */
+  async function save(id: string | null, input: FlowInput): Promise<Flow> {
+    const saved = await saveFlow(id, input)
+    const at = flows.value.findIndex((flow) => flow.id === saved.id)
+    if (at >= 0) flows.value.splice(at, 1, saved)
+    else flows.value.push(saved)
+    return saved
+  }
+
+  async function remove(id: string) {
+    await deleteFlow(id)
+    flows.value = flows.value.filter((flow) => flow.id !== id)
+  }
+
+  return { flows, catalog, loading, error, load, save, remove }
+})
