@@ -34,7 +34,7 @@ function reset() {
   notFound.value = !isNew.value && !flow;
   draft.value = isNew.value ? newFlow(catalog) : flow ? toInput(flow) : null;
   saved.value = isNew.value ? '' : JSON.stringify(draft.value);
-  savedSource.value = draft.value ? structuredClone(draft.value.source) : null;
+  savedSource.value = draft.value ? { ...draft.value.source } : null;
   selected.value = draft.value?.agents[0]?.agent ?? null;
   saveError.value = null;
 }

@@ -102,9 +102,11 @@ export function newFlow(catalog: FlowCatalog): FlowInput {
   )
 }
 
+/** Una copia suelta del flujo guardado. Por JSON y no `structuredClone`: el flujo llega desde el
+ *  store como proxy reactivo, que `structuredClone` no sabe copiar; es JSON plano igual. */
 export function toInput(flow: Flow): FlowInput {
   const { id: _id, created_at: _created, updated_at: _updated, ...input } = flow
-  return structuredClone(input)
+  return JSON.parse(JSON.stringify(input)) as FlowInput
 }
 
 export function sameSource(a: FlowSource, b: FlowSource): boolean {
