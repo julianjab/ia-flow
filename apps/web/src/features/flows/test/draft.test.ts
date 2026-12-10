@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addAgent,
+  agentName,
   conditionText,
   freeRepos,
+  missingAgents,
   newFlow,
+  removeAgent,
   sameSource,
   sourceText,
   toInput,
@@ -60,5 +64,27 @@ describe('draft', () => {
   it('strips what the runner owns from a saved flow', () => {
     expect(toInput(flow())).not.toHaveProperty('id')
     expect(toInput(flow())).not.toHaveProperty('updated_at')
+  })
+
+  it('adds a catalog agent in the chosen column, and only the ones the flow lacks', () => {
+    const input = toInput(flow())
+    expect(missingAgents(input, catalog).map((a) => a.id)).toEqual(['refiner', 'reviewer'])
+    const { input: next, added } = addAgent(input, 'refiner', 'in_review', catalog)
+    expect(added).toBe('refiner')
+    expect(next.agents.find((a) => a.agent === 'refiner')?.column).toBe('in_review')
+  })
+
+  it('adds an own agent with a free id and keeps it across templates', () => {
+    const first = addAgent(toInput(flow()), 'custom', 'todo', catalog)
+    const second = addAgent(first.input, 'custom', 'todo', catalog)
+    expect([first.added, second.added]).toEqual(['custom-1', 'custom-2'])
+    const own = second.input.agents.find((a) => a.agent === 'custom-1')
+    expect(own && agentName(own, catalog)).toBe('Agente propio 1')
+    const review = withTemplate(second.input, 'review', catalog)
+    expect(review.agents.map((a) => a.agent)).toEqual(['reviewer', 'custom-1', 'custom-2'])
+    expect(removeAgent(review, 'custom-1').agents.map((a) => a.agent)).toEqual([
+      'reviewer',
+      'custom-2',
+    ])
   })
 })

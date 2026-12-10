@@ -111,4 +111,15 @@ describe('validateFlow', () => {
       'ghost: la columna nope no existe',
     ])
   })
+
+  it('accepts an own agent only with a name and instructions', () => {
+    const own = agent({ agent: 'custom-1', name: 'Docs', prompt: 'Actualizá el README.' })
+    expect(validateFlow(input({ agents: [own] }), { catalog, others: [] })).toEqual([])
+    expect(
+      validateFlow(input({ agents: [agent({ agent: 'custom-2', prompt: '  ' })] }), {
+        catalog,
+        others: [],
+      }),
+    ).toEqual(['custom-2: le falta el nombre', 'custom-2: le faltan las instrucciones'])
+  })
 })

@@ -58,11 +58,9 @@ describe('FlowEditor', () => {
   it('creates a new flow from the basic template and opens it', async () => {
     saveFlow.mockResolvedValue(flow({ id: 'f9', name: 'Web' }))
     const { wrapper, router } = await editor('nuevo')
-    expect(wrapper.findAll('[data-test^="agent-"]').map((b) => b.attributes('data-test'))).toEqual([
-      'agent-refiner',
-      'agent-implementer',
-      'agent-reviewer',
-    ])
+    expect(
+      wrapper.findAll('button[data-test^="agent-"]').map((b) => b.attributes('data-test')),
+    ).toEqual(['agent-refiner', 'agent-implementer', 'agent-reviewer'])
     await wrapper.get('[data-test="flow-name"]').setValue('Web')
     await wrapper.get('[data-test="add-repo"]').setValue('acme/web')
     await wrapper.get('[data-test="save-flow"]').trigger('click')
@@ -108,5 +106,17 @@ describe('FlowEditor', () => {
     expect(wrapper.get('[data-test="save-flow"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-test="flow-name"]').setValue('API')
     expect(wrapper.get('[data-test="save-flow"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('adds an own agent from a column and asks for its instructions', async () => {
+    const { wrapper } = await editor('f1')
+    await wrapper.get('[data-test="add-agent-todo"]').setValue('custom')
+    expect(wrapper.find('[data-test="agent-custom-1"]').exists()).toBe(true)
+    expect((wrapper.get('[data-test="agent-name"]').element as HTMLInputElement).value).toBe(
+      'Agente propio 1',
+    )
+    expect(wrapper.text()).toContain('Sin instrucciones no se puede guardar')
+    await wrapper.get('[data-test="remove-agent"]').trigger('click')
+    expect(wrapper.find('[data-test="agent-custom-1"]').exists()).toBe(false)
   })
 })
