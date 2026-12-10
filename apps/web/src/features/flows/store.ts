@@ -2,7 +2,7 @@ import type { Flow, FlowCatalog, FlowInput } from '@ia-flow/shared'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { extractErrorMessage } from '@/composables/extractErrorMessage'
-import { deleteFlow, getFlows, saveFlow } from '@/features/flows/api'
+import { deleteFlow, flowsBase, getFlows, saveFlow, setFlowsBase } from '@/features/flows/api'
 
 // Los flujos y su catálogo: los comparten la lista y el editor, y sobreviven a ir de uno al otro.
 
@@ -11,6 +11,15 @@ export const useFlowsStore = defineStore('flows', () => {
   const catalog = ref<FlowCatalog | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+
+  /** Mirar los flujos de otro lugar (otra instalación): lo leído de antes no es de ahí. */
+  function useBase(path: string) {
+    if (flowsBase() === path) return
+    setFlowsBase(path)
+    flows.value = []
+    catalog.value = null
+    error.value = null
+  }
 
   async function load() {
     loading.value = true
@@ -40,5 +49,5 @@ export const useFlowsStore = defineStore('flows', () => {
     flows.value = flows.value.filter((flow) => flow.id !== id)
   }
 
-  return { flows, catalog, loading, error, load, save, remove }
+  return { flows, catalog, loading, error, useBase, load, save, remove }
 })
