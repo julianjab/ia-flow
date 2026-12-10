@@ -10,6 +10,8 @@ import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
 import type { MountedRunner } from '../boot.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
+import { buildFlowCatalog } from '../flows/flowCatalog.js'
+import { runnerProjects } from '../flows/runnerProjects.js'
 import { DeviceFlow } from '../github/deviceFlow.js'
 import type { ApiRouter } from '../http/ApiRouter.js'
 import { GITHUB_WEBHOOK_PATH } from '../http/server.js'
@@ -367,6 +369,14 @@ export function mountInbox(
         }
       : {}),
     config,
+    flows: {
+      store: store.flows,
+      catalog: async () =>
+        buildFlowCatalog({
+          repos: specs.flatMap((spec) => spec.repos ?? []),
+          projects: await runnerProjects(specs.map((spec) => boards.of(spec.projectId))),
+        }),
+    },
     hub,
     log: options.log,
   })

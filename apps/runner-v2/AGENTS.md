@@ -19,6 +19,7 @@ no código de acá. El modelo completo (pipelines, intake, providers, MCP) está
 | `github/` | la identidad de GitHub del runner y el login de la web (device flow) | cambia cómo se autentica el runner o una persona |
 | `board/` | el `Board` de cada proyecto: Project v2 o issues con labels, y su registro (`Boards`) | cambia dónde vive el estado de una task o cómo se traducen sus webhooks (`project.yaml` → `board:`) |
 | `inbox/` | la bandeja de la web, su API, tareas, ingresos | la web necesita ver o hacer algo |
+| `flows/` | los flujos que se editan desde la web (`/api/flows`): su catálogo (plantillas, agentes, modelos, columnas) y su validación | cambia qué se puede configurar desde la web sin YAML |
 | `assistant/` | el asistente de la web | cambia el asistente |
 | `storage/` | SQLite: actividad, conversaciones, ejecuciones | cambia qué se persiste |
 | `telemetry/` | OTLP, heartbeat | trazas, logs, métricas |

@@ -41,6 +41,7 @@ import { z } from 'zod'
 import type { Assistant } from '../assistant/Assistant.js'
 import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
+import { type FlowsApiOptions, registerFlowRoutes } from '../flows/flowsApi.js'
 import { type DeviceFlow, githubLogin, RefreshRejectedError } from '../github/deviceFlow.js'
 import { type ApiRequest, ApiRouter, HttpError, sendJson } from '../http/ApiRouter.js'
 import { openSse, type SseHub, writeSse } from '../http/sse.js'
@@ -81,6 +82,8 @@ export interface RunnerApiOptions {
   /** Sin `github.clientId` no hay login desde la web. */
   deviceFlow?: DeviceFlow
   config: () => ConfigSummary
+  /** Los flujos que se editan desde la web (`/api/flows`). Sin esto, 404. */
+  flows?: Omit<FlowsApiOptions, 'log'>
   hub: SseHub<RunnerStreamEvent>
   log: (line: string) => void
   fetchImpl?: typeof fetch
@@ -593,6 +596,8 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
       throw err
     }
   })
+
+  if (options.flows) registerFlowRoutes(router, { ...options.flows, log: options.log })
 
   return router
 }

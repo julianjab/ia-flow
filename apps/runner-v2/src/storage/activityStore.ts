@@ -24,10 +24,12 @@ import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
 import type { TraceInsight } from '../assistant/TraceInsight.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
+import type { FlowStore } from '../flows/FlowStore.js'
 import { summarizeEvent } from '../inbox/eventSummary.js'
 import { pricingTable } from '../inbox/pricing.js'
 import { SqliteActivity } from '../inbox/SqliteActivity.js'
 import { SqliteConversationStore } from './SqliteConversationStore.js'
+import { SqliteFlowStore } from './SqliteFlowStore.js'
 import { SqliteImprovementStore } from './SqliteImprovementStore.js'
 import { SqliteTraceInsight } from './SqliteTraceInsight.js'
 
@@ -39,6 +41,8 @@ export interface ActivityStore {
   conversations: ConversationStore
   /** Las mejoras que propuso un agente, esperando a una persona. */
   improvements: ImprovementStore
+  /** Los flujos que se editan desde la web. */
+  flows: FlowStore
   /** Búsquedas sobre las trazas de todas las ejecuciones, y cada agente de una por separado. */
   traceInsight: TraceInsight
   /** El journal del engine: anota y avisa. */
@@ -102,6 +106,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     ),
     conversations,
     improvements,
+    flows: new SqliteFlowStore(database),
     traceInsight: new SqliteTraceInsight(database),
     dispatchJournal: {
       record: (entry) => {
