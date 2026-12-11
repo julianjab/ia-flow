@@ -9,7 +9,11 @@ import { catalog, flow } from './fixtures'
 const getFlows = vi.fn()
 const importFlow = vi.fn()
 const exportFlow = vi.fn()
+const previewPublish = vi.fn()
+const publishFlow = vi.fn()
 vi.mock('@/features/flows/api', () => ({
+  previewPublish: (...args: unknown[]) => previewPublish(...args),
+  publishFlow: (...args: unknown[]) => publishFlow(...args),
   getFlows: () => getFlows(),
   saveFlow: vi.fn(),
   deleteFlow: vi.fn(),
@@ -20,7 +24,8 @@ vi.mock('@/features/flows/api', () => ({
 import FlowEditor from '../FlowEditor.vue'
 import FlowList from '../FlowList.vue'
 
-const withConfig = { ...catalog, config_projects: ['acme', 'web'] }
+const target = { repo: 'acme/config', path: 'deploy', base: 'main' }
+const withConfig = { ...catalog, config_projects: ['acme', 'web'], publish_target: target }
 
 function routerAt() {
   return createRouter({
@@ -37,6 +42,8 @@ beforeEach(() => {
   getFlows.mockReset().mockResolvedValue({ flows: [flow()], catalog: withConfig })
   importFlow.mockReset()
   exportFlow.mockReset()
+  previewPublish.mockReset()
+  publishFlow.mockReset()
   URL.createObjectURL = vi.fn(() => 'blob:file')
   URL.revokeObjectURL = vi.fn()
 })
@@ -109,5 +116,79 @@ describe('plantilla recién sembrada', () => {
       const seeded = newFlow({ ...catalog, templates: [template] })
       expect(overlaps(seeded.board)).toEqual([])
     }
+  })
+})
+
+describe('proponer como PR', () => {
+  async function editor() {
+    const router = routerAt()
+    await router.push('/flujos/f1')
+    const wrapper = mount(FlowEditor, { props: { id: 'f1' }, global: { plugins: [router] } })
+    await flushPromises()
+    return wrapper
+  }
+  const preview = {
+    target,
+    project: 'acme',
+    base_sha: 'abc1234def',
+    changes: [
+      {
+        path: 'deploy/projects/acme/agents/implementer.yaml',
+        status: 'modified',
+        before: 'id: implementer\nprompt: antes\n',
+        after: 'id: implementer\nprompt: después\n',
+      },
+    ],
+  }
+
+  it('shows the diff against the base and opens the PR only after confirming', async () => {
+    previewPublish.mockResolvedValue(preview)
+    publishFlow.mockResolvedValue({
+      url: 'https://github.com/acme/config/pull/3',
+      number: 3,
+      branch: 'ia-flow/backend-1',
+    })
+    const wrapper = await editor()
+    expect((wrapper.get('[data-test="publish-repo"]').element as HTMLInputElement).value).toBe(
+      'acme/config',
+    )
+    await wrapper.get('[data-test="publish-preview"]').trigger('click')
+    await flushPromises()
+    expect(previewPublish).toHaveBeenCalledWith('f1', target)
+    expect(publishFlow).not.toHaveBeenCalled()
+    const diff = wrapper.get('[data-test="publish-diff"]')
+    expect(diff.text()).toContain('deploy/projects/acme/agents/implementer.yaml')
+    expect(diff.find('.fd__line--del').text()).toContain('prompt: antes')
+    expect(diff.find('.fd__line--add').text()).toContain('prompt: después')
+
+    await wrapper.get('[data-test="publish-confirm"]').trigger('click')
+    await flushPromises()
+    expect(publishFlow).toHaveBeenCalledWith('f1', target, 'abc1234def')
+    expect(wrapper.get('[data-test="publish-result"]').text()).toContain('acme/config#3')
+    expect(wrapper.find('[data-test="publish-diff"]').exists()).toBe(false)
+  })
+
+  it('says when there is nothing to propose', async () => {
+    previewPublish.mockResolvedValue({ ...preview, changes: [] })
+    const wrapper = await editor()
+    await wrapper.get('[data-test="publish-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="publish-nothing"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="publish-confirm"]').exists()).toBe(false)
+  })
+
+  it('a diff seen for another target is no longer valid', async () => {
+    previewPublish.mockResolvedValue(preview)
+    const wrapper = await editor()
+    await wrapper.get('[data-test="publish-preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="publish-base"]').setValue('develop')
+    expect(wrapper.find('[data-test="publish-confirm"]').exists()).toBe(false)
+  })
+
+  it('does not compare unsaved changes', async () => {
+    const wrapper = await editor()
+    await wrapper.get('[data-test="flow-name"]').setValue('Otro nombre')
+    expect(wrapper.get('[data-test="publish-preview"]').attributes('disabled')).toBeDefined()
   })
 })
