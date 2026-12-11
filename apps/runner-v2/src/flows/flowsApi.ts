@@ -4,7 +4,8 @@
  * guardarlo: un 422 dice qué falla, en castellano, para mostrarlo tal cual.
  *
  * Con la config del runner, además: un proyecto de la config se importa como flujo
- * (`readCards`), y un flujo se exporta como los archivos de la carpeta de su proyecto.
+ * (`readCards`), un flujo se exporta como los archivos de la carpeta de su proyecto, y se propone
+ * como PR al repo de config (`flowPublishApi.ts`).
  */
 import {
   type Flow,
@@ -17,10 +18,12 @@ import {
 } from '@ia-flow/shared'
 import { type ApiRouter, HttpError } from '../http/ApiRouter.js'
 import { readCards } from './cards/readCards.js'
-import { exportFiles } from './exportFlow.js'
+import type { ConfigRepo } from './configRepo.js'
 import type { FlowStore } from './FlowStore.js'
 import type { FlowRunner } from './flowConfig.js'
-import { flowDefinitions, flowProblems, writesOf } from './flowDefinitions.js'
+import { flowProblems, writesOf } from './flowDefinitions.js'
+import { baseOf, flowExport } from './flowFiles.js'
+import { registerFlowPublishRoutes } from './flowPublishApi.js'
 import { ANY_ACTION_CATALOGS, type Definitions } from './loadDefinitions.js'
 import { validateFlow } from './validateFlow.js'
 
@@ -32,6 +35,8 @@ export interface FlowsApiOptions {
   /** La config y los catálogos del runner. Sin esto, un flujo se compila solo y con cualquier
    *  acción, y no hay importar ni exportar. */
   runner?: FlowRunner
+  /** Con esto (y `runner`), un flujo se propone como PR al repo de config de la organización. */
+  publish?: { root: string; repo: ConfigRepo; now?: () => Date }
 }
 
 /** Compilado solo y con cualquier acción: lo que se puede ver sin un runner. */
@@ -42,20 +47,6 @@ async function input(req: { json(): Promise<unknown> }) {
   const parsed = FlowInputSchema.safeParse(await req.json())
   if (!parsed.success) throw new HttpError(400, `body inválido: ${String(parsed.error)}`)
   return parsed.data
-}
-
-/** Las definiciones en disco del proyecto que lee la fuente del flujo, si hay uno. */
-function baseOf(runner: FlowRunner, input: FlowInput) {
-  const project = runner.config.projectOf(input.source)
-  if (!project) return {}
-  try {
-    return { project, base: runner.config.definitions(project) }
-  } catch (error) {
-    throw new HttpError(
-      422,
-      `La config del proyecto ${project} no se lee: ${(error as Error).message}`,
-    )
-  }
 }
 
 export function registerFlowRoutes(router: ApiRouter, options: FlowsApiOptions): void {
@@ -135,20 +126,8 @@ export function registerFlowRoutes(router: ApiRouter, options: FlowsApiOptions):
   router.get('/api/flows/:id/export', async (req): Promise<FlowExport> => {
     const flow = store.get(req.params.id as string)
     if (!flow) throw new HttpError(404, 'Ese flujo no existe')
-    const catalog = await options.catalog()
-    const { project, base } = runner ? baseOf(runner, flow) : {}
-    const dir = project ? runner?.config.project(project)?.dir : undefined
-    let definitions: Definitions
-    try {
-      definitions = flowDefinitions(flow, base, writesOf(catalog))
-    } catch (error) {
-      throw new HttpError(422, `No se puede escribir la config: ${(error as Error).message}`)
-    }
-    const raw = runner?.config.raw ?? (() => '')
-    return {
-      ...(project ? { project } : {}),
-      files: exportFiles(definitions, flow.board.manual, dir, raw, base),
-    }
+    const { project, files } = flowExport(runner, flow, await options.catalog())
+    return { ...(project ? { project } : {}), files }
   })
 
   router.post('/api/flows/:id', async (req) => {
@@ -164,4 +143,14 @@ export function registerFlowRoutes(router: ApiRouter, options: FlowsApiOptions):
     if (!store.remove(req.params.id as string)) throw new HttpError(404, 'Ese flujo no existe')
     return { ok: true }
   })
+
+  if (runner && options.publish) {
+    registerFlowPublishRoutes(router, {
+      store,
+      catalog: options.catalog,
+      runner,
+      log: options.log,
+      ...options.publish,
+    })
+  }
 }

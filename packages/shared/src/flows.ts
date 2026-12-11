@@ -370,6 +370,16 @@ export const EventSignalSchema = z.enum([
 
 /** Con qué se arma un flujo: lo fijo (plantillas, agentes, modelos, acciones) y lo de este runner
  *  o esta instalación. */
+/** Dónde vive la config de una organización: un repo, la carpeta de su `runner.yaml` y la rama a
+ *  la que se proponen los cambios. */
+export const FlowPublishTargetSchema = z.object({
+  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'el repo va como owner/repo'),
+  /** La carpeta del `runner.yaml` dentro del repo; vacía, la raíz. */
+  path: z.string().regex(/^(?!\/)(?!.*\.\.)[^\\]*$/, 'una carpeta relativa, sin ..'),
+  base: z.string().trim().min(1),
+})
+export type FlowPublishTarget = z.infer<typeof FlowPublishTargetSchema>
+
 export const FlowCatalogSchema = z.object({
   templates: z.array(FlowTemplateSchema),
   agents: z.array(FlowCatalogAgentSchema),
@@ -388,6 +398,8 @@ export const FlowCatalogSchema = z.object({
   /** Los proyectos de su config que se pueden importar como flujo (`POST /api/flows/import`) y a
    *  los que se exporta (`GET /api/flows/:id/export`). Sin config (la App), ausente. */
   config_projects: z.array(z.string()).optional(),
+  /** A dónde se proponen los cambios por defecto (la config que lee el runner, si viene de git). */
+  publish_target: FlowPublishTargetSchema.optional(),
 })
 export type FlowCatalog = z.infer<typeof FlowCatalogSchema>
 
@@ -418,6 +430,42 @@ export const FlowExportSchema = z.object({
   files: z.array(FlowFileSchema),
 })
 export type FlowExport = z.infer<typeof FlowExportSchema>
+
+/** Un archivo que cambia en el repo de config: lo que hay en la rama base y lo que queda. */
+export const FlowChangeSchema = z.object({
+  /** Ruta en el repo. */
+  path: z.string().min(1),
+  status: z.enum(['added', 'modified', 'removed']),
+  before: z.string().optional(),
+  after: z.string().optional(),
+})
+export type FlowChange = z.infer<typeof FlowChangeSchema>
+
+/** `POST /api/flows/:id/publish/preview {target}`: qué cambiaría el flujo guardado en la rama base.
+ *  `base_sha` es el commit contra el que se comparó: publicar exige que la rama siga ahí. */
+export const FlowPublishPreviewSchema = z.object({
+  target: FlowPublishTargetSchema,
+  project: z.string(),
+  base_sha: z.string(),
+  changes: z.array(FlowChangeSchema),
+})
+export type FlowPublishPreview = z.infer<typeof FlowPublishPreviewSchema>
+
+export const FlowPublishPreviewRequestSchema = z.object({ target: FlowPublishTargetSchema })
+
+/** `POST /api/flows/:id/publish`: abre la PR con lo que se vio en el preview, en una rama nueva. */
+export const FlowPublishRequestSchema = z.object({
+  target: FlowPublishTargetSchema,
+  base_sha: z.string().min(1),
+})
+export type FlowPublishRequest = z.infer<typeof FlowPublishRequestSchema>
+
+export const FlowPublishResultSchema = z.object({
+  url: z.string(),
+  number: z.number(),
+  branch: z.string(),
+})
+export type FlowPublishResult = z.infer<typeof FlowPublishResultSchema>
 
 /**
  * La GitHub App: quien la instala entra con su login de GitHub y configura los flujos de cada

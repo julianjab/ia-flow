@@ -11,6 +11,7 @@ import type {
   FlowIssueBoard,
   FlowModel,
   FlowProject,
+  FlowPublishTarget,
   FlowTemplate,
 } from '@ia-flow/shared'
 import { FLOW_AGENTS } from './flowSeeds.js'
@@ -86,6 +87,8 @@ export function buildFlowCatalog(runner: {
   signals?: EventSignal[]
   /** Los proyectos de su config: los que se importan y exportan como flujo. */
   configProjects?: string[]
+  /** A dónde se proponen los cambios por defecto: la config de git que lee el runner. */
+  publishTarget?: FlowPublishTarget
 }): FlowCatalog {
   return {
     templates: FLOW_TEMPLATES,
@@ -99,5 +102,6 @@ export function buildFlowCatalog(runner: {
     projects: runner.projects,
     repos: [...new Set(runner.repos)].sort(),
     ...(runner.configProjects ? { config_projects: runner.configProjects } : {}),
+    ...(runner.publishTarget ? { publish_target: runner.publishTarget } : {}),
   }
 }

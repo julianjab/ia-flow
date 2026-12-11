@@ -3,14 +3,17 @@
  * actividad y GitHub, los conecta al stream de cambios y devuelve la API para el mismo puerto de
  * los webhooks. Composición: la lógica vive en cada pieza.
  */
+import { dirname } from 'node:path'
 import { createEvent } from '@ia-flow/agent-engine'
 import type { RunnerCapacity, RunnerResources, RunnerStreamEvent } from '@ia-flow/shared'
 import { addLogSink } from '@ia-flow/telemetry'
 import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
 import type { MountedRunner } from '../boot.js'
+import { gitConfigFromEnv } from '../config/gitConfigSource.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
 import { githubAppAccessFromEnv } from '../flows/appCredentials.js'
+import { githubConfigRepo } from '../flows/configRepo.js'
 import { buildFlowCatalog } from '../flows/flowCatalog.js'
 import { runnerFlowCatalogs, runnerFlowConfig } from '../flows/runnerDefinitions.js'
 import { runnerIssueBoards, runnerProjects } from '../flows/runnerProjects.js'
@@ -86,6 +89,12 @@ export function mountInbox(
     resources?: () => RunnerResources
   },
 ): MountedInbox {
+  // La config que lee el runner, si viene de un repo de GitHub: ahí se proponen los flujos.
+  const fromGit = gitConfigFromEnv(process.env, '')
+  const publishTarget =
+    fromGit && /^[\w.-]+\/[\w.-]+$/.test(fromGit.repo)
+      ? { repo: fromGit.repo, path: fromGit.path, base: fromGit.ref }
+      : undefined
   const specs: BoardSpec[] = cfg.projects.map((project) => ({
     projectId: project.id,
     board: project.board,
@@ -383,11 +392,13 @@ export function mountInbox(
           providers: providerIds(cfg.providers),
           signals: runnerSignals(cfg),
           configProjects: cfg.projects.map((project) => project.id),
+          ...(publishTarget ? { publishTarget } : {}),
         }),
       runner: {
         config: runnerFlowConfig(cfg.projects),
         catalogs: runnerFlowCatalogs(cfg.projects, mounted),
       },
+      publish: { root: dirname(cfg.runnerPath), repo: githubConfigRepo(mounted.github) },
     },
     ...appFlows(store),
     hub,
