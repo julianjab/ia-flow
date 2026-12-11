@@ -43,14 +43,14 @@ beforeEach(() => {
 })
 
 describe('FlowList', () => {
-  it('shows each flow with its source, repos and active agents', async () => {
+  it('shows each flow with its source, repos, agents and cards', async () => {
     const wrapper = mount(FlowList, { global: { plugins: [routerAt()] } })
     await flushPromises()
     const card = wrapper.get('[data-test="flow-f1"]')
     expect(card.text()).toContain('Backend')
     expect(card.text()).toContain('Status del issue')
     expect(card.text()).toContain('acme/api')
-    expect(card.text()).toContain('1 agentes activos')
+    expect(card.text()).toContain('3 agentes · 4 tarjetas')
   })
 })
 
@@ -59,8 +59,8 @@ describe('FlowEditor', () => {
     saveFlow.mockResolvedValue(flow({ id: 'f9', name: 'Web' }))
     const { wrapper, router } = await editor('nuevo')
     expect(
-      wrapper.findAll('button[data-test^="agent-"]').map((b) => b.attributes('data-test')),
-    ).toEqual(['agent-refiner', 'agent-implementer', 'agent-reviewer'])
+      wrapper.findAll('button[data-test^="card-"]').map((b) => b.attributes('data-test')),
+    ).toEqual(['card-refiner', 'card-implementer', 'card-reviewer', 'card-implementer'])
     await wrapper.get('[data-test="flow-name"]').setValue('Web')
     await wrapper.get('[data-test="add-repo"]').setValue('acme/web')
     await wrapper.get('[data-test="save-flow"]').trigger('click')
@@ -84,7 +84,7 @@ describe('FlowEditor', () => {
     expect(options).toEqual(['+ Sumar un repo', 'acme/app'])
   })
 
-  it('moves the agents when the source changes to a Project and says so', async () => {
+  it('moves the cards when the source changes to a Project and says so', async () => {
     const { wrapper } = await editor('f1')
     await wrapper.get('[data-test="source-project"]').trigger('click')
     expect(wrapper.text()).toContain('Cambiaste la fuente')
@@ -110,13 +110,68 @@ describe('FlowEditor', () => {
 
   it('adds an own agent from a column and asks for its instructions', async () => {
     const { wrapper } = await editor('f1')
-    await wrapper.get('[data-test="add-agent-todo"]').setValue('custom')
-    expect(wrapper.find('[data-test="agent-custom-1"]').exists()).toBe(true)
-    expect((wrapper.get('[data-test="agent-name"]').element as HTMLInputElement).value).toBe(
-      'Agente propio 1',
-    )
+    await wrapper.get('[data-test="add-card-todo"]').setValue('custom')
+    expect(wrapper.find('[data-test="card-custom-1"]').exists()).toBe(true)
+    expect(wrapper.get('.cd__panel').text()).toContain('Agente propio 1')
     expect(wrapper.text()).toContain('Sin instrucciones no se puede guardar')
-    await wrapper.get('[data-test="remove-agent"]').trigger('click')
-    expect(wrapper.find('[data-test="agent-custom-1"]').exists()).toBe(false)
+    await wrapper.get('[data-test="remove-card"]').trigger('click')
+    expect(wrapper.find('[data-test="card-custom-1"]').exists()).toBe(false)
+    expect(wrapper.find('.cd__panel').exists()).toBe(false)
+  })
+
+  it('opens a card with its five sections and Avanzado closed', async () => {
+    const { wrapper } = await editor('f1')
+    expect(wrapper.find('.cd__panel').exists()).toBe(false)
+    await wrapper.get('[data-test="card-refiner"]').trigger('click')
+    const panel = wrapper.get('.cd__panel')
+    expect(panel.findAll('h4').map((h) => h.text())).toEqual([
+      'Cuándo corre',
+      'Brief',
+      'Salidas',
+      'Qué usa',
+      'Dónde corre',
+    ])
+    expect(panel.get('[data-test="card-advanced"]').attributes('open')).toBeUndefined()
+    expect(panel.text()).toContain('Se cumple con')
+    await wrapper.get('[data-test="close-card"]').trigger('click')
+    expect(wrapper.find('.cd__panel').exists()).toBe(false)
+  })
+
+  it('brings its condition along with «CI en rojo» and saves it in the card', async () => {
+    saveFlow.mockImplementation(async (_id: string, input: FlowInput) => ({ ...flow(), ...input }))
+    const { wrapper } = await editor('f1')
+    await wrapper.get('[data-test="card-reviewer"]').trigger('click')
+    await wrapper.get('[data-test="trigger-ci"]').setValue(true)
+    await wrapper.get('[data-test="save-flow"]').trigger('click')
+    await flushPromises()
+    const [, input] = saveFlow.mock.calls[0] as [string, FlowInput]
+    const run = input.board.cards.find((card) => card.agent === 'reviewer')?.runs[0]
+    expect(run?.triggers).toEqual(['arrive', 'ci'])
+    expect(run?.conditions.step).toEqual([{ field: 'conclusion', op: 'eq', value: 'failure' }])
+  })
+
+  it('reorders the cards of a column with Alt+arrow on the handle', async () => {
+    const { wrapper } = await editor('f1')
+    await wrapper.get('[data-test="add-card-todo"]').setValue('custom')
+    await wrapper.get('[data-test="close-card"]').trigger('click')
+    const order = () =>
+      wrapper
+        .get('[data-lane="todo"]')
+        .findAll('button[data-test^="card-"]')
+        .map((b) => b.attributes('data-test'))
+    expect(order()).toEqual(['card-refiner', 'card-custom-1'])
+    const handle = wrapper.get('[data-lane="todo"] .bc__handle')
+    await handle.trigger('keydown', { key: 'ArrowDown' })
+    expect(order()).toEqual(['card-refiner', 'card-custom-1'])
+    await handle.trigger('keydown', { key: 'ArrowDown', altKey: true })
+    expect(order()).toEqual(['card-custom-1', 'card-refiner'])
+  })
+
+  it('shows what was written by hand, with its reason, and nothing to edit', async () => {
+    const { wrapper } = await editor('f1')
+    const piece = wrapper.get('[data-test="manual-piece"]')
+    expect(piece.text()).toContain('release')
+    expect(piece.text()).toContain('Corre una acción propia (deploy).')
+    expect(piece.find('button, input, select').exists()).toBe(false)
   })
 })
