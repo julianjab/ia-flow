@@ -47,6 +47,7 @@ const slug = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9_]+/
         <span class="uc-label">Qué pasa</span>
         <ExitEffects :effects="exit.effects" :columns="columns" :agents="agents" :readonly="!!exit.manual" @update="set(index, { ...exit, effects: $event })" />
         <p v-if="exit.manual" class="ff-hint">Hecha a mano: {{ exit.manual }}. Se conserva tal cual.</p>
+        <p v-else-if="!exit.effects.length" class="ff-hint">Sin efectos, el destino lo pone su pipeline. Para que no pase nada, «Nada».</p>
       </div>
     </li>
     <li><button type="button" class="ff-add" data-test="add-exit" @click="add">+ Salida</button></li>

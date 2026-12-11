@@ -5,13 +5,14 @@
  * - Pipeline: el `when` efectivo de cada paso (el de la pipeline y el suyo; el planner no arranca
  *   una pipeline sin un paso que corra), con la columna como un conjunto; sus eventos como
  *   conjunto; `firstMatch` sólo cuenta con varios pasos.
- * - Agente: una salida sin pasos es `end`; una acción sin config es su nombre.
+ * - Agente: una acción sin config es su nombre. Una salida sin pasos NO es `end`: sin `to`, el
+ *   destino lo pone la pipeline, y sin ninguno el engine no carga.
  */
 import type { ConditionLeaf } from '@ia-flow/agent-engine'
 import type { AgentDoc, PipelineDoc } from '@ia-flow/agent-engine-definitions'
 import type { ConditionRow } from './card.js'
 import { canonicalRows, normalForm } from './conditions.js'
-import { type RouteStep, routeSteps } from './effects.js'
+import { routeSteps } from './effects.js'
 
 function sorted(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sorted)
@@ -70,13 +71,6 @@ export function pipelineForm(doc: PipelineDoc): string {
   })
 }
 
-/** Los pasos de una salida; `end` solo es ningún paso. Dos `update_issue` seguidos NO son uno:
- *  cada uno es un cambio (dos mudanzas disparan dos `issue.status_changed`). */
-function stepsForm(to: unknown): RouteStep[] {
-  const steps = routeSteps(to)
-  return steps.length === 1 && steps[0] === 'end' ? [] : steps
-}
-
 export function agentForm(doc: AgentDoc): string {
   const { actions, routes, ...rest } = doc
   return stable({
@@ -87,7 +81,7 @@ export function agentForm(doc: AgentDoc): string {
     routes: Object.fromEntries(
       Object.entries(routes ?? {}).map(([name, route]) => [
         name,
-        { ...route, to: stepsForm(route.to) },
+        { ...route, to: routeSteps(route.to) },
       ]),
     ),
   })

@@ -98,7 +98,10 @@ export function routeSteps(to: unknown): RouteStep[] {
   return (Array.isArray(to) ? to : [to]) as RouteStep[]
 }
 
+/** Sin `to`, la salida no dice qué pasa: lo pone la pipeline (`routes.<agente>`), y la tarjeta
+ *  no le inventa un efecto. `to: end` es «nada». */
 export function readEffects(to: unknown): ReadEffects {
+  if (to === undefined) return { effects: [], manual: [] }
   const steps = routeSteps(to)
   const effects: ExitEffect[] = []
   const manual: string[] = []
@@ -166,7 +169,18 @@ function clashes(issue: IssueEffect[], effect: IssueEffect): boolean {
   )
 }
 
-/** Los efectos → los pasos de la salida. Sólo «nada»: ningún paso. */
+/** Los pasos de un efecto que no es sobre el issue. */
+function otherSteps(effect: Exclude<ExitEffect, IssueEffect>): RouteStep[] {
+  if (effect.kind === 'agent') return [{ agent: effect.agent }]
+  if (effect.kind === 'slack') {
+    return [{ action: 'slack_post_message', ...(effect.with ? { with: effect.with } : {}) }]
+  }
+  if (effect.kind === 'deliver_pr') return deliverSteps(effect.then, effect.timeout)
+  return ['end']
+}
+
+/** Los efectos → los pasos de la salida. Sin efectos, ningún paso (lo pone la pipeline); «nada»
+ *  es `end`, que el engine distingue de no tener destino. */
 export function effectSteps(effects: ExitEffect[]): RouteStep[] {
   const steps: RouteStep[] = []
   let issue: IssueEffect[] = []
@@ -181,12 +195,7 @@ export function effectSteps(effects: ExitEffect[]): RouteStep[] {
       continue
     }
     flush()
-    if (effect.kind === 'agent') steps.push({ agent: effect.agent })
-    if (effect.kind === 'slack') {
-      steps.push({ action: 'slack_post_message', ...(effect.with ? { with: effect.with } : {}) })
-    }
-    if (effect.kind === 'deliver_pr') steps.push(...deliverSteps(effect.then, effect.timeout))
-    if (effect.kind === 'nothing' && effects.length > 1) steps.push('end')
+    steps.push(...otherSteps(effect))
   }
   flush()
   return steps
