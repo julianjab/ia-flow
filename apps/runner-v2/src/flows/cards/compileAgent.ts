@@ -36,12 +36,16 @@ function routeOf(exit: CardExit): Route {
 }
 
 export function compileAgent(agent: CardAgent, writes: (action: string) => boolean): AgentDoc {
-  const allowWrites = agent.allowWrites === true
+  // `allowWrites` habilita todas: si la tarjeta apaga una que escribe, deja de valer y cada una
+  // que sigue escribiendo lleva su `allowWrite`.
+  const allowWrites =
+    agent.allowWrites === true && agent.uses.every((use) => !writes(use.action) || use.write)
+  const keepFlag = agent.allowWrites !== undefined && allowWrites === (agent.allowWrites === true)
   return {
     id: agent.id,
     ...agent.where,
     prompt: agent.prompt,
-    ...(agent.allowWrites !== undefined ? { allowWrites: agent.allowWrites } : {}),
+    ...(keepFlag ? { allowWrites: agent.allowWrites } : {}),
     ...(agent.uses.length > 0
       ? { actions: agent.uses.map((use) => entryOf(use, allowWrites, writes)) }
       : {}),

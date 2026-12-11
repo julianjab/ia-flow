@@ -5,8 +5,7 @@
  * - Pipeline: el `when` efectivo de cada paso (el de la pipeline y el suyo; el planner no arranca
  *   una pipeline sin un paso que corra), con la columna como un conjunto; sus eventos como
  *   conjunto; `firstMatch` sólo cuenta con varios pasos.
- * - Agente: una salida sin pasos es `end`; `update_issue` seguidos son uno; una acción sin
- *   config es su nombre.
+ * - Agente: una salida sin pasos es `end`; una acción sin config es su nombre.
  */
 import type { ConditionLeaf } from '@ia-flow/agent-engine'
 import type { AgentDoc, PipelineDoc } from '@ia-flow/agent-engine-definitions'
@@ -71,36 +70,11 @@ export function pipelineForm(doc: PipelineDoc): string {
   })
 }
 
-type Step = Record<string, unknown>
-
-const isIssueStep = (step: RouteStep | undefined): step is Step =>
-  typeof step === 'object' && step.action === 'update_issue' && step.when === undefined
-
-/** Dos `update_issue` seguidos como uno: labels y campos se suman, el resto gana el segundo. */
-function mergeIssue(first: Step, second: Step): Step {
-  const a = (first.with ?? {}) as Step
-  const b = (second.with ?? {}) as Step
-  const merged: Step = { ...a, ...b }
-  for (const key of ['addLabels', 'removeLabels']) {
-    if (a[key] || b[key]) {
-      merged[key] = [...((a[key] as string[]) ?? []), ...((b[key] as string[]) ?? [])]
-    }
-  }
-  if (a.fields || b.fields) merged.fields = { ...(a.fields as object), ...(b.fields as object) }
-  return { ...first, with: merged }
-}
-
-/** Los pasos de una salida, con los `update_issue` seguidos en uno y sin el `end` solo. */
+/** Los pasos de una salida; `end` solo es ningún paso. Dos `update_issue` seguidos NO son uno:
+ *  cada uno es un cambio (dos mudanzas disparan dos `issue.status_changed`). */
 function stepsForm(to: unknown): RouteStep[] {
   const steps = routeSteps(to)
-  if (steps.length === 1 && steps[0] === 'end') return []
-  const out: RouteStep[] = []
-  for (const step of steps) {
-    const last = out.at(-1)
-    if (isIssueStep(step) && isIssueStep(last)) out[out.length - 1] = mergeIssue(last, step)
-    else out.push(step)
-  }
-  return out
+  return steps.length === 1 && steps[0] === 'end' ? [] : steps
 }
 
 export function agentForm(doc: AgentDoc): string {

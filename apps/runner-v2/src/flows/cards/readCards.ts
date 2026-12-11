@@ -17,8 +17,13 @@ import { readPipeline } from './readPipeline.js'
 const ROUND_TRIP = 'al volver a escribirla no significaría lo mismo'
 
 function roundTrips(doc: PipelineDoc, cards: AgentCard[]): boolean {
-  const [back] = compilePipelines(cards)
-  return back !== undefined && pipelineForm(back) === pipelineForm(doc)
+  try {
+    const [back] = compilePipelines(cards)
+    return back !== undefined && pipelineForm(back) === pipelineForm(doc)
+  } catch {
+    // El generador no la sabe escribir (sus pasos no coinciden en lo que es de la pipeline).
+    return false
+  }
 }
 
 export function readCards(

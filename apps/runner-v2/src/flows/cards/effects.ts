@@ -145,6 +145,27 @@ function updateIssue(effects: IssueEffect[]): Step {
   return { action: 'update_issue', with: with_ }
 }
 
+const labelsOf = (effects: IssueEffect[], key: 'add' | 'remove') =>
+  effects.flatMap((effect) => (effect.kind === 'labels' ? effect[key] : []))
+
+/** Si `effect` ya no entra en el mismo `update_issue`: pisaría o contradiría lo anterior (dos
+ *  mudanzas son dos cambios de estado; agregar y sacar la misma label depende del orden). */
+function clashes(issue: IssueEffect[], effect: IssueEffect): boolean {
+  if (effect.kind === 'labels') {
+    const added = labelsOf(issue, 'add')
+    const removed = labelsOf(issue, 'remove')
+    return (
+      effect.add.some((label) => removed.includes(label)) ||
+      effect.remove.some((label) => added.includes(label))
+    )
+  }
+  return issue.some(
+    (known) =>
+      known.kind === effect.kind &&
+      (effect.kind !== 'field' || (known as { field: string }).field === effect.field),
+  )
+}
+
 /** Los efectos → los pasos de la salida. Sólo «nada»: ningún paso. */
 export function effectSteps(effects: ExitEffect[]): RouteStep[] {
   const steps: RouteStep[] = []
@@ -155,6 +176,7 @@ export function effectSteps(effects: ExitEffect[]): RouteStep[] {
   }
   for (const effect of effects) {
     if (isIssueEffect(effect)) {
+      if (clashes(issue, effect)) flush()
       issue.push(effect)
       continue
     }

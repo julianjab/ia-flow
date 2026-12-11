@@ -88,7 +88,7 @@ const pipelineShape = (run: CardRun) =>
     run.triggers,
     run.conditions.pipeline,
     run.judge.pipeline,
-    run.filters,
+    run.filters.echo?.pipeline,
     run.advanced,
   ])
 
