@@ -1,0 +1,130 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { AxiosError, AxiosHeaders } from 'axios'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+const api = vi.hoisted(() => ({
+  getEventTypes: vi.fn(),
+  getSavedConditions: vi.fn(),
+  getCatalogActions: vi.fn(),
+  getPipelines: vi.fn(),
+  getEventSchema: vi.fn(),
+  getEventSamples: vi.fn(),
+  savePipeline: vi.fn(),
+  deletePipeline: vi.fn(),
+}))
+vi.mock('@/features/canvas/api', () => api)
+
+import CanvasEditor from '../CanvasEditor.vue'
+
+const PIPELINE = {
+  id: 'p1',
+  name: 'Deploy',
+  on: 'github.issue_comment',
+  uses: ['not-echo'],
+  when: [{ field: 'comment.body', op: 'contains', value: '/deploy' }],
+  steps: [{ kind: 'action', action: 'comment', with: { body: 'hola' } }],
+  enabled: false,
+  created_at: '',
+  updated_at: '',
+}
+
+function unprocessable(message: string) {
+  const headers = new AxiosHeaders()
+  return new AxiosError('422', 'ERR', undefined, undefined, {
+    status: 422,
+    statusText: 'Unprocessable',
+    data: { error: message },
+    headers,
+    config: { headers },
+  })
+}
+
+async function render(id = 'p1') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/o/:installation/eventos', name: 'canvas', component: { template: '<p/>' } },
+      { path: '/o/:installation/eventos/:id', name: 'canvas-pipeline', component: CanvasEditor },
+    ],
+  })
+  await router.push(`/o/7/eventos/${id}`)
+  const w = mount(CanvasEditor, { props: { installation: '7', id }, global: { plugins: [router] } })
+  await flushPromises()
+  return w
+}
+
+describe('CanvasEditor', () => {
+  beforeEach(() => {
+    api.getEventTypes.mockResolvedValue([
+      { type: 'github.issue_comment', origins: ['seen'], samples: 2 },
+    ])
+    api.getSavedConditions.mockResolvedValue([
+      {
+        id: 'not-echo',
+        name: 'No es eco',
+        description: 'El evento no lo causó el propio runner.',
+        when: [{ field: 'actor', op: 'neq', value: '{{runner.bot}}' }],
+        proposed: [{ label: 'o el runner no escribió ahí', detail: 'Llega con F2.' }],
+      },
+    ])
+    api.getCatalogActions.mockResolvedValue([
+      {
+        id: 'comment',
+        description: 'Comenta',
+        input: { type: 'object', properties: { body: { type: 'string' } } },
+      },
+    ])
+    api.getPipelines.mockResolvedValue([PIPELINE])
+    api.getEventSchema.mockResolvedValue({
+      type: 'github.issue_comment',
+      source: 'inferred',
+      samples: 2,
+      fields: [
+        { path: 'actor', type: 'string' },
+        { path: 'comment.body', type: 'string' },
+      ],
+    })
+    api.getEventSamples.mockResolvedValue([
+      {
+        eventId: 'a',
+        recordedAt: '2026-12-01T10:00:00Z',
+        payload: { actor: 'ana', comment: { body: '/deploy' } },
+      },
+      {
+        eventId: 'b',
+        recordedAt: '2026-12-01T10:00:00Z',
+        payload: { actor: 'ana', comment: { body: 'lgtm' } },
+      },
+    ])
+  })
+
+  it('«No es eco» se prende y su rama propuesta se ve deshabilitada', async () => {
+    const w = await render()
+    expect((w.get('[data-test="uses-not-echo"]').element as HTMLInputElement).checked).toBe(true)
+    const proposed = w.get('[data-test="proposed"]')
+    expect(proposed.text()).toContain('Propuesta')
+    expect(proposed.get('input').attributes('disabled')).toBeDefined()
+  })
+
+  it('la prueba en seco dice qué muestra pasa y por qué no la otra', async () => {
+    const w = await render()
+    expect(w.get('[data-test="dry-run-summary"]').text()).toBe('Pasan 1 de 2.')
+    expect(w.get('[data-test="sample-b"]').text()).toContain('comment.body contains "/deploy"')
+  })
+
+  it('un 422 del runner se muestra tal cual', async () => {
+    api.savePipeline.mockRejectedValue(unprocessable('la acción «comment» no existe'))
+    const w = await render()
+    await w.get('[data-test="canvas-name"]').setValue('Deploy 2')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(w.get('[data-test="save-error"]').text()).toContain('la acción «comment» no existe')
+  })
+
+  it('una nueva no se guarda sin nombre, evento y un paso', async () => {
+    const w = await render('nueva')
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Falta: nombre, evento, un paso')
+    expect(w.get('[data-test="save-canvas"]').attributes('disabled')).toBeDefined()
+  })
+})
