@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { newFlow } from '../draft'
 import { overlaps } from '../overlaps'
+import { useFlowsStore } from '../store'
 import { catalog, flow } from './fixtures'
 
 const getFlows = vi.fn()
@@ -147,6 +148,7 @@ describe('proponer como PR', () => {
       url: 'https://github.com/acme/config/pull/3',
       number: 3,
       branch: 'ia-flow/backend-1',
+      flow: flow({ publish_target: target }),
     })
     const wrapper = await editor()
     expect((wrapper.get('[data-test="publish-repo"]').element as HTMLInputElement).value).toBe(
@@ -166,6 +168,24 @@ describe('proponer como PR', () => {
     expect(publishFlow).toHaveBeenCalledWith('f1', target, 'abc1234def')
     expect(wrapper.get('[data-test="publish-result"]').text()).toContain('acme/config#3')
     expect(wrapper.find('[data-test="publish-diff"]').exists()).toBe(false)
+    // El flujo vuelve con el destino guardado y no queda nada sin guardar.
+    expect(useFlowsStore().flows[0]?.publish_target).toEqual(target)
+    expect(wrapper.text()).toContain('Todo guardado')
+  })
+
+  it('proposes where the flow went last time, not where the runner reads', async () => {
+    const own = { repo: 'acme/otra-config', path: '', base: 'release' }
+    getFlows.mockResolvedValue({ flows: [flow({ publish_target: own })], catalog: withConfig })
+    previewPublish.mockResolvedValue({ ...preview, target: own })
+    const wrapper = await editor()
+    expect((wrapper.get('[data-test="publish-repo"]').element as HTMLInputElement).value).toBe(
+      'acme/otra-config',
+    )
+    expect((wrapper.get('[data-test="publish-base"]').element as HTMLInputElement).value).toBe(
+      'release',
+    )
+    await wrapper.get('[data-test="publish-preview"]').trigger('click')
+    expect(previewPublish).toHaveBeenCalledWith('f1', own)
   })
 
   it('says when there is nothing to propose', async () => {

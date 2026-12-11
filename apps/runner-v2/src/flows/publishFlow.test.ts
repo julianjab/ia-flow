@@ -297,6 +297,33 @@ describe('/api/flows/:id/publish', () => {
     expect(again.status).toBe(409)
   })
 
+  it('remembers on the flow where its PR went', async () => {
+    const { root, flowConfig } = config()
+    const mem = memoryRepo({ 'deploy/projects/web/pipelines/build.yaml': BUILD })
+    const call = await start(root, flowConfig, mem.repo)
+    const flow = FlowSchema.parse(
+      await (await call('/api/flows/import', { project: 'web' })).json(),
+    )
+    expect(flow.publish_target).toBeUndefined()
+    const there = { repo: 'o/config', path: 'deploy', base: 'main' }
+
+    const refused = await call(`/api/flows/${flow.id}/publish`, {
+      target: there,
+      base_sha: 'viejo',
+    })
+    expect(refused.status).toBe(409)
+    const listed = async () =>
+      ((await (await call('/api/flows')).json()) as { flows: { publish_target?: unknown }[] })
+        .flows[0]?.publish_target
+    expect(await listed()).toBeUndefined()
+
+    const published = await call(`/api/flows/${flow.id}/publish`, { target: there, base_sha: 'c0' })
+    expect(published.status).toBe(200)
+    const { flow: saved } = (await published.json()) as { flow: unknown }
+    expect(FlowSchema.parse(saved).publish_target).toEqual(there)
+    expect(await listed()).toEqual(there)
+  })
+
   it('says what is wrong with the target', async () => {
     const { root, flowConfig } = config()
     const call = await start(root, flowConfig, memoryRepo({}).repo)
