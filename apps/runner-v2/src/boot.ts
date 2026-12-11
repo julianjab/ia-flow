@@ -29,7 +29,11 @@ import {
   withMembers,
 } from '@ia-flow/agent-engine'
 import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
-import { DefinitionPipelineSource, type DefinitionSource } from '@ia-flow/agent-engine-definitions'
+import {
+  type Catalogs,
+  DefinitionPipelineSource,
+  type DefinitionSource,
+} from '@ia-flow/agent-engine-definitions'
 import { GithubClient } from '@ia-flow/github-api'
 import type { GithubAuth } from '@ia-flow/github-auth'
 import { SlackClient } from '@ia-flow/slack-api'
@@ -103,6 +107,9 @@ export interface MountedRunner {
   mcpServers: string[]
   /** Qué actions registró cada scope. */
   actions: Record<string, string[]>
+  /** Con qué se arman las definiciones (acciones, providers, MCP, system prompts): para ver si
+   *  una config cargaría sin montarla. */
+  catalogs: Catalogs
   /** Una action de un proyecto armada con otros servicios (la identidad de una persona). */
   instantiateAction: LoadedActions['instantiate']
   warnings: string[]
@@ -277,6 +284,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     githubAuthMode,
     mcpServers: Object.keys(mcpServers),
     actions: actions.registered,
+    catalogs,
     instantiateAction: actions.instantiate,
     warnings,
     services,

@@ -16,6 +16,7 @@ import { type ApiRequest, type ApiRouter, HttpError } from '../http/ApiRouter.js
 import { ANTHROPIC_PROVIDER } from '../providers/providers.js'
 import type { FlowStore } from './FlowStore.js'
 import { buildFlowCatalog } from './flowCatalog.js'
+import { loadsAlone } from './flowsApi.js'
 import { type GithubAppAccess, GithubAppError } from './GithubAppAccess.js'
 import { validateFlow } from './validateFlow.js'
 
@@ -97,10 +98,12 @@ export function registerAppFlowRoutes(router: ApiRouter, options: AppFlowsApiOpt
   ) => {
     const parsed = FlowInputSchema.safeParse(await req.json())
     if (!parsed.success) throw new HttpError(400, `body inválido: ${String(parsed.error)}`)
+    const catalog = await opened.catalog()
     const problems = validateFlow(parsed.data, {
-      catalog: await opened.catalog(),
+      catalog,
       others: opened.store.list().filter((flow) => flow.id !== id),
     })
+    if (!problems.length) problems.push(...loadsAlone(parsed.data, catalog))
     if (problems.length) throw new HttpError(422, problems.join(' · '))
     return parsed.data
   }

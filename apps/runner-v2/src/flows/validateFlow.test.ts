@@ -48,6 +48,7 @@ const input = (over: Partial<FlowInput> = {}): FlowInput => ({
   repos: ['o/api'],
   source: { kind: 'issue_status' },
   template: 'basic',
+  provider: 'anthropic-api',
   board: {
     cards: [card('implementer', 'in_progress'), card('implementer', null)],
     agents: [agent('implementer')],

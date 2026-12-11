@@ -12,6 +12,9 @@ import type { MountedRunner } from '../boot.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
 import { githubAppAccessFromEnv } from '../flows/appCredentials.js'
 import { buildFlowCatalog } from '../flows/flowCatalog.js'
+import { flowProblems } from '../flows/flowDefinitions.js'
+import type { Definitions } from '../flows/loadDefinitions.js'
+import { projectDefinitions, projectOf } from '../flows/runnerDefinitions.js'
 import { runnerProjects } from '../flows/runnerProjects.js'
 import { runnerSignals } from '../flows/runnerSignals.js'
 import { DeviceFlow } from '../github/deviceFlow.js'
@@ -381,6 +384,22 @@ export function mountInbox(
           providers: providerIds(cfg.providers),
           signals: runnerSignals(cfg),
         }),
+      // Como lo cargaría este runner: con sus acciones y providers, y lo hecho a mano del
+      // proyecto que lee el Project del flujo.
+      loads: (input, catalog) => {
+        const project = projectOf(input.source, cfg.projects)
+        let base: Definitions | undefined
+        try {
+          base = project ? projectDefinitions(project) : undefined
+        } catch (error) {
+          return [`La config del proyecto ${project?.id} no se lee: ${(error as Error).message}`]
+        }
+        return flowProblems(input, {
+          ...(base ? { base } : {}),
+          catalog,
+          catalogs: mounted.catalogs,
+        })
+      },
     },
     ...appFlows(store),
     hub,
