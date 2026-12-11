@@ -271,6 +271,7 @@ todas, comentadas: copialo a `.env`. Las principales:
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | el provider `anthropic-api` |
 | `IA_FLOW_WEBHOOK_SECRET` | el HMAC de los webhooks (sin él, todo POST responde 503) |
 | `FIGMA_MCP_TOKEN` | el token del MCP de Figma (`runner.yaml` lo nombra como `${FIGMA_MCP_TOKEN}`) |
+| `IA_FLOW_CONFIG_REPO`, `IA_FLOW_CONFIG_PATH`, `IA_FLOW_CONFIG_REF` | la config sale de un repo en vez de una carpeta local: `owner/repo`, la carpeta que tiene el `runner.yaml` y la rama (default `main`). Se clona sólo esa carpeta en `<IA_FLOW_HOME>/config-src` con la identidad de GitHub del ambiente, y se vuelve a traer cada `IA_FLOW_CONFIG_SYNC_SECONDS` (default 60). Agentes y pipelines se recargan solos; un cambio en `runner.yaml`, un `project.yaml`, `actions/` o `repos/` pide reiniciar, y con `IA_FLOW_CONFIG_RESTART=1` el runner sale limpio para que su supervisor lo levante. `--config` le gana |
 | `RUNNER_CONFIG` | el `runner.yaml` a correr, o su carpeta (default: `.config`, local y no versionada; alias `RUNNER_CONFIG_DIR`) |
 | `IA_FLOW_HOME` | el estado de esta máquina, fuera del repo: `runner.sqlite`, `workspaces/`, `memory.json` (default: `~/.local/state/ia-flow/runner`) |
 | `WORKSPACE_DIR` | dónde van clones y worktrees (default: `<IA_FLOW_HOME>/workspaces`; con `--host`, `<IA_FLOW_HOME>/host-workspaces`) |
