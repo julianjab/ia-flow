@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AgentCard, CardAgent, FlowCatalog } from '@ia-flow/shared';
 import { computed } from 'vue';
-import { agentName } from '@/features/flows/board';
+import { agentName, plainBrief } from '@/features/flows/board';
 import { triggerLabel } from '@/features/flows/fields';
 
 // Una tarjeta cerrada en el tablero: el agente, por qué corre ahí, qué la dispara y dónde corre.
@@ -12,7 +12,7 @@ const props = defineProps<{ card: AgentCard; agent: CardAgent | undefined; catal
 const emit = defineEmits<{ select: []; move: [to: number]; grab: [event: PointerEvent] }>();
 
 const name = computed(() => agentName(props.card.agent, props.catalog));
-const brief = computed(() => props.card.runs.find((run) => run.brief)?.brief ?? props.catalog.agents.find((a) => a.id === props.card.agent)?.does ?? '');
+const brief = computed(() => plainBrief(props.card.runs.find((run) => run.brief)?.brief ?? props.catalog.agents.find((a) => a.id === props.card.agent)?.does ?? ''));
 const triggers = computed(() => [...new Set(props.card.runs.flatMap((run) => run.triggers))].map(triggerLabel));
 const model = computed(() => {
   const id = props.agent?.where.providerConfig?.model as string | undefined;

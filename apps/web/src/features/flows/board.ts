@@ -208,3 +208,16 @@ export function toggleTrigger(card: AgentCard, trigger: CardTrigger): AgentCard 
   })
   return { ...card, runs }
 }
+
+/** Un brief (markdown) como texto corrido para la tarjeta del tablero: sin títulos, viñetas,
+ *  énfasis, código ni links, en una línea. */
+export function plainBrief(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)/gm, '')
+    .replace(/\*\*|~~|`/g, '')
+    .replace(/(?<!\w)[*_](\S(?:[^*_]*\S)?)[*_](?!\w)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}

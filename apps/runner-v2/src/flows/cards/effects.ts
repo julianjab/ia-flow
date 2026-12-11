@@ -189,6 +189,8 @@ export function effectSteps(effects: ExitEffect[]): RouteStep[] {
     issue = []
   }
   for (const effect of effects) {
+    // Sin labels que poner ni sacar no hay nada que escribir (un `update_issue` con `with: {}`).
+    if (effect.kind === 'labels' && !effect.add.length && !effect.remove.length) continue
     if (isIssueEffect(effect)) {
       if (clashes(issue, effect)) flush()
       issue.push(effect)

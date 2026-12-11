@@ -8,7 +8,7 @@ import CardDrawer from '@/features/flows/CardDrawer.vue';
 import CardEditor from '@/features/flows/CardEditor.vue';
 import FlowBoard from '@/features/flows/FlowBoard.vue';
 import FlowSetup from '@/features/flows/FlowSetup.vue';
-import { columnsFor, freeRepos, newFlow, sameSource, toInput } from '@/features/flows/draft';
+import { columnsFor, forSave, freeRepos, newFlow, sameSource, toInput } from '@/features/flows/draft';
 import { useFlowsStore } from '@/features/flows/store';
 
 // Un flujo entero: su nombre, cómo se arma (fuente, repos, plantilla) y el tablero con sus
@@ -78,7 +78,7 @@ async function save() {
   saving.value = true;
   saveError.value = null;
   try {
-    const flow = await store.save(isNew.value ? null : props.id, draft.value);
+    const flow = await store.save(isNew.value ? null : props.id, forSave(draft.value));
     if (isNew.value) await router.replace({ name: 'flow', params: { id: flow.id } });
     else reset();
   } catch (err) {

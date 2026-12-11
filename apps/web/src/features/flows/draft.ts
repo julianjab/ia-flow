@@ -216,3 +216,20 @@ export function freeRepos(catalog: FlowCatalog, flows: Flow[], ownId: string | n
   const taken = new Set(flows.filter((flow) => flow.id !== ownId).flatMap((flow) => flow.repos))
   return catalog.repos.filter((repo) => !taken.has(repo))
 }
+
+/** Lo que se manda al guardar: sin efectos de labels que no ponen ni sacan ninguna (quedan así
+ *  mientras se edita). Una salida que se queda sin efectos por eso es «nada». */
+export function forSave(input: FlowInput): FlowInput {
+  const agents = input.board.agents.map((agent) => ({
+    ...agent,
+    exits: agent.exits.map((exit) => {
+      if (exit.manual) return exit
+      const effects = exit.effects.filter(
+        (effect) => effect.kind !== 'labels' || effect.add.length > 0 || effect.remove.length > 0,
+      )
+      if (effects.length === exit.effects.length) return exit
+      return { ...exit, effects: effects.length ? effects : [{ kind: 'nothing' as const }] }
+    }),
+  }))
+  return { ...input, board: { ...input.board, agents } }
+}
