@@ -34,7 +34,7 @@ function columnsOf(row: ConditionLeaf): string[] | undefined {
 }
 
 /** Las conjunciones de varios `when`, con las columnas de cada campo como un solo `in`. */
-function effectiveWhen(...lists: (ConditionRow[] | undefined)[]): string[] {
+export function effectiveWhen(...lists: (ConditionRow[] | undefined)[]): string[] {
   const columns = new Map<string, string[]>()
   const rest: ConditionRow[] = []
   for (const row of lists.flatMap((list) => canonicalRows(list))) {

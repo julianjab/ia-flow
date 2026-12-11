@@ -9,6 +9,7 @@ import { isAbsolute, relative } from 'node:path'
 import type { AgentDoc, PipelineDoc } from '@ia-flow/agent-engine-definitions'
 import type { FlowFile, ManualPiece } from '@ia-flow/shared'
 import { stringify } from 'yaml'
+import { alignedAgent, alignedPipeline } from './cards/aligned.js'
 import { agentForm, pipelineForm } from './cards/equivalent.js'
 import { idsOf } from './flowDefinitions.js'
 import type { Definitions } from './loadDefinitions.js'
@@ -37,20 +38,32 @@ export function exportFiles(
       return undefined
     }
   }
-  const compiled = <T extends { id: string }>(path: string, doc: T, form: (doc: T) => string) => {
+  const compiled = <T extends { id: string }>(
+    path: string,
+    doc: T,
+    form: (doc: T) => string,
+    align: (before: T, after: T) => T,
+  ) => {
     const before = read.get(path) as T | undefined
     const text = before?.id === doc.id ? readable(path) : undefined
     if (!before || text === undefined) return stringify(doc)
-    return form(before) === form(doc) ? text : patchYaml(text, before, doc)
+    if (form(before) === form(doc)) return text
+    // Lo que significa lo mismo, escrito como estaba: el diff muestra sólo lo editado.
+    const aligned = align(before, doc)
+    return patchYaml(text, before, form(aligned) === form(doc) ? aligned : doc)
   }
   const file =
-    <T extends { id: string }>(kind: ManualPiece['kind'], form: (doc: T) => string) =>
+    <T extends { id: string }>(
+      kind: ManualPiece['kind'],
+      form: (doc: T) => string,
+      align: (before: T, after: T) => T,
+    ) =>
     ({ path, doc }: { path: string; doc: T }): FlowFile => ({
       path: isAbsolute(path) && dir ? relative(dir, path) : path,
-      content: byHand[kind].has(doc.id) ? raw(path) : compiled(path, doc, form),
+      content: byHand[kind].has(doc.id) ? raw(path) : compiled(path, doc, form, align),
     })
   return [
-    ...definitions.agents.map(file<AgentDoc>('agent', agentForm)),
-    ...definitions.pipelines.map(file<PipelineDoc>('pipeline', pipelineForm)),
+    ...definitions.agents.map(file<AgentDoc>('agent', agentForm, alignedAgent)),
+    ...definitions.pipelines.map(file<PipelineDoc>('pipeline', pipelineForm, alignedPipeline)),
   ]
 }
