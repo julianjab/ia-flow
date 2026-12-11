@@ -87,10 +87,11 @@ export function registerFlowPublishRoutes(router: ApiRouter, options: FlowPublis
     const request = await body(req, FlowPublishRequestSchema)
     const { flow, writes } = await writesOf(req.params.id as string, request.target.path)
     const now = options.now?.() ?? new Date()
-    const result = await publishFlow(repo, request, writes, { name: flow.name, now }).catch(
-      fromGithub,
-    )
-    options.log(`flujo «${flow.name}» propuesto en ${request.target.repo}#${result.number}`)
-    return result
+    const pr = await publishFlow(repo, request, writes, { name: flow.name, now }).catch(fromGithub)
+    options.log(`flujo «${flow.name}» propuesto en ${request.target.repo}#${pr.number}`)
+    // La próxima PR de este flujo sale al mismo lugar.
+    const { id, created_at: _created, updated_at: _updated, ...input } = flow
+    const saved = store.update(id, { ...input, publish_target: request.target }) ?? flow
+    return { ...pr, flow: saved }
   })
 }

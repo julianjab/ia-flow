@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AgentCard, CardAgent, CardPlace, FlowInput, FlowSource } from '@ia-flow/shared';
+import type { AgentCard, CardAgent, CardPlace, Flow, FlowInput, FlowSource } from '@ia-flow/shared';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
@@ -109,6 +109,12 @@ function saveFromCard() {
   return save();
 }
 
+// Lo único que cambia es el destino guardado, y no había cambios sin guardar: se toma tal cual.
+function published(flow: Flow) {
+  store.keep(flow);
+  reset();
+}
+
 async function remove() {
   try {
     await store.remove(props.id);
@@ -168,7 +174,7 @@ async function remove() {
       <section v-if="!isNew && store.catalog.config_projects" class="settings-section fe__config" aria-labelledby="fe-config">
         <h2 id="fe-config" class="fe__h">En la config</h2>
         <FlowExport :id="id" :dirty="dirty" />
-        <FlowPublish :id="id" :dirty="dirty" :target="store.catalog.publish_target" />
+        <FlowPublish :id="id" :dirty="dirty" :target="draft.publish_target ?? store.catalog.publish_target" @published="published" />
       </section>
 
       <footer class="fe__foot">

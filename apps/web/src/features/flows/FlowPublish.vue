@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FlowPublishPreview, FlowPublishResult, FlowPublishTarget } from '@ia-flow/shared';
+import type { Flow, FlowPublishPreview, FlowPublishResult, FlowPublishTarget } from '@ia-flow/shared';
 import { computed, ref, watch } from 'vue';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import { previewPublish, publishFlow } from '@/features/flows/api';
@@ -7,9 +7,10 @@ import FlowDiff from '@/features/flows/FlowDiff.vue';
 
 // Proponer el flujo guardado como PR al repo de config de la organización: primero se ve qué
 // archivos cambian contra la rama base, y sólo después se confirma. La PR la abre el runner con su
-// identidad, desde una rama nueva; la base no se toca.
+// identidad, desde una rama nueva; la base no se toca. El destino queda guardado en el flujo.
 
 const props = defineProps<{ id: string; dirty: boolean; target?: FlowPublishTarget }>();
+const emit = defineEmits<{ published: [flow: Flow] }>();
 
 const repo = ref(props.target?.repo ?? '');
 const path = ref(props.target?.path ?? '');
@@ -46,6 +47,7 @@ async function confirm() {
   try {
     result.value = await publishFlow(props.id, preview.value.target, preview.value.base_sha);
     preview.value = null;
+    emit('published', result.value.flow);
   } catch (err) {
     error.value = extractErrorMessage(err);
   } finally {

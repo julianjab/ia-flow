@@ -264,6 +264,16 @@ export type FlowSourceKind = FlowSource['kind']
  *  quien lo agrega, porque no hay plantilla de donde sacarlo. */
 export const CUSTOM_AGENT_PREFIX = 'custom-'
 
+/** Dónde vive la config de una organización: un repo, la carpeta de su `runner.yaml` y la rama a
+ *  la que se proponen los cambios. */
+export const FlowPublishTargetSchema = z.object({
+  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'el repo va como owner/repo'),
+  /** La carpeta del `runner.yaml` dentro del repo; vacía, la raíz. */
+  path: z.string().regex(/^(?!\/)(?!.*\.\.)[^\\]*$/, 'una carpeta relativa, sin ..'),
+  base: z.string().trim().min(1),
+})
+export type FlowPublishTarget = z.infer<typeof FlowPublishTargetSchema>
+
 /** Lo que manda la web al crear o guardar un flujo. */
 export const FlowInputSchema = z.object({
   name: z.string().trim().min(1).max(60),
@@ -278,6 +288,8 @@ export const FlowInputSchema = z.object({
   provider: z.string().min(1).optional(),
   /** Las tarjetas, sus agentes y lo que quedó a mano. */
   board: ReadCardsSchema,
+  /** Adónde se propuso por última vez como PR. Sin esto, se propone al repo de config del runner. */
+  publish_target: FlowPublishTargetSchema.optional(),
 })
 export type FlowInput = z.infer<typeof FlowInputSchema>
 
@@ -370,16 +382,6 @@ export const EventSignalSchema = z.enum([
 
 /** Con qué se arma un flujo: lo fijo (plantillas, agentes, modelos, acciones) y lo de este runner
  *  o esta instalación. */
-/** Dónde vive la config de una organización: un repo, la carpeta de su `runner.yaml` y la rama a
- *  la que se proponen los cambios. */
-export const FlowPublishTargetSchema = z.object({
-  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'el repo va como owner/repo'),
-  /** La carpeta del `runner.yaml` dentro del repo; vacía, la raíz. */
-  path: z.string().regex(/^(?!\/)(?!.*\.\.)[^\\]*$/, 'una carpeta relativa, sin ..'),
-  base: z.string().trim().min(1),
-})
-export type FlowPublishTarget = z.infer<typeof FlowPublishTargetSchema>
-
 export const FlowCatalogSchema = z.object({
   templates: z.array(FlowTemplateSchema),
   agents: z.array(FlowCatalogAgentSchema),
@@ -464,6 +466,8 @@ export const FlowPublishResultSchema = z.object({
   url: z.string(),
   number: z.number(),
   branch: z.string(),
+  /** El flujo con el destino guardado: la próxima PR sale al mismo lugar. */
+  flow: FlowSchema,
 })
 export type FlowPublishResult = z.infer<typeof FlowPublishResultSchema>
 

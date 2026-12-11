@@ -52,6 +52,7 @@ export const useFlowsStore = defineStore('flows', () => {
     return keep(await importFlow(project))
   }
 
+  /** Deja en la lista un flujo que el runner devolvió (guardado, importado, propuesto como PR). */
   function keep(saved: Flow): Flow {
     const at = flows.value.findIndex((flow) => flow.id === saved.id)
     if (at >= 0) flows.value.splice(at, 1, saved)
@@ -64,5 +65,5 @@ export const useFlowsStore = defineStore('flows', () => {
     flows.value = flows.value.filter((flow) => flow.id !== id)
   }
 
-  return { flows, catalog, loading, error, useBase, load, save, importFrom, remove }
+  return { flows, catalog, loading, error, useBase, load, save, importFrom, keep, remove }
 })

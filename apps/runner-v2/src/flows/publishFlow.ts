@@ -24,6 +24,9 @@ export interface FlowWrites {
 
 export class PublishConflict extends Error {}
 
+/** La PR abierta; el flujo con su destino lo agrega quien lo guarda. */
+export type OpenedPr = Omit<FlowPublishResult, 'flow'>
+
 const toPosix = (path: string) => path.split(sep).join('/')
 
 /**
@@ -111,7 +114,7 @@ export async function publishFlow(
   request: { target: FlowPublishTarget; base_sha: string },
   writes: FlowWrites,
   flow: { name: string; now: Date },
-): Promise<FlowPublishResult> {
+): Promise<OpenedPr> {
   const { target } = request
   const head = await repo.head(target.repo, target.base)
   if (head !== request.base_sha) {
