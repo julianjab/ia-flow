@@ -7,6 +7,7 @@ import { addCard, agentName, removeCard, reorder, updateAgent, updateCard } from
 import CardDrawer from '@/features/flows/CardDrawer.vue';
 import CardEditor from '@/features/flows/CardEditor.vue';
 import FlowBoard from '@/features/flows/FlowBoard.vue';
+import FlowExport from '@/features/flows/FlowExport.vue';
 import FlowSetup from '@/features/flows/FlowSetup.vue';
 import { columnsFor, forSave, freeRepos, newFlow, sameSource, toInput } from '@/features/flows/draft';
 import { triggerLabel } from '@/features/flows/fields';
@@ -162,6 +163,11 @@ async function remove() {
       </div>
 
       <p v-if="check" class="fe__note" data-test="flow-check">{{ check }}</p>
+
+      <section v-if="!isNew && store.catalog.config_projects" class="settings-section" aria-labelledby="fe-config">
+        <h2 id="fe-config" class="fe__h">En la config</h2>
+        <FlowExport :id="id" :dirty="dirty" />
+      </section>
 
       <footer class="fe__foot">
         <template v-if="!isNew">

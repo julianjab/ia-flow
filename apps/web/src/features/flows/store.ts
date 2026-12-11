@@ -2,7 +2,14 @@ import type { Flow, FlowCatalog, FlowInput } from '@ia-flow/shared'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { extractErrorMessage } from '@/composables/extractErrorMessage'
-import { deleteFlow, flowsBase, getFlows, saveFlow, setFlowsBase } from '@/features/flows/api'
+import {
+  deleteFlow,
+  flowsBase,
+  getFlows,
+  importFlow,
+  saveFlow,
+  setFlowsBase,
+} from '@/features/flows/api'
 
 // Los flujos y su catálogo: los comparten la lista y el editor, y sobreviven a ir de uno al otro.
 
@@ -37,7 +44,15 @@ export const useFlowsStore = defineStore('flows', () => {
 
   /** Guarda y deja la lista al día. Tira con el mensaje del runner si no se pudo. */
   async function save(id: string | null, input: FlowInput): Promise<Flow> {
-    const saved = await saveFlow(id, input)
+    return keep(await saveFlow(id, input))
+  }
+
+  /** Importa un proyecto de la config. Tira con el mensaje del runner si no se pudo. */
+  async function importFrom(project: string): Promise<Flow> {
+    return keep(await importFlow(project))
+  }
+
+  function keep(saved: Flow): Flow {
     const at = flows.value.findIndex((flow) => flow.id === saved.id)
     if (at >= 0) flows.value.splice(at, 1, saved)
     else flows.value.push(saved)
@@ -49,5 +64,5 @@ export const useFlowsStore = defineStore('flows', () => {
     flows.value = flows.value.filter((flow) => flow.id !== id)
   }
 
-  return { flows, catalog, loading, error, useBase, load, save, remove }
+  return { flows, catalog, loading, error, useBase, load, save, importFrom, remove }
 })

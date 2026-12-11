@@ -84,6 +84,8 @@ export function buildFlowCatalog(runner: {
   issueBoards?: FlowIssueBoard[]
   providers?: string[]
   signals?: EventSignal[]
+  /** Los proyectos de su config: los que se importan y exportan como flujo. */
+  configProjects?: string[]
 }): FlowCatalog {
   return {
     templates: FLOW_TEMPLATES,
@@ -96,5 +98,6 @@ export function buildFlowCatalog(runner: {
     issue_boards: runner.issueBoards ?? [],
     projects: runner.projects,
     repos: [...new Set(runner.repos)].sort(),
+    ...(runner.configProjects ? { config_projects: runner.configProjects } : {}),
   }
 }

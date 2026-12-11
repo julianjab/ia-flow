@@ -382,6 +382,7 @@ export function mountInbox(
           issueBoards: runnerIssueBoards(cfg.projects),
           providers: providerIds(cfg.providers),
           signals: runnerSignals(cfg),
+          configProjects: cfg.projects.map((project) => project.id),
         }),
       runner: {
         config: runnerFlowConfig(cfg.projects),

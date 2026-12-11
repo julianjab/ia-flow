@@ -2,10 +2,12 @@
 import type { Flow } from '@ia-flow/shared';
 import { onMounted } from 'vue';
 import { sourceText } from '@/features/flows/draft';
+import FlowImport from '@/features/flows/FlowImport.vue';
 import { useFlowsStore } from '@/features/flows/store';
 
 // Los flujos del runner: cada uno con sus repos, de dónde lee el estado y cuántos agentes corren y en cuántas tarjetas.
-// Abrir uno lleva a su editor; «Nuevo flujo» abre el editor vacío.
+// Abrir uno lleva a su editor; «Nuevo flujo» abre el editor vacío. Un runner con config ofrece
+// importar uno de sus proyectos.
 
 const store = useFlowsStore();
 onMounted(() => void store.load());
@@ -27,6 +29,7 @@ const agents = (flow: Flow) => flow.board.agents.length;
     <p v-else-if="store.loading && !store.catalog" class="fl__note">Leyendo los flujos…</p>
 
     <template v-else-if="store.catalog">
+      <FlowImport v-if="store.catalog.config_projects?.length" :projects="store.catalog.config_projects" />
       <p v-if="!store.flows.length" class="fl__note">Todavía no hay flujos. Creá el primero con una plantilla.</p>
       <ul class="fl__grid">
         <li v-for="flow in store.flows" :key="flow.id">

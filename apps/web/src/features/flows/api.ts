@@ -1,5 +1,7 @@
 import {
   type Flow,
+  type FlowExport,
+  FlowExportSchema,
   type FlowInput,
   FlowSchema,
   type FlowsResponse,
@@ -33,4 +35,16 @@ export async function saveFlow(id: string | null, input: FlowInput): Promise<Flo
 
 export async function deleteFlow(id: string): Promise<void> {
   await axios.delete(`${base}/${id}`)
+}
+
+/** Un proyecto de la config del runner, leído como flujo nuevo. Un 422 dice qué no se lee. */
+export async function importFlow(project: string): Promise<Flow> {
+  const { data } = await axios.post<unknown>(`${base}/import`, { project })
+  return FlowSchema.parse(data)
+}
+
+/** Los archivos de la config que escribe el flujo guardado: sólo cambian los que se editaron. */
+export async function exportFlow(id: string): Promise<FlowExport> {
+  const { data } = await axios.get<unknown>(`${base}/${id}/export`)
+  return FlowExportSchema.parse(data)
 }

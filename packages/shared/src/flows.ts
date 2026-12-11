@@ -385,6 +385,9 @@ export const FlowCatalogSchema = z.object({
   projects: z.array(FlowProjectSchema),
   /** Los repos que el runner ve (`owner/repo`). */
   repos: z.array(z.string()),
+  /** Los proyectos de su config que se pueden importar como flujo (`POST /api/flows/import`) y a
+   *  los que se exporta (`GET /api/flows/:id/export`). Sin config (la App), ausente. */
+  config_projects: z.array(z.string()).optional(),
 })
 export type FlowCatalog = z.infer<typeof FlowCatalogSchema>
 
