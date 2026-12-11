@@ -150,4 +150,34 @@ describe('GithubAppAuth', () => {
 
     await expect(auth.getToken()).rejects.toThrow('401')
   })
+
+  it('appSlug lee el slug de la App con el JWT firmado (GET /app)', async () => {
+    let captured: { url: string; auth?: string } | undefined
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      captured = { url, auth: (init.headers as Record<string, string>).Authorization }
+      return new Response(JSON.stringify({ slug: 'ia-flow' }), { status: 200 })
+    })
+    const auth = new GithubAppAuth({
+      appId: '4752324',
+      installationId: '157297744',
+      privateKey,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+
+    expect(await auth.appSlug()).toBe('ia-flow')
+    expect(captured?.url).toBe('https://api.github.com/app')
+    expect(verifyJwtSignature(captured?.auth?.replace('Bearer ', '') ?? '', publicKey)).toBe(true)
+  })
+
+  it('appSlug falla con el status si GitHub rechaza el JWT', async () => {
+    const fetchImpl = vi.fn(async () => new Response('bad', { status: 401 }))
+    const auth = new GithubAppAuth({
+      appId: '1',
+      installationId: '2',
+      privateKey,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+
+    await expect(auth.appSlug()).rejects.toThrow('401')
+  })
 })
