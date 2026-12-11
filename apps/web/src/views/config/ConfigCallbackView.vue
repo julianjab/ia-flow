@@ -20,7 +20,7 @@ onMounted(async () => {
   try {
     await auth.finishLogin(code);
     const installation = query.get('installation_id');
-    await router.replace(installation ? { name: 'flows', params: { installation } } : { name: 'home' });
+    await router.replace(installation ? { name: 'installation', params: { installation } } : { name: 'home' });
   } catch (err) {
     error.value = extractErrorMessage(err);
   }

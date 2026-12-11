@@ -1,0 +1,231 @@
+<script setup lang="ts">
+import type { CanvasPipeline, CatalogAction, EventSampleInfo, EventSchema, EventTypeInfo, SavedCondition } from '@ia-flow/shared';
+import { computed, onMounted, ref, watch } from 'vue';
+import { RouterLink, useRouter } from 'vue-router';
+import { extractErrorMessage } from '@/composables/extractErrorMessage';
+import {
+  deletePipeline,
+  getCatalogActions,
+  getEventSamples,
+  getEventSchema,
+  getEventTypes,
+  getPipelines,
+  getSavedConditions,
+  savePipeline,
+} from '@/features/canvas/api';
+import DryRunList from '@/features/canvas/DryRunList.vue';
+import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
+import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
+import EventPicker from '@/features/canvas/EventPicker.vue';
+import { conditionFields } from '@/features/canvas/labels';
+import StepList from '@/features/canvas/StepList.vue';
+import UsesPicker from '@/features/canvas/UsesPicker.vue';
+import ConditionRows from '@/ui/ConditionRows.vue';
+
+// Una pipeline del lienzo: su nombre, el evento que la dispara, lo que usa y su `when` (con la
+// prueba en seco contra las muestras de ese evento), sus pasos, y si está activa. Se edita una
+// copia y se guarda entera; lo que el runner no puede armar vuelve como 422 y se muestra tal cual.
+
+// `bot`: el login del runner para probar «No es eco». TODO(T32): que lo diga el runner.
+const props = withDefaults(defineProps<{ installation: string; id: string; bot?: string }>(), { bot: DEFAULT_BOT });
+const router = useRouter();
+
+const isNew = computed(() => props.id === 'nueva');
+const types = ref<EventTypeInfo[]>([]);
+const conditions = ref<SavedCondition[]>([]);
+const actions = ref<CatalogAction[]>([]);
+const draft = ref<CanvasDraft | null>(null);
+const saved = ref('');
+const loadError = ref<string | null>(null);
+const notFound = ref(false);
+
+async function load() {
+  loadError.value = null;
+  try {
+    const [t, c, a, pipelines] = await Promise.all([
+      getEventTypes(props.installation),
+      getSavedConditions(props.installation),
+      getCatalogActions(props.installation),
+      isNew.value ? Promise.resolve([] as CanvasPipeline[]) : getPipelines(props.installation),
+    ]);
+    types.value = t;
+    conditions.value = c;
+    actions.value = a;
+    const pipeline = pipelines.find((p) => p.id === props.id);
+    notFound.value = !isNew.value && !pipeline;
+    draft.value = pipeline ? toDraft(pipeline) : isNew.value ? newDraft(c) : null;
+    saved.value = isNew.value ? '' : JSON.stringify(draft.value);
+  } catch (err) {
+    loadError.value = extractErrorMessage(err);
+  }
+}
+onMounted(load);
+watch(() => props.id, load);
+
+// El esquema y las muestras del evento elegido: de ahí salen los campos y la prueba en seco.
+const schema = ref<EventSchema | null>(null);
+const samples = ref<EventSampleInfo[]>([]);
+const typeLoading = ref(false);
+const typeError = ref<string | null>(null);
+let asked = 0;
+watch(
+  () => draft.value?.on,
+  async (type) => {
+    const ticket = ++asked;
+    schema.value = null;
+    samples.value = [];
+    typeError.value = null;
+    if (!type) return;
+    typeLoading.value = true;
+    try {
+      const [s, list] = await Promise.all([getEventSchema(props.installation, type), getEventSamples(props.installation, type)]);
+      if (ticket !== asked) return;
+      schema.value = s;
+      samples.value = list;
+    } catch (err) {
+      if (ticket === asked) typeError.value = extractErrorMessage(err);
+    } finally {
+      if (ticket === asked) typeLoading.value = false;
+    }
+  },
+);
+
+const fields = computed(() => conditionFields(schema.value?.fields ?? []));
+const paths = computed(() => (schema.value?.fields ?? []).map((field) => field.path));
+const result = computed(() => (draft.value?.on && schema.value ? dryRun(draft.value, conditions.value, samples.value, props.bot) : null));
+
+const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value) !== saved.value);
+const lacking = computed(() => (draft.value ? missing(draft.value) : []));
+const saving = ref(false);
+const saveError = ref<string | null>(null);
+const confirmingDelete = ref(false);
+const canSave = computed(() => !saving.value && !lacking.value.length && (dirty.value || isNew.value));
+const status = computed(() => {
+  if (lacking.value.length) return `Falta: ${lacking.value.join(', ')}`;
+  if (dirty.value) return 'Cambios sin guardar';
+  return isNew.value ? '' : 'Todo guardado';
+});
+
+async function save() {
+  if (!draft.value) return;
+  saving.value = true;
+  saveError.value = null;
+  try {
+    const pipeline = await savePipeline(props.installation, isNew.value ? null : props.id, toInput(draft.value));
+    if (isNew.value) await router.replace({ name: 'canvas-pipeline', params: { installation: props.installation, id: pipeline.id } });
+    else {
+      draft.value = toDraft(pipeline);
+      saved.value = JSON.stringify(draft.value);
+    }
+  } catch (err) {
+    saveError.value = extractErrorMessage(err);
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function remove() {
+  try {
+    await deletePipeline(props.installation, props.id);
+    await router.push({ name: 'canvas', params: { installation: props.installation } });
+  } catch (err) {
+    saveError.value = extractErrorMessage(err);
+    confirmingDelete.value = false;
+  }
+}
+const list = computed(() => ({ name: 'canvas', params: { installation: props.installation } }));
+</script>
+
+<template>
+  <div class="ce">
+    <nav class="ce__crumbs" aria-label="Ruta"><RouterLink :to="list" class="link">Eventos</RouterLink> /</nav>
+
+    <div v-if="loadError" class="ce__err" role="alert">
+      <p>✕ {{ loadError }}</p>
+      <button type="button" class="btn" @click="load">Reintentar</button>
+    </div>
+    <p v-else-if="notFound" class="ce__note">Esa pipeline no existe. <RouterLink :to="list" class="link">Volver a los eventos</RouterLink></p>
+    <p v-else-if="!draft" class="ce__note">Leyendo la pipeline…</p>
+
+    <form v-if="draft" class="ff-col ce__form" @submit.prevent="save">
+      <div class="ff-band">
+        <div class="ff-row">
+          <label class="uc-label" for="ce-name">Nombre</label>
+          <input id="ce-name" v-model="draft.name" class="ff-field ce__input" maxlength="80" placeholder="Responder a un comentario" data-test="canvas-name" />
+        </div>
+        <label class="ff-check ce__check">
+          <input v-model="draft.enabled" type="checkbox" data-test="canvas-enabled" />
+          Activa
+        </label>
+        <p class="ff-hint">{{ draft.enabled ? 'Corre con cada evento que pase sus condiciones.' : 'Apagada: no corre hasta que la actives.' }}</p>
+      </div>
+
+      <section class="ff-band" aria-labelledby="ce-when">
+        <h2 id="ce-when" class="ce__h">Cuándo corre</h2>
+        <EventPicker v-model="draft.on" :types="types" />
+        <p v-if="typeError" class="ff-error" role="alert">✕ {{ typeError }}</p>
+        <UsesPicker v-if="conditions.length" v-model="draft.uses" :conditions="conditions" />
+        <div class="ff-row">
+          <span class="uc-label">Si además</span>
+          <ConditionRows :conditions="draft.when" :fields="fields" @update="draft.when = $event as CanvasDraft['when']" />
+          <p v-if="!draft.on" class="ff-hint">Los campos salen del evento elegido.</p>
+          <p v-else-if="schema?.source === 'none'" class="ff-hint">Este evento todavía no llegó: no se conocen sus campos.</p>
+        </div>
+        <div class="ff-row" data-test="dry-run">
+          <span class="uc-label">Prueba en seco</span>
+          <DryRunList :result="result" :loading="typeLoading" :bot="bot" :uses-bot="draft.uses.includes('not-echo')" />
+        </div>
+      </section>
+
+      <section class="ff-band" aria-labelledby="ce-steps">
+        <h2 id="ce-steps" class="ce__h">Qué hace</h2>
+        <StepList :steps="draft.steps" :actions="actions" :paths="paths" @update="draft.steps = $event" />
+      </section>
+
+      <div v-if="saveError" class="ce__err" role="alert" data-test="save-error">
+        <p>✕ {{ saveError }}</p>
+        <p class="ce__fix">→ Corregí lo que dice y guardá de nuevo.</p>
+      </div>
+
+      <footer class="ce__foot">
+        <template v-if="!isNew">
+          <button v-if="!confirmingDelete" type="button" class="btn btn--danger" @click="confirmingDelete = true">Eliminar…</button>
+          <span v-else class="ce__confirm">
+            ¿Eliminar «{{ draft.name }}»?
+            <button type="button" class="btn" @click="confirmingDelete = false">Cancelar</button>
+            <button type="button" class="btn btn--destructive" data-test="delete-canvas" @click="remove">Eliminar ahora</button>
+          </span>
+        </template>
+        <span class="ce__status" data-test="canvas-status">{{ status }}</span>
+        <RouterLink :to="list" class="btn">Cancelar</RouterLink>
+        <button type="submit" class="btn btn--primary" :disabled="!canSave" data-test="save-canvas">
+          {{ saving ? 'Guardando…' : isNew ? 'Crear' : 'Guardar' }}
+        </button>
+      </footer>
+    </form>
+  </div>
+</template>
+
+<style scoped src="@/ui/form-fields.css"></style>
+<style scoped>
+.ce { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.ce__crumbs { font-size: var(--fs-chrome); color: var(--fg-dim); }
+.ce__note { margin: 0; color: var(--fg-dim); }
+.ce__err { display: flex; flex-direction: column; gap: 0.25rem; color: var(--danger); }
+.ce__err p { margin: 0; overflow-wrap: anywhere; }
+.ce__err .btn { align-self: flex-start; }
+.ce__fix { color: var(--info); }
+.ce__form { gap: 1rem; }
+.ce__input { font-size: var(--fs-input); }
+.ce__check { min-height: var(--tap-h); color: var(--fg); }
+.ce__h { margin: 0; font-size: var(--fs-body); }
+/* R3: la acción principal no scrollea. La web de config no tiene tab bar, así que el pie es la
+   única barra fija (R4). */
+.ce__foot {
+  position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem;
+  padding: 0.75rem 0; border-top: 1px solid var(--border); background: var(--bg);
+}
+.ce__foot > :first-child { margin-right: auto; }
+.ce__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--fg-mute); font-size: var(--fs-body-sm); }
+.ce__status { color: var(--fg-dim); font-size: var(--fs-chrome); }
+</style>

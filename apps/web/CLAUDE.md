@@ -41,7 +41,7 @@ src/
 ├── router/             Vue Router (SPA)
 ├── views/              Páginas del router. SOLO composición — sin fetch ni lógica de negocio.
 │
-├── features/<dominio>/ La unidad real de la app. Hoy: inbox (la bandeja), assistant, config, ingress (las entradas del runner: webhook de GitHub, Slack), github-login, github-search, servers
+├── features/<dominio>/ La unidad real de la app. Hoy: inbox (la bandeja), assistant, canvas (el lienzo de eventos, en la web de config), config, ingress (las entradas del runner: webhook de GitHub, Slack), github-login, github-search, servers
 │   ├── api.ts            Llamadas HTTP del dominio + `.parse()` de la respuesta
 │   ├── store.ts          Pinia composition store (sólo si el estado se comparte/sobrevive nav)
 │   └── *.vue             Componentes del dominio (+ subcarpetas: tabs/, sources/, providerForms/)

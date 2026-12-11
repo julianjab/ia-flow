@@ -1,0 +1,82 @@
+import {
+  type CanvasPipeline,
+  type CanvasPipelineInput,
+  CanvasPipelineSchema,
+  CanvasPipelinesResponseSchema,
+  type CatalogAction,
+  CatalogActionsResponseSchema,
+  type EventSampleInfo,
+  EventSamplesResponseSchema,
+  type EventSchema,
+  EventSchemaSchema,
+  type EventTypeInfo,
+  EventTypesResponseSchema,
+  type SavedCondition,
+  SavedConditionsResponseSchema,
+} from '@ia-flow/shared'
+import axios from 'axios'
+
+/**
+ * El lienzo de eventos de una instalación de la GitHub App. Todo cuelga de
+ * `/api/app/installations/:installation/`; el login de GitHub viaja en `x-github-token`, que le
+ * pone el interceptor de la página de config (`features/app-session/session.ts`).
+ */
+const base = (installation: string) => `/api/app/installations/${encodeURIComponent(installation)}`
+
+const typePath = (installation: string, type: string) =>
+  `${base(installation)}/events/types/${encodeURIComponent(type)}`
+
+/** Los tipos de evento que conoce el runner, con su origen y cuántas muestras tiene. */
+export async function getEventTypes(installation: string): Promise<EventTypeInfo[]> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/events/types`)
+  return EventTypesResponseSchema.parse(data).types
+}
+
+/** Los campos de un tipo: declarados o inferidos de sus muestras. */
+export async function getEventSchema(installation: string, type: string): Promise<EventSchema> {
+  const { data } = await axios.get<unknown>(`${typePath(installation, type)}/schema`)
+  return EventSchemaSchema.parse(data)
+}
+
+/** Las últimas muestras de un tipo, para la prueba en seco. */
+export async function getEventSamples(
+  installation: string,
+  type: string,
+): Promise<EventSampleInfo[]> {
+  const { data } = await axios.get<unknown>(`${typePath(installation, type)}/samples`)
+  return EventSamplesResponseSchema.parse(data).samples
+}
+
+/** Las acciones que un paso puede correr, con su input como JSON Schema. */
+export async function getCatalogActions(installation: string): Promise<CatalogAction[]> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/catalog/actions`)
+  return CatalogActionsResponseSchema.parse(data).actions
+}
+
+/** Las condiciones guardadas que una pipeline puede usar por id («No es eco»). */
+export async function getSavedConditions(installation: string): Promise<SavedCondition[]> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/canvas/conditions`)
+  return SavedConditionsResponseSchema.parse(data).conditions
+}
+
+export async function getPipelines(installation: string): Promise<CanvasPipeline[]> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/canvas`)
+  return CanvasPipelinesResponseSchema.parse(data).pipelines
+}
+
+/** Crea (sin `id`) o guarda una pipeline entera. Un 422 trae en `error` qué falla, en castellano. */
+export async function savePipeline(
+  installation: string,
+  id: string | null,
+  input: CanvasPipelineInput,
+): Promise<CanvasPipeline> {
+  const url = id
+    ? `${base(installation)}/canvas/${encodeURIComponent(id)}`
+    : `${base(installation)}/canvas`
+  const { data } = await axios.post<unknown>(url, input)
+  return CanvasPipelineSchema.parse(data)
+}
+
+export async function deletePipeline(installation: string, id: string): Promise<void> {
+  await axios.delete(`${base(installation)}/canvas/${encodeURIComponent(id)}`)
+}

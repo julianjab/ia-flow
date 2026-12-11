@@ -37,7 +37,7 @@ const installUrl = `https://github.com/apps/${import.meta.env.VITE_APP_SLUG ?? '
       <p v-if="!data.installations.length" class="il__note">Todavía no instalaste ia-flow en ninguna cuenta.</p>
       <ul class="il__list">
         <li v-for="i in data.installations" :key="i.id">
-          <RouterLink :to="{ name: 'flows', params: { installation: String(i.id) } }" class="il__row" :data-test="`installation-${i.id}`">
+          <RouterLink :to="{ name: 'installation', params: { installation: String(i.id) } }" class="il__row" :data-test="`installation-${i.id}`">
             <span class="il__account">{{ i.account }}</span>
             <span class="il__meta">{{ i.account_type === 'Organization' ? 'Organización' : 'Cuenta' }} · {{ i.can_admin ? 'la administrás' : 'sólo lectura' }}</span>
           </RouterLink>

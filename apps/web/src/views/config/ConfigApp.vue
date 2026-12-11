@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { RouterLink, RouterView, useRouter } from 'vue-router';
+import { computed } from 'vue';
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
+import { flowsEnabled } from '@/composables/flags';
 import { useAppSessionStore } from '@/features/app-session/store';
 
 // La página de config de la GitHub App (el build de Pages): la marca, quién entró y la pantalla.
@@ -7,6 +9,15 @@ import { useAppSessionStore } from '@/features/app-session/store';
 
 const auth = useAppSessionStore();
 const router = useRouter();
+const route = useRoute();
+
+// Dentro de una organización: sus secciones. Los flujos, sólo con `VITE_FLOWS=1` (D4).
+const installation = computed(() => (typeof route.params.installation === 'string' ? route.params.installation : null));
+const SECTIONS = [
+  { label: 'Eventos', routes: ['canvas', 'canvas-pipeline'], to: 'canvas' },
+  ...(flowsEnabled() ? [{ label: 'Flujos', routes: ['flows', 'flow'], to: 'flows' }] : []),
+];
+const isHere = (routes: string[]) => routes.includes(String(route.name));
 
 function logout() {
   auth.logout();
@@ -23,6 +34,20 @@ function logout() {
         <button type="button" class="btn btn--ghost" @click="logout">Salir</button>
       </span>
     </header>
+    <nav v-if="installation" class="ca__nav" aria-label="Secciones">
+      <div class="seg ca__seg">
+        <RouterLink
+          v-for="s in SECTIONS"
+          :key="s.to"
+          :to="{ name: s.to, params: { installation } }"
+          class="seg__btn ca__tab"
+          :aria-current="isHere(s.routes) ? 'page' : undefined"
+          :data-test="`nav-${s.to}`"
+        >
+          {{ s.label }}
+        </RouterLink>
+      </div>
+    </nav>
     <main class="ca__main">
       <RouterView />
     </main>
@@ -34,5 +59,8 @@ function logout() {
 .ca__bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: var(--tap-h-lg); padding: 0 1rem; border-bottom: 1px solid var(--border); background: var(--panel); }
 .ca__brand { font-family: var(--font-display); font-weight: 600; font-size: var(--fs-body); color: var(--fg); text-decoration: none; }
 .ca__who { display: flex; align-items: center; gap: 0.5rem; font-size: var(--fs-body-sm); color: var(--fg-mute); }
+.ca__nav { padding: 0.5rem 1rem 0; max-width: 72rem; margin: 0 auto; box-sizing: border-box; }
+.ca__seg { max-width: 24rem; }
+.ca__tab { display: flex; align-items: center; justify-content: center; min-height: var(--tap-h); text-decoration: none; }
 .ca__main { max-width: 72rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; box-sizing: border-box; }
 </style>
