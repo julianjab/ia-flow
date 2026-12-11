@@ -145,7 +145,10 @@ export function registerFlowRoutes(router: ApiRouter, options: FlowsApiOptions):
       throw new HttpError(422, `No se puede escribir la config: ${(error as Error).message}`)
     }
     const raw = runner?.config.raw ?? (() => '')
-    return { ...(project ? { project } : {}), files: exportFiles(definitions, dir, raw) }
+    return {
+      ...(project ? { project } : {}),
+      files: exportFiles(definitions, flow.board.manual, dir, raw),
+    }
   })
 
   router.post('/api/flows/:id', async (req) => {

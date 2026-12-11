@@ -23,7 +23,7 @@ export const writesOf = (catalog: Pick<FlowCatalog, 'actions'>) => (action: stri
 export const agentPath = (id: string) => `agents/${id}.yaml`
 export const pipelinePath = (id: string) => `pipelines/${id}.yaml`
 
-const idsOf = (manual: ManualPiece[], kind: ManualPiece['kind']) =>
+export const idsOf = (manual: ManualPiece[], kind: ManualPiece['kind']) =>
   new Set(manual.filter((piece) => piece.kind === kind).map((piece) => piece.id))
 
 /** Lo compilado del flujo y, de `base`, lo que quedó a mano. Puede tirar si las tarjetas no
@@ -38,14 +38,25 @@ export function flowDefinitions(
   })
   const agents = idsOf(input.board.manual, 'agent')
   const pipelines = idsOf(input.board.manual, 'pipeline')
+  // Lo compilado vuelve al archivo de donde se leyó: el diff de la config muestra el cambio, no
+  // un archivo renombrado.
+  const pathIn = (located: Definitions['agents'] | Definitions['pipelines'] | undefined) => {
+    const paths = new Map((located ?? []).map(({ path, doc }) => [doc.id, path]))
+    return (id: string, fallback: string) => paths.get(id) ?? fallback
+  }
+  const agentAt = pathIn(base?.agents)
+  const pipelineAt = pathIn(base?.pipelines)
   return {
     ...(base?.source ? { source: base.source } : {}),
     agents: [
-      ...compiled.agents.map((doc) => ({ path: agentPath(doc.id), doc })),
+      ...compiled.agents.map((doc) => ({ path: agentAt(doc.id, agentPath(doc.id)), doc })),
       ...(base?.agents ?? []).filter((located) => agents.has(located.doc.id)),
     ],
     pipelines: [
-      ...compiled.pipelines.map((doc) => ({ path: pipelinePath(doc.id), doc })),
+      ...compiled.pipelines.map((doc) => ({
+        path: pipelineAt(doc.id, pipelinePath(doc.id)),
+        doc,
+      })),
       ...(base?.pipelines ?? []).filter((located) => pipelines.has(located.doc.id)),
     ],
   }
