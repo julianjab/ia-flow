@@ -2,50 +2,28 @@
  * Una pipeline del engine → las tarjetas que la componen, o por qué no entra como tarjeta. Puro.
  *
  * Entra si cada paso es un agente (con su `when`, `whenText` y `brief`), si con varios pasos corre
- * el primero que aplica (`firstMatch`) y si sus eventos son de los que conoce la tarjeta. La
- * columna sale de los filtros de estado (`item.status`, `to`); los filtros que el generador pone
- * solo (la columna, el eco del bot, el comentario de una persona) no quedan como condiciones.
+ * el primero que aplica (`firstMatch`) y si sus eventos son de los que conoce la tarjeta. Las
+ * condiciones se leen en forma canónica (`canonicalRows`): la columna (`item.status`, `to`) y los
+ * filtros del eco son conjunciones que la tarjeta no muestra; dentro de un «o» no son separables y
+ * la pipeline queda a mano.
  */
 import type { ConditionLeaf } from '@ia-flow/agent-engine'
 import type { PipelineDoc } from '@ia-flow/agent-engine-definitions'
-import type { AgentCard, CardRun, CardTrigger, ConditionRow, ManualPiece } from './card.js'
+import type {
+  AgentCard,
+  CardPlace,
+  CardRun,
+  ColumnField,
+  ConditionRow,
+  ManualPiece,
+} from './card.js'
+import { canonicalRows } from './conditions.js'
+import { TRIGGERS } from './triggers.js'
 
-const TRIGGERS: Record<string, CardTrigger> = {
-  'issue.status_changed': 'arrive',
-  'issue.created': 'created',
-  'issue.opened': 'created',
-  'projects_v2_item.edited': 'card_edited',
-  issue_comment: 'comment',
-  check_suite: 'ci',
-  workflow_run: 'ci',
-  pull_request_review: 'pr_review',
-  pull_request: 'pull_request',
-  'issue.labeled': 'labeled',
-  'issue.unlabeled': 'unlabeled',
-  'issue.unblocked': 'unblocked',
-  'issue.blockers_refined': 'blockers_refined',
-  'issue.related_merged': 'related_merged',
-  'issue.pr_conflict': 'pr_conflict',
-  'issue.base_merged': 'base_merged',
-  'issue.child_status_changed': 'child_status_changed',
-  'issue.child_labeled': 'child_labeled',
-  'issue.child_closed': 'child_closed',
-}
+const STEP_KEYS = new Set(['agent', 'when', 'whenText', 'brief'])
 
-const STEP_KEYS = new Set(['agent', 'when', 'whenText', 'brief', 'id'])
-
-/** Claves que no cambian la tarjeta (la identidad de la pipeline, su orden). */
-const IGNORED_KEYS = new Set([
-  'id',
-  'name',
-  'on',
-  'when',
-  'whenText',
-  'do',
-  'firstMatch',
-  'scope',
-  'position',
-])
+/** Claves que son la tarjeta; el resto (`exclusive`, `ifRunning`, `name`…) va a "Avanzado". */
+const CARD_KEYS = new Set(['id', 'on', 'when', 'whenText', 'do', 'firstMatch'])
 
 /** Los filtros del eco: el comentario del propio pipeline, el de un bot, la card que edita GitHub. */
 const ECHO = [
@@ -62,53 +40,63 @@ const ECHO = [
     ['created', 'completed'].includes(String(row.value)),
 ]
 
-/** La fila es parte de una cadena con `o`: sacarla cambiaría lo que significa la lista. */
-function inOrChain(rows: ConditionRow[], index: number): boolean {
-  return rows[index].logic === 'or' || rows[index + 1]?.logic === 'or'
-}
+const isLeaf = (row: ConditionRow): row is ConditionLeaf => 'field' in row
 
-function statusOf(row: ConditionLeaf): string[] | undefined {
-  const field = row.field === 'item.status' || row.field === 'to'
-  if (!field) return undefined
+/** La columna que filtra una fila. `to` es la columna sólo si todos los eventos son un cambio de
+ *  estado de la card: en otro (`issue.child_status_changed`) es el estado de otra cosa. */
+function statusOf(row: ConditionLeaf, toIsColumn: boolean): string[] | undefined {
+  if (row.field !== 'item.status' && !(row.field === 'to' && toIsColumn)) return undefined
   if (row.op === 'eq' && typeof row.value === 'string') return [row.value]
   if (row.op === 'in' && Array.isArray(row.value)) return row.value.map(String)
   return undefined
 }
 
+const isOwn = (row: ConditionLeaf, toIsColumn: boolean) =>
+  statusOf(row, toIsColumn) !== undefined || ECHO.some((echo) => echo(row))
+
 interface Split {
   columns?: string[]
+  field?: ColumnField
+  echo: ConditionRow[]
   rest: ConditionRow[]
   problem?: string
 }
 
-/** Separa de una lista de condiciones su columna y los filtros del generador. */
-function split(rows: ConditionRow[] = []): Split {
-  let columns: string[] | undefined
-  const rest: ConditionRow[] = []
-  for (const [index, row] of rows.entries()) {
-    // Un grupo no es un filtro del generador: queda como condición.
-    const leaf = 'field' in row ? row : undefined
-    const status = leaf && statusOf(leaf)
-    const own = status !== undefined || (leaf !== undefined && ECHO.some((echo) => echo(leaf)))
-    if (own && inOrChain(rows, index)) {
-      return { rest, problem: `el filtro ${leaf?.field} se combina con «o»` }
+/** Una conjunción simple: la columna, un filtro del eco o una condición. */
+function addLeaf(out: Split, row: ConditionLeaf, toIsColumn: boolean): void {
+  const status = statusOf(row, toIsColumn)
+  if (status) {
+    out.columns = out.columns ? out.columns.filter((c) => status.includes(c)) : status
+    out.field ??= row.field as ColumnField
+  } else if (ECHO.some((echo) => echo(row))) out.echo.push(row)
+  else out.rest.push(row)
+}
+
+/** Separa de un `when` su columna y los filtros del eco. */
+function split(rows: ConditionRow[] | undefined, toIsColumn: boolean): Split {
+  const out: Split = { echo: [], rest: [] }
+  for (const row of canonicalRows(rows)) {
+    if (isLeaf(row)) {
+      addLeaf(out, row, toIsColumn)
+      continue
     }
-    if (status) columns = columns ? columns.filter((c) => status.includes(c)) : status
-    else if (!own) rest.push(row)
+    const own = deep(row).find((leaf) => isOwn(leaf, toIsColumn))
+    if (own) return { ...out, problem: `el filtro ${own.field} se combina con «o»` }
+    out.rest.push(row)
   }
-  // La primera fila que queda no se combina con nada: su `logic` ya no dice nada.
-  if (rest[0]?.logic) rest[0] = { ...rest[0], logic: undefined }
-  return { columns, rest }
+  return out
 }
 
-function intersect(a?: string[], b?: string[]): (string | null)[] {
-  if (!a && !b) return [null]
-  if (!a || !b) return (a ?? b) as string[]
-  return a.filter((column) => b.includes(column))
+/** Las filas simples de un grupo, a cualquier profundidad. */
+function deep(row: ConditionRow): ConditionLeaf[] {
+  if (isLeaf(row)) return [row]
+  return (('any' in row ? row.any : row.all) ?? []).flatMap(deep)
 }
 
-function hasOr(rows: ConditionRow[]): boolean {
-  return rows.some((row) => row.logic === 'or')
+function places(a?: string[], b?: string[]): CardPlace[] {
+  if (!a && !b) return [{ anywhere: true }]
+  const columns = !a || !b ? ((a ?? b) as string[]) : a.filter((column) => b.includes(column))
+  return columns.map((column) => ({ column }))
 }
 
 export type PipelineRead = { cards: AgentCard[] } | { manual: ManualPiece }
@@ -131,10 +119,14 @@ function stepProblems(doc: PipelineDoc): string[] {
   return reasons
 }
 
+const hasOr = (rows: ConditionRow[] = []): boolean =>
+  rows.some((row) => row.logic === 'or' || !isLeaf(row))
+
 export function readPipeline(doc: PipelineDoc): PipelineRead {
   const unknown = doc.on.filter((event) => !TRIGGERS[event])
-  const pipeline = split(doc.when)
-  const steps = doc.do.map((step) => split(step.when as ConditionRow[] | undefined))
+  const toIsColumn = doc.on.every((event) => event === 'issue.status_changed')
+  const pipeline = split(doc.when, toIsColumn)
+  const steps = doc.do.map((step) => split(step.when as ConditionRow[] | undefined, toIsColumn))
   const reasons = [
     unknown.length > 0 ? `eventos sin tarjeta: ${unknown.join(', ')}` : '',
     ...stepProblems(doc),
@@ -148,22 +140,30 @@ export function readPipeline(doc: PipelineDoc): PipelineRead {
   }
 
   const triggers = [...new Set(doc.on.map((event) => TRIGGERS[event]))]
-  const advanced = Object.keys(doc).filter((key) => !IGNORED_KEYS.has(key))
+  const advanced = Object.fromEntries(Object.entries(doc).filter(([key]) => !CARD_KEYS.has(key)))
   const cards = doc.do.flatMap((step, order) => {
     const own = steps[order]
     const run: CardRun = {
       pipeline: doc.id,
       order,
       triggers,
+      on: doc.on,
       conditions: { pipeline: pipeline.rest, step: own.rest },
-      grouped: hasOr(pipeline.rest) || hasOr(own.rest),
-      judge: doc.whenText !== undefined || step.whenText !== undefined,
+      grouped: hasOr(doc.when) || hasOr(step.when as ConditionRow[] | undefined),
+      judge: {
+        ...(doc.whenText !== undefined ? { pipeline: doc.whenText } : {}),
+        ...(step.whenText !== undefined ? { step: step.whenText as CardRun['judge']['step'] } : {}),
+      },
       ...(typeof step.brief === 'string' ? { brief: step.brief } : {}),
+      filters: {
+        column: pipeline.field ?? own.field ?? 'item.status',
+        echo: { pipeline: pipeline.echo, step: own.echo },
+      },
       advanced,
     }
-    return intersect(pipeline.columns, own.columns).map((column) => ({
+    return places(pipeline.columns, own.columns).map((place) => ({
       agent: String(step.agent),
-      column,
+      place,
       runs: [run],
     }))
   })

@@ -6,11 +6,14 @@
  * El orden de las tarjetas de una columna es la prioridad: si varias aplican al mismo evento corre
  * la primera (una pipeline `firstMatch` por columna × evento).
  *
- * Por ahora es el modelo de lectura (`readCards`); pasa a `@ia-flow/shared` cuando la web lo use.
+ * `readCards` la lee de una config y `compileCards` la vuelve a escribir: lo que la tarjeta no
+ * muestra (los filtros del eco, los valores de "Avanzado") viaja en ella para que la vuelta
+ * signifique lo mismo. Pasa a `@ia-flow/shared` cuando la web lo use.
  */
-import type { PipelineDoc } from '@ia-flow/agent-engine-definitions'
+import type { AgentDoc, PipelineDoc } from '@ia-flow/agent-engine-definitions'
 
 export type ConditionRow = NonNullable<PipelineDoc['when']>[number]
+export type WhenText = NonNullable<PipelineDoc['whenText']>
 
 /** Lo que dispara una tarjeta: el evento del engine, agrupado como lo ve una persona. */
 export type CardTrigger =
@@ -32,28 +35,46 @@ export type CardTrigger =
   | 'child_labeled'
   | 'child_closed'
 
+/** Dónde vive la tarjeta: una columna, o la franja de lo que corre en cualquiera (el CI rojo, un
+ *  review sobre el PR). */
+export type CardPlace = { column: string } | { anywhere: true }
+
+/** El campo con el que el YAML nombra la columna: el estado de la card, o el destino de un cambio
+ *  de estado (`to`, sólo en `issue.status_changed`). */
+export type ColumnField = 'item.status' | 'to'
+
 /** Una vía por la que corre la tarjeta: una pipeline del engine y el paso que es suyo. */
 export interface CardRun {
-  pipeline: string
+  /** La pipeline de la config; sin esto, una vía nueva (el generador le pone id). */
+  pipeline?: string
   /** Su lugar entre los pasos de la pipeline: la prioridad dentro de la columna. */
   order: number
   triggers: CardTrigger[]
-  /** El `when` de la pipeline y el del paso, sin los filtros que el generador pone solo (la
-   *  columna, el eco del bot, el comentario de una persona). Se combinan con `y`. */
+  /** Los eventos del engine (`on`); sin esto, los de `triggers`. */
+  on?: string[]
+  /** El `when` de la pipeline y el del paso en forma canónica (`canonicalRows`), sin la columna
+   *  ni los filtros del eco. Se combinan con `y`. */
   conditions: { pipeline: ConditionRow[]; step: ConditionRow[] }
-  /** Las condiciones usan `o`: escribirlas en una sola lista necesita grupos (`any`/`all`). */
+  /** Las condiciones usaban `o`: en la tarjeta son grupos (`any`/`all`). */
   grouped: boolean
   /** Un modelo decide si corre (`whenText` de la pipeline o del paso). */
-  judge: boolean
+  judge: { pipeline?: WhenText; step?: WhenText }
   brief?: string
-  /** Claves de la pipeline que no son el default del generador: se conservan en "Avanzado". */
-  advanced: string[]
+  /** Lo que la tarjeta no muestra y el generador escribe solo. */
+  filters: {
+    column: ColumnField
+    /** Los filtros del eco (el comentario de un bot, la card que edita GitHub) leídos del YAML;
+     *  sin esto, los del generador para sus `triggers`. */
+    echo?: { pipeline: ConditionRow[]; step: ConditionRow[] }
+  }
+  /** Claves de la pipeline que la tarjeta no edita (`exclusive`, `ifRunning`, `maxRuns`…), con su
+   *  valor: se conservan en "Avanzado". */
+  advanced: Record<string, unknown>
 }
 
 export interface AgentCard {
   agent: string
-  /** `null`: corre en cualquier columna (el CI rojo, un review). */
-  column: string | null
+  place: CardPlace
   runs: CardRun[]
 }
 
@@ -61,27 +82,48 @@ export interface AgentCard {
 export type ExitEffect =
   | { kind: 'move'; column: string }
   | { kind: 'labels'; add: string[]; remove: string[] }
+  | { kind: 'field'; field: string; value: string }
+  | { kind: 'close' }
   | { kind: 'agent'; agent: string }
-  | { kind: 'slack' }
+  | { kind: 'slack'; with?: Record<string, unknown> }
+  /** Publica la rama, abre o completa el PR y espera el CI; en verde (o al vencer) pasa a `then`. */
+  | { kind: 'deliver_pr'; then: string; timeout: string }
   | { kind: 'nothing' }
+
+type ExitRoute = NonNullable<AgentDoc['routes']>[string]
 
 export interface CardExit {
   name: string
   when?: string
   effects: ExitEffect[]
-  /** Por qué no entra en lo básico (una pausa, un efecto condicional): se conserva tal cual. */
+  /** Por qué no entra en lo básico (una pausa, un efecto condicional): `route` se conserva tal
+   *  cual y los `effects` sólo la describen. */
   manual?: string
+  route?: ExitRoute
+}
+
+type ActionEntry = NonNullable<AgentDoc['actions']>[number]
+
+export interface CardUse {
+  action: string
+  write: boolean
+  configured: boolean
+  /** La entrada del YAML (con su `with`/`options`). */
+  entry: ActionEntry
 }
 
 /** Lo que la tarjeta muestra del agente, igual en todas sus columnas. */
 export interface CardAgent {
   id: string
+  prompt: string
   /** `conditional`: elige host o modelo según la task (`providers` con `when`). */
   runsWhere: 'default' | 'simple' | 'conditional'
-  uses: { action: string; write: boolean; configured: boolean }[]
+  where: Pick<AgentDoc, 'provider' | 'providers' | 'providerConfig'>
+  allowWrites?: boolean
+  uses: CardUse[]
   exits: CardExit[]
-  /** Claves del agente fuera de las cinco secciones: se conservan en "Avanzado". */
-  advanced: string[]
+  /** Claves del agente fuera de las cinco secciones, con su valor: se conservan en "Avanzado". */
+  advanced: Record<string, unknown>
 }
 
 /** Una pieza de la config que no entra como tarjeta: se ve, no se edita. */
@@ -96,3 +138,6 @@ export interface ReadCards {
   agents: CardAgent[]
   manual: ManualPiece[]
 }
+
+export const placeKey = (place: CardPlace): string =>
+  'column' in place ? `column:${place.column}` : 'anywhere'
