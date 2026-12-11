@@ -6,6 +6,7 @@
  */
 import { type EventSchema, type EventTypeInfo, TASK_EVENTS, TASK_FIELDS } from '@ia-flow/shared'
 import { inferSchema } from './inferSchema.js'
+import { RAW_SCHEMAS } from './rawSchemas.js'
 
 /** Los crudos de GitHub y Slack que llegan al runner: el combobox no arranca vacío. */
 export const KNOWN_RAW_TYPES: readonly string[] = [
@@ -36,7 +37,8 @@ export function eventTypes(sampled: ReadonlyMap<string, number>): EventTypeInfo[
   return [...byType.values()].sort((a, b) => a.type.localeCompare(b.type))
 }
 
-/** El declarado si el tipo está en el catálogo; si no, el inferido de sus muestras. */
+/** El declarado si el tipo está en el catálogo de tasks; el de un crudo conocido de GitHub más lo
+ *  inferido de sus muestras; si no, sólo lo inferido. */
 export function eventSchema(
   type: string,
   samples: readonly Record<string, unknown>[],
@@ -56,6 +58,18 @@ export function eventSchema(
       })),
     }
   }
+  const raw = RAW_SCHEMAS[type]
+  const inferred = samples.length > 0 ? inferSchema(samples) : []
+  if (raw) {
+    // Lo declarado primero; lo inferido suma las rutas que no declara.
+    const known = new Set(raw.map((field) => field.path))
+    return {
+      type,
+      source: 'declared',
+      samples: samples.length,
+      fields: [...raw, ...inferred.filter((field) => !known.has(field.path))],
+    }
+  }
   if (samples.length === 0) return { type, source: 'none', samples: 0, fields: [] }
-  return { type, source: 'inferred', samples: samples.length, fields: inferSchema(samples) }
+  return { type, source: 'inferred', samples: samples.length, fields: inferred }
 }
