@@ -100,6 +100,19 @@ describe('validateFlow', () => {
     expect(validateFlow(input(), { catalog, others: [] })).toEqual([])
   })
 
+  it('asks where an agent runs: its own provider, or the one of the flow from the runner', () => {
+    const { provider: _provider, ...bare } = input()
+    expect(validateFlow(bare, { catalog, others: [] })).toEqual([
+      'implementer: no dice dónde corre y el flujo no tiene un provider por defecto',
+    ])
+    const own = { ...bare.board, agents: [agent('implementer', { where: { provider: 'x' } })] }
+    expect(validateFlow({ ...bare, board: own }, { catalog, others: [] })).toEqual([])
+    const runner = { ...catalog, providers: ['anthropic-api', 'claude-tmux'] }
+    expect(validateFlow(input({ provider: 'nope' }), { catalog: runner, others: [] })).toEqual([
+      'El provider nope no es de este runner',
+    ])
+  })
+
   it('rejects a repo that is already in another flow', () => {
     expect(validateFlow(input(), { catalog, others: [other(['o/api'])] })).toEqual([
       'o/api ya está en el flujo «Web»',

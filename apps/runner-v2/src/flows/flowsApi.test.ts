@@ -120,6 +120,16 @@ describe('/api/flows', () => {
     expect(res.status).toBe(200)
   })
 
+  it('answers 422 when the runner would not load what the flow compiles to', async () => {
+    const { call } = await start()
+    const flow = input()
+    const [agent] = flow.board.agents
+    const open = { ...flow.board, agents: [{ ...agent, exits: [{ name: 'done', effects: [] }] }] }
+    const res = await call('/api/flows', { method: 'POST', body: { ...flow, board: open } })
+    expect(res.status).toBe(422)
+    expect(JSON.stringify(await res.json())).toContain('la salida \\"done\\" no tiene destino')
+  })
+
   it('answers 400 to a body that does not fit the schema and 404 to an unknown flow', async () => {
     const { call } = await start()
     expect((await call('/api/flows', { method: 'POST', body: { name: '' } })).status).toBe(400)

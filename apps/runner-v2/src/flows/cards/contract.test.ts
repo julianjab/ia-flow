@@ -26,7 +26,7 @@ const pipelines: PipelineDoc[] = [
     firstMatch: true,
     do: [
       { agent: 'dev', when: [{ field: 'repo', op: 'eq', value: 'web' }], brief: 'Web.' },
-      { agent: 'dev', whenText: { text: 'Es código.' } },
+      { agent: 'triage', whenText: { text: 'Es código.' } },
     ],
   },
   {
@@ -67,6 +67,7 @@ const agents: AgentDoc[] = [
     },
     report: { action: 'post_comment' },
   },
+  { id: 'triage', prompt: 'Mirá.', routes: { done: { to: 'end' } } },
 ]
 
 describe('el contrato de la tarjeta (ReadCardsSchema)', () => {

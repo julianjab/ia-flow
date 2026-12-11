@@ -38,7 +38,7 @@ describe('readEffects / effectSteps', () => {
     })
   })
 
-  it('un agente, slack y nada; «nada» solo no escribe pasos', () => {
+  it('un agente, slack y nada; «nada» es end y sin `to` no hay efectos', () => {
     const effects = readEffects([
       { agent: 'asker' },
       { action: 'slack_post_message', with: { text: 'hola' } },
@@ -50,8 +50,10 @@ describe('readEffects / effectSteps', () => {
       { kind: 'slack', with: { text: 'hola' } },
       { kind: 'nothing' },
     ])
-    expect(effectSteps([{ kind: 'nothing' }])).toEqual([])
-    expect(readEffects(undefined).effects).toEqual([{ kind: 'nothing' }])
+    expect(effectSteps([{ kind: 'nothing' }])).toEqual(['end'])
+    expect(effectSteps([])).toEqual([])
+    expect(readEffects('end').effects).toEqual([{ kind: 'nothing' }])
+    expect(readEffects(undefined).effects).toEqual([])
   })
 
   it('dice por qué no es básico', () => {
