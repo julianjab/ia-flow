@@ -27,10 +27,11 @@ function routerAt() {
   })
 }
 
-async function editor(id: string) {
+async function editor(id: string, check?: string) {
   const router = routerAt()
   await router.push(`/flujos/${id}`)
-  const wrapper = mount(FlowEditor, { props: { id }, global: { plugins: [router] } })
+  const props = check ? { id, check } : { id }
+  const wrapper = mount(FlowEditor, { props, global: { plugins: [router] } })
   await flushPromises()
   return { wrapper, router }
 }
@@ -99,6 +100,14 @@ describe('FlowEditor', () => {
     await wrapper.get('[data-test="save-flow"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('acme/api ya está en el flujo «Web»')
+  })
+
+  it('says how it is checked when it is not against a runner', async () => {
+    expect((await editor('f1')).wrapper.find('[data-test="flow-check"]').exists()).toBe(false)
+    const { wrapper } = await editor('f1', 'La carga completa se valida en tu runner.')
+    expect(wrapper.get('[data-test="flow-check"]').text()).toBe(
+      'La carga completa se valida en tu runner.',
+    )
   })
 
   it('keeps Guardar disabled until something changes', async () => {

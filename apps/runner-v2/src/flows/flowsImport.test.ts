@@ -83,7 +83,10 @@ async function start(flowConfig: FlowConfig) {
         providers: ['anthropic-api'],
       }),
     log: () => {},
-    runner: { config: flowConfig, catalogs: ANY_ACTION_CATALOGS },
+    runner: {
+      config: flowConfig,
+      catalogs: () => ({ sourceId: 'web', catalogs: ANY_ACTION_CATALOGS }),
+    },
   })
   server = createServer((req, res) => void router.handle(req, res))
   await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve))
