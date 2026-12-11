@@ -169,21 +169,42 @@ export function agentName(id: string, catalog: FlowCatalog): string {
 const sameCondition = (a: CardCondition, b: CardCondition) =>
   JSON.stringify(a) === JSON.stringify(b)
 
-/** Prende o apaga un disparador de la vía. Uno de «también ante…» trae su condición y se la
- *  lleva al apagarse. La última no se apaga: una vía sin disparadores no corre nunca. */
-export function toggleTrigger(run: CardRun, trigger: CardTrigger): CardRun {
-  const has = run.triggers.includes(trigger)
-  if (has && run.triggers.length === 1) return run
-  const preset = ALSO_ON.find((also) => also.trigger === trigger)?.condition
+export const hasTrigger = (card: AgentCard, trigger: CardTrigger) =>
+  card.runs.some((run) => run.triggers.includes(trigger))
+
+/** Si `trigger` es lo único que dispara la tarjeta: apagarlo la dejaría sin correr nunca. */
+export const onlyTrigger = (card: AgentCard, trigger: CardTrigger) =>
+  card.runs.every((run) => run.triggers.length === 1 && run.triggers[0] === trigger)
+
+/** Saca un disparador de una vía que tiene varios (leída así de la config): cambian sus eventos,
+ *  así que deja su pipeline. Si era de «también ante…», se lleva su condición. */
+function withoutTrigger(run: CardRun, trigger: CardTrigger): CardRun {
   const next = withTriggers(
     run,
-    has ? run.triggers.filter((t) => t !== trigger) : [...run.triggers, trigger],
+    run.triggers.filter((t) => t !== trigger),
   )
+  const preset = ALSO_ON.find((also) => also.trigger === trigger)?.condition
   if (!preset) return next
-  const step = has
-    ? next.conditions.step.filter((c) => !sameCondition(c, preset))
-    : next.conditions.step.some((c) => sameCondition(c, preset))
-      ? next.conditions.step
-      : [...next.conditions.step, preset]
+  const step = next.conditions.step.filter((c) => !sameCondition(c, preset))
   return { ...next, conditions: { ...next.conditions, step } }
+}
+
+/**
+ * Prende o apaga un disparador de la tarjeta. Prenderlo suma una vía aparte (con la condición que
+ * lo hace útil, si es de «también ante…»), con la prioridad de la tarjeta: las vías que ya tenía
+ * no se tocan, así que siguen en su pipeline y con su lugar entre las otras tarjetas. Apagarlo
+ * quita la vía que corría sólo por él. El último no se apaga.
+ */
+export function toggleTrigger(card: AgentCard, trigger: CardTrigger): AgentCard {
+  if (!hasTrigger(card, trigger)) {
+    const preset = ALSO_ON.find((also) => also.trigger === trigger)?.condition
+    const run = newRun([trigger], preset ? [preset] : [], priority(card))
+    return { ...card, runs: [...card.runs, run] }
+  }
+  if (onlyTrigger(card, trigger)) return card
+  const runs = card.runs.flatMap((run) => {
+    if (!run.triggers.includes(trigger)) return [run]
+    return run.triggers.length === 1 ? [] : [withoutTrigger(run, trigger)]
+  })
+  return { ...card, runs }
 }
