@@ -160,3 +160,14 @@ describe('patchYaml splices only the edited text', () => {
     expect(out).toBe('id: dev\nmodel: a\nprovider: p\n')
   })
 })
+
+describe('patchYaml writes what is new like its neighbours', () => {
+  it('writes the rows of a new list in flow when the file writes them so', () => {
+    const before = parse(LONG)
+    const after = structuredClone(before)
+    after.do[1].when = [{ field: 'repo', op: 'eq', value: 'web' }]
+    const out = patchYaml(LONG, before, after)
+    expect(parse(out)).toEqual(after)
+    expect(out).toEndWith('  - agent: qa\n    when:\n      - { field: repo, op: eq, value: web }\n')
+  })
+})
