@@ -59,15 +59,18 @@ describe('CanvasEditor', () => {
     api.getEventTypes.mockResolvedValue([
       { type: 'github.issue_comment', origins: ['seen'], samples: 2 },
     ])
-    api.getSavedConditions.mockResolvedValue([
-      {
-        id: 'not-echo',
-        name: 'No es eco',
-        description: 'El evento no lo causó el propio runner.',
-        when: [{ field: 'actor', op: 'neq', value: '{{runner.bot}}' }],
-        proposed: [{ label: 'o el runner no escribió ahí', detail: 'Llega con F2.' }],
-      },
-    ])
+    api.getSavedConditions.mockResolvedValue({
+      bot: 'ia-flow[bot]',
+      conditions: [
+        {
+          id: 'not-echo',
+          name: 'No es eco',
+          description: 'El evento no lo causó el propio runner.',
+          when: [{ field: 'actor', op: 'neq', value: '{{runner.bot}}' }],
+          proposed: [{ label: 'o el runner no escribió ahí', detail: 'Llega con F2.' }],
+        },
+      ],
+    })
     api.getCatalogActions.mockResolvedValue([
       {
         id: 'comment',

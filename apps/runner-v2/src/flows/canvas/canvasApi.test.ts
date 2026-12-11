@@ -53,6 +53,7 @@ async function start(installation = 1) {
     samples,
     actions: () => [{ id: 'comment', description: 'comenta', input: { type: 'object' } }],
     conditions: () => SEEDED_CONDITIONS,
+    bot: () => 'ia-flow[bot]',
     problems: (pipeline) =>
       pipeline.steps.some((step) => step.kind === 'action' && step.action !== 'comment')
         ? ['la action "nope" no está']
