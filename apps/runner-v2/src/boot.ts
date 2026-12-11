@@ -50,7 +50,7 @@ import { revalidateTask } from './engine/revalidateTask.js'
 import { withRepoPrompts } from './engine/withRepoPrompts.js'
 import { withScope } from './engine/withScope.js'
 import { trackWorking } from './engine/workingMarker.js'
-import { resolveGithubAuth, verifyGithubAuth } from './github/githubAuth.js'
+import { resolveGithubAuth, runnerLogin, verifyGithubAuth } from './github/githubAuth.js'
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
@@ -71,7 +71,7 @@ export interface MountOptions {
   mcpHost?: McpHost
   /** Sólo tests: la API de GitHub la contesta `githubFetch` (con un token de prueba), no se
    *  resuelven los MCP y las ejecuciones van a `storeDriver` en vez del driver de runner.yaml. */
-  testing?: { githubFetch: typeof fetch; storeDriver: StoreDriver }
+  testing?: { githubFetch: typeof fetch; storeDriver: StoreDriver; runnerBot?: string }
 }
 
 /** Una fuente montada: la global (`runner`) o la de un proyecto. */
@@ -101,6 +101,8 @@ export interface MountedRunner {
   ownSenders: RegExp
   /** GitHub con la identidad del runner. */
   github: GithubClient
+  /** El login con el que el runner escribe en GitHub (`{{runner.bot}}`), si se pudo saber. */
+  runnerBot?: string
   /** El board de cada proyecto. */
   boards: Boards
   githubAuthMode: string
@@ -192,6 +194,10 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     auth,
     ...(opts.testing ? { fetchImpl: opts.testing.githubFetch } : {}),
   })
+  const runnerBot = opts.testing
+    ? opts.testing.runnerBot
+    : await runnerLogin(auth, () => github.requestJson('/user'))
+  if (!runnerBot) warnings.push('no se pudo saber el login del runner en GitHub ({{runner.bot}})')
   const mcpServers: Record<string, McpServerRef> = opts.testing
     ? {}
     : await resolveMcpCatalog(cfg.mcp, auth, warnings, (id) => opts.mcpHost?.upstreamOf(id))
@@ -283,6 +289,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     projects: cfg.projects,
     ownSenders: new RegExp(cfg.engine.interrupt?.ownSenders ?? DEFAULT_OWN_SENDERS),
     github,
+    ...(runnerBot ? { runnerBot } : {}),
     boards,
     githubAuthMode,
     mcpServers: Object.keys(mcpServers),

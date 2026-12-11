@@ -73,7 +73,9 @@ function reportBoot(mounted: MountedRunner, env: ReturnType<typeof applyRunnerEn
   if (env.overriddenByEnv.length > 0) {
     console.log(`→ env: el ambiente pisa ${env.overriddenByEnv.join(', ')}`)
   }
-  console.log(`→ github: ${mounted.githubAuthMode}`)
+  console.log(
+    `→ github: ${mounted.githubAuthMode}${mounted.runnerBot ? ` como ${mounted.runnerBot}` : ''}`,
+  )
   console.log(`→ mcp: ${mounted.mcpServers.join(', ') || '(ninguno conectado)'}`)
   for (const project of mounted.projects) {
     console.log(
