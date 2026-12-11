@@ -3,12 +3,14 @@ import type { AgentCard, CardAgent, CardPlace, FlowInput, FlowSource } from '@ia
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
-import { addCard, removeCard, reorder, updateAgent, updateCard } from '@/features/flows/board';
+import { addCard, agentName, removeCard, reorder, updateAgent, updateCard } from '@/features/flows/board';
 import CardDrawer from '@/features/flows/CardDrawer.vue';
 import CardEditor from '@/features/flows/CardEditor.vue';
 import FlowBoard from '@/features/flows/FlowBoard.vue';
 import FlowSetup from '@/features/flows/FlowSetup.vue';
 import { columnsFor, forSave, freeRepos, newFlow, sameSource, toInput } from '@/features/flows/draft';
+import { triggerLabel } from '@/features/flows/fields';
+import { overlaps } from '@/features/flows/overlaps';
 import { useFlowsStore } from '@/features/flows/store';
 
 // Un flujo entero: su nombre, cómo se arma (fuente, repos, plantilla) y el tablero con sus
@@ -54,6 +56,16 @@ const sourceChanged = computed(
 );
 const free = computed(() => (store.catalog ? freeRepos(store.catalog, store.flows, isNew.value ? null : props.id) : []));
 const columns = computed(() => (draft.value && store.catalog ? columnsFor(draft.value.source, store.catalog) : []));
+const twice = computed(() => {
+  const catalog = store.catalog;
+  if (!draft.value || !catalog) return [];
+  const where = (place: string | null) =>
+    place === null ? 'cualquier columna' : (columns.value.find((column) => column.id === place)?.name ?? place);
+  return overlaps(draft.value.board).map(
+    (o) => `${agentName(o.agent, catalog)} corre dos veces ante «${triggerLabel(o.trigger)}» (${o.places.map(where).join(' y ')}).`,
+  );
+});
+const saveLabel = computed(() => (saving.value ? 'Guardando…' : isNew.value ? 'Crear flujo' : 'Guardar'));
 const selectedCard = computed(() => (selected.value === null ? null : (draft.value?.board.cards[selected.value] ?? null)));
 
 function setBoard(board: FlowInput['board']) {
@@ -87,6 +99,12 @@ async function save() {
   } finally {
     saving.value = false;
   }
+}
+
+// Desde la tarjeta abierta: se cierra para que se vea lo que diga el runner.
+function saveFromCard() {
+  selected.value = null;
+  return save();
 }
 
 async function remove() {
@@ -126,9 +144,17 @@ async function remove() {
           <FlowBoard :input="draft" :catalog="store.catalog" :selected="selected" @select="selected = $event" @add="add" @reorder="move" />
         </div>
         <CardDrawer v-if="selectedCard && selected !== null" title="Tarjeta abierta" @close="selected = null">
+          <template #actions>
+            <button type="button" class="btn btn--primary" :disabled="saving || (!dirty && !isNew)" data-test="save-flow-card" @click="saveFromCard">{{ saveLabel }}</button>
+          </template>
           <CardEditor :key="selected" :input="draft" :index="selected" :catalog="store.catalog" :columns="columns" @card="setCard" @agent="setAgent" @remove="removeSelected" />
         </CardDrawer>
       </section>
+
+      <div v-if="twice.length" class="fe__warn" role="status" data-test="flow-overlaps">
+        <p v-for="line in twice" :key="line">⚠ {{ line }}</p>
+        <p class="fe__fix">→ Dejá una sola vía o separalas con condiciones.</p>
+      </div>
 
       <div v-if="saveError" class="fe__err" role="alert">
         <p>✕ {{ saveError }}</p>
@@ -149,7 +175,7 @@ async function remove() {
         <span class="fe__dirty">{{ dirty ? 'Cambios sin guardar' : isNew ? '' : 'Todo guardado' }}</span>
         <RouterLink :to="{ name: 'flows' }" class="btn">Cancelar</RouterLink>
         <button type="button" class="btn btn--primary" :disabled="saving || (!dirty && !isNew)" data-test="save-flow" @click="save">
-          {{ saving ? 'Guardando…' : isNew ? 'Crear flujo' : 'Guardar' }}
+          {{ saveLabel }}
         </button>
       </footer>
     </template>
@@ -163,6 +189,8 @@ async function remove() {
 .fe__err { margin: 0; color: var(--danger); }
 .fe__err p { margin: 0; }
 .fe__fix { color: var(--info); }
+.fe__warn p { margin: 0; color: var(--warn); }
+.fe__warn .fe__fix { color: var(--info); }
 .fe__id { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .fe__name {
   flex: 1 1 16rem; min-width: 0; height: var(--tap-h-lg); padding: 0 0.5rem; border: 1px solid transparent; border-radius: var(--radius);
