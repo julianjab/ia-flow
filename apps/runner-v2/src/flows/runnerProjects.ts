@@ -1,5 +1,6 @@
-import type { FlowProject } from '@ia-flow/shared'
+import type { FlowIssueBoard, FlowProject } from '@ia-flow/shared'
 import type { Board } from '../board/Board.js'
+import type { ProjectBoard } from '../config/boardConfig.js'
 import { projectColumns } from './flowCatalog.js'
 
 /**
@@ -28,4 +29,15 @@ export async function runnerProjects(
     if (project) unique.set(`${project.owner}#${project.number}`, project)
   }
   return [...unique.values()]
+}
+
+/** Los boards de issues (`kind: issues`) de la config, con las columnas que declaran. */
+export function runnerIssueBoards(
+  projects: Array<ProjectBoard & { id: string }>,
+): FlowIssueBoard[] {
+  return projects.flatMap((project) =>
+    project.boardKind === 'issues' && project.issuesBoard
+      ? [{ project: project.id, columns: projectColumns(project.issuesBoard.statuses) }]
+      : [],
+  )
 }

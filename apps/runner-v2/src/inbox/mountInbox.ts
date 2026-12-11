@@ -15,7 +15,7 @@ import { buildFlowCatalog } from '../flows/flowCatalog.js'
 import { flowProblems } from '../flows/flowDefinitions.js'
 import type { Definitions } from '../flows/loadDefinitions.js'
 import { projectDefinitions, projectOf } from '../flows/runnerDefinitions.js'
-import { runnerProjects } from '../flows/runnerProjects.js'
+import { runnerIssueBoards, runnerProjects } from '../flows/runnerProjects.js'
 import { runnerSignals } from '../flows/runnerSignals.js'
 import { DeviceFlow } from '../github/deviceFlow.js'
 import type { ApiRouter } from '../http/ApiRouter.js'
@@ -381,6 +381,7 @@ export function mountInbox(
         buildFlowCatalog({
           repos: specs.flatMap((spec) => spec.repos ?? []),
           projects: await runnerProjects(specs.map((spec) => boards.of(spec.projectId))),
+          issueBoards: runnerIssueBoards(cfg.projects),
           providers: providerIds(cfg.providers),
           signals: runnerSignals(cfg),
         }),

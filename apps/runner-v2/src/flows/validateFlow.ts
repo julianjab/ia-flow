@@ -15,9 +15,12 @@ import {
   type FlowSource,
 } from '@ia-flow/shared'
 
-/** Las columnas de la fuente de un flujo, o `undefined` si su Project no está en el catálogo. */
+/** Las columnas de la fuente de un flujo, o `undefined` si su board no está en el catálogo. */
 export function columnsOf(source: FlowSource, catalog: FlowCatalog): FlowColumn[] | undefined {
   if (source.kind === 'issue_status') return catalog.issue_status_columns
+  if (source.kind === 'issues') {
+    return catalog.issue_boards.find((board) => board.project === source.project)?.columns
+  }
   return catalog.projects.find(
     (project) => project.owner === source.owner && project.number === source.number,
   )?.columns
@@ -116,6 +119,9 @@ export function validateFlow(
 
   if (!columns && input.source.kind === 'project') {
     problems.push(`El Project ${input.source.owner}#${input.source.number} no está en este runner`)
+  }
+  if (!columns && input.source.kind === 'issues') {
+    problems.push(`El board de issues de ${input.source.project} no está en este runner`)
   }
   if (!catalog.templates.some((template) => template.id === input.template)) {
     problems.push(`La plantilla ${input.template} no existe`)

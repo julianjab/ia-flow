@@ -23,6 +23,9 @@ const AGENT_COLUMN = 'agent:'
 
 export function columnsFor(source: FlowSource, catalog: FlowCatalog): FlowColumn[] {
   if (source.kind === 'issue_status') return catalog.issue_status_columns
+  if (source.kind === 'issues') {
+    return catalog.issue_boards.find((board) => board.project === source.project)?.columns ?? []
+  }
   return (
     catalog.projects.find((p) => p.owner === source.owner && p.number === source.number)?.columns ??
     []
@@ -36,8 +39,16 @@ export function defaultColumn(
   catalog: FlowCatalog,
 ): string {
   const working = columnsFor(source, catalog).filter((column) => column.runs_agents)
-  const wanted = agent.default_column[source.kind].toLowerCase()
-  return (working.find((column) => column.id.toLowerCase() === wanted) ?? working[0])?.id ?? wanted
+  // Un board de issues declara sus columnas: puede llamarlas como un Project o como el Status.
+  const wanted = (
+    source.kind === 'issues'
+      ? [agent.default_column.project, agent.default_column.issue_status]
+      : [agent.default_column[source.kind]]
+  ).map((name) => name.toLowerCase())
+  const found = wanted
+    .map((name) => working.find((column) => column.id.toLowerCase() === name))
+    .find(Boolean)
+  return (found ?? working[0])?.id ?? (wanted[0] as string)
 }
 
 /** Una vía nueva: el runner le arma su pipeline al compilar. */
@@ -184,12 +195,16 @@ export function toInput(flow: Flow): FlowInput {
 }
 
 export function sameSource(a: FlowSource, b: FlowSource): boolean {
-  if (a.kind === 'issue_status' || b.kind === 'issue_status') return a.kind === b.kind
-  return a.owner === b.owner && a.number === b.number
+  if (a.kind === 'project' && b.kind === 'project') {
+    return a.owner === b.owner && a.number === b.number
+  }
+  if (a.kind === 'issues' && b.kind === 'issues') return a.project === b.project
+  return a.kind === b.kind && a.kind === 'issue_status'
 }
 
 export function sourceText(source: FlowSource, catalog: FlowCatalog): string {
   if (source.kind === 'issue_status') return 'Status del issue'
+  if (source.kind === 'issues') return `Issues · ${source.project}`
   const project = catalog.projects.find(
     (p) => p.owner === source.owner && p.number === source.number,
   )

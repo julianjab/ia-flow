@@ -4,13 +4,14 @@ import type { ProjectConfig } from '../config/RunnerConfig.js'
 import type { Definitions } from './loadDefinitions.js'
 
 /**
- * El proyecto de la config que corresponde a un flujo: el que lee su Project v2. Ahí están las
- * piezas que el flujo dejó a mano y su `source.yaml`.
+ * El proyecto de la config que corresponde a un flujo: el que lee su Project v2, o el de su board
+ * de issues. Ahí están las piezas que el flujo dejó a mano y su `source.yaml`.
  */
 export function projectOf(
   source: FlowSource,
   projects: ProjectConfig[],
 ): ProjectConfig | undefined {
+  if (source.kind === 'issues') return projects.find((project) => project.id === source.project)
   if (source.kind !== 'project') return undefined
   return projects.find(
     (project) =>

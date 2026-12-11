@@ -44,7 +44,7 @@ export const FLOW_AGENTS: FlowCatalogAgent[] = [
     id: 'refiner',
     name: 'Refiner',
     does: 'Escribe el plan técnico en el issue',
-    default_column: { issue_status: 'todo', project: 'Refine' },
+    default_column: { issue_status: 'Todo', project: 'Refine' },
     arrive: { conditions: [], brief: 'Llega sin plan: escribí el plan antes del código.' },
     anywhere: [],
     agent: agent(
@@ -68,7 +68,7 @@ export const FLOW_AGENTS: FlowCatalogAgent[] = [
     id: 'designer',
     name: 'Designer',
     does: 'Propone la pantalla antes del código',
-    default_column: { issue_status: 'todo', project: 'Refined' },
+    default_column: { issue_status: 'Todo', project: 'Refined' },
     arrive: {
       conditions: [{ field: 'item.labels', op: 'contains', value: 'needs-design' }],
       brief: 'El issue pide diseño: proponé la pantalla antes de implementar.',
@@ -93,7 +93,7 @@ export const FLOW_AGENTS: FlowCatalogAgent[] = [
     id: 'implementer',
     name: 'Implementer',
     does: 'Escribe el código y abre el PR',
-    default_column: { issue_status: 'in_progress', project: 'Build' },
+    default_column: { issue_status: 'In progress', project: 'Build' },
     arrive: {
       conditions: [{ field: 'item.labels', op: 'notContains', value: 'blocked' }],
       brief: 'Tiene plan: implementalo y abrí el PR.',
@@ -127,7 +127,7 @@ export const FLOW_AGENTS: FlowCatalogAgent[] = [
     id: 'reviewer',
     name: 'Reviewer',
     does: 'Revisa el PR contra el plan',
-    default_column: { issue_status: 'in_review', project: 'Review' },
+    default_column: { issue_status: 'In review', project: 'Review' },
     arrive: { conditions: [], brief: 'Hay PR: revisalo contra el plan.' },
     anywhere: [],
     agent: agent(
@@ -149,7 +149,7 @@ export const FLOW_AGENTS: FlowCatalogAgent[] = [
     id: 'e2e',
     name: 'E2E',
     does: 'Prueba el cambio en un navegador',
-    default_column: { issue_status: 'in_review', project: 'Review' },
+    default_column: { issue_status: 'In review', project: 'Review' },
     arrive: {
       conditions: [{ field: 'item.labels', op: 'contains', value: 'e2e-test' }],
       brief: 'Pidieron prueba en navegador: probá lo que promete el PR.',

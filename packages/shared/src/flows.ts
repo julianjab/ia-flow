@@ -244,9 +244,13 @@ export type ReadCards = z.infer<typeof ReadCardsSchema>
  * el PR al repo de config.
  */
 
-/** De dónde sale la columna de un issue. `project`: un Project v2 de la organización. */
+/** De dónde sale la columna de un issue. `issue_status`: las cinco columnas de siempre, en labels
+ *  `status:` de cada issue (un board `kind: issues` con esas columnas). `issues`: un board de
+ *  issues que el runner ya tiene, con sus columnas (`project` es el proyecto de su config).
+ *  `project`: un Project v2 de la organización. */
 export const FlowSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('issue_status') }),
+  z.object({ kind: z.literal('issues'), project: z.string().min(1) }),
   z.object({
     kind: z.literal('project'),
     owner: z.string().min(1),
@@ -308,7 +312,8 @@ export const FlowCatalogAgentSchema = z.object({
   /** El agente con el que se siembra: prompt, salidas, lo que usa y dónde corre. */
   agent: CardAgentSchema,
   /** La columna que le toca con cada fuente: al cambiar de fuente, la tarjeta se mueve ahí. Para
-   *  un Project es un nombre de columna; si el Project no la tiene, va a la primera que corre. */
+   *  un Project es un nombre de columna; si el Project no la tiene, va a la primera que corre. Un
+   *  board de issues prueba con la de Project y después con la de `issue_status`. */
   default_column: z.object({ issue_status: z.string(), project: z.string() }),
   /** Lo que llega a su columna y algo más, en el mismo lugar. */
   arrive: FlowSeedRunSchema.omit({ triggers: true }),
@@ -332,6 +337,14 @@ export type FlowModel = z.infer<typeof FlowModelSchema>
  *  sólo la recibe si se le permite escribir. */
 export const FlowActionSchema = z.object({ id: z.string(), name: z.string(), writes: z.boolean() })
 export type FlowAction = z.infer<typeof FlowActionSchema>
+
+/** Un board de issues (`kind: issues`) que el runner ya lee, con las columnas que declara. */
+export const FlowIssueBoardSchema = z.object({
+  /** El proyecto de la config del runner. */
+  project: z.string(),
+  columns: z.array(FlowColumnSchema),
+})
+export type FlowIssueBoard = z.infer<typeof FlowIssueBoardSchema>
 
 /** Un Project v2 que el runner ya lee, con sus columnas. */
 export const FlowProjectSchema = z.object({
@@ -368,6 +381,7 @@ export const FlowCatalogSchema = z.object({
   /** Las señales del intake prendidas: los eventos y campos que dependen de otra, en gris. */
   signals: z.array(EventSignalSchema),
   issue_status_columns: z.array(FlowColumnSchema),
+  issue_boards: z.array(FlowIssueBoardSchema),
   projects: z.array(FlowProjectSchema),
   /** Los repos que el runner ve (`owner/repo`). */
   repos: z.array(z.string()),

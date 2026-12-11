@@ -8,6 +8,7 @@ import type {
   FlowAction,
   FlowCatalog,
   FlowColumn,
+  FlowIssueBoard,
   FlowModel,
   FlowProject,
   FlowTemplate,
@@ -16,15 +17,10 @@ import { FLOW_AGENTS } from './flowSeeds.js'
 
 export { FLOW_AGENTS } from './flowSeeds.js'
 
-/** Las columnas del Status nativo de un issue de GitHub. Not planned y Duplicate cierran el issue:
- *  no son columnas de trabajo. */
-export const ISSUE_STATUS_COLUMNS: FlowColumn[] = [
-  { id: 'backlog', name: 'Backlog', runs_agents: false },
-  { id: 'todo', name: 'Todo', runs_agents: true },
-  { id: 'in_progress', name: 'In progress', runs_agents: true },
-  { id: 'in_review', name: 'In review', runs_agents: true },
-  { id: 'done', name: 'Done', runs_agents: false },
-]
+/** Las columnas de la fuente `issue_status`: las de un board `kind: issues` con estas
+ *  `statuses`. Sus ids son los nombres que ese board pone en `item.status` (y que `update_issue`
+ *  escribe como label `status:`). */
+export const ISSUE_STATUSES = ['Backlog', 'Todo', 'In progress', 'In review', 'Done']
 
 export const FLOW_MODELS: FlowModel[] = [
   { id: 'claude-haiku-5-5', name: 'Haiku 5.5', note: 'Rápido. Para cambios chicos.' },
@@ -84,6 +80,8 @@ export function projectColumns(statuses: string[]): FlowColumn[] {
 export function buildFlowCatalog(runner: {
   repos: string[]
   projects: FlowProject[]
+  /** Los boards `kind: issues` de su config. */
+  issueBoards?: FlowIssueBoard[]
   providers?: string[]
   signals?: EventSignal[]
 }): FlowCatalog {
@@ -94,7 +92,8 @@ export function buildFlowCatalog(runner: {
     actions: FLOW_ACTIONS,
     providers: runner.providers ?? [],
     signals: runner.signals ?? [],
-    issue_status_columns: ISSUE_STATUS_COLUMNS,
+    issue_status_columns: projectColumns(ISSUE_STATUSES),
+    issue_boards: runner.issueBoards ?? [],
     projects: runner.projects,
     repos: [...new Set(runner.repos)].sort(),
   }
