@@ -15,17 +15,22 @@ export type DiffHunk = DiffLine[]
 const lines = (text: string | undefined) =>
   text === undefined || text === '' ? [] : text.replace(/\n$/, '').split('\n')
 
+/** `table[i][j]`: el largo de lo común entre `a[i..]` y `b[j..]`. */
+function commonTable(a: string[], b: string[]): number[][] {
+  const table = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      table[i]![j] =
+        a[i] === b[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!)
+    }
+  }
+  return table
+}
+
 export function diffLines(before: string | undefined, after: string | undefined): DiffLine[] {
   const a = lines(before)
   const b = lines(after)
-  // lcs[i][j]: el largo de lo común entre a[i..] y b[j..].
-  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      lcs[i]![j] =
-        a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!)
-    }
-  }
+  const lcs = commonTable(a, b)
   const out: DiffLine[] = []
   let i = 0
   let j = 0
