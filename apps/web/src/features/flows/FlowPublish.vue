@@ -58,15 +58,15 @@ async function confirm() {
   <div class="fp">
     <p class="fp__desc">Proponé el flujo guardado como PR al repo de config. Primero ves qué cambia; la PR sale de una rama nueva.</p>
     <div class="fp__target">
-      <div class="ff-row fp__field">
+      <div class="fp__field">
         <label class="uc-label" for="fp-repo">Repo</label>
         <input id="fp-repo" v-model="repo" class="ff-field mono" placeholder="owner/repo" autocomplete="off" data-test="publish-repo" />
       </div>
-      <div class="ff-row fp__field">
+      <div class="fp__field">
         <label class="uc-label" for="fp-path">Carpeta del runner.yaml</label>
         <input id="fp-path" v-model="path" class="ff-field mono" placeholder="la raíz" autocomplete="off" data-test="publish-path" />
       </div>
-      <div class="ff-row fp__field">
+      <div class="fp__field">
         <label class="uc-label" for="fp-base">Rama base</label>
         <input id="fp-base" v-model="base" class="ff-field mono" autocomplete="off" data-test="publish-base" />
       </div>
@@ -115,7 +115,7 @@ async function confirm() {
 @media (min-width: 640px) {
   .fp__target { grid-template-columns: 2fr 2fr 1fr; }
 }
-.fp__field { min-width: 0; }
+.fp__field { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
 .fp__acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
 .fp__note { margin: 0; color: var(--fg-dim); font-size: var(--fs-body-sm); }
 .fp__err { margin: 0; color: var(--danger); font-size: var(--fs-body-sm); }
