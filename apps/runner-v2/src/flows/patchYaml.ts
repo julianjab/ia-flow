@@ -161,40 +161,30 @@ function splicePair(splicer: Splicer, pair: Pair, before: Value, after: Value): 
   })
 }
 
-function spliceMap(
+/** Un par que sale, con sus líneas. */
+function removePair(splicer: Splicer, pair: Pair): void {
+  const start = (pair.key as Node).range?.[0] ?? 0
+  // La primera clave de un ítem (`- key: …`) no ocupa su línea: el ítem se re-escribe entero.
+  if (splicer.raw.slice(splicer.lineStart(start), start).trim() !== '') throw new Unsupported()
+  splicer.edits.push({
+    from: splicer.lineStart(start),
+    to: splicer.spanEnd((pair.value as Node | null) ?? (pair.key as Node)),
+    text: '',
+  })
+}
+
+/** Las claves nuevas, después del último par del mapa y con la columna de sus claves. */
+function insertKeys(
   splicer: Splicer,
-  map: YAMLMap,
-  before: Record<string, Value>,
-  after: Record<string, Value>,
-): void {
-  const pairs = map.items as Pair[]
-  const first = pairs[0]?.key as Node | undefined
-  if (!first?.range) throw new Unsupported()
-  const column = splicer.column(first.range[0])
-  const seen = new Set<string>()
-  for (const pair of pairs) {
-    const key = keyOf(pair)
-    seen.add(key)
-    if (key in after) {
-      splicePair(splicer, pair, before[key], after[key])
-      continue
-    }
-    const start = (pair.key as Node).range?.[0] ?? 0
-    // La primera clave de un ítem (`- key: …`) no ocupa su línea: el ítem se re-escribe entero.
-    if (splicer.raw.slice(splicer.lineStart(start), start).trim() !== '') throw new Unsupported()
-    splicer.edits.push({
-      from: splicer.lineStart(start),
-      to: splicer.spanEnd((pair.value as Node | null) ?? (pair.key as Node)),
-      text: '',
-    })
-  }
-  const added = Object.keys(after).filter((key) => !seen.has(key))
-  if (!added.length) return
+  pairs: Pair[],
+  values: Record<string, Value>,
+  column: number,
+) {
   const last = pairs[pairs.length - 1] as Pair
   const at = splicer.spanEnd((last.value as Node | null) ?? (last.key as Node))
   const document = new Document({})
-  for (const key of added) {
-    const node = document.createNode(after[key])
+  for (const [key, value] of Object.entries(values)) {
+    const node = document.createNode(value)
     // Como sus vecinas del archivo: una lista `when` nueva, con las filas como las demás `when`.
     if (isSeq(node) && splicer.flowItems.has(key)) {
       for (const item of node.items) if (isMap(item) || isSeq(item)) item.flow = true
@@ -204,6 +194,28 @@ function spliceMap(
   const text = splicer.render(document.contents as Node, [], {}, {}, column)
   const lead = splicer.raw[at - 1] === '\n' || at === 0 ? '' : '\n'
   splicer.edits.push({ from: at, to: at, text: `${lead}${' '.repeat(column)}${text}\n` })
+}
+
+function spliceMap(
+  splicer: Splicer,
+  map: YAMLMap,
+  before: Record<string, Value>,
+  after: Record<string, Value>,
+): void {
+  const pairs = map.items as Pair[]
+  const first = pairs[0]?.key as Node | undefined
+  if (!first?.range) throw new Unsupported()
+  const seen = new Set<string>()
+  for (const pair of pairs) {
+    const key = keyOf(pair)
+    seen.add(key)
+    if (key in after) splicePair(splicer, pair, before[key], after[key])
+    else removePair(splicer, pair)
+  }
+  const added = Object.entries(after).filter(([key]) => !seen.has(key))
+  if (added.length) {
+    insertKeys(splicer, pairs, Object.fromEntries(added), splicer.column(first.range[0]))
+  }
 }
 
 function spliceSeq(splicer: Splicer, seq: YAMLSeq, before: Value[], after: Value[]): void {
