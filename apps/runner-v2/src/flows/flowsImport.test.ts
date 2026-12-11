@@ -138,3 +138,14 @@ describe('/api/flows import y export', () => {
     expect((await call('/api/flows/nope/export')).status).toBe(404)
   })
 })
+
+describe('el catálogo y la config', () => {
+  it('offers the config projects to import and export', () => {
+    const catalog = buildFlowCatalog({ repos: [], projects: [], configProjects: ['acme', 'web'] })
+    expect(catalog.config_projects).toEqual(['acme', 'web'])
+  })
+
+  it('leaves them out without a config (the App)', () => {
+    expect(buildFlowCatalog({ repos: [], projects: [] })).not.toHaveProperty('config_projects')
+  })
+})
