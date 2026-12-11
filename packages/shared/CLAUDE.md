@@ -10,6 +10,9 @@
 - `src/flows.ts` — los flujos que se configuran desde la web (`/api/flows`): repos, de dónde sale
   el estado (Status del issue o un Project), qué agente corre en cada columna, y el catálogo con
   que se arman.
+- `src/events.ts` — los eventos de una task que una tarjeta puede escuchar y sus campos (`TASK_EVENTS`,
+  `TASK_FIELDS`), con los valores que fija el payload y la señal del intake que los prende. Lo amarra
+  al payload real `apps/runner-v2/src/intake/eventCatalog.test.ts`.
 - `src/improvements.ts` — las mejoras que propone un agente fuera de una conversación (la
   retrospectiva) y esperan en la bandeja: `GET /api/improvements`, abrirlas o descartarlas.
 - `src/cache.ts` — decorator `@memoize` (cache genérico por método/instancia). Ver más abajo.

@@ -8,32 +8,16 @@
  *
  * `readCards` la lee de una config y `compileCards` la vuelve a escribir: lo que la tarjeta no
  * muestra (los filtros del eco, los valores de "Avanzado") viaja en ella para que la vuelta
- * signifique lo mismo. Pasa a `@ia-flow/shared` cuando la web lo use.
+ * signifique lo mismo. Los disparadores ya son de `@ia-flow/shared` (`events.ts`); el resto pasa
+ * en el paso 4, cuando la web edite tarjetas.
  */
 import type { AgentDoc, PipelineDoc } from '@ia-flow/agent-engine-definitions'
+import type { CardTrigger } from '@ia-flow/shared'
 
 export type ConditionRow = NonNullable<PipelineDoc['when']>[number]
 export type WhenText = NonNullable<PipelineDoc['whenText']>
 
-/** Lo que dispara una tarjeta: el evento del engine, agrupado como lo ve una persona. */
-export type CardTrigger =
-  | 'arrive'
-  | 'created'
-  | 'card_edited'
-  | 'comment'
-  | 'ci'
-  | 'pr_review'
-  | 'pull_request'
-  | 'labeled'
-  | 'unlabeled'
-  | 'unblocked'
-  | 'blockers_refined'
-  | 'related_merged'
-  | 'pr_conflict'
-  | 'base_merged'
-  | 'child_status_changed'
-  | 'child_labeled'
-  | 'child_closed'
+export type { CardTrigger } from '@ia-flow/shared'
 
 /** Dónde vive la tarjeta: una columna, o la franja de lo que corre en cualquiera (el CI rojo, un
  *  review sobre el PR). */
