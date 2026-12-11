@@ -113,12 +113,73 @@ describe('CanvasEditor', () => {
     ])
   })
 
-  it('«No es eco» se prende y su rama propuesta se ve deshabilitada', async () => {
+  it('«usa: No es eco ▸» se despliega con lo que pide, el login y la rama propuesta', async () => {
     const w = await render()
     expect((w.get('[data-test="uses-not-echo"]').element as HTMLInputElement).checked).toBe(true)
-    const proposed = w.get('[data-test="proposed"]')
-    expect(proposed.text()).toContain('Propuesta')
-    expect(proposed.get('input').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test="proposed"]').exists()).toBe(false)
+    await w.get('[data-test="uses-open-not-echo"]').trigger('click')
+    const more = w.get('.up__more').text()
+    expect(more).toContain('actor no es {{runner.bot}}')
+    expect(more).toContain('ia-flow[bot]')
+    expect(w.get('[data-test="proposed"]').text()).toContain('Propuesta')
+    expect(w.find('[data-test="proposed"] input').exists()).toBe(false)
+  })
+
+  it('el estado del evento va en una línea', async () => {
+    const w = await render()
+    expect(w.get('[data-test="event-status"]').text()).toBe(
+      'Campos de 2 muestras · prueba en seco con 2',
+    )
+  })
+
+  it('activar sin condiciones pide confirmar; «Activar igual» la prende', async () => {
+    const w = await render()
+    await w.get('.cc__leaf .ff-drop').trigger('click')
+    const toggle = w.get('[data-test="canvas-enabled"]')
+    await toggle.setValue(true)
+    expect((toggle.element as HTMLInputElement).checked).toBe(false)
+    expect(w.get('[data-test="no-conditions"]').text()).toContain(
+      'Sin condiciones: corre con cualquier github.issue_comment que no sea eco',
+    )
+    await w.get('[data-test="enable-anyway"]').trigger('click')
+    expect((w.get('[data-test="canvas-enabled"]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.find('[data-test="enable-anyway"]').exists()).toBe(false)
+    expect(w.find('[data-test="no-conditions"]').exists()).toBe(true)
+  })
+
+  it('«+ Condición» del aviso agrega una fila y con una condición se activa sin preguntar', async () => {
+    const w = await render()
+    await w.get('.cc__leaf .ff-drop').trigger('click')
+    await w.get('[data-test="canvas-enabled"]').setValue(true)
+    await w.get('[data-test="add-first-condition"]').trigger('click')
+    expect(w.findAll('.cc__leaf')).toHaveLength(1)
+    await w.get('[data-test="canvas-enabled"]').setValue(true)
+    expect((w.get('[data-test="canvas-enabled"]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.find('[data-test="no-conditions"]').exists()).toBe(false)
+  })
+
+  it('el pie es una línea: Eliminar va en «…» y la confirmación la reemplaza', async () => {
+    api.deletePipeline.mockResolvedValue(undefined)
+    const w = await render()
+    const foot = w.get('[data-test="canvas-footer"]')
+    expect(foot.find('[data-test="delete-canvas"]').exists()).toBe(false)
+    await foot.get('[data-test="more"]').trigger('click')
+    await w.get('[data-test="more-delete"]').trigger('click')
+    expect(w.find('[data-test="save-canvas"]').exists()).toBe(false)
+    expect(w.get('[data-test="canvas-footer"]').text()).toContain('¿Eliminar «Deploy»?')
+    await w.get('[data-test="delete-canvas"]').trigger('click')
+    await flushPromises()
+    expect(api.deletePipeline).toHaveBeenCalledWith('7', 'p1')
+  })
+
+  it('el «…» de un paso lo cambia a emitir y lo quita', async () => {
+    const w = await render()
+    await w.get('[data-test="step-0"] [data-test="more"]').trigger('click')
+    await w.get('[data-test="more-emit"]').trigger('click')
+    expect(w.get('[data-test="step-0"] .iaf-chip').text()).toBe('emitir')
+    await w.get('[data-test="step-0"] [data-test="more"]').trigger('click')
+    await w.get('[data-test="more-remove"]').trigger('click')
+    expect(w.find('[data-test="step-0"]').exists()).toBe(false)
   })
 
   it('la prueba en seco dice qué muestra pasa y por qué no la otra', async () => {

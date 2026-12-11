@@ -1,6 +1,14 @@
 import type { CatalogAction } from '@ia-flow/shared'
 import { describe, expect, it } from 'vitest'
-import { actionOptions, conditionFields, eventOptions, exampleAt, templateFields } from '../labels'
+import {
+  actionOptions,
+  conditionFields,
+  eventOptions,
+  eventStatus,
+  exampleAt,
+  templateFields,
+  whenText,
+} from '../labels'
 
 const action = (
   id: string,
@@ -81,5 +89,40 @@ describe('labels', () => {
         samples,
       ),
     ).toEqual([{ path: 'comment.body', type: 'string', hint: 'Texto · ej. /ping ahora' }])
+  })
+
+  it('el estado del evento en una línea', () => {
+    const type = { type: 'github.issue_comment', origins: ['seen' as const], samples: 3 }
+    const inferred = { type: type.type, source: 'inferred' as const, samples: 3, fields: [] }
+    expect(eventStatus(undefined, null, 0, false)).toBe(
+      'De él salen los campos y la prueba en seco.',
+    )
+    expect(eventStatus(type, null, 0, true)).toBe('Leyendo sus campos…')
+    expect(eventStatus(type, inferred, 3, false)).toBe(
+      'Campos de 3 muestras · prueba en seco con 3',
+    )
+    expect(eventStatus(type, { ...inferred, source: 'declared', samples: 0 }, 0, false)).toBe(
+      'Campos declarados · sin muestras para probar',
+    )
+    expect(eventStatus(type, { ...inferred, source: 'none', samples: 0 }, 0, false)).toBe(
+      'Todavía no llegó: sin campos, la ruta se escribe',
+    )
+  })
+
+  it('un when como se lee', () => {
+    expect(
+      whenText([
+        { field: 'actor', op: 'neq', value: '{{runner.bot}}' },
+        {
+          any: [
+            { field: 'action', op: 'eq', value: 'created' },
+            { field: 'label', op: 'in', value: ['a', 'b'] },
+          ],
+        },
+        { field: 'issue.pull_request', op: 'exists' },
+      ]),
+    ).toBe(
+      'actor no es {{runner.bot}} y (action es created o label es uno de a, b) y issue.pull_request viene',
+    )
   })
 })
