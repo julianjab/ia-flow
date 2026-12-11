@@ -76,6 +76,8 @@ describe('simulateIssue (--issue)', () => {
       issue: { number: 1625, title: 'el issue' },
       repository: { name: 'subscriptions' },
       sender: { login: 'julian' },
+      // Quién lo causó, como en todo crudo (`intake/actor.ts`).
+      actor: 'julian',
     })
     // El scope del delivery: el issue, para la traza.
     expect(runner.dispatched[0]?.scope).toMatchObject({ source: 'webhook' })
