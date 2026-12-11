@@ -5,6 +5,10 @@
  * tarjetas (y en el paso, si el suyo es un subconjunto), los filtros del eco y "Avanzado" tal como
  * se leyeron. Una vía nueva es una pipeline `firstMatch` por lugar × disparadores, con los filtros
  * del eco y los defaults del generador.
+ *
+ * El engine no admite el mismo agente en dos pasos de una pipeline. Las tarjetas de un agente que
+ * comparten pipeline (una por columna) y difieren sólo en sus condiciones son un paso con «alguna»
+ * de ellas; si difieren en el brief o el juez, las que sobran van a una pipeline aparte.
  */
 import type { PipelineDoc } from '@ia-flow/agent-engine-definitions'
 import type { AgentCard, CardPlace, CardRun, ConditionRow } from './card.js'
@@ -107,10 +111,7 @@ function groupBy<T>(items: T[], key: (item: T) => string | number): Map<string |
   return groups
 }
 
-function compileStep(
-  entries: Entry[],
-  pipelineColumns: string[] | undefined,
-): PipelineDoc['do'][number] {
+function compileStep(entries: Entry[], pipelineColumns: string[] | undefined): Step {
   const { agent, run } = entries[0]
   const columns = columnsOf(entries)
   const narrower =
@@ -129,6 +130,38 @@ function compileStep(
   }
 }
 
+type Step = PipelineDoc['do'][number]
+
+/** Las tarjetas de un agente en la pipeline → su único paso. Con varias variantes (sólo difieren
+ *  en sus condiciones), corre si se cumple alguna. */
+function agentStep(variants: Entry[][], columns: string[] | undefined): Step {
+  const steps = variants.map((variant) => compileStep(variant, columns)) as Array<
+    Step & { when?: ConditionRow[] }
+  >
+  const [head] = steps
+  if (steps.length === 1) return head
+  const { when: _when, ...rest } = head
+  const whens = steps.map((step) => step.when ?? [])
+  if (whens.some((when) => when.length === 0)) return rest as Step
+  const any = whens.map((when) => (when.length === 1 ? when[0] : { all: when }))
+  return { ...rest, when: [{ any }] } as Step
+}
+
+/** Lo que hace distinto el paso de un agente más allá de sus condiciones. */
+const stepKey = (entry: Entry) => JSON.stringify([entry.run.brief, entry.run.judge.step])
+
+/** Las tarjetas de una pipeline en tandas que el engine admite: en cada una, un agente tiene un
+ *  solo brief y un solo juez. La primera es la pipeline; las demás, pipelines aparte. */
+function batches(entries: Entry[]): Entry[][] {
+  const out: Entry[][] = []
+  for (const group of groupBy(entries, (entry) => entry.agent).values()) {
+    ;[...groupBy(group, stepKey).values()].forEach((variant, index) => {
+      out[index] = [...(out[index] ?? []), ...variant]
+    })
+  }
+  return out
+}
+
 function compilePipeline(id: string, entries: Entry[], options: CompileOptions): PipelineDoc {
   const head = entries[0].run
   const odd = entries.find((entry) => pipelineShape(entry.run) !== pipelineShape(head))
@@ -140,11 +173,12 @@ function compilePipeline(id: string, entries: Entry[], options: CompileOptions):
     ...echo,
     ...head.conditions.pipeline,
   ]
-  const steps = [...groupBy(entries, (entry) => entry.run.order).entries()]
-    .sort(([a], [b]) => Number(a) - Number(b))
-    .flatMap(([, sameOrder]) =>
-      [...groupBy(sameOrder, stepShape).values()].map((variant) => compileStep(variant, columns)),
-    )
+  const byAgent = [...groupBy(entries, (entry) => entry.agent).values()]
+  const first = (group: Entry[]) => Math.min(...group.map((entry) => entry.run.order))
+  const steps = byAgent
+    .map((group, index) => ({ group, index }))
+    .sort((a, b) => first(a.group) - first(b.group) || a.index - b.index)
+    .map(({ group }) => agentStep([...groupBy(group, stepShape).values()], columns))
   const { name, ...advanced } = head.pipeline ? head.advanced : defaultAdvanced(head)
   return {
     id,
@@ -163,7 +197,9 @@ export function compilePipelines(cards: AgentCard[], options: CompileOptions = {
   const entries = cards.flatMap((card) =>
     card.runs.map((run) => ({ agent: card.agent, place: card.place, run })),
   )
-  return [...groupBy(entries, pipelineId).entries()].map(([id, group]) =>
-    compilePipeline(String(id), group, options),
+  return [...groupBy(entries, pipelineId).entries()].flatMap(([id, group]) =>
+    batches(group).map((batch, index) =>
+      compilePipeline(index === 0 ? String(id) : `${id}-${index + 1}`, batch, options),
+    ),
   )
 }
