@@ -394,6 +394,28 @@ export const FlowsResponseSchema = z.object({
 })
 export type FlowsResponse = z.infer<typeof FlowsResponseSchema>
 
+/** `POST /api/flows/import`: un proyecto de la config del runner, leído como flujo. */
+export const FlowImportRequestSchema = z.object({
+  /** El id del proyecto en la config (`projects:` de `runner.yaml`). */
+  project: z.string().min(1),
+  name: z.string().trim().min(1).max(60).optional(),
+})
+export type FlowImportRequest = z.infer<typeof FlowImportRequestSchema>
+
+/** Un archivo de la config de un proyecto, relativo a su carpeta. */
+export const FlowFileSchema = z.object({ path: z.string().min(1), content: z.string() })
+export type FlowFile = z.infer<typeof FlowFileSchema>
+
+/** `GET /api/flows/:id/export`: los `agents/` y `pipelines/` del proyecto que escribe el flujo. Lo
+ *  compilado de sus tarjetas, y lo que quedó a mano tal cual está (byte a byte). `project.yaml` y
+ *  `runner.yaml` no se tocan. */
+export const FlowExportSchema = z.object({
+  /** El proyecto de la config que lee la fuente del flujo, si hay uno. */
+  project: z.string().optional(),
+  files: z.array(FlowFileSchema),
+})
+export type FlowExport = z.infer<typeof FlowExportSchema>
+
 /**
  * La GitHub App: quien la instala entra con su login de GitHub y configura los flujos de cada
  * instalación (una organización o una cuenta) desde la página de config, sin token del runner.

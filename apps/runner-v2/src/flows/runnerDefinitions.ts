@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
 import type { FlowSource } from '@ia-flow/shared'
 import type { ProjectConfig } from '../config/RunnerConfig.js'
+import type { FlowConfig } from './flowConfig.js'
 import type { Definitions } from './loadDefinitions.js'
 
 /**
@@ -21,6 +23,13 @@ export function projectOf(
   )
 }
 
+/** La fuente de un flujo que lee el board de un proyecto. */
+function sourceOf(project: ProjectConfig): FlowSource {
+  return project.boardKind === 'issues'
+    ? { kind: 'issues', project: project.id }
+    : { kind: 'project', owner: project.board.owner, number: project.board.number }
+}
+
 /** Las definiciones de un proyecto como están en disco. */
 export function projectDefinitions(project: ProjectConfig): Definitions {
   const { source, agents, pipelines } = new YamlDefinitionSource({
@@ -28,4 +37,25 @@ export function projectDefinitions(project: ProjectConfig): Definitions {
     ...project.source,
   }).read()
   return { source, agents, pipelines }
+}
+
+/** La config de este runner, leída de disco cada vez (se edita en caliente). */
+export function runnerFlowConfig(projects: ProjectConfig[]): FlowConfig {
+  const byId = (id: string) => projects.find((project) => project.id === id)
+  return {
+    projectOf: (source) => projectOf(source, projects)?.id,
+    project: (id) => {
+      const project = byId(id)
+      if (!project) return undefined
+      return {
+        source: sourceOf(project),
+        repos: project.repos.flatMap((repo) =>
+          repo.githubOwner && repo.githubRepo ? [`${repo.githubOwner}/${repo.githubRepo}`] : [],
+        ),
+        dir: project.dir,
+      }
+    },
+    definitions: (id) => projectDefinitions(byId(id) as ProjectConfig),
+    raw: (path) => readFileSync(path, 'utf8'),
+  }
 }
