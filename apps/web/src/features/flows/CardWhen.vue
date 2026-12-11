@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { AgentCard, CardCondition, CardRun, CardTrigger, EventSignal, FlowColumn } from '@ia-flow/shared';
 import { computed } from 'vue';
+import ConditionRows from '@/ui/ConditionRows.vue';
 import { hasTrigger, onlyTrigger, toggleTrigger } from '@/features/flows/board';
-import CardConditions from '@/features/flows/CardConditions.vue';
-import { ALSO_ON, fieldsFor, moreTriggers, NEEDS_SIGNAL, triggerLabel } from '@/features/flows/fields';
+import { ALSO_ON, conditionFields, fieldsFor, moreTriggers, NEEDS_SIGNAL, triggerLabel } from '@/features/flows/fields';
 
 // Cuándo corre una tarjeta: dónde está (una columna o la franja «en cualquier columna»), qué la
 // dispara y qué tiene que traer el evento. Lo básico a la vista —llega a la columna y cuatro
@@ -33,6 +33,7 @@ const has = (trigger: CardTrigger) => hasTrigger(props.card, trigger);
 const only = (trigger: CardTrigger) => onlyTrigger(props.card, trigger);
 const usesMore = computed(() => more.value.some((option) => has(option.trigger)));
 const runTitle = (run: CardRun) => run.triggers.map(triggerLabel).join(' · ');
+const fieldsOf = (run: CardRun) => conditionFields(fieldsFor(run.triggers, props.signals));
 </script>
 
 <template>
@@ -87,12 +88,12 @@ const runTitle = (run: CardRun) => run.triggers.map(triggerLabel).join(' · ');
       <p class="cw__via">{{ runTitle(run) }}<span v-if="run.pipeline" class="cw__pipe"> · {{ run.pipeline }}</span></p>
       <div v-if="run.conditions.pipeline.length" class="ff-row">
         <span class="uc-label">Condiciones de su pipeline</span>
-        <CardConditions :conditions="run.conditions.pipeline" :fields="fieldsFor(run.triggers, signals)" readonly />
+        <ConditionRows :conditions="run.conditions.pipeline" :fields="fieldsOf(run)" readonly />
         <p class="ff-hint">Las comparte con otras tarjetas de {{ run.pipeline }}: se editan en la config.</p>
       </div>
       <div class="ff-row">
         <span class="uc-label">Si además</span>
-        <CardConditions :conditions="run.conditions.step" :fields="fieldsFor(run.triggers, signals)" @update="setStep(index, run, $event)" />
+        <ConditionRows :conditions="run.conditions.step" :fields="fieldsOf(run)" @update="setStep(index, run, $event as CardCondition[])" />
         <p v-if="!run.conditions.step.length" class="ff-hint">Sin condiciones corre siempre que pase lo de arriba.</p>
       </div>
     </div>

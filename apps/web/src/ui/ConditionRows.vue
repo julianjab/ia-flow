@@ -1,37 +1,28 @@
 <script setup lang="ts">
-import type { CardCondition } from '@ia-flow/shared';
+import type { ConditionOp, ConditionRow } from '@ia-flow/rules';
 import { computed } from 'vue';
-import {
-  type FieldOption,
-  type Leaf,
-  NEEDS_SIGNAL,
-  OP_LABELS,
-  opsFor,
-  parseValue,
-  takesValue,
-  valueText,
-} from '@/features/flows/fields';
+import { type ConditionField, type Leaf, OP_LABELS, opsFor, parseValue, takesValue, valueText } from '@/ui/conditionRows';
 
-// Las condiciones de una vía como lista: cada fila es `campo · operador · valor` o un grupo que
-// se cumple con todas o con alguna de sus filas (y se anida). Los campos salen del catálogo de
-// eventos de sus disparadores; uno cuya señal está apagada se ve en gris y no se elige.
+// Un `when` como lista: cada fila es `campo · operador · valor` o un grupo que se cumple con
+// todas o con alguna de sus filas (y se anida). Los campos llegan por prop —de dónde salen es
+// cosa de quien lo usa—; uno apagado se ve en gris, no se elige y dice por qué.
 
 const props = withDefaults(
-  defineProps<{ conditions: CardCondition[]; fields: FieldOption[]; join?: 'all' | 'any'; readonly?: boolean; depth?: number }>(),
+  defineProps<{ conditions: ConditionRow[]; fields: ConditionField[]; join?: 'all' | 'any'; readonly?: boolean; depth?: number }>(),
   { join: 'all', readonly: false, depth: 0 },
 );
-const emit = defineEmits<{ update: [conditions: CardCondition[]] }>();
+const emit = defineEmits<{ update: [conditions: ConditionRow[]] }>();
 
 const joinWord = computed(() => (props.join === 'all' ? 'y' : 'o'));
 const fieldOf = (path: string) => props.fields.find((field) => field.path === path);
-const isGroup = (c: CardCondition): c is Extract<CardCondition, { all: CardCondition[] }> | Extract<CardCondition, { any: CardCondition[] }> =>
+const isGroup = (c: ConditionRow): c is Extract<ConditionRow, { all: ConditionRow[] }> | Extract<ConditionRow, { any: ConditionRow[] }> =>
   'all' in c || 'any' in c;
-const groupKind = (c: CardCondition) => ('all' in c && c.all ? 'all' : 'any');
-const members = (c: CardCondition) => ('all' in c && c.all ? c.all : 'any' in c && c.any ? c.any : []);
+const groupKind = (c: ConditionRow) => ('all' in c && c.all ? 'all' : 'any');
+const members = (c: ConditionRow) => ('all' in c && c.all ? c.all : 'any' in c && c.any ? c.any : []);
 
 const firstField = computed(() => props.fields.find((field) => !field.off));
 
-function set(index: number, next: CardCondition | null) {
+function set(index: number, next: ConditionRow | null) {
   const copy = [...props.conditions];
   if (next) copy.splice(index, 1, next);
   else copy.splice(index, 1);
@@ -39,20 +30,20 @@ function set(index: number, next: CardCondition | null) {
 }
 function setLeaf(index: number, leaf: Leaf, patch: Partial<Leaf>) {
   const next = { ...leaf, ...patch };
-  if (patch.field && !opsFor(fieldOf(patch.field)).includes(next.op)) next.op = 'eq';
+  if (patch.field && !opsFor(fieldOf(patch.field)).includes(next.op)) next.op = opsFor(fieldOf(patch.field))[0] ?? 'eq';
   if (!takesValue(next.op)) delete next.value;
   set(index, next);
 }
 function newLeaf(): Leaf {
   const field = firstField.value;
-  return { field: field?.path ?? 'item.labels', op: field?.type === 'list' ? 'contains' : 'eq', value: field?.values?.[0] ?? '' };
+  const op = opsFor(field)[0] ?? 'eq';
+  return takesValue(op) ? { field: field?.path ?? '', op, value: field?.values?.[0] ?? '' } : { field: field?.path ?? '', op };
 }
-function setGroup(index: number, kind: 'all' | 'any', list: CardCondition[]) {
+function setGroup(index: number, kind: 'all' | 'any', list: ConditionRow[]) {
   set(index, list.length ? (kind === 'all' ? { all: list } : { any: list }) : null);
 }
-const add = (condition: CardCondition) => emit('update', [...props.conditions, condition]);
+const add = (condition: ConditionRow) => emit('update', [...props.conditions, condition]);
 const text = (event: Event) => (event.target as HTMLInputElement).value;
-const fieldNote = (field: FieldOption) => (field.off ? ` — ${NEEDS_SIGNAL.toLowerCase()}` : field.only ? ` — sólo en ${field.only.join(', ')}` : '');
 </script>
 
 <template>
@@ -78,7 +69,7 @@ const fieldNote = (field: FieldOption) => (field.off ? ` — ${NEEDS_SIGNAL.toLo
           </div>
           <button v-if="!readonly" type="button" class="ff-drop" aria-label="Quitar el grupo" @click="set(index, null)">✕</button>
         </div>
-        <CardConditions
+        <ConditionRows
           :conditions="members(condition)"
           :fields="fields"
           :join="groupKind(condition)"
@@ -98,10 +89,10 @@ const fieldNote = (field: FieldOption) => (field.off ? ` — ${NEEDS_SIGNAL.toLo
         >
           <option v-if="!fieldOf(condition.field)" :value="condition.field">{{ condition.field }}</option>
           <option v-for="field in fields" :key="field.path" :value="field.path" :disabled="field.off">
-            {{ field.label }}{{ fieldNote(field) }}
+            {{ field.label }}{{ field.note ?? '' }}
           </option>
         </select>
-        <select class="ff-field cc__op" :value="condition.op" :disabled="readonly" aria-label="Operador" @change="setLeaf(index, condition, { op: text($event) as Leaf['op'] })">
+        <select class="ff-field cc__op" :value="condition.op" :disabled="readonly" aria-label="Operador" @change="setLeaf(index, condition, { op: text($event) as ConditionOp })">
           <option v-for="op in opsFor(fieldOf(condition.field))" :key="op" :value="op">{{ OP_LABELS[op] }}</option>
         </select>
         <template v-if="takesValue(condition.op)">
@@ -126,7 +117,7 @@ const fieldNote = (field: FieldOption) => (field.off ? ` — ${NEEDS_SIGNAL.toLo
           />
         </template>
         <button v-if="!readonly" type="button" class="ff-drop" aria-label="Quitar la condición" @click="set(index, null)">✕</button>
-        <p v-if="fieldOf(condition.field)?.off" class="ff-hint cc__why">{{ NEEDS_SIGNAL }}: este campo no llega.</p>
+        <p v-if="fieldOf(condition.field)?.off && fieldOf(condition.field)?.offHint" class="ff-hint cc__why">{{ fieldOf(condition.field)?.offHint }}</p>
       </div>
     </li>
     <li v-if="!readonly" class="cc__adds">

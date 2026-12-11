@@ -11,6 +11,13 @@ import {
   TASK_EVENTS,
   TASK_FIELDS,
 } from '@ia-flow/shared'
+import {
+  type ConditionField,
+  type Leaf,
+  OP_LABELS,
+  takesValue,
+  valueText,
+} from '@/ui/conditionRows'
 
 export const NEEDS_SIGNAL = 'Requiere una señal de la organización'
 
@@ -80,68 +87,25 @@ export function fieldsFor(
   return [...fields.values()]
 }
 
-export const OP_LABELS: Record<Leaf['op'], string> = {
-  eq: 'es',
-  neq: 'no es',
-  exists: 'viene',
-  notExists: 'no viene',
-  in: 'es uno de',
-  notIn: 'no es ninguno de',
-  contains: 'contiene',
-  notContains: 'no contiene',
-  matches: 'coincide con',
-  gt: 'mayor que',
-  gte: 'mayor o igual que',
-  lt: 'menor que',
-  lte: 'menor o igual que',
-}
+export type { Leaf } from '@/ui/conditionRows'
+export { OP_LABELS, opsFor, parseValue, takesValue, valueText } from '@/ui/conditionRows'
 
-export type Leaf = Extract<CardCondition, { field: string }>
-
-export const takesValue = (op: Leaf['op']) => op !== 'exists' && op !== 'notExists'
-
-/** Los operadores que tienen sentido para el tipo del campo. */
-export function opsFor(field: FieldOption | undefined): Leaf['op'][] {
-  switch (field?.type) {
-    case 'number':
-      return ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'exists', 'notExists']
-    case 'boolean':
-      return ['eq', 'neq', 'exists', 'notExists']
-    case 'list':
-      return ['contains', 'notContains', 'exists', 'notExists']
-    default:
-      return [
-        'eq',
-        'neq',
-        'in',
-        'notIn',
-        'contains',
-        'notContains',
-        'matches',
-        'exists',
-        'notExists',
-      ]
-  }
-}
-
-/** El valor como lo escribe una persona, al tipo del campo. */
-export function parseValue(field: FieldOption | undefined, op: Leaf['op'], text: string): unknown {
-  if (op === 'in' || op === 'notIn') {
-    return text
-      .split(',')
-      .map((part) => part.trim())
-      .filter(Boolean)
-  }
-  if (field?.type === 'number' && text.trim() !== '' && !Number.isNaN(Number(text))) {
-    return Number(text)
-  }
-  if (field?.type === 'boolean') return text === 'true'
-  return text
-}
-
-export function valueText(value: unknown): string {
-  if (Array.isArray(value)) return value.join(', ')
-  return value === undefined || value === null ? '' : String(value)
+/** Los campos de una tarjeta como los pide el editor de condiciones (`ui/ConditionRows.vue`):
+ *  lo que sólo traen algunos disparadores lo dice al lado, y lo apagado dice por qué. */
+export function conditionFields(fields: readonly FieldOption[]): ConditionField[] {
+  return fields.map((field) => ({
+    path: field.path,
+    label: field.label,
+    type: field.type,
+    ...(field.values ? { values: field.values } : {}),
+    off: field.off,
+    note: field.off
+      ? ` — ${NEEDS_SIGNAL.toLowerCase()}`
+      : field.only
+        ? ` — sólo en ${field.only.join(', ')}`
+        : '',
+    offHint: `${NEEDS_SIGNAL}: este campo no llega.`,
+  }))
 }
 
 /** La condición en una línea, para la tarjeta cerrada. */
