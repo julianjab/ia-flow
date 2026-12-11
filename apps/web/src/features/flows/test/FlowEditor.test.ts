@@ -146,6 +146,28 @@ describe('FlowEditor', () => {
     expect(wrapper.find('.cd__panel').exists()).toBe(false)
   })
 
+  it('saves from the open card, which closes so the answer of the runner shows', async () => {
+    saveFlow.mockRejectedValue(new Error('no carga'))
+    const { wrapper } = await editor('f1')
+    await wrapper.get('[data-test="card-reviewer"]').trigger('click')
+    await wrapper.get('[data-test="trigger-ci"]').setValue(true)
+    await wrapper.get('[data-test="save-flow-card"]').trigger('click')
+    await flushPromises()
+    expect(saveFlow).toHaveBeenCalledOnce()
+    expect(wrapper.find('.cd__panel').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toContain('no carga')
+  })
+
+  it('warns when one event runs the same agent twice', async () => {
+    const { wrapper } = await editor('f1')
+    expect(wrapper.find('[data-test="flow-overlaps"]').exists()).toBe(false)
+    await wrapper.get('[data-test="card-reviewer"]').trigger('click')
+    await wrapper.get('[data-test="trigger-comment"]').setValue(true)
+    await wrapper.get('[data-test="add-card-anywhere"]').setValue('reviewer')
+    await wrapper.get('[data-test="trigger-comment"]').setValue(true)
+    expect(wrapper.get('[data-test="flow-overlaps"]').text()).toContain('corre dos veces')
+  })
+
   it('saves «CI en rojo» as a run of its own, with its condition', async () => {
     saveFlow.mockImplementation(async (_id: string, input: FlowInput) => ({ ...flow(), ...input }))
     const { wrapper } = await editor('f1')
