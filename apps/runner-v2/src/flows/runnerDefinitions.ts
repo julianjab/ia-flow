@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
+import type { Catalogs } from '@ia-flow/agent-engine-definitions'
 import type { FlowSource } from '@ia-flow/shared'
 import type { ProjectConfig } from '../config/RunnerConfig.js'
-import type { FlowConfig } from './flowConfig.js'
+import type { FlowConfig, FlowRunner } from './flowConfig.js'
 import type { Definitions } from './loadDefinitions.js'
+import { syntheticProject } from './syntheticProject.js'
 
 /**
  * El proyecto de la config que corresponde a un flujo: el que lee su Project v2, o el de su board
@@ -57,5 +59,19 @@ export function runnerFlowConfig(projects: ProjectConfig[]): FlowConfig {
     },
     definitions: (id) => projectDefinitions(byId(id) as ProjectConfig),
     raw: (path) => readFileSync(path, 'utf8'),
+  }
+}
+
+/** Con qué carga un flujo en este runner: los catálogos montados, como la fuente del proyecto que
+ *  lee su board; si no hay uno, los de un proyecto armado con el flujo. */
+export function runnerFlowCatalogs(
+  projects: ProjectConfig[],
+  mounted: { catalogs: Catalogs; catalogsFor(project: ProjectConfig): Catalogs },
+): FlowRunner['catalogs'] {
+  return (flow) => {
+    const project = projectOf(flow.source, projects)
+    if (project) return { sourceId: project.id, catalogs: mounted.catalogs }
+    const synthetic = syntheticProject(flow)
+    return { sourceId: synthetic.id, catalogs: mounted.catalogsFor(synthetic) }
   }
 }

@@ -92,7 +92,7 @@ function repeated(definitions: Definitions): string[] {
 /** Lo que impide que el runner cargue el flujo; vacío si carga. */
 export function flowProblems(
   input: FlowInput,
-  context: { base?: Definitions; catalog: FlowCatalog; catalogs: Catalogs },
+  context: { base?: Definitions; catalog: FlowCatalog; catalogs: Catalogs; sourceId?: string },
 ): string[] {
   let definitions: Definitions
   try {
@@ -111,6 +111,6 @@ export function flowProblems(
     ),
   ]
   if (problems.length > 0) return problems
-  const error = loadError(definitions, context.catalogs)
+  const error = loadError(definitions, context.catalogs, context.sourceId)
   return error ? [`El runner no la cargaría: ${error}`] : []
 }

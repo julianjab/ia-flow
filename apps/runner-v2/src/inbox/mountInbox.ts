@@ -12,7 +12,7 @@ import type { MountedRunner } from '../boot.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
 import { githubAppAccessFromEnv } from '../flows/appCredentials.js'
 import { buildFlowCatalog } from '../flows/flowCatalog.js'
-import { runnerFlowConfig } from '../flows/runnerDefinitions.js'
+import { runnerFlowCatalogs, runnerFlowConfig } from '../flows/runnerDefinitions.js'
 import { runnerIssueBoards, runnerProjects } from '../flows/runnerProjects.js'
 import { runnerSignals } from '../flows/runnerSignals.js'
 import { DeviceFlow } from '../github/deviceFlow.js'
@@ -383,7 +383,10 @@ export function mountInbox(
           providers: providerIds(cfg.providers),
           signals: runnerSignals(cfg),
         }),
-      runner: { config: runnerFlowConfig(cfg.projects), catalogs: mounted.catalogs },
+      runner: {
+        config: runnerFlowConfig(cfg.projects),
+        catalogs: runnerFlowCatalogs(cfg.projects, mounted),
+      },
     },
     ...appFlows(store),
     hub,

@@ -33,6 +33,11 @@ export interface LoadedActions {
    * pipeline: las acciones de la bandeja. Tira si la action no existe o arma más de una.
    */
   instantiate(name: string, sourceId: string, services: RunnerServices): Action
+  /**
+   * Los catálogos de un proyecto que la config no trae (uno armado con la fuente de un flujo,
+   * para ver si cargaría): sus actions ven ese proyecto, con los servicios que se den.
+   */
+  catalogsFor(project: ProjectConfig, services: RunnerServices): Pick<Catalogs, 'actions'>
 }
 
 function isDefinition(value: unknown): value is Definition {
@@ -90,8 +95,8 @@ export async function loadActions(
     name: string,
     request: ActionRequest,
     withServices: RunnerServices,
+    project = projects.find((candidate) => candidate.id === request.sourceId),
   ): Action | Action[] => {
-    const project = projects.find((candidate) => candidate.id === request.sourceId)
     const found = (project && own.get(project.id)?.actions.get(name)) ?? global.actions.get(name)
     if (!found) {
       throw new Error(`la action "${name}" no está en ${request.sourceId} ni entre las globales`)
@@ -133,6 +138,14 @@ export async function loadActions(
       actions: Object.fromEntries([...names].map((name) => [name, provider(name)])),
       mappers,
     },
+    catalogsFor: (project, withServices) => ({
+      actions: Object.fromEntries(
+        [...names].map((name) => [
+          name,
+          (request: ActionRequest) => create(name, request, withServices, project),
+        ]),
+      ),
+    }),
     instantiate: (name, sourceId, withServices) => {
       const made = create(name, { sourceId, options: {} }, withServices)
       if (Array.isArray(made)) {

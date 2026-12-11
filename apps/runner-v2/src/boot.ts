@@ -110,6 +110,9 @@ export interface MountedRunner {
   /** Con qué se arman las definiciones (acciones, providers, MCP, system prompts): para ver si
    *  una config cargaría sin montarla. */
   catalogs: Catalogs
+  /** Los de un proyecto que la config no trae (uno armado con la fuente de un flujo): su board
+   *  se arma pero no se usa, porque cargar no corre nada. */
+  catalogsFor(project: ProjectConfig): Catalogs
   /** Una action de un proyecto armada con otros servicios (la identidad de una persona). */
   instantiateAction: LoadedActions['instantiate']
   warnings: string[]
@@ -285,6 +288,10 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     mcpServers: Object.keys(mcpServers),
     actions: actions.registered,
     catalogs,
+    catalogsFor: (project) => ({
+      ...catalogs,
+      ...actions.catalogsFor(project, { ...services, boards: createBoards([project], github) }),
+    }),
     instantiateAction: actions.instantiate,
     warnings,
     services,

@@ -8,5 +8,5 @@ useFlowsStore().useBase(`/api/app/installations/${props.installation}/flows`);
 </script>
 
 <template>
-  <FlowEditor :id="id" />
+  <FlowEditor :id="id" check="Validado contra el catálogo; la carga completa se valida en tu runner." />
 </template>

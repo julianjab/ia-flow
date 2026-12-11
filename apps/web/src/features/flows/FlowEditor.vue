@@ -15,7 +15,8 @@ import { useFlowsStore } from '@/features/flows/store';
 // tarjetas de agente. Se edita una copia local y se guarda completa; el runner valida lo que
 // depende de los otros flujos y lo dice en el error.
 
-const props = defineProps<{ id: string }>();
+// `check`: cómo se valida al guardar, si no es contra un runner (la App no tiene uno).
+const props = defineProps<{ id: string; check?: string }>();
 const store = useFlowsStore();
 const router = useRouter();
 
@@ -133,6 +134,8 @@ async function remove() {
         <p>✕ {{ saveError }}</p>
         <p class="fe__fix">→ Corregí lo que dice y guardá de nuevo.</p>
       </div>
+
+      <p v-if="check" class="fe__note" data-test="flow-check">{{ check }}</p>
 
       <footer class="fe__foot">
         <template v-if="!isNew">

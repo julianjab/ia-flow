@@ -64,7 +64,7 @@ export function registerFlowRoutes(router: ApiRouter, options: FlowsApiOptions):
   const loads = (body: FlowInput, catalog: FlowCatalog) => {
     if (!runner) return loadsAlone(body, catalog)
     const { base } = baseOf(runner, body)
-    return flowProblems(body, { ...(base ? { base } : {}), catalog, catalogs: runner.catalogs })
+    return flowProblems(body, { ...(base ? { base } : {}), catalog, ...runner.catalogs(body) })
   }
 
   const checked = async (body: FlowInput, id?: string) => {

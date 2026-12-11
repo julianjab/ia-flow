@@ -43,12 +43,17 @@ export const ANY_ACTION_CATALOGS: Catalogs = {
   ),
 }
 
-/** El primer error al cargar, o `undefined` si cargan. */
-export function loadError(definitions: Definitions, catalogs: Catalogs): string | undefined {
+/** El primer error al cargar como la fuente `sourceId`, o `undefined` si cargan. Las acciones de
+ *  proyecto se arman con el proyecto de ese id. */
+export function loadError(
+  definitions: Definitions,
+  catalogs: Catalogs,
+  sourceId = 'flow',
+): string | undefined {
   try {
     new SourceBuilder(catalogs)
       .build({
-        id: 'flow',
+        id: sourceId,
         source: definitions.source ?? { path: 'project.yaml', doc: {} },
         agents: definitions.agents,
         pipelines: definitions.pipelines,
