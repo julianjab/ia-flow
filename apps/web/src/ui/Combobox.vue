@@ -43,7 +43,8 @@ const offerFree = computed(() => {
 /** Las filas que se recorren con ↑/↓, en el orden en que se ven. */
 const rows = computed<ComboOption[]>(() => {
   const listed = groupOptions(matches.value).flatMap((group) => group.options);
-  return offerFree.value ? [{ value: query.value.trim(), title: `Usar «${query.value.trim()}»` }, ...listed] : listed;
+  // Lo escrito va al final: Enter con algo a medio escribir elige lo primero que coincide.
+  return offerFree.value ? [...listed, { value: query.value.trim(), title: `Usar «${query.value.trim()}»` }] : listed;
 });
 const groups = computed(() => groupOptions(matches.value));
 const indexOf = (option: ComboOption) => rows.value.indexOf(option);
@@ -118,7 +119,7 @@ function onFocusOut(event: FocusEvent) {
       data-test="combobox"
       @click="open ? hide() : show()"
     >
-      <span class="cb__value" :class="{ 'ff-mono': mono, 'cb__value--empty': !modelValue }">{{ chosen?.title ?? (modelValue || empty) }}</span>
+      <span class="cb__value" :class="{ 'cb__mono': mono, 'cb__value--empty': !modelValue }">{{ chosen?.title ?? (modelValue || empty) }}</span>
       <span v-if="chosen?.keep || chosen?.chip" class="cb__meta">{{ chosen.keep ?? chosen.chip }}</span>
       <span class="cb__caret" aria-hidden="true">▾</span>
     </button>
@@ -143,22 +144,6 @@ function onFocusOut(event: FocusEvent) {
         data-test="combobox-search"
       />
       <ul :id="listId" class="cb__list" role="listbox" :aria-label="label">
-        <li v-if="offerFree" role="none">
-          <button
-            :id="`${listId}-0`"
-            type="button"
-            role="option"
-            class="cb__opt cb__opt--free"
-            :class="{ 'is-active': active === 0 }"
-            :aria-selected="false"
-            tabindex="-1"
-            data-test="combobox-free"
-            @mousedown.prevent
-            @click="pick(rows[0] as ComboOption)"
-          >
-            Usar «<span class="ff-mono">{{ query.trim() }}</span>»
-          </button>
-        </li>
         <li v-if="!rows.length" class="cb__none" role="none">{{ query ? 'Nada coincide.' : 'No hay opciones.' }}</li>
         <template v-for="group in groups" :key="group.name ?? ''">
           <li v-if="group.name" class="cb__group" role="presentation">{{ group.name }}</li>
@@ -182,7 +167,7 @@ function onFocusOut(event: FocusEvent) {
               @click="pick(option)"
             >
               <span class="cb__body">
-                <span class="cb__title" :class="{ 'ff-mono': mono }">
+                <span class="cb__title" :class="{ 'cb__mono': mono }">
                   <template v-for="(part, i) in highlight(option.title, query)" :key="i"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
                 </span>
                 <span v-if="option.keep || option.rest || option.chip" class="cb__sub">
@@ -195,6 +180,22 @@ function onFocusOut(event: FocusEvent) {
             </button>
           </li>
         </template>
+        <li v-if="offerFree" role="none">
+          <button
+            :id="`${listId}-${rows.length - 1}`"
+            type="button"
+            role="option"
+            class="cb__opt cb__opt--free"
+            :class="{ 'is-active': active === rows.length - 1 }"
+            :aria-selected="false"
+            tabindex="-1"
+            data-test="combobox-free"
+            @mousedown.prevent
+            @click="pick(rows[rows.length - 1] as ComboOption)"
+          >
+            Usar «<span class="cb__mono">{{ query.trim() }}</span>»
+          </button>
+        </li>
       </ul>
     </div>
   </div>
@@ -244,6 +245,7 @@ function onFocusOut(event: FocusEvent) {
 .cb__keep { flex: none; white-space: nowrap; }
 .cb__rest { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cb__keep + .cb__rest::before { content: '· '; }
+.cb__mono { font-family: var(--font-mono); }
 .cb__check { flex: none; color: var(--primary); visibility: hidden; }
 .cb__opt.is-selected .cb__check { visibility: visible; }
 .cb__none { padding: 0.5rem 0.75ch; color: var(--fg-dim); font-size: var(--fs-body-sm); }

@@ -90,7 +90,7 @@ function pick(path: string) {
 .ti__input { font-size: var(--fs-input); }
 .ti__list { display: flex; flex-direction: column; margin: 0; padding: 0.25rem; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-alt); }
 .ti__opt {
-  display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; width: 100%; min-height: var(--tap-h); padding: 0 0.75ch; border: 0; border-radius: var(--radius-sm);
+  display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; width: 100%; min-height: var(--tap-h); padding: 0.3rem 0.75ch; border: 0; border-radius: var(--radius-sm);
   background: none; color: var(--fg-mute); font-size: var(--fs-body-sm); text-align: left; cursor: pointer; min-width: 0;
 }
 .ti__path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
