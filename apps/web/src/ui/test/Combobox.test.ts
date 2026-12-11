@@ -63,6 +63,18 @@ describe('Combobox', () => {
     w.unmount()
   })
 
+  it('con `free`, Enter a medio escribir elige lo primero que coincide, no lo escrito', async () => {
+    const w = render({ free: true, modelValue: '' })
+    await w.get('[data-test="combobox"]').trigger('click')
+    const search = w.get('[data-test="combobox-search"]')
+    await search.setValue('slack')
+    const rows = w.findAll('[role="option"]').map((o) => o.attributes('data-test'))
+    expect(rows).toEqual(['option-slack_post_message', 'combobox-free'])
+    await search.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual(['slack_post_message'])
+    w.unmount()
+  })
+
   it('con `free`, lo escrito también vale', async () => {
     const w = render({ free: true })
     await w.get('[data-test="combobox"]').trigger('click')
