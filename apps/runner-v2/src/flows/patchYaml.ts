@@ -18,6 +18,7 @@ import {
   parse,
   parseDocument,
   stringify,
+  visit,
   type YAMLMap,
   type YAMLSeq,
 } from 'yaml'
@@ -79,6 +80,8 @@ class Splicer {
   constructor(
     readonly raw: string,
     readonly padding: boolean,
+    /** Las claves cuyas listas el archivo escribe con un ítem por línea en flow (`- { … }`). */
+    readonly flowItems: ReadonlySet<string> = new Set(),
   ) {}
 
   lineStart(at: number): number {
@@ -190,7 +193,14 @@ function spliceMap(
   const last = pairs[pairs.length - 1] as Pair
   const at = splicer.spanEnd((last.value as Node | null) ?? (last.key as Node))
   const document = new Document({})
-  for (const key of added) document.set(key, document.createNode(after[key]))
+  for (const key of added) {
+    const node = document.createNode(after[key])
+    // Como sus vecinas del archivo: una lista `when` nueva, con las filas como las demás `when`.
+    if (isSeq(node) && splicer.flowItems.has(key)) {
+      for (const item of node.items) if (isMap(item) || isSeq(item)) item.flow = true
+    }
+    document.set(key, node)
+  }
   const text = splicer.render(document.contents as Node, [], {}, {}, column)
   const lead = splicer.raw[at - 1] === '\n' || at === 0 ? '' : '\n'
   splicer.edits.push({ from: at, to: at, text: `${lead}${' '.repeat(column)}${text}\n` })
@@ -237,7 +247,7 @@ function spliceSeq(splicer: Splicer, seq: YAMLSeq, before: Value[], after: Value
 
 function spliceItem(splicer: Splicer, item: Node, before: Value, after: Value): void {
   if (isMap(item) && !item.flow && isRecord(before) && isRecord(after)) {
-    const inner = new Splicer(splicer.raw, splicer.padding)
+    const inner = new Splicer(splicer.raw, splicer.padding, splicer.flowItems)
     try {
       spliceMap(inner, item, before, after)
       splicer.edits.push(...inner.edits)
@@ -272,7 +282,7 @@ export function patchYaml(raw: string, before: Value, after: Value): string {
   const document = parseDocument(raw)
   if (document.errors.length > 0 || !isMap(document.contents)) return stringify(after)
   const padding = padded(raw)
-  const splicer = new Splicer(raw, padding)
+  const splicer = new Splicer(raw, padding, flowItems(document))
   try {
     if (document.contents.flow || !isRecord(before) || !isRecord(after)) throw new Unsupported()
     spliceMap(splicer, document.contents, before, after)
@@ -284,6 +294,20 @@ export function patchYaml(raw: string, before: Value, after: Value): string {
     if (!(error instanceof Unsupported)) throw error
   }
   return rewritten(raw, before, after, padding)
+}
+
+/** Las claves de las listas en bloque cuyos ítems son colecciones en flow. */
+function flowItems(document: Document): Set<string> {
+  const keys = new Set<string>()
+  visit(document, {
+    Pair(_, pair) {
+      const first = isSeq(pair.value) && !pair.value.flow ? pair.value.items[0] : undefined
+      if (isScalar(pair.key) && (isMap(first) || isSeq(first)) && first.flow) {
+        keys.add(String(pair.key.value))
+      }
+    },
+  })
+  return keys
 }
 
 /** El documento entero re-escrito por `yaml`: el respaldo cuando el empalme no alcanza. */
