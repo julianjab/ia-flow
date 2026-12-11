@@ -11,6 +11,8 @@ type ImportMetaEnv = {
   readonly VITE_APP_CLIENT_ID?: string
   /** El slug de la App (`github.com/apps/<slug>`). */
   readonly VITE_APP_SLUG?: string
+  /** `1`: se ven los flujos (`/flujos`). Apagado, la web de config abre en los eventos. */
+  readonly VITE_FLOWS?: string
 }
 
 interface ImportMeta {

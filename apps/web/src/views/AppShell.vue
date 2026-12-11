@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
+import { flowsEnabled } from '@/composables/flags';
 import { useIsMobile } from '@/composables/useIsMobile';
 import EpicDetailDrawer from '@/features/inbox/EpicDetailDrawer.vue';
 import { useInboxStore } from '@/features/inbox/store';
@@ -95,7 +96,9 @@ const LOOKUP = [
   { to: { name: 'flows' }, label: 'Flujos', hint: 'qué agente corre en cada columna' },
   { to: { name: 'config' }, label: 'Config', hint: 'pipelines, agentes, providers' },
   { to: '/servers', label: 'Runners', hint: 'cambiar de runner' },
-] as const;
+].filter((l) => l.label !== 'Flujos' || flowsEnabled());
+/** Lo que hay en «Más», para el lector de pantalla (los flujos, sólo con su bandera). */
+const moreLabel = ['Estado', ...LOOKUP.filter((l) => l.to !== '/servers' && l.label !== 'Estado del runner').map((l) => l.label)].join(', ');
 </script>
 
 <template>
@@ -114,7 +117,7 @@ const LOOKUP = [
           v-if="isMobile"
           type="button"
           class="bar__avatar"
-          :aria-label="session.github ? `Más: tu cuenta (@${session.github.login}), Estado, Mejoras, Buscar en GitHub, Webhooks, Flujos, Config` : 'Más: Estado, Mejoras, Buscar en GitHub, Webhooks, Flujos, Config y entrar'"
+          :aria-label="session.github ? `Más: tu cuenta (@${session.github.login}), ${moreLabel}` : `Más: ${moreLabel} y entrar`"
           data-test="more"
           @click="moreOpen = true"
         >
