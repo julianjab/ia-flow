@@ -62,7 +62,12 @@ export type {
 export { defineCapability } from './capability/Capability.js'
 export { RESULT_KEY, runForResult } from './capability/runForResult.js'
 export { CapabilityTextClassifier, WHEN_TEXT } from './condition/CapabilityTextClassifier.js'
-export type { ConditionOp, ConditionRow } from './condition/Condition.js'
+export type {
+  ConditionGroup,
+  ConditionLeaf,
+  ConditionOp,
+  ConditionRow,
+} from './condition/Condition.js'
 export { Condition } from './condition/Condition.js'
 export type { ConditionalProps } from './condition/Conditional.js'
 export { Conditional } from './condition/Conditional.js'

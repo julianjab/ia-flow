@@ -46,7 +46,7 @@ export class ActionStepFactory implements StepFactory<z.infer<typeof Node>> {
       action,
       with: templated ? (node.with as Record<string, unknown>) : {},
       id: node.id ?? built.id,
-      when: [...built.when, ...Condition.fromRows(node.when)],
+      when: Condition.and(built.when, Condition.fromRows(node.when)),
       ...context.whenText(node.whenText),
       continueOnError: node.continueOnError ?? built.continueOnError,
     })

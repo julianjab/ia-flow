@@ -3,6 +3,7 @@
  * venga (YAML, SQLite, …). Cada datasource produce estos documentos; `SourceBuilder` los arma.
  * Los pasos son nodos abiertos (`StepNode`): cada tipo de paso los valida con su propia factory.
  */
+import type { ConditionRow as ConditionRowType } from '@ia-flow/agent-engine'
 import { z } from 'zod'
 
 const CONDITION_OPS = [
@@ -21,16 +22,36 @@ const CONDITION_OPS = [
   'lte',
 ] as const
 
-export const ConditionRows = z.array(
-  z.strictObject({
-    field: z.string().min(1),
-    op: z.enum(CONDITION_OPS),
-    value: z.unknown().optional(),
-    /** Otro campo del mismo payload contra el que comparar, en vez de `value`. */
-    valueFrom: z.string().min(1).optional(),
-    logic: z.enum(['and', 'or']).optional(),
-  }),
+const Logic = z.enum(['and', 'or']).optional()
+
+const ConditionLeaf = z.strictObject({
+  field: z.string().min(1),
+  op: z.enum(CONDITION_OPS),
+  value: z.unknown().optional(),
+  /** Otro campo del mismo payload contra el que comparar, en vez de `value`. */
+  valueFrom: z.string().min(1).optional(),
+  logic: Logic,
+})
+
+/** Una fila: una condición o un grupo. `all` es una lista entre paréntesis (sus filas se pliegan
+ *  con su `logic`); `any` se cumple con alguna, y sus filas no llevan `logic`. */
+const ConditionRow: z.ZodType<ConditionRowType> = z.lazy(() =>
+  z.union([
+    ConditionLeaf,
+    z.strictObject({ all: z.array(ConditionRow).min(1), logic: Logic }),
+    z.strictObject({ any: z.array(AnyMember).min(1), logic: Logic }),
+  ]),
 )
+
+const AnyMember: z.ZodType<ConditionRowType> = z.lazy(() =>
+  z.union([
+    ConditionLeaf.omit({ logic: true }),
+    z.strictObject({ all: z.array(ConditionRow).min(1) }),
+    z.strictObject({ any: z.array(AnyMember).min(1) }),
+  ]),
+)
+
+export const ConditionRows = z.array(ConditionRow)
 
 export const StepNode = z.record(z.string(), z.unknown())
 

@@ -269,7 +269,7 @@ export class Pipeline {
     const reasons: string[] = []
     for (const step of this.do) {
       if (this.graph.routed.has(step)) continue
-      if (step.when.some(readsSteps)) return undefined
+      if (step.when.some((condition) => condition.leaves().some(readsSteps))) return undefined
       const reason =
         step.explainConditions(subject) ?? (await step.explainText(payload, classifier, event))
       if (!reason) return undefined

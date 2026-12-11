@@ -6,6 +6,7 @@
  * columna sale de los filtros de estado (`item.status`, `to`); los filtros que el generador pone
  * solo (la columna, el eco del bot, el comentario de una persona) no quedan como condiciones.
  */
+import type { ConditionLeaf } from '@ia-flow/agent-engine'
 import type { PipelineDoc } from '@ia-flow/agent-engine-definitions'
 import type { AgentCard, CardRun, CardTrigger, ConditionRow, ManualPiece } from './card.js'
 
@@ -48,14 +49,14 @@ const IGNORED_KEYS = new Set([
 
 /** Los filtros del eco: el comentario del propio pipeline, el de un bot, la card que edita GitHub. */
 const ECHO = [
-  (row: ConditionRow) => row.field === 'fieldName' && row.op === 'notIn',
-  (row: ConditionRow) =>
+  (row: ConditionLeaf) => row.field === 'fieldName' && row.op === 'notIn',
+  (row: ConditionLeaf) =>
     row.field === 'body' && row.op === 'matches' && String(row.value).includes('ia-flow:'),
-  (row: ConditionRow) =>
+  (row: ConditionLeaf) =>
     (row.field === 'author' || row.field === 'reviewer') &&
     row.op === 'matches' &&
     String(row.value).includes('bot\\]'),
-  (row: ConditionRow) =>
+  (row: ConditionLeaf) =>
     row.field === 'action' &&
     row.op === 'eq' &&
     ['created', 'completed'].includes(String(row.value)),
@@ -66,7 +67,7 @@ function inOrChain(rows: ConditionRow[], index: number): boolean {
   return rows[index].logic === 'or' || rows[index + 1]?.logic === 'or'
 }
 
-function statusOf(row: ConditionRow): string[] | undefined {
+function statusOf(row: ConditionLeaf): string[] | undefined {
   const field = row.field === 'item.status' || row.field === 'to'
   if (!field) return undefined
   if (row.op === 'eq' && typeof row.value === 'string') return [row.value]
@@ -85,10 +86,12 @@ function split(rows: ConditionRow[] = []): Split {
   let columns: string[] | undefined
   const rest: ConditionRow[] = []
   for (const [index, row] of rows.entries()) {
-    const status = statusOf(row)
-    const own = status !== undefined || ECHO.some((echo) => echo(row))
+    // Un grupo no es un filtro del generador: queda como condición.
+    const leaf = 'field' in row ? row : undefined
+    const status = leaf && statusOf(leaf)
+    const own = status !== undefined || (leaf !== undefined && ECHO.some((echo) => echo(leaf)))
     if (own && inOrChain(rows, index)) {
-      return { rest, problem: `el filtro ${row.field} se combina con «o»` }
+      return { rest, problem: `el filtro ${leaf?.field} se combina con «o»` }
     }
     if (status) columns = columns ? columns.filter((c) => status.includes(c)) : status
     else if (!own) rest.push(row)

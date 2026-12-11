@@ -173,7 +173,7 @@ export class SourceBuilder {
             mcpServers: this.mcpServers(doc.mcpServers, where('mcpServers')),
             ...this.unavailableMcpServers(doc.mcpServers),
             continueOnError: doc.continueOnError,
-            when: [...Condition.fromRows(doc.when), ...(variant.when ?? [])],
+            when: Condition.and(Condition.fromRows(doc.when), variant.when ?? []),
             ...(variant.whenText
               ? { whenText: variant.whenText }
               : located(where('whenText'), () => this.whenText(doc.whenText))),
