@@ -63,7 +63,7 @@ function config(): { dir: string; flowConfig: FlowConfig } {
         : undefined,
     definitions: () => ({
       agents: [{ path: join(dir, 'agents', 'dev.yaml'), doc: dev }],
-      pipelines: [{ path: join(dir, 'pipelines', 'build.yaml'), doc: build }, sweep],
+      pipelines: [{ path: join(dir, 'pipelines', '20-build.yaml'), doc: build }, sweep],
     }),
     raw: (path) => readFileSync(path, 'utf8'),
   }
@@ -115,7 +115,7 @@ describe('/api/flows import y export', () => {
     expect(out.project).toBe('web')
     expect(out.files.map((file) => file.path).sort()).toEqual([
       'agents/dev.yaml',
-      'pipelines/build.yaml',
+      'pipelines/20-build.yaml',
       'pipelines/sweep.yaml',
     ])
     expect(out.files.find((file) => file.path === 'pipelines/sweep.yaml')?.content).toBe(SWEEP)
@@ -125,7 +125,7 @@ describe('/api/flows import y export', () => {
 
     writeFileSync(join(dir, 'pipelines', 'gone.yaml'), 'id: gone\n')
     expect(writeExport(dir, out.files).sort()).toEqual(out.files.map((f) => f.path).sort())
-    expect(readdirSync(join(dir, 'pipelines')).sort()).toEqual(['build.yaml', 'sweep.yaml'])
+    expect(readdirSync(join(dir, 'pipelines')).sort()).toEqual(['20-build.yaml', 'sweep.yaml'])
     expect(readFileSync(join(dir, 'pipelines', 'sweep.yaml'), 'utf8')).toBe(SWEEP)
   })
 

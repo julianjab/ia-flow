@@ -49,8 +49,9 @@ describe('flowDefinitions', () => {
     const input = flow()
     expect(input.board.manual.map((piece) => piece.id)).toEqual(['sweep'])
     const definitions = flowDefinitions(input, base, writesOf(catalog))
+    // Lo compilado vuelve al archivo de donde se leyó.
     expect(definitions.pipelines.map((located) => located.path)).toEqual([
-      'pipelines/build.yaml',
+      '/cfg/pipelines/build.yaml',
       '/cfg/pipelines/sweep.yaml',
     ])
     expect(definitions.pipelines[1]?.doc).toBe(sweep)
