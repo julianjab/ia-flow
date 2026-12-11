@@ -1,0 +1,106 @@
+import { Database } from 'bun:sqlite'
+import { describe, expect, it } from 'bun:test'
+import { Action, createEvent, Engine, EventBus } from '@ia-flow/agent-engine'
+import { DefinitionPipelineSource } from '@ia-flow/agent-engine-definitions'
+import type { CanvasPipelineInput } from '@ia-flow/shared'
+import { z } from 'zod'
+import { SqliteCanvasStore } from '../../storage/SqliteCanvasStore.js'
+import { CANVAS_ID_PREFIX } from './canvasDocs.js'
+import { canvasSource } from './canvasSource.js'
+import { SEEDED_CONDITIONS } from './savedConditions.js'
+
+class FakeComment extends Action<z.ZodObject<{ body: z.ZodString }>> {
+  readonly description = 'comenta'
+  readonly input = z.strictObject({ body: z.string() })
+  readonly posted: string[] = []
+  constructor() {
+    super({ id: 'comment' })
+  }
+  async execute(input: { body: string }): Promise<string> {
+    this.posted.push(input.body)
+    return 'ok'
+  }
+}
+
+const PING: CanvasPipelineInput = {
+  name: 'ping',
+  on: 'github.issue_comment',
+  uses: ['not-echo'],
+  when: [{ field: 'comment.body', op: 'contains', value: '/ping' }],
+  steps: [{ kind: 'action', action: 'comment', with: { body: 'pong' } }],
+  enabled: true,
+}
+
+const comment = (body: string, actor: string) =>
+  createEvent('github.issue_comment', { comment: { body }, actor })
+
+function setup(bot: string | null = 'ia-flow[bot]') {
+  const store = new SqliteCanvasStore(new Database(':memory:'))
+  const warnings: string[] = []
+  const action = new FakeComment()
+  const source = new DefinitionPipelineSource(
+    canvasSource({
+      store,
+      conditions: () => SEEDED_CONDITIONS,
+      context: () => ({ runner: bot ? { bot } : {} }),
+      warn: (line) => warnings.push(line),
+    }),
+    { actions: { comment: action } },
+  )
+  const engine = new Engine({ bus: new EventBus(), pipelines: source })
+  const selected = async (body: string, actor: string) =>
+    (await engine.select(comment(body, actor))).map(
+      (pipeline) => store.get(pipeline.id.slice(CANVAS_ID_PREFIX.length))?.name,
+    )
+  return { store, source, engine, action, warnings, selected }
+}
+
+describe('canvasSource', () => {
+  it('una pipeline activa la dispara su evento, en caliente; desactivada, ya no', async () => {
+    const { store, selected } = setup()
+    expect(await selected('/ping', 'julianjab')).toEqual([])
+
+    const saved = store.create(PING)
+    expect(await selected('/ping', 'julianjab')).toEqual(['ping'])
+
+    store.update(saved.id, { ...PING, enabled: false })
+    expect(await selected('/ping', 'julianjab')).toEqual([])
+  })
+
+  it('«No es eco»: el comentario del propio runner no la dispara', async () => {
+    const { store, selected } = setup()
+    store.create(PING)
+
+    expect(await selected('/ping', 'ia-flow[bot]')).toEqual([])
+    expect(await selected('hola', 'julianjab')).toEqual([])
+  })
+
+  it('corre sus pasos: la acción del catálogo con su input', async () => {
+    const { store, engine, action } = setup()
+    store.create(PING)
+
+    await engine.dispatch(comment('/ping', 'julianjab'))
+
+    expect(action.posted).toEqual(['pong'])
+  })
+
+  it('una que no se puede armar queda afuera con un aviso, sin apagar a las demás', async () => {
+    const { store, selected, warnings } = setup(null)
+    store.create(PING)
+    store.create({ ...PING, name: 'sin eco', uses: [] })
+
+    expect(await selected('/ping', 'julianjab')).toEqual(['sin eco'])
+    expect(warnings).toEqual([
+      'lienzo «ping»: «No es eco» necesita el login del runner ({{runner.bot}})',
+    ])
+  })
+
+  it('borrarla también recarga', async () => {
+    const { store, selected } = setup()
+    const saved = store.create(PING)
+    expect(await selected('/ping', 'julianjab')).toEqual(['ping'])
+
+    store.remove(saved.id)
+    expect(await selected('/ping', 'julianjab')).toEqual([])
+  })
+})
