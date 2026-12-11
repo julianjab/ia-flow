@@ -147,7 +147,7 @@ Los que ya los usan: `.ec-btn` (`EditableCard`), `.ff-add` / `.ff-drop` / `.ff-f
 (`form-fields.css`), `.cs-header` (el header de sección plegable; el componente
 `CollapsibleSection` que lo usaba ya no está en `src/` —el plegable vivo es `Disclosure`, ver
 «Primitivas»—), `.dz__sum` (`Disclosure`), `.select-row` (`theme.css`, y con él
-`ComboBox` y todo popover). **Un control nuevo arranca en `--tap-h`; si querés menos, justificá
+`Combobox` y todo popover). **Un control nuevo arranca en `--tap-h`; si querés menos, justificá
 por qué no se toca.**
 
 Un ✕ dentro de una fila no crece a 44px de caja —agregaría una fila entera a la lista—: mide
@@ -553,7 +553,7 @@ exactamente así.
 
 1. **Buscá si ya existe con otro nombre.** Es el caso más frecuente. `.btn` y sus variantes,
    `.select-row`, el handle `⠿` de reordenar, `EditableCard`, `ScopeGroup`, `Disclosure` (el
-   plegable), `ConditionRows`, `ComboBox`, `BottomSheet`, `form-fields.css`. Si estás por escribir un
+   plegable), `ConditionRows`, `Combobox` (en vez del select nativo: filtra al escribir, filas de dos líneas), `BottomSheet`, `form-fields.css`. Si estás por escribir un
    `border: 1px solid var(--border-hi)` sobre un `height`, casi seguro estás reescribiendo uno.
 2. **Si no existe, pedilo — y decí dónde MÁS sirve.** Un control que sólo sirve en una pantalla
    es una decisión local; uno que aparece en tres es una pieza del sistema, y la diferencia

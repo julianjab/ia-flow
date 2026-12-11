@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { ConditionOp, ConditionRow } from '@ia-flow/rules';
 import { computed } from 'vue';
-import { type ConditionField, type Leaf, OP_LABELS, opsFor, parseValue, takesValue, valueText } from '@/ui/conditionRows';
+import Combobox from '@/ui/Combobox.vue';
+import { type ConditionField, fieldOption, type Leaf, OP_LABELS, opsFor, parseValue, takesValue, valueOptions, valueText } from '@/ui/conditionRows';
 
 // Un `when` como lista: cada fila es `campo · operador · valor` o un grupo que se cumple con
 // todas o con alguna de sus filas (y se anida). Los campos llegan por prop —de dónde salen es
-// cosa de quien lo usa—; uno apagado se ve en gris, no se elige y dice por qué.
+// cosa de quien lo usa—; uno apagado se ve en gris, no se elige y dice por qué. Campo, operador y
+// valores (si son una lista) se eligen con el combobox; el campo también se escribe.
 
 const props = withDefaults(
   defineProps<{ conditions: ConditionRow[]; fields: ConditionField[]; join?: 'all' | 'any'; readonly?: boolean; depth?: number }>(),
@@ -19,6 +21,9 @@ const isGroup = (c: ConditionRow): c is Extract<ConditionRow, { all: ConditionRo
   'all' in c || 'any' in c;
 const groupKind = (c: ConditionRow) => ('all' in c && c.all ? 'all' : 'any');
 const members = (c: ConditionRow) => ('all' in c && c.all ? c.all : 'any' in c && c.any ? c.any : []);
+
+const fieldOptions = computed(() => props.fields.map(fieldOption));
+const opOptions = (path: string) => opsFor(fieldOf(path)).map((op) => ({ value: op, title: OP_LABELS[op] }));
 
 const firstField = computed(() => props.fields.find((field) => !field.off));
 
@@ -80,44 +85,40 @@ const text = (event: Event) => (event.target as HTMLInputElement).value;
       </div>
 
       <div v-else class="cc__leaf" :class="{ 'cc__leaf--off': fieldOf(condition.field)?.off }">
-        <!-- Sin esquema para el evento: la ruta se escribe a mano (`comment.body`). -->
-        <input
-          v-if="!fields.length"
-          class="ff-field cc__field"
-          type="text"
-          :value="condition.field"
+        <!-- Sin esquema para el evento no hay lista: la ruta se escribe (`comment.body`). -->
+        <Combobox
+          class="cc__field"
+          :options="fieldOptions"
+          :model-value="condition.field"
           :disabled="readonly"
-          placeholder="ruta del campo, ej. comment.body"
-          aria-label="Campo"
-          @change="setLeaf(index, condition, { field: text($event) })"
+          label="Campo"
+          :placeholder="fields.length ? 'Buscar: body, login, label…' : 'Escribí la ruta, ej. comment.body'"
+          empty="— elegí el campo —"
+          mono
+          free
+          @update:model-value="setLeaf(index, condition, { field: $event })"
         />
-        <select
-          v-else
-          class="ff-field cc__field"
-          :value="condition.field"
+        <Combobox
+          class="cc__op"
+          :options="opOptions(condition.field)"
+          :model-value="condition.op"
           :disabled="readonly"
-          aria-label="Campo"
-          @change="setLeaf(index, condition, { field: text($event) })"
-        >
-          <option v-if="!fieldOf(condition.field)" :value="condition.field">{{ condition.field }}</option>
-          <option v-for="field in fields" :key="field.path" :value="field.path" :disabled="field.off">
-            {{ field.label }}{{ field.note ?? '' }}
-          </option>
-        </select>
-        <select class="ff-field cc__op" :value="condition.op" :disabled="readonly" aria-label="Operador" @change="setLeaf(index, condition, { op: text($event) as ConditionOp })">
-          <option v-for="op in opsFor(fieldOf(condition.field))" :key="op" :value="op">{{ OP_LABELS[op] }}</option>
-        </select>
+          label="Operador"
+          :searchable="false"
+          @update:model-value="setLeaf(index, condition, { op: $event as ConditionOp })"
+        />
         <template v-if="takesValue(condition.op)">
-          <select
-            v-if="fieldOf(condition.field)?.values?.length || fieldOf(condition.field)?.type === 'boolean'"
-            class="ff-field cc__value"
-            :value="valueText(condition.value)"
+          <Combobox
+            v-if="valueOptions(fieldOf(condition.field)).length"
+            class="cc__value"
+            :options="valueOptions(fieldOf(condition.field))"
+            :model-value="valueText(condition.value)"
             :disabled="readonly"
-            aria-label="Valor"
-            @change="setLeaf(index, condition, { value: parseValue(fieldOf(condition.field), condition.op, text($event)) })"
-          >
-            <option v-for="value in fieldOf(condition.field)?.values ?? ['true', 'false']" :key="value" :value="value">{{ value === '' ? '— vacío —' : value }}</option>
-          </select>
+            label="Valor"
+            :searchable="valueOptions(fieldOf(condition.field)).length > 6"
+            free
+            @update:model-value="setLeaf(index, condition, { value: parseValue(fieldOf(condition.field), condition.op, $event) })"
+          />
           <input
             v-else
             class="ff-field cc__value"
@@ -151,6 +152,9 @@ const text = (event: Event) => (event.target as HTMLInputElement).value;
 .cc__op { flex: 1 1 8rem; min-width: 0; }
 .cc__value { flex: 2 1 9rem; min-width: 0; }
 .cc__leaf .ff-field { height: var(--tap-h); font-size: var(--fs-input); }
+.cc__leaf > .cc__field, .cc__leaf > .cc__op, .cc__leaf > .cc__value { align-self: flex-start; }
+/* Abierto, el combobox toma la fila entera: su lista necesita el ancho. */
+.cc__leaf > .cb--open { flex-basis: 100%; }
 .cc__why { flex-basis: 100%; margin: 0; }
 .cc__group { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
 .cc__group-head { display: flex; align-items: center; gap: 0.5rem; }

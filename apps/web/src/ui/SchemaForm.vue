@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { type SchemaProp, schemaProps } from '@/ui/schemaForm';
+import Combobox from '@/ui/Combobox.vue';
+import { type SchemaProp, schemaProps, type TemplateField } from '@/ui/schemaForm';
 import TemplateInput from '@/ui/TemplateInput.vue';
 
 // Un formulario armado de un JSON Schema de objeto: texto, número, sí/no, una lista cerrada
 // (`enum`) y una lista de textos. Los textos aceptan plantillas `{{campo}}` sobre los campos que
-// llegan por `paths`. Emite el objeto entero; un campo vacío sale del objeto.
+// llegan por `fields`. Emite el objeto entero; un campo vacío sale del objeto.
 
 const props = withDefaults(
-  defineProps<{ schema: Record<string, unknown>; modelValue: Record<string, unknown>; paths?: readonly string[]; idPrefix?: string }>(),
-  { paths: () => [], idPrefix: 'sf' },
+  defineProps<{ schema: Record<string, unknown>; modelValue: Record<string, unknown>; fields?: readonly TemplateField[]; idPrefix?: string }>(),
+  { fields: () => [], idPrefix: 'sf' },
 );
 const emit = defineEmits<{ 'update:modelValue': [value: Record<string, unknown>] }>();
 
-const fields = computed(() => schemaProps(props.schema));
+const inputs = computed(() => schemaProps(props.schema));
 const fieldId = (prop: SchemaProp) => `${props.idPrefix}-${prop.key}`;
 
 function set(key: string, value: unknown) {
@@ -44,27 +45,31 @@ function setNumber(prop: SchemaProp, raw: string) {
   const value = Number(raw);
   if (!Number.isNaN(value)) set(prop.key, prop.kind === 'integer' ? Math.trunc(value) : value);
 }
+const enumOptions = (prop: SchemaProp) => [
+  ...(prop.required ? [] : [{ value: '', title: '— sin elegir —' }]),
+  ...(prop.options ?? []).map((option) => ({ value: option, title: option })),
+];
 const value = (event: Event) => (event.target as HTMLInputElement).value;
 </script>
 
 <template>
   <div class="sf">
-    <p v-if="!fields.length" class="ff-hint">No pide nada.</p>
-    <div v-for="prop in fields" :key="prop.key" class="ff-row" :data-test="`schema-${prop.key}`">
+    <p v-if="!inputs.length" class="ff-hint">No pide nada.</p>
+    <div v-for="prop in inputs" :key="prop.key" class="ff-row" :data-test="`schema-${prop.key}`">
       <label v-if="prop.kind !== 'boolean'" class="uc-label" :for="fieldId(prop)">
         {{ prop.label }}<span v-if="prop.required" class="sf__req" aria-hidden="true"> *</span>
       </label>
 
-      <select
+      <Combobox
         v-if="prop.kind === 'enum'"
         :id="fieldId(prop)"
-        class="ff-field sf__input"
-        :value="text(prop.key)"
-        @change="set(prop.key, value($event) || undefined)"
-      >
-        <option v-if="!prop.required" value="">— sin elegir —</option>
-        <option v-for="option in prop.options" :key="option" :value="option">{{ option }}</option>
-      </select>
+        :options="enumOptions(prop)"
+        :model-value="text(prop.key)"
+        :label="prop.label"
+        :searchable="(prop.options?.length ?? 0) > 6"
+        empty="— sin elegir —"
+        @update:model-value="set(prop.key, $event || undefined)"
+      />
 
       <input
         v-else-if="prop.kind === 'number' || prop.kind === 'integer'"
@@ -89,7 +94,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
             :id="index === 0 ? fieldId(prop) : undefined"
             class="sf__grow"
             :model-value="item"
-            :paths="paths"
+            :fields="fields"
             :label="`${prop.label} ${index + 1}`"
             @update:model-value="setItem(prop.key, index, $event)"
           />
@@ -102,7 +107,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
         v-else-if="prop.kind === 'string'"
         :id="fieldId(prop)"
         :model-value="text(prop.key)"
-        :paths="paths"
+        :fields="fields"
         :label="prop.label"
         :placeholder="prop.placeholder"
         @update:model-value="set(prop.key, $event)"

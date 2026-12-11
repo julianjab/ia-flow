@@ -5,6 +5,7 @@
  * de `@ia-flow/rules`: la misma forma que el `when` del engine.
  */
 import type { ConditionLeaf, ConditionOp } from '@ia-flow/rules'
+import type { ComboOption } from '@/ui/combobox'
 
 /** Un campo que se puede preguntar. */
 export interface ConditionField {
@@ -20,9 +21,37 @@ export interface ConditionField {
   note?: string
   /** Por qué está apagado, debajo de la fila que lo usa. */
   offHint?: string
+  /** Lo que vale, para la línea de abajo en la lista (valores, un ejemplo). */
+  hint?: string
 }
 
 export type Leaf = ConditionLeaf
+
+/** Un campo como fila del combobox: la ruta arriba; abajo su tipo, su nombre y lo que vale. */
+export function fieldOption(field: ConditionField): ComboOption {
+  const named = field.label !== field.path ? field.label : undefined
+  const rest = [field.off ? field.offHint : field.hint, field.note?.replace(/^ — /, '')]
+    .filter(Boolean)
+    .join(' · ')
+  return {
+    value: field.path,
+    title: field.path,
+    ...(field.type ? { chip: field.type } : {}),
+    ...(named ? { keep: named } : {}),
+    ...(rest ? { rest } : {}),
+    ...(field.off ? { disabled: true } : {}),
+  }
+}
+
+/** Los valores de un campo con lista cerrada (o sí/no) como filas del combobox. */
+export function valueOptions(field: ConditionField | undefined): ComboOption[] {
+  const values = field?.values?.length
+    ? field.values
+    : field?.type === 'boolean'
+      ? ['true', 'false']
+      : []
+  return values.map((value) => ({ value, title: value === '' ? '— vacío —' : value }))
+}
 
 export const OP_LABELS: Record<ConditionOp, string> = {
   eq: 'es',

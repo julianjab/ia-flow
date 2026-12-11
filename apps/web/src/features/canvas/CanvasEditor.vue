@@ -17,7 +17,7 @@ import DryRunList from '@/features/canvas/DryRunList.vue';
 import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
 import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
 import EventPicker from '@/features/canvas/EventPicker.vue';
-import { conditionFields } from '@/features/canvas/labels';
+import { conditionFields, eventOptions, templateFields } from '@/features/canvas/labels';
 import StepList from '@/features/canvas/StepList.vue';
 import UsesPicker from '@/features/canvas/UsesPicker.vue';
 import ConditionRows from '@/ui/ConditionRows.vue';
@@ -92,8 +92,9 @@ watch(
   },
 );
 
-const fields = computed(() => conditionFields(schema.value?.fields ?? []));
-const paths = computed(() => (schema.value?.fields ?? []).map((field) => field.path));
+const fields = computed(() => conditionFields(schema.value?.fields ?? [], samples.value));
+const variables = computed(() => templateFields(schema.value?.fields ?? [], samples.value));
+const typeOptions = computed(() => eventOptions(types.value));
 const result = computed(() => (draft.value?.on && schema.value ? dryRun(draft.value, conditions.value, samples.value, runnerBot.value) : null));
 
 const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value) !== saved.value);
@@ -181,7 +182,7 @@ const list = computed(() => ({ name: 'canvas', params: { installation: props.ins
 
       <section class="ff-band" aria-labelledby="ce-steps">
         <h2 id="ce-steps" class="ce__h">Qué hace</h2>
-        <StepList :steps="draft.steps" :actions="actions" :paths="paths" @update="draft.steps = $event" />
+        <StepList :steps="draft.steps" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.steps = $event" />
       </section>
 
       <div v-if="saveError" class="ce__err" role="alert" data-test="save-error">

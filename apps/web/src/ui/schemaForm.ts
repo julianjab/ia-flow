@@ -25,6 +25,14 @@ export interface SchemaProp {
   placeholder?: string
 }
 
+/** Un campo que una plantilla `{{campo}}` puede leer: su ruta y, abajo en la sugerencia, su tipo
+ *  y lo que vale (valores vistos o un ejemplo). */
+export interface TemplateField {
+  path: string
+  type?: string
+  hint?: string
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 

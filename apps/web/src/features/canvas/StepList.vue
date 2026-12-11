@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import type { CanvasStep, CatalogAction } from '@ia-flow/shared';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { actionOptions } from '@/features/canvas/labels';
+import type { ComboOption } from '@/ui/combobox';
+import Combobox from '@/ui/Combobox.vue';
+import type { TemplateField } from '@/ui/schemaForm';
 import SchemaForm from '@/ui/SchemaForm.vue';
 
 // Los pasos, en orden: cada uno corre una acción del catálogo del runner (con su input armado de
-// su JSON Schema, y plantillas `{{campo}}` sobre el evento) o emite otro evento.
+// su JSON Schema, y plantillas `{{campo}}` sobre el evento) o emite otro evento. Las acciones del
+// agente no se ofrecen; las que sirven con un crudo van arriba (`actionOptions`).
 
-const props = defineProps<{ steps: CanvasStep[]; actions: CatalogAction[]; paths: readonly string[] }>();
+const props = defineProps<{ steps: CanvasStep[]; actions: CatalogAction[]; fields: readonly TemplateField[]; types?: readonly ComboOption[] }>();
 const emit = defineEmits<{ update: [steps: CanvasStep[]] }>();
 
 /** El payload de un `emit` se escribe como JSON; lo que no se lee queda acá con su error. */
 const payloadDraft = ref<Record<number, { text: string; error: string | null }>>({});
 
 const actionOf = (id: string) => props.actions.find((action) => action.id === id);
+const options = computed(() => actionOptions(props.actions));
+const firstAction = () => options.value[0]?.value ?? '';
 
 function set(index: number, step: CanvasStep | null) {
   const copy = [...props.steps];
@@ -25,10 +32,10 @@ function set(index: number, step: CanvasStep | null) {
 }
 function setKind(index: number, kind: CanvasStep['kind']) {
   if (props.steps[index]?.kind === kind) return;
-  set(index, kind === 'action' ? { kind: 'action', action: props.actions[0]?.id ?? '', with: {} } : { kind: 'emit', type: '' });
+  set(index, kind === 'action' ? { kind: 'action', action: firstAction(), with: {} } : { kind: 'emit', type: '' });
 }
 function add() {
-  emit('update', [...props.steps, { kind: 'action', action: props.actions[0]?.id ?? '', with: {} }]);
+  emit('update', [...props.steps, { kind: 'action', action: firstAction(), with: {} }]);
 }
 function payloadText(index: number, step: Extract<CanvasStep, { kind: 'emit' }>) {
   return payloadDraft.value[index]?.text ?? (step.payload ? JSON.stringify(step.payload, null, 2) : '');
@@ -66,16 +73,17 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
       <template v-if="step.kind === 'action'">
         <div class="ff-row">
           <label class="uc-label" :for="`sl-action-${index}`">Acción</label>
-          <select
+          <Combobox
             :id="`sl-action-${index}`"
-            class="ff-field sl__input"
-            :value="step.action"
+            :options="options"
+            :model-value="step.action"
+            label="Acción"
+            placeholder="Buscar: comentar, label, slack…"
+            empty="— elegí una —"
+            mono
             :data-test="`step-${index}-action`"
-            @change="set(index, { kind: 'action', action: value($event), with: {} })"
-          >
-            <option v-if="!actionOf(step.action)" :value="step.action">{{ step.action || '— elegí una —' }}</option>
-            <option v-for="action in actions" :key="action.id" :value="action.id">{{ action.id }}</option>
-          </select>
+            @update:model-value="set(index, { kind: 'action', action: $event, with: {} })"
+          />
           <p v-if="actionOf(step.action)" class="ff-hint">{{ actionOf(step.action)?.description }}</p>
         </div>
         <SchemaForm
@@ -83,7 +91,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
           :id-prefix="`sl-${index}`"
           :schema="actionOf(step.action)?.input ?? {}"
           :model-value="step.with ?? {}"
-          :paths="paths"
+          :fields="fields"
           @update:model-value="set(index, { ...step, with: $event })"
         />
       </template>
@@ -91,12 +99,16 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
       <template v-else>
         <div class="ff-row">
           <label class="uc-label" :for="`sl-type-${index}`">Tipo del evento</label>
-          <input
+          <Combobox
             :id="`sl-type-${index}`"
-            class="ff-field ff-mono sl__input"
-            :value="step.type"
+            :options="types ?? []"
+            :model-value="step.type"
+            label="Tipo del evento"
             placeholder="mi-org.algo_paso"
-            @change="set(index, { ...step, type: value($event).trim() })"
+            empty="— escribí el tipo —"
+            mono
+            free
+            @update:model-value="set(index, { ...step, type: $event.trim() })"
           />
         </div>
         <div class="ff-row">

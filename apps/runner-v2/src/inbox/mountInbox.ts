@@ -13,6 +13,7 @@ import type {
 } from '@ia-flow/shared'
 import { addLogSink } from '@ia-flow/telemetry'
 import { actionCatalog } from '../actions/actionCatalog.js'
+import { BUILTIN_FAMILIES } from '../actions/builtin/index.js'
 import { GLOBAL_SOURCE } from '../actions/loader.js'
 import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
@@ -450,8 +451,10 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
             store: store.canvas,
             samples: store.samples,
             actions: () =>
-              actionCatalog(mounted.actions[GLOBAL_SOURCE] ?? [], (name) =>
-                mounted.instantiateAction(name, CANVAS_SOURCE, mounted.services),
+              actionCatalog(
+                mounted.actions[GLOBAL_SOURCE] ?? [],
+                (name) => mounted.instantiateAction(name, CANVAS_SOURCE, mounted.services),
+                BUILTIN_FAMILIES,
               ),
             conditions: () => SEEDED_CONDITIONS,
             bot: () => mounted.runnerBot,

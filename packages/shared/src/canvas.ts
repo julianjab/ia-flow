@@ -113,12 +113,22 @@ export const SavedConditionsResponseSchema = z.object({
   bot: z.string().optional(),
 })
 
+/** Dónde sirve una acción: `raw`, en un paso sobre el crudo; `task`, sólo después de
+ *  `resolve_task` (necesita el payload de una task); `agent`, sólo dentro de un agente (su
+ *  worktree, o el asistente de la web). */
+export const ACTION_USES = ['raw', 'task', 'agent'] as const
+
 /** Una acción del catálogo del runner, con su input como JSON Schema: de ahí la web arma el
  *  formulario de un paso (`SchemaForm`). */
 export const CatalogActionSchema = z.object({
   id: z.string(),
   description: z.string(),
   input: z.record(z.string(), z.unknown()),
+  /** Cambia algo afuera (su `sideEffects`); las que no lo declaran, escriben. */
+  writes: z.boolean().default(true),
+  use: z.enum(ACTION_USES).default('raw'),
+  /** Lo que necesita para correr, dicho para una persona tras «requiere» («un issue o PR»). */
+  needs: z.array(z.string()).default([]),
 })
 export type CatalogAction = z.infer<typeof CatalogActionSchema>
 
