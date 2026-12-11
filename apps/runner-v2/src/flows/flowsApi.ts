@@ -147,7 +147,7 @@ export function registerFlowRoutes(router: ApiRouter, options: FlowsApiOptions):
     const raw = runner?.config.raw ?? (() => '')
     return {
       ...(project ? { project } : {}),
-      files: exportFiles(definitions, flow.board.manual, dir, raw),
+      files: exportFiles(definitions, flow.board.manual, dir, raw, base),
     }
   })
 
