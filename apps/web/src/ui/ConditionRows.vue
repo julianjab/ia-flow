@@ -80,7 +80,19 @@ const text = (event: Event) => (event.target as HTMLInputElement).value;
       </div>
 
       <div v-else class="cc__leaf" :class="{ 'cc__leaf--off': fieldOf(condition.field)?.off }">
+        <!-- Sin esquema para el evento: la ruta se escribe a mano (`comment.body`). -->
+        <input
+          v-if="!fields.length"
+          class="ff-field cc__field"
+          type="text"
+          :value="condition.field"
+          :disabled="readonly"
+          placeholder="ruta del campo, ej. comment.body"
+          aria-label="Campo"
+          @change="setLeaf(index, condition, { field: text($event) })"
+        />
         <select
+          v-else
           class="ff-field cc__field"
           :value="condition.field"
           :disabled="readonly"
