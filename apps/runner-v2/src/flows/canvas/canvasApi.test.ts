@@ -1,0 +1,139 @@
+import { Database } from 'bun:sqlite'
+import { afterEach, describe, expect, it } from 'bun:test'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { SqliteEventSamples } from '@ia-flow/agent-engine-datasource-sqlite'
+import type { AppInstallation, CanvasPipelineInput } from '@ia-flow/shared'
+import { ApiRouter } from '../../http/ApiRouter.js'
+import { SqliteCanvasStore } from '../../storage/SqliteCanvasStore.js'
+import { GithubAppError } from '../GithubAppAccess.js'
+import { registerCanvasRoutes } from './canvasApi.js'
+import { SEEDED_CONDITIONS } from './savedConditions.js'
+
+let server: Server | undefined
+afterEach(() => {
+  server?.close()
+  server = undefined
+})
+
+const installs: AppInstallation[] = [
+  { id: 1, account: 'acme', account_type: 'Organization', can_admin: true },
+  { id: 2, account: 'other', account_type: 'Organization', can_admin: false },
+]
+
+const PING: CanvasPipelineInput = {
+  name: 'ping',
+  on: 'github.issue_comment',
+  uses: ['not-echo'],
+  when: [{ field: 'comment.body', op: 'contains', value: '/ping' }],
+  steps: [{ kind: 'action', action: 'comment', with: { body: 'pong' } }],
+}
+
+async function start(installation = 1) {
+  const router = new ApiRouter({ token: 'runner-token', log: () => {} })
+  const database = new Database(':memory:')
+  const samples = new SqliteEventSamples({ database })
+  samples.record({
+    type: 'github.issue_comment',
+    eventId: 'e1',
+    payload: { comment: { body: '/ping' }, issue: { number: 3 }, sender: { login: 'ana' } },
+    recordedAt: '2026-12-11T00:00:00Z',
+  })
+  registerCanvasRoutes(router, {
+    access: {
+      installation: async (token, id) => {
+        if (token !== 'user-token') throw new GithubAppError(401, 'El login de GitHub venció')
+        const found = installs.find((i) => i.id === id)
+        if (!found) throw new GithubAppError(404, 'Esa instalación no existe')
+        return found
+      },
+    },
+    installation,
+    store: new SqliteCanvasStore(database),
+    samples,
+    actions: () => [{ id: 'comment', description: 'comenta', input: { type: 'object' } }],
+    conditions: () => SEEDED_CONDITIONS,
+    problems: (pipeline) =>
+      pipeline.steps.some((step) => step.kind === 'action' && step.action !== 'comment')
+        ? ['la action "nope" no está']
+        : [],
+    log: () => {},
+  })
+  server = createServer((req, res) => void router.handle(req, res))
+  await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  return (path: string, init: { method?: string; body?: unknown; token?: string } = {}) =>
+    fetch(`http://127.0.0.1:${port}/api/app/installations${path}`, {
+      method: init.method ?? 'GET',
+      headers: {
+        'content-type': 'application/json',
+        'x-github-token': init.token ?? 'user-token',
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    })
+}
+
+describe('canvasApi', () => {
+  it('los tipos: los que llegaron, los declarados y los crudos conocidos', async () => {
+    const call = await start()
+    const { types } = (await (await call('/1/events/types')).json()) as {
+      types: { type: string; origins: string[]; samples: number }[]
+    }
+    const comment = types.find((t) => t.type === 'github.issue_comment')
+    expect(comment).toEqual({
+      type: 'github.issue_comment',
+      origins: ['seen', 'known'],
+      samples: 1,
+    })
+    expect(types.some((t) => t.origins.includes('declared'))).toBe(true)
+  })
+
+  it('el esquema de un crudo sale de sus muestras', async () => {
+    const call = await start()
+    const schema = (await (
+      await call(`/1/events/types/${encodeURIComponent('github.issue_comment')}/schema`)
+    ).json()) as { source: string; fields: { path: string; type: string }[] }
+    expect(schema.source).toBe('inferred')
+    const types = Object.fromEntries(schema.fields.map((f) => [f.path, f.type]))
+    expect(types['comment.body']).toBe('string')
+    expect(types['sender.login']).toBe('string')
+    expect(types['issue.number']).toBe('number')
+  })
+
+  it('guarda, lista, edita y borra una pipeline', async () => {
+    const call = await start()
+    const created = (await (await call('/1/canvas', { method: 'POST', body: PING })).json()) as {
+      id: string
+      enabled: boolean
+    }
+    expect(created.enabled).toBe(false)
+
+    const updated = await call(`/1/canvas/${created.id}`, {
+      method: 'POST',
+      body: { ...PING, enabled: true },
+    })
+    expect(((await updated.json()) as { enabled: boolean }).enabled).toBe(true)
+
+    const { pipelines } = (await (await call('/1/canvas')).json()) as { pipelines: unknown[] }
+    expect(pipelines).toHaveLength(1)
+
+    expect((await call(`/1/canvas/${created.id}`, { method: 'DELETE' })).status).toBe(200)
+    expect((await call(`/1/canvas/${created.id}`, { method: 'DELETE' })).status).toBe(404)
+  })
+
+  it('una que no carga no se guarda: 422 con el motivo', async () => {
+    const call = await start()
+    const res = await call('/1/canvas', {
+      method: 'POST',
+      body: { ...PING, steps: [{ kind: 'action', action: 'nope', with: {} }] },
+    })
+    expect(res.status).toBe(422)
+    expect(((await res.json()) as { error: string }).error).toContain('nope')
+  })
+
+  it('sólo el admin de la instalación del runner, con su login', async () => {
+    expect((await (await start())('/1/canvas', { token: 'otro' })).status).toBe(401)
+    expect((await (await start(2))('/2/canvas')).status).toBe(403)
+    expect((await (await start())('/2/canvas')).status).toBe(404)
+  })
+})
