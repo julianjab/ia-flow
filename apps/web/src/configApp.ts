@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { attachSession } from '@/features/app-session/session'
 import configRouter from './router/config'
+import './styles/iaf.css'
 import ConfigApp from './views/config/ConfigApp.vue'
 
 /** La página de config de la GitHub App: habla con el backend de la App (`VITE_APP_API`) con el

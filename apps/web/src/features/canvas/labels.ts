@@ -1,7 +1,15 @@
 /** Cómo se dicen las cosas del lienzo en la web. */
-import type { CatalogAction, EventSampleInfo, EventTypeInfo, SchemaField } from '@ia-flow/shared'
+import type { ConditionOp } from '@ia-flow/rules'
+import type {
+  CardCondition,
+  CatalogAction,
+  EventSampleInfo,
+  EventSchema,
+  EventTypeInfo,
+  SchemaField,
+} from '@ia-flow/shared'
 import type { ComboOption } from '@/ui/combobox'
-import type { ConditionField } from '@/ui/conditionRows'
+import { type ConditionField, OP_LABELS } from '@/ui/conditionRows'
 import type { TemplateField } from '@/ui/schemaForm'
 
 const ORIGIN: Record<EventTypeInfo['origins'][number], string> = {
@@ -134,4 +142,39 @@ export function actionOptions(actions: readonly CatalogAction[]): ComboOption[] 
       rest: action.description,
       terms: action.description,
     }))
+}
+
+/** Un `when` en una línea, como se lee: `actor no es {{runner.bot}} y …`. */
+export function whenText(rows: readonly CardCondition[]): string {
+  return rows
+    .map((row) => {
+      if ('all' in row && row.all) return `(${whenText(row.all)})`
+      if ('any' in row && row.any) return `(${row.any.map((r) => whenText([r])).join(' o ')})`
+      const leaf = row as { field: string; op: ConditionOp; value?: unknown }
+      const value =
+        leaf.value === undefined
+          ? ''
+          : ` ${Array.isArray(leaf.value) ? leaf.value.join(', ') : String(leaf.value)}`
+      return `${leaf.field} ${OP_LABELS[leaf.op] ?? leaf.op}${value}`
+    })
+    .join(' y ')
+}
+
+/** El estado del evento elegido en UNA línea (qué es ya lo dice el combobox): si se conocen sus
+ *  campos y si hay muestras contra las que probar. Reemplaza las ayudas sueltas de cada control. */
+export function eventStatus(
+  type: EventTypeInfo | undefined,
+  schema: EventSchema | null,
+  samples: number,
+  loading: boolean,
+): string {
+  if (!type && !schema)
+    return loading ? 'Leyendo el evento…' : 'De él salen los campos y la prueba en seco.'
+  if (loading || !schema) return 'Leyendo sus campos…'
+  if (schema.source === 'none') return 'Todavía no llegó: sin campos, la ruta se escribe'
+  const fields =
+    schema.source === 'declared'
+      ? 'Campos declarados'
+      : `Campos de ${schema.samples} ${schema.samples === 1 ? 'muestra' : 'muestras'}`
+  return `${fields} · ${samples ? `prueba en seco con ${samples}` : 'sin muestras para probar'}`
 }

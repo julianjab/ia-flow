@@ -2,6 +2,8 @@
 
 **Rule zero:** antes de crear un componente nuevo o cambiar la UI de uno existente, **lee este archivo y `apps/web/src/styles/theme.css`**.
 
+**El DS ia-flow en /eventos (T32).** La web de config pasa al DS ia-flow (jabsolutions: lima sobre casi negro, Montserrat y JetBrains Mono) empezando por el lienzo de eventos: `src/styles/iaf.css` define sus tokens bajo la clase `.iaf` y remapea los de v5 (`--panel`, `--fg`, `--primary`…) a ellos, así `.btn`, `form-fields.css`, `ui/Combobox.vue` y `ui/MoreMenu.vue` lo toman sin duplicarse. `ConfigApp.vue` pone `.iaf` sólo en las rutas `canvas*`. Ahí también valen sus clases `.iaf-card`, `.iaf-chip`, `.iaf-tag` e `.iaf-notice`. El resto de la app sigue en v5.
+
 **Rule zero-bis — mobile first, sin dejar de lado el desktop.** El CSS base describe el teléfono y `@media (min-width: …)` **agrega** densidad para pantallas grandes. Un `max-width` es un parche, y por eso siempre falta uno. Los tres únicos anchos son `768` / `640` / `1100` (ver «Breakpoints»), y todo control presionable mide `--tap-h` en **cualquier** ancho, no sólo bajo un breakpoint. Las doce reglas transversales (R1–R12) están al final de este archivo y aplican a **toda** pantalla, incluida la que estés escribiendo ahora. `theme.css` es la fuente única: si algo de acá contradice al CSS, gana el CSS y este archivo está desactualizado — arréglalo en el mismo cambio.
 
 v5 es la UI unificada con el menú de Mac (`docs/design/ui-unificada/`: `mockup.html` aprobado y `SPEC.md`): mismas vistas, nombres y acciones que `apps/menubar`. Los tokens cascadean solos; si encontrás un componente con el verde como foco o selección, IBM Plex escrito a mano, `border-radius: 0` o hex sueltos, está atrasado: la referencia es este archivo y la maqueta.

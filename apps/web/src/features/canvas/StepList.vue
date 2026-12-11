@@ -5,6 +5,7 @@ import { actionOptions } from '@/features/canvas/labels';
 import type { ComboOption } from '@/ui/combobox';
 import Combobox from '@/ui/Combobox.vue';
 import type { TemplateField } from '@/ui/schemaForm';
+import MoreMenu, { type MenuItem } from '@/ui/MoreMenu.vue';
 import SchemaForm from '@/ui/SchemaForm.vue';
 
 // Los pasos, en orden: cada uno corre una acción del catálogo del runner (con su input armado de
@@ -55,19 +56,37 @@ function setPayload(index: number, step: Extract<CanvasStep, { kind: 'emit' }>, 
     payloadDraft.value[index] = { text, error: `No es un objeto JSON: ${(error as Error).message}` };
   }
 }
+function move(index: number, by: number) {
+  const copy = [...props.steps];
+  const [step] = copy.splice(index, 1);
+  if (step) copy.splice(index + by, 0, step);
+  payloadDraft.value = {};
+  emit('update', copy);
+}
+const menu = (index: number): MenuItem[] => [
+  props.steps[index]?.kind === 'action' ? { id: 'emit', label: 'Cambiar a emitir un evento' } : { id: 'action', label: 'Cambiar a una acción' },
+  { id: 'up', label: 'Subir', disabled: index === 0 },
+  { id: 'down', label: 'Bajar', disabled: index === props.steps.length - 1 },
+  { id: 'remove', label: 'Quitar el paso', danger: true },
+];
+function onMenu(index: number, id: string) {
+  if (id === 'emit' || id === 'action') setKind(index, id);
+  else if (id === 'up') move(index, -1);
+  else if (id === 'down') move(index, 1);
+  else if (id === 'remove') set(index, null);
+}
 const value = (event: Event) => (event.target as HTMLInputElement).value;
 </script>
 
 <template>
   <ol class="sl">
     <li v-for="(step, index) in steps" :key="index" class="sl__step" :data-test="`step-${index}`">
+      <span v-if="index > 0" class="sl__arrow" aria-hidden="true">↓</span>
+      <div class="sl__node">
       <div class="sl__head">
-        <span class="sl__n">{{ index + 1 }}</span>
-        <div class="seg sl__seg" role="group" :aria-label="`Qué hace el paso ${index + 1}`">
-          <button type="button" class="seg__btn sl__kind" :aria-pressed="step.kind === 'action'" @click="setKind(index, 'action')">Acción</button>
-          <button type="button" class="seg__btn sl__kind" :aria-pressed="step.kind === 'emit'" :data-test="`step-${index}-emit`" @click="setKind(index, 'emit')">Emitir evento</button>
-        </div>
-        <button type="button" class="ff-drop" :aria-label="`Quitar el paso ${index + 1}`" @click="set(index, null)">✕</button>
+        <span class="iaf-chip" :class="step.kind === 'action' ? 'iaf-chip--accent' : 'iaf-chip--neutral'">{{ step.kind === 'action' ? 'acción' : 'emitir' }}</span>
+        <span class="sl__name">{{ (step.kind === 'action' ? step.action : step.type) || '—' }}</span>
+        <MoreMenu :label="`Más del paso ${index + 1}`" :items="menu(index)" :data-test="`step-${index}-more`" @pick="onMenu(index, $event)" />
       </div>
 
       <template v-if="step.kind === 'action'">
@@ -126,6 +145,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
           <p v-else class="ff-hint">Un objeto JSON; los textos aceptan <code v-pre>{{campo}}</code> del evento.</p>
         </div>
       </template>
+      </div>
     </li>
     <li>
       <button type="button" class="ff-add" data-test="add-step" @click="add">+ Paso</button>
@@ -135,12 +155,14 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
 
 <style scoped src="@/ui/form-fields.css"></style>
 <style scoped>
-.sl { display: flex; flex-direction: column; gap: 0.75rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
-.sl__step { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-alt); }
+/* Cada paso es un «node» del prototipo: chip de tipo y nombre en mono arriba, su control abajo;
+   entre pasos, una flecha. */
+.sl { display: flex; flex-direction: column; gap: 0.25rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.sl__step { display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem; min-width: 0; }
+.sl__arrow { align-self: center; color: var(--fg-dim); font-family: var(--font-mono); line-height: 1; }
+.sl__node { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .sl__head { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
-.sl__n { flex: none; width: 1.5rem; color: var(--fg-dim); font-size: var(--fs-chrome); font-variant-numeric: tabular-nums; }
-.sl__seg { flex: 1 1 auto; max-width: 20rem; }
-.sl__kind { min-height: var(--tap-h); }
-.sl__head > .ff-drop { margin-left: auto; }
+.sl__name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--fs-body-sm); font-weight: 700; }
 .sl__input { font-size: var(--fs-input); }
+.sl > li:last-child { margin-top: 0.5rem; }
 </style>

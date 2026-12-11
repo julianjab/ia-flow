@@ -58,7 +58,7 @@ const steps = (p: CanvasPipeline) => `${p.steps.length} ${p.steps.length === 1 ?
 </template>
 
 <style scoped>
-.cl { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.cl { display: flex; flex-direction: column; gap: 1rem; min-width: 0; max-width: 40rem; }
 .cl__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .cl__desc { flex: 1 1 18rem; margin: 0; color: var(--fg-mute); font-size: var(--fs-body); max-width: 40rem; }
 .cl__head .btn { text-decoration: none; }

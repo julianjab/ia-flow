@@ -13,11 +13,13 @@ import {
   getSavedConditions,
   savePipeline,
 } from '@/features/canvas/api';
+import ActiveSwitch from '@/features/canvas/ActiveSwitch.vue';
+import CanvasFooter from '@/features/canvas/CanvasFooter.vue';
 import DryRunList from '@/features/canvas/DryRunList.vue';
 import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
 import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
 import EventPicker from '@/features/canvas/EventPicker.vue';
-import { conditionFields, eventOptions, templateFields } from '@/features/canvas/labels';
+import { conditionFields, eventOptions, eventStatus, templateFields } from '@/features/canvas/labels';
 import StepList from '@/features/canvas/StepList.vue';
 import UsesPicker from '@/features/canvas/UsesPicker.vue';
 import ConditionRows from '@/ui/ConditionRows.vue';
@@ -101,7 +103,6 @@ const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value)
 const lacking = computed(() => (draft.value ? missing(draft.value) : []));
 const saving = ref(false);
 const saveError = ref<string | null>(null);
-const confirmingDelete = ref(false);
 const canSave = computed(() => !saving.value && !lacking.value.length && (dirty.value || isNew.value));
 const status = computed(() => {
   if (lacking.value.length) return `Falta: ${lacking.value.join(', ')}`;
@@ -133,15 +134,27 @@ async function remove() {
     await router.push({ name: 'canvas', params: { installation: props.installation } });
   } catch (err) {
     saveError.value = extractErrorMessage(err);
-    confirmingDelete.value = false;
   }
 }
 const list = computed(() => ({ name: 'canvas', params: { installation: props.installation } }));
+
+/** El estado del evento elegido, en una línea: qué es, de dónde sale y contra qué se prueba. */
+const statusLine = computed(() =>
+  eventStatus(types.value.find((t) => t.type === draft.value?.on), schema.value, samples.value.length, typeLoading.value),
+);
+
+/** «+ Condición» desde el aviso de activar sin condiciones: el mismo botón de la lista. */
+const whenBox = ref<HTMLElement | null>(null);
+function addCondition() {
+  const button = whenBox.value?.querySelector<HTMLButtonElement>('[data-test="add-condition"]');
+  button?.click();
+  button?.scrollIntoView({ block: 'center' });
+}
 </script>
 
 <template>
   <div class="ce">
-    <nav class="ce__crumbs" aria-label="Ruta"><RouterLink :to="list" class="link">Eventos</RouterLink> /</nav>
+    <nav class="ce__crumbs" aria-label="Ruta"><RouterLink :to="list" class="link">Eventos</RouterLink> / {{ draft?.name || (isNew ? "Nueva" : "") }}</nav>
 
     <div v-if="loadError" class="ce__err" role="alert">
       <p>✕ {{ loadError }}</p>
@@ -150,85 +163,64 @@ const list = computed(() => ({ name: 'canvas', params: { installation: props.ins
     <p v-else-if="notFound" class="ce__note">Esa pipeline no existe. <RouterLink :to="list" class="link">Volver a los eventos</RouterLink></p>
     <p v-else-if="!draft" class="ce__note">Leyendo la pipeline…</p>
 
-    <form v-if="draft" class="ff-col ce__form" @submit.prevent="save">
-      <div class="ff-band">
-        <div class="ff-row">
+    <form v-if="draft" class="ce__form" @submit.prevent="save">
+      <section class="iaf-card ce__card">
+        <div class="ce__field">
           <label class="uc-label" for="ce-name">Nombre</label>
           <input id="ce-name" v-model="draft.name" class="ff-field ce__input" maxlength="80" placeholder="Responder a un comentario" data-test="canvas-name" />
         </div>
-        <label class="ff-check ce__check">
-          <input v-model="draft.enabled" type="checkbox" data-test="canvas-enabled" />
-          Activa
-        </label>
-        <p class="ff-hint">{{ draft.enabled ? 'Corre con cada evento que pase sus condiciones.' : 'Apagada: no corre hasta que la actives.' }}</p>
-      </div>
+        <ActiveSwitch v-model="draft.enabled" :type="draft.on" :conditions="draft.when.length" :echo="draft.uses.includes('not-echo')" @add-condition="addCondition" />
+      </section>
 
-      <section class="ff-band" aria-labelledby="ce-when">
-        <h2 id="ce-when" class="ce__h">Cuándo corre</h2>
-        <EventPicker v-model="draft.on" :types="types" />
-        <p v-if="typeError" class="ff-error" role="alert">✕ {{ typeError }}</p>
-        <UsesPicker v-if="conditions.length" v-model="draft.uses" :conditions="conditions" />
-        <div class="ff-row">
+      <section class="iaf-card ce__card" aria-labelledby="ce-when">
+        <h2 id="ce-when" class="uc-label ce__h">Cuándo corre</h2>
+        <div class="ce__field">
+          <EventPicker v-model="draft.on" :types="types" />
+          <p class="ce__status" :title="statusLine" data-test="event-status">{{ statusLine }}</p>
+          <p v-if="typeError" class="ff-error" role="alert">✕ {{ typeError }}</p>
+        </div>
+        <UsesPicker v-if="conditions.length" v-model="draft.uses" :conditions="conditions" :bot="runnerBot" />
+        <div ref="whenBox" class="ce__field">
           <span class="uc-label">Si además</span>
           <ConditionRows :conditions="draft.when" :fields="fields" @update="draft.when = $event as CanvasDraft['when']" />
-          <p v-if="!draft.on" class="ff-hint">Los campos salen del evento elegido.</p>
-          <p v-else-if="schema?.source === 'none'" class="ff-hint">Este evento todavía no llegó: no se conocen sus campos.</p>
         </div>
-        <div class="ff-row" data-test="dry-run">
+        <div v-if="samples.length" class="ce__field" data-test="dry-run">
           <span class="uc-label">Prueba en seco</span>
-          <DryRunList :result="result" :loading="typeLoading" :bot="bot" :uses-bot="draft.uses.includes('not-echo')" />
+          <DryRunList :result="result" :loading="typeLoading" />
         </div>
       </section>
 
-      <section class="ff-band" aria-labelledby="ce-steps">
-        <h2 id="ce-steps" class="ce__h">Qué hace</h2>
+      <section class="iaf-card ce__card" aria-labelledby="ce-steps">
+        <h2 id="ce-steps" class="uc-label ce__h">Qué hace</h2>
         <StepList :steps="draft.steps" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.steps = $event" />
       </section>
 
-      <div v-if="saveError" class="ce__err" role="alert" data-test="save-error">
-        <p>✕ {{ saveError }}</p>
-        <p class="ce__fix">→ Corregí lo que dice y guardá de nuevo.</p>
+      <div v-if="saveError" class="iaf-notice iaf-notice--bad" role="alert" data-test="save-error">
+        <div class="iaf-notice__text">
+          <p class="iaf-notice__title">No se guardó</p>
+          <p class="iaf-notice__body">{{ saveError }} → Corregí lo que dice y guardá de nuevo.</p>
+        </div>
       </div>
 
-      <footer class="ce__foot">
-        <template v-if="!isNew">
-          <button v-if="!confirmingDelete" type="button" class="btn btn--danger" @click="confirmingDelete = true">Eliminar…</button>
-          <span v-else class="ce__confirm">
-            ¿Eliminar «{{ draft.name }}»?
-            <button type="button" class="btn" @click="confirmingDelete = false">Cancelar</button>
-            <button type="button" class="btn btn--destructive" data-test="delete-canvas" @click="remove">Eliminar ahora</button>
-          </span>
-        </template>
-        <span class="ce__status" data-test="canvas-status">{{ status }}</span>
-        <RouterLink :to="list" class="btn">Cancelar</RouterLink>
-        <button type="submit" class="btn btn--primary" :disabled="!canSave" data-test="save-canvas">
-          {{ saving ? 'Guardando…' : isNew ? 'Crear' : 'Guardar' }}
-        </button>
-      </footer>
+      <CanvasFooter :status="status" :can-save="canSave" :saving="saving" :is-new="isNew" :name="draft.name" :back="list" @remove="remove" />
     </form>
   </div>
 </template>
 
 <style scoped src="@/ui/form-fields.css"></style>
 <style scoped>
-.ce { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+/* El ancho de lectura del DS (`--flow-max`): un formulario no se estira a la pantalla. */
+.ce { display: flex; flex-direction: column; gap: 1rem; min-width: 0; max-width: 40rem; }
 .ce__crumbs { font-size: var(--fs-chrome); color: var(--fg-dim); }
 .ce__note { margin: 0; color: var(--fg-dim); }
 .ce__err { display: flex; flex-direction: column; gap: 0.25rem; color: var(--danger); }
 .ce__err p { margin: 0; overflow-wrap: anywhere; }
 .ce__err .btn { align-self: flex-start; }
-.ce__fix { color: var(--info); }
-.ce__form { gap: 1rem; }
+.ce__form { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.ce__card { display: flex; flex-direction: column; gap: 1rem; }
+.ce__field { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
 .ce__input { font-size: var(--fs-input); }
-.ce__check { min-height: var(--tap-h); color: var(--fg); }
-.ce__h { margin: 0; font-size: var(--fs-body); }
-/* R3: la acción principal no scrollea. La web de config no tiene tab bar, así que el pie es la
-   única barra fija (R4). */
-.ce__foot {
-  position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem;
-  padding: 0.75rem 0; border-top: 1px solid var(--border); background: var(--bg);
-}
-.ce__foot > :first-child { margin-right: auto; }
-.ce__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--fg-mute); font-size: var(--fs-body-sm); }
-.ce__status { color: var(--fg-dim); font-size: var(--fs-chrome); }
+.ce__h { margin: 0; }
+/* Una sola línea de estado junto al evento: lo que no entra, se corta. */
+.ce__status { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg-dim); font-size: var(--fs-chrome); }
 </style>

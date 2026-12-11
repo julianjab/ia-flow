@@ -234,6 +234,7 @@ function onFocusOut(event: FocusEvent) {
 .cb__opt.is-active { background: var(--panel-hi); }
 .cb__opt.is-active::before { content: ''; position: absolute; left: 0; top: 0.5rem; bottom: 0.5rem; width: 3px; border-radius: 2px; background: var(--primary); }
 .cb__opt.is-selected .cb__title { color: var(--primary); }
+.cb__opt.is-active .cb__chip, .cb__opt:hover .cb__chip { background: var(--panel-alt); }
 .cb__opt.is-disabled { opacity: 0.45; cursor: not-allowed; background: none; }
 .cb__opt.is-disabled::before { display: none; }
 .cb__opt--free { color: var(--primary); font-size: var(--fs-body-sm); }
@@ -241,7 +242,7 @@ function onFocusOut(event: FocusEvent) {
 .cb__title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-body-sm); }
 .cb__title mark { background: none; color: var(--primary); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .cb__sub { display: flex; align-items: center; gap: 0.5ch; min-width: 0; color: var(--fg-dim); font-size: var(--fs-micro); }
-.cb__chip { flex: none; padding: 0 0.6ch; border-radius: var(--radius-sm); background: var(--panel); color: var(--fg-mute); white-space: nowrap; }
+.cb__chip { flex: none; padding: 0 0.6ch; border-radius: var(--radius-sm); background: var(--panel-hi); color: var(--fg-mute); white-space: nowrap; }
 .cb__keep { flex: none; white-space: nowrap; }
 .cb__rest { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cb__keep + .cb__rest::before { content: '· '; }

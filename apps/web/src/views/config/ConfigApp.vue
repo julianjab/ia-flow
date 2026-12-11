@@ -11,13 +11,16 @@ const auth = useAppSessionStore();
 const router = useRouter();
 const route = useRoute();
 
-// Dentro de una organización: sus secciones. Los flujos, sólo con `VITE_FLOWS=1` (D4).
+// Dentro de una organización: sus secciones (con una sola, no hay menú). Los flujos, sólo con
+// `VITE_FLOWS=1` (D4).
 const installation = computed(() => (typeof route.params.installation === 'string' ? route.params.installation : null));
 const SECTIONS = [
   { label: 'Eventos', routes: ['canvas', 'canvas-pipeline'], to: 'canvas' },
   ...(flowsEnabled() ? [{ label: 'Flujos', routes: ['flows', 'flow'], to: 'flows' }] : []),
 ];
 const isHere = (routes: string[]) => routes.includes(String(route.name));
+// /eventos va con el DS ia-flow (`styles/iaf.css`); el resto de la página, todavía con v5.
+const designed = computed(() => isHere(['canvas', 'canvas-pipeline']));
 
 function logout() {
   auth.logout();
@@ -26,7 +29,7 @@ function logout() {
 </script>
 
 <template>
-  <div class="ca">
+  <div class="ca" :class="{ iaf: designed }">
     <header class="ca__bar">
       <RouterLink :to="{ name: 'home' }" class="ca__brand">ia-flow</RouterLink>
       <span v-if="auth.session" class="ca__who">
@@ -34,7 +37,7 @@ function logout() {
         <button type="button" class="btn btn--ghost" @click="logout">Salir</button>
       </span>
     </header>
-    <nav v-if="installation" class="ca__nav" aria-label="Secciones">
+    <nav v-if="installation && SECTIONS.length > 1" class="ca__nav" aria-label="Secciones">
       <div class="seg ca__seg">
         <RouterLink
           v-for="s in SECTIONS"
