@@ -7,6 +7,7 @@
 import { createEvent } from '@ia-flow/agent-engine'
 import type { RawDelivery } from '../board/Board.js'
 import type { MountedRunner } from '../boot.js'
+import { githubActor } from './actor.js'
 import { RAW_PREFIX } from './listening.js'
 
 /** Un delivery ya verificado, tal cual lo mandó GitHub. */
@@ -43,7 +44,7 @@ export async function dispatchRaw(
   log: (line: string) => void,
 ): Promise<void> {
   const outcome = await mounted.engine.dispatch(
-    createEvent(`${RAW_PREFIX}${delivery.event}`, delivery.payload, {
+    createEvent(`${RAW_PREFIX}${delivery.event}`, githubActor(delivery.payload), {
       scope: deliveryScope(delivery),
     }),
   )

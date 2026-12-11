@@ -182,6 +182,13 @@ async function startServing(
     metrics: () => metrics.render(),
     // Un webhook no frena a nadie: la bandeja se relee en segundo plano y avisa si cambió.
     onDelivery: (delivery) => inbox.delivered(delivery),
+    onSample: (event) =>
+      store.samples.record({
+        type: event.type,
+        eventId: event.id,
+        payload: event.payload,
+        recordedAt: event.occurredAt,
+      }),
     onIgnored: (event, reason) => store.ignored(event, reason),
   })
   // Lo que se retoma tras un reinicio queda vencido: que corra ya, con los providers registrados

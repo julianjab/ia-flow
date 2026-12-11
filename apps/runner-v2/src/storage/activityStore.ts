@@ -16,6 +16,7 @@ import {
   migrate,
   SqliteActivityReader,
   SqliteDispatchJournal,
+  SqliteEventSamples,
   SqliteTraceJournal,
 } from '@ia-flow/agent-engine-datasource-sqlite'
 import type { TraceRecord } from '@ia-flow/telemetry'
@@ -47,6 +48,8 @@ export interface ActivityStore {
   flowsIn(scope: string): FlowStore
   /** Búsquedas sobre las trazas de todas las ejecuciones, y cada agente de una por separado. */
   traceInsight: TraceInsight
+  /** Las últimas muestras crudas de cada tipo de evento (`inbox.eventSamples` por tipo). */
+  samples: SqliteEventSamples
   /** El journal del engine: anota y avisa. */
   dispatchJournal: DispatchJournal
   /** Anota un span o log de una ejecución, y avisa. */
@@ -111,6 +114,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     flows: new SqliteFlowStore(database),
     flowsIn: (scope) => new SqliteFlowStore(database).forScope(scope),
     traceInsight: new SqliteTraceInsight(database),
+    samples: new SqliteEventSamples({ database, perType: cfg.inbox.eventSamples }),
     dispatchJournal: {
       record: (entry) => {
         events.record(entry)

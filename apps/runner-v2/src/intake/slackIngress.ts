@@ -52,6 +52,8 @@ export function slackMessageEvent(
       text: event.text,
       channel: event.channel,
       author: event.user,
+      // `actor` como en un webhook de GitHub (`intake/actor.ts`): quién causó el evento.
+      ...(event.user ? { actor: event.user } : {}),
       ts: event.ts,
       ...(event.threadTs ? { threadTs: event.threadTs } : {}),
       isThreadReply: event.isThreadReply,
