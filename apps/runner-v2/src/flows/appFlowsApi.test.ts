@@ -66,8 +66,7 @@ const input = (over: Partial<FlowInput> = {}): FlowInput => ({
   repos: ['acme/api'],
   source: { kind: 'issue_status' },
   template: 'basic',
-  agents: [],
-  pr_rules: { ci_failed: true, changes_requested: true, mention: false },
+  board: { cards: [], agents: [], manual: [] },
   ...over,
 })
 

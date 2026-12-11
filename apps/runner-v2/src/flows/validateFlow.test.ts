@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import type { Flow, FlowAgent, FlowInput } from '@ia-flow/shared'
+import type { AgentCard, CardAgent, Flow, FlowInput } from '@ia-flow/shared'
 import { buildFlowCatalog, projectColumns } from './flowCatalog.js'
 import { validateFlow } from './validateFlow.js'
 
@@ -10,20 +10,35 @@ const catalog = buildFlowCatalog({
       owner: 'o',
       number: 7,
       title: 'Sprint',
-      columns: projectColumns(['Backlog', 'Build', 'Done']),
+      columns: projectColumns(['Backlog', 'Build', 'Review', 'Done']),
     },
   ],
 })
 
-const agent = (over: Partial<FlowAgent> = {}): FlowAgent => ({
-  agent: 'implementer',
-  enabled: true,
-  column: 'in_progress',
-  condition: { op: 'always' },
-  model: 'claude-opus-5-5',
-  prompt: null,
-  budget_usd: 5,
-  max_tries: 3,
+const card = (agent: string, column: string | null): AgentCard => ({
+  agent,
+  place: column === null ? { anywhere: true } : { column },
+  runs: [
+    {
+      order: 0,
+      triggers: [column === null ? 'ci' : 'arrive'],
+      conditions: { pipeline: [], step: [] },
+      grouped: false,
+      judge: {},
+      filters: { column: 'item.status' },
+      advanced: {},
+    },
+  ],
+})
+
+const agent = (id: string, over: Partial<CardAgent> = {}): CardAgent => ({
+  id,
+  prompt: 'Implementá el plan.',
+  runsWhere: 'default',
+  where: {},
+  uses: [],
+  exits: [{ name: 'done', effects: [{ kind: 'move', column: 'in_review' }] }],
+  advanced: {},
   ...over,
 })
 
@@ -33,9 +48,18 @@ const input = (over: Partial<FlowInput> = {}): FlowInput => ({
   repos: ['o/api'],
   source: { kind: 'issue_status' },
   template: 'basic',
-  agents: [agent()],
-  pr_rules: { ci_failed: true, changes_requested: true, mention: false },
+  board: {
+    cards: [card('implementer', 'in_progress'), card('implementer', null)],
+    agents: [agent('implementer')],
+    manual: [],
+  },
   ...over,
+})
+
+const board = (cards: AgentCard[], agents: CardAgent[]): FlowInput['board'] => ({
+  cards,
+  agents,
+  manual: [],
 })
 
 const other = (repos: string[]): Flow => ({
@@ -55,10 +79,23 @@ describe('buildFlowCatalog', () => {
       projectColumns(['Backlog', 'Build', 'Blocked', 'Done']).map((c) => c.runs_agents),
     ).toEqual([false, true, false, false])
   })
+
+  it('turns no signal on and names no provider unless the runner says so', () => {
+    expect(catalog.signals).toEqual([])
+    expect(catalog.providers).toEqual([])
+    const runner = buildFlowCatalog({
+      repos: [],
+      projects: [],
+      providers: ['anthropic-api'],
+      signals: ['notifyParent'],
+    })
+    expect(runner.signals).toEqual(['notifyParent'])
+    expect(runner.providers).toEqual(['anthropic-api'])
+  })
 })
 
 describe('validateFlow', () => {
-  it('accepts a flow that fits the catalog', () => {
+  it('accepts a flow that fits the catalog, with a card in any column', () => {
     expect(validateFlow(input(), { catalog, others: [] })).toEqual([])
   })
 
@@ -74,52 +111,86 @@ describe('validateFlow', () => {
     ])
   })
 
-  it('checks the columns against the Project of the flow', () => {
-    const project = { kind: 'project' as const, owner: 'o', number: 7 }
+  it('checks cards and exits against the columns of the Project of the flow', () => {
+    const source = { kind: 'project' as const, owner: 'o', number: 7 }
+    const reviewing = agent('implementer', {
+      exits: [{ name: 'done', effects: [{ kind: 'deliver_pr', then: 'Review', timeout: '30m' }] }],
+    })
     expect(
-      validateFlow(input({ source: project, agents: [agent({ column: 'Build' })] }), {
+      validateFlow(input({ source, board: board([card('implementer', 'Build')], [reviewing]) }), {
         catalog,
         others: [],
       }),
     ).toEqual([])
     expect(
-      validateFlow(input({ source: project, agents: [agent({ column: 'Done' })] }), {
-        catalog,
-        others: [],
-      }),
-    ).toEqual(['implementer: en Done no corren agentes'])
+      validateFlow(
+        input({ source, board: board([card('implementer', 'Done')], [agent('implementer')]) }),
+        {
+          catalog,
+          others: [],
+        },
+      ),
+    ).toEqual([
+      'implementer: en Done no corren agentes',
+      'implementer: una salida lleva a in_review, que no existe',
+    ])
   })
 
-  it('reports a Project the runner does not read once, not per agent', () => {
+  it('reports a Project the runner does not read once, not per card', () => {
     const source = { kind: 'project' as const, owner: 'o', number: 99 }
     expect(validateFlow(input({ source }), { catalog, others: [] })).toEqual([
       'El Project o#99 no está en este runner',
     ])
   })
 
-  it('rejects an unknown agent, model or column and a repeated agent', () => {
+  it('rejects a card without its agent, an unknown column or agent and a repeated agent', () => {
+    const calls = agent('implementer', {
+      exits: [{ name: 'review', effects: [{ kind: 'agent', agent: 'ghost' }] }],
+    })
     const problems = validateFlow(
-      input({
-        agents: [agent({ agent: 'ghost', model: 'gpt', column: 'nope' }), agent(), agent()],
-      }),
+      input({ board: board([card('reviewer', 'nope')], [calls, agent('implementer')]) }),
       { catalog, others: [] },
     )
     expect(problems).toEqual([
       'Hay un agente repetido',
-      'El agente ghost no existe',
-      'ghost: el modelo gpt no existe',
-      'ghost: la columna nope no existe',
+      'La tarjeta de reviewer no tiene su agente',
+      'reviewer: la columna nope no existe',
+      'implementer: la salida review llama a ghost, que no existe',
     ])
   })
 
-  it('accepts an own agent only with a name and instructions', () => {
-    const own = agent({ agent: 'custom-1', name: 'Docs', prompt: 'Actualizá el README.' })
-    expect(validateFlow(input({ agents: [own] }), { catalog, others: [] })).toEqual([])
+  it('does not check an exit left by hand: it travels as it was read', () => {
+    const manual = agent('implementer', {
+      exits: [
+        {
+          name: 'done',
+          effects: [{ kind: 'move', column: 'Somewhere' }],
+          manual: 'una pausa',
+          route: { to: 'end' },
+        },
+      ],
+    })
     expect(
-      validateFlow(input({ agents: [agent({ agent: 'custom-2', prompt: '  ' })] }), {
+      validateFlow(input({ board: board([card('implementer', 'in_progress')], [manual]) }), {
         catalog,
         others: [],
       }),
-    ).toEqual(['custom-2: le falta el nombre', 'custom-2: le faltan las instrucciones'])
+    ).toEqual([])
+  })
+
+  it('accepts an own agent only with a prompt', () => {
+    const own = agent('custom-1', { prompt: 'Actualizá el README.' })
+    expect(
+      validateFlow(input({ board: board([card('custom-1', 'todo')], [own]) }), {
+        catalog,
+        others: [],
+      }),
+    ).toEqual([])
+    expect(
+      validateFlow(
+        input({ board: board([card('custom-2', 'todo')], [agent('custom-2', { prompt: '  ' })]) }),
+        { catalog, others: [] },
+      ),
+    ).toEqual(['custom-2: le falta el prompt'])
   })
 })

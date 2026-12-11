@@ -42,19 +42,37 @@ const input = (over: Partial<FlowInput> = {}): FlowInput => ({
   repos: ['o/api'],
   source: { kind: 'issue_status' },
   template: 'basic',
-  agents: [
-    {
-      agent: 'implementer',
-      enabled: true,
-      column: 'in_progress',
-      condition: { op: 'always' },
-      model: 'claude-opus-5-5',
-      prompt: null,
-      budget_usd: 5,
-      max_tries: 3,
-    },
-  ],
-  pr_rules: { ci_failed: true, changes_requested: true, mention: false },
+  board: {
+    cards: [
+      {
+        agent: 'implementer',
+        place: { column: 'in_progress' },
+        runs: [
+          {
+            order: 0,
+            triggers: ['arrive'],
+            conditions: { pipeline: [], step: [] },
+            grouped: false,
+            judge: {},
+            filters: { column: 'item.status' },
+            advanced: {},
+          },
+        ],
+      },
+    ],
+    agents: [
+      {
+        id: 'implementer',
+        prompt: 'Implementá el plan.',
+        runsWhere: 'default',
+        where: {},
+        uses: [],
+        exits: [{ name: 'done', effects: [{ kind: 'move', column: 'in_review' }] }],
+        advanced: {},
+      },
+    ],
+    manual: [],
+  },
   ...over,
 })
 
@@ -65,6 +83,8 @@ describe('/api/flows', () => {
     expect(body.flows).toEqual([])
     expect(body.catalog.repos).toEqual(['o/api', 'o/web'])
     expect(body.catalog.templates.map((t) => t.id)).toEqual(['basic', 'design', 'review'])
+    expect(body.catalog.signals).toEqual([])
+    expect(body.catalog.actions.find((a) => a.id === 'pr_checks')?.writes).toBe(false)
   })
 
   it('creates, saves and deletes a flow', async () => {

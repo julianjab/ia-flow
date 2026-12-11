@@ -17,8 +17,7 @@ const input = (over: Partial<FlowInput> = {}): FlowInput => ({
   repos: ['o/api'],
   source: { kind: 'issue_status' },
   template: 'basic',
-  agents: [],
-  pr_rules: { ci_failed: true, changes_requested: true, mention: false },
+  board: { cards: [], agents: [], manual: [] },
   ...over,
 })
 
@@ -70,5 +69,22 @@ describe('SqliteFlowStore scopes', () => {
     expect(runner.get(mine.id)).toBeUndefined()
     expect(runner.remove(mine.id)).toBe(false)
     expect(acme.list().map((flow) => flow.id)).toEqual([mine.id])
+  })
+
+  it('reads a flow saved before the cards with an empty board', () => {
+    const database = new Database(':memory:')
+    const store = new SqliteFlowStore(database)
+    const { board: _board, ...old } = input()
+    database
+      .query(
+        'INSERT INTO flow (id, scope, created_at, updated_at, body_json) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run('old', 'runner', 'a', 'a', JSON.stringify({ ...old, agents: [{ agent: 'x' }] }))
+    expect(store.get('old')).toEqual({
+      ...input(),
+      id: 'old',
+      created_at: 'a',
+      updated_at: 'a',
+    })
   })
 })
