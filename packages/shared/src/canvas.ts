@@ -107,7 +107,11 @@ export const SavedConditionSchema = z.object({
 })
 export type SavedCondition = z.infer<typeof SavedConditionSchema>
 
-export const SavedConditionsResponseSchema = z.object({ conditions: z.array(SavedConditionSchema) })
+export const SavedConditionsResponseSchema = z.object({
+  conditions: z.array(SavedConditionSchema),
+  /** El login del runner en GitHub (`{{runner.bot}}`), si lo sabe: la prueba en seco lo usa. */
+  bot: z.string().optional(),
+})
 
 /** Una acción del catálogo del runner, con su input como JSON Schema: de ahí la web arma el
  *  formulario de un paso (`SchemaForm`). */

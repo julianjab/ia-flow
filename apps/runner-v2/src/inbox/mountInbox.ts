@@ -454,6 +454,7 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
                 mounted.instantiateAction(name, CANVAS_SOURCE, mounted.services),
               ),
             conditions: () => SEEDED_CONDITIONS,
+            bot: () => mounted.runnerBot,
             problems: (pipeline: CanvasPipeline) =>
               canvasProblems(pipeline, SEEDED_CONDITIONS, context(), mounted.catalogs),
           },

@@ -38,6 +38,8 @@ export interface CanvasApiOptions {
   samples: { types(): string[]; list(type: string): EventSample[] }
   actions: () => CatalogAction[]
   conditions: () => readonly SavedCondition[]
+  /** El login del runner (`{{runner.bot}}`), si lo sabe. */
+  bot: () => string | undefined
   /** Los problemas de armar la pipeline como lo haría el runner; vacío si carga. */
   problems: (pipeline: CanvasPipeline) => string[]
   log: (line: string) => void
@@ -127,7 +129,8 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     `${base}/canvas/conditions`,
     async (req): Promise<SavedConditionsResponse> => {
       await admitted(req)
-      return { conditions: [...options.conditions()] }
+      const bot = options.bot()
+      return { conditions: [...options.conditions()], ...(bot ? { bot } : {}) }
     },
     PUBLIC,
   )

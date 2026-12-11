@@ -53,10 +53,13 @@ export async function getCatalogActions(installation: string): Promise<CatalogAc
   return CatalogActionsResponseSchema.parse(data).actions
 }
 
-/** Las condiciones guardadas que una pipeline puede usar por id («No es eco»). */
-export async function getSavedConditions(installation: string): Promise<SavedCondition[]> {
+/** Las condiciones guardadas que una pipeline puede usar por id («No es eco»), y el login del
+ *  runner (`{{runner.bot}}`) con que se expanden, si el runner lo sabe. */
+export async function getSavedConditions(
+  installation: string,
+): Promise<{ conditions: SavedCondition[]; bot?: string }> {
   const { data } = await axios.get<unknown>(`${base(installation)}/canvas/conditions`)
-  return SavedConditionsResponseSchema.parse(data).conditions
+  return SavedConditionsResponseSchema.parse(data)
 }
 
 export async function getPipelines(installation: string): Promise<CanvasPipeline[]> {

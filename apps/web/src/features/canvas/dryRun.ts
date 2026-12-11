@@ -7,11 +7,7 @@
 import { Condition, type ConditionRow, render } from '@ia-flow/rules'
 import type { CanvasPipelineInput, EventSampleInfo, SavedCondition } from '@ia-flow/shared'
 
-/**
- * El login del runner en GitHub (`{{runner.bot}}`), mientras el backend no lo exponga.
- * TODO(T32): pedirle `runner.bot` al runner (p. ej. en `GET canvas/conditions`) en vez de suponer
- * el de la App.
- */
+/** El login del runner en GitHub (`{{runner.bot}}`) si el runner no lo dice (`GET canvas/conditions`). */
 export const DEFAULT_BOT = 'ia-flow[bot]'
 
 export interface SampleVerdict {

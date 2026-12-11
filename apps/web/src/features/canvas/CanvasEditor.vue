@@ -26,13 +26,14 @@ import ConditionRows from '@/ui/ConditionRows.vue';
 // prueba en seco contra las muestras de ese evento), sus pasos, y si está activa. Se edita una
 // copia y se guarda entera; lo que el runner no puede armar vuelve como 422 y se muestra tal cual.
 
-// `bot`: el login del runner para probar «No es eco». TODO(T32): que lo diga el runner.
+// `bot`: el login del runner para probar «No es eco», si el runner no lo dice.
 const props = withDefaults(defineProps<{ installation: string; id: string; bot?: string }>(), { bot: DEFAULT_BOT });
 const router = useRouter();
 
 const isNew = computed(() => props.id === 'nueva');
 const types = ref<EventTypeInfo[]>([]);
 const conditions = ref<SavedCondition[]>([]);
+const runnerBot = ref(props.bot);
 const actions = ref<CatalogAction[]>([]);
 const draft = ref<CanvasDraft | null>(null);
 const saved = ref('');
@@ -49,11 +50,12 @@ async function load() {
       isNew.value ? Promise.resolve([] as CanvasPipeline[]) : getPipelines(props.installation),
     ]);
     types.value = t;
-    conditions.value = c;
+    conditions.value = c.conditions;
+    runnerBot.value = c.bot ?? props.bot;
     actions.value = a;
     const pipeline = pipelines.find((p) => p.id === props.id);
     notFound.value = !isNew.value && !pipeline;
-    draft.value = pipeline ? toDraft(pipeline) : isNew.value ? newDraft(c) : null;
+    draft.value = pipeline ? toDraft(pipeline) : isNew.value ? newDraft(c.conditions) : null;
     saved.value = isNew.value ? '' : JSON.stringify(draft.value);
   } catch (err) {
     loadError.value = extractErrorMessage(err);
@@ -92,7 +94,7 @@ watch(
 
 const fields = computed(() => conditionFields(schema.value?.fields ?? []));
 const paths = computed(() => (schema.value?.fields ?? []).map((field) => field.path));
-const result = computed(() => (draft.value?.on && schema.value ? dryRun(draft.value, conditions.value, samples.value, props.bot) : null));
+const result = computed(() => (draft.value?.on && schema.value ? dryRun(draft.value, conditions.value, samples.value, runnerBot.value) : null));
 
 const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value) !== saved.value);
 const lacking = computed(() => (draft.value ? missing(draft.value) : []));
