@@ -89,16 +89,19 @@ describe('canvasApi', () => {
     expect(types.some((t) => t.origins.includes('declared'))).toBe(true)
   })
 
-  it('el esquema de un crudo sale de sus muestras', async () => {
+  it('el esquema de un crudo conocido es el declarado, más lo que traen sus muestras', async () => {
     const call = await start()
     const schema = (await (
       await call(`/1/events/types/${encodeURIComponent('github.issue_comment')}/schema`)
     ).json()) as { source: string; fields: { path: string; type: string }[] }
-    expect(schema.source).toBe('inferred')
+    expect(schema.source).toBe('declared')
     const types = Object.fromEntries(schema.fields.map((f) => [f.path, f.type]))
     expect(types['comment.body']).toBe('string')
     expect(types['sender.login']).toBe('string')
     expect(types['issue.number']).toBe('number')
+    expect(types['repository.full_name']).toBe('string')
+    // Sólo en la muestra: lo inferido se suma.
+    expect(types.sender).toBe('object')
   })
 
   it('guarda, lista, edita y borra una pipeline', async () => {
