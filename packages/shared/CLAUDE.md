@@ -15,6 +15,9 @@
 - `src/events.ts` — los eventos de una task que una tarjeta puede escuchar y sus campos (`TASK_EVENTS`,
   `TASK_FIELDS`), con los valores que fija el payload y la señal del intake que los prende. Lo amarra
   al payload real `apps/runner-v2/src/intake/eventCatalog.test.ts`.
+- `src/canvas.ts` — el lienzo de eventos (`/api/events/*`, `/api/canvas/*`): los tipos que conoce
+  el runner, el esquema de cada uno (declarado o inferido de sus muestras) y las pipelines que se
+  arman sobre ellos desde la web.
 - `src/improvements.ts` — las mejoras que propone un agente fuera de una conversación (la
   retrospectiva) y esperan en la bandeja: `GET /api/improvements`, abrirlas o descartarlas.
 - `src/cache.ts` — decorator `@memoize` (cache genérico por método/instancia). Ver más abajo.
