@@ -247,3 +247,100 @@ describe('compileCards: qué puede usar', () => {
     ])
   })
 })
+
+describe('compileCards: lo que no se puede escribir igual', () => {
+  it('pasos con eco o campo de columna propios: a mano, sin tumbar la lectura', () => {
+    const pipelines: PipelineDoc[] = [
+      {
+        id: 'p',
+        on: ['issue_comment'],
+        firstMatch: true,
+        do: [
+          { agent: 'a', when: [{ field: 'author', op: 'matches', value: '^(?!.*\\[bot\\]$)' }] },
+          { agent: 'b' },
+        ],
+      },
+      {
+        id: 'q',
+        on: ['issue.status_changed'],
+        firstMatch: true,
+        do: [
+          { agent: 'a', when: [{ field: 'item.status', op: 'eq', value: 'A' }] },
+          { agent: 'b', when: [{ field: 'to', op: 'eq', value: 'B' }] },
+        ],
+      },
+    ]
+
+    const read = readCards([], pipelines, writes)
+    expect(read.manual.map((piece) => piece.id)).toEqual(['q'])
+    expect(compileCards(read, writes).pipelines.map(pipelineForm)).toEqual([
+      pipelineForm(pipelines[0]),
+    ])
+  })
+
+  it('dos mudanzas o una label que entra y sale son dos update_issue', () => {
+    const twice: AgentDoc = {
+      id: 'twice',
+      prompt: '',
+      routes: {
+        hop: {
+          to: [
+            { action: 'update_issue', with: { status: 'A' } },
+            { action: 'update_issue', with: { status: 'B' } },
+          ],
+        },
+        flip: {
+          to: [
+            { action: 'update_issue', with: { addLabels: ['x'] } },
+            { action: 'update_issue', with: { removeLabels: ['x'] } },
+          ],
+        },
+      },
+    }
+
+    const read = readCards([twice], [], writes)
+    expect(read.manual).toEqual([])
+    expect(compileCards(read, writes).agents[0].routes).toEqual(twice.routes)
+  })
+
+  it('dos update_issue que se podrían juntar no se dan por iguales a uno: a mano', () => {
+    const split: AgentDoc = {
+      id: 'split',
+      prompt: '',
+      routes: {
+        done: {
+          to: [
+            { action: 'update_issue', with: { status: 'A' } },
+            { action: 'update_issue', with: { addLabels: ['x'] } },
+          ],
+        },
+      },
+    }
+
+    expect(readCards([split], [], writes).manual).toEqual([
+      { kind: 'agent', id: 'split', reasons: ['al volver a escribirla no significaría lo mismo'] },
+    ])
+  })
+
+  it('apagar una que escribe con allowWrites: deja de valer y las demás llevan allowWrite', () => {
+    const all: AgentDoc = {
+      id: 'all',
+      prompt: '',
+      allowWrites: true,
+      actions: ['run_shell', 'post'],
+    }
+    const [agent] = readCards([all], [], writes).agents
+    const edited: CardAgent = {
+      ...agent,
+      uses: agent.uses.map((use) => ({ ...use, write: use.action === 'post' })),
+    }
+
+    const [doc] = compileCards({ cards: [], agents: [edited] }, writes).agents
+    expect(doc.allowWrites).toBeUndefined()
+    expect(doc.actions).toEqual(['run_shell', { action: 'post', allowWrite: true }])
+    expect(compileCards({ cards: [], agents: [agent] }, writes).agents[0]).toMatchObject({
+      allowWrites: true,
+      actions: ['run_shell', 'post'],
+    })
+  })
+})
