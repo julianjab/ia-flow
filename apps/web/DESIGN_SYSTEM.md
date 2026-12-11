@@ -210,12 +210,16 @@ Antes de escribir CSS nuevo, buscá acá — todas viven en `theme.css` y son gl
   el ámbito de una regla y los settings de provider; los forms de source todavía tienen su propia
   copia con otro prefijo (deuda, ver abajo). **Un formulario nuevo lo importa en vez de reinventar
   el input.**
-- `features/flows/CardConditions.vue` — la fila `campo · operador · valor` de una condición, y
-  los grupos «todas / alguna» anidados (la forma de `CardCondition` de `@ia-flow/shared`). Los
-  campos salen del catálogo de eventos (`features/flows/fields.ts` sobre `TASK_EVENTS` y
-  `TASK_FIELDS`): uno cuya señal del intake está apagada se ve en gris con su motivo. Es de
-  dominio; si otra feature necesita condiciones, sube a `ui/` con los campos por prop.
-  (`ui/ConditionRowsEditor.vue`, el que hacía esto antes, salió con runner-v2 en #256.)
+- `ui/ConditionRows.vue` (+ `ui/conditionRows.ts`) — la fila `campo · operador · valor` de una
+  condición, y los grupos «todas / alguna» anidados (la forma de `ConditionRow` de `@ia-flow/rules`,
+  la del `when` del engine). Los campos llegan por prop (`ConditionField`: el tipo elige los
+  operadores, `values` vuelve el valor una lista, `off` + `offHint` lo apagan con su motivo). Lo
+  usan las tarjetas de flujo (campos de `TASK_EVENTS`, vía `conditionFields` de
+  `features/flows/fields.ts`) y el lienzo de eventos (campos del esquema del tipo elegido).
+- `ui/SchemaForm.vue` (+ `ui/schemaForm.ts`) — **un formulario armado de un JSON Schema de
+  objeto**: texto, número, sí/no, `enum` y lista de textos, con el kit de `form-fields.css`. Los
+  textos son `ui/TemplateInput.vue`: aceptan `{{campo}}` y, al escribir `{{`, ofrecen debajo (en el
+  flujo, R6) los campos que llegan por `paths`.
 - `.mono` — opt-in de la familia mono en un nodo suelto.
 - `.kbd` / `.kbd--primary` — pill de tecla para la barra de hints.
 - `.hairline` — separador de 1px.
@@ -549,7 +553,7 @@ exactamente así.
 
 1. **Buscá si ya existe con otro nombre.** Es el caso más frecuente. `.btn` y sus variantes,
    `.select-row`, el handle `⠿` de reordenar, `EditableCard`, `ScopeGroup`, `Disclosure` (el
-   plegable), `CardConditions`, `ComboBox`, `BottomSheet`, `form-fields.css`. Si estás por escribir un
+   plegable), `ConditionRows`, `ComboBox`, `BottomSheet`, `form-fields.css`. Si estás por escribir un
    `border: 1px solid var(--border-hi)` sobre un `height`, casi seguro estás reescribiendo uno.
 2. **Si no existe, pedilo — y decí dónde MÁS sirve.** Un control que sólo sirve en una pantalla
    es una decisión local; uno que aparece en tres es una pieza del sistema, y la diferencia
