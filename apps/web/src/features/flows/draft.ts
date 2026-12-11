@@ -168,6 +168,7 @@ export function newFlow(catalog: FlowCatalog): FlowInput {
       repos: [],
       source: { kind: 'issue_status' },
       template: DEFAULT_TEMPLATE,
+      ...(catalog.providers[0] ? { provider: catalog.providers[0] } : {}),
       board: { cards: [], agents: [], manual: [] },
     },
     DEFAULT_TEMPLATE,

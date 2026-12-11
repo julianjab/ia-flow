@@ -27,6 +27,7 @@ function addRepo(event: Event) {
   if (select.value) emit('update', { ...props.input, repos: [...props.input.repos, select.value] });
   select.value = '';
 }
+const setProvider = (provider: string) => provider && emit('update', { ...props.input, provider });
 const removeRepo = (repo: string) => emit('update', { ...props.input, repos: props.input.repos.filter((r) => r !== repo) });
 </script>
 
@@ -65,6 +66,15 @@ const removeRepo = (repo: string) => emit('update', { ...props.input, repos: pro
         <option v-for="repo in addable" :key="repo" :value="repo">{{ repo }}</option>
       </select>
       <p class="ff-hint">Un repo de otro flujo no aparece: el mismo cambio dispararía dos agentes.</p>
+    </div>
+
+    <div class="ff-row">
+      <label class="uc-label" for="fs-provider">Dónde corren los agentes</label>
+      <select id="fs-provider" class="ff-field fs__field" :value="input.provider ?? ''" data-test="flow-provider" @change="setProvider(($event.target as HTMLSelectElement).value)">
+        <option v-if="!input.provider" value="" disabled>— elegí uno —</option>
+        <option v-for="provider in catalog.providers" :key="provider" :value="provider">{{ provider }}</option>
+      </select>
+      <p class="ff-hint">Por defecto, para cada agente; una tarjeta puede elegir otro.</p>
     </div>
 
     <div class="ff-row">

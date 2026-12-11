@@ -13,6 +13,7 @@ import {
   type FlowsResponse,
 } from '@ia-flow/shared'
 import { type ApiRequest, type ApiRouter, HttpError } from '../http/ApiRouter.js'
+import { ANTHROPIC_PROVIDER } from '../providers/providers.js'
 import type { FlowStore } from './FlowStore.js'
 import { buildFlowCatalog } from './flowCatalog.js'
 import { type GithubAppAccess, GithubAppError } from './GithubAppAccess.js'
@@ -68,6 +69,7 @@ export function registerAppFlowRoutes(router: ApiRouter, options: AppFlowsApiOpt
       buildFlowCatalog({
         repos: await access.repos(id),
         projects: type === 'Organization' ? await access.projects(id, account) : [],
+        providers: [ANTHROPIC_PROVIDER],
       }))()
     catalog.catch(() => catalogs.delete(id))
     catalogs.set(id, { at: now(), catalog })

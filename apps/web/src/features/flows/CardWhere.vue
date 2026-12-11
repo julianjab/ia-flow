@@ -2,10 +2,10 @@
 import type { CardAgent, FlowModel } from '@ia-flow/shared';
 import { computed } from 'vue';
 
-// Dónde corre el agente: el provider con nombre del runner (o el de la organización) y el modelo.
+// Dónde corre el agente: un provider del runner, o el que el flujo da por defecto, y el modelo.
 // Uno que elige según la task (`providers` con condiciones) se ve y se edita en la config.
 
-const props = defineProps<{ agent: CardAgent; providers: string[]; models: FlowModel[] }>();
+const props = defineProps<{ agent: CardAgent; providers: string[]; orgProvider?: string; models: FlowModel[] }>();
 const emit = defineEmits<{ update: [agent: CardAgent] }>();
 
 const model = computed(() => props.agent.where.providerConfig?.model as string | undefined);
@@ -29,7 +29,7 @@ function setModel(id: string) {
       <div class="ff-row">
         <label class="uc-label" for="cwh-provider">Host</label>
         <select id="cwh-provider" class="ff-field cwh__field" :value="agent.where.provider ?? ''" data-test="card-provider" @change="setProvider(($event.target as HTMLSelectElement).value)">
-          <option value="">— el de la organización —</option>
+          <option value="">{{ orgProvider ? `Por defecto · ${orgProvider}` : '— sin provider por defecto —' }}</option>
           <option v-for="provider in providers" :key="provider" :value="provider">{{ provider }}</option>
         </select>
       </div>

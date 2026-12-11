@@ -15,7 +15,7 @@ export function compileCards(
   options: CompileOptions = {},
 ): { agents: AgentDoc[]; pipelines: PipelineDoc[] } {
   return {
-    agents: read.agents.map((agent) => compileAgent(agent, writes)),
+    agents: read.agents.map((agent) => compileAgent(agent, writes, options.provider)),
     pipelines: compilePipelines(read.cards, options),
   }
 }

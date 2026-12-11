@@ -20,6 +20,7 @@ import { GITHUB_WEBHOOK_PATH } from '../http/server.js'
 import { SseHub } from '../http/sse.js'
 import type { Delivery } from '../intake/dispatch.js'
 import { dispatchRaw } from '../intake/dispatch.js'
+import { providerIds } from '../providers/providers.js'
 import type { ActivityStore } from '../storage/activityStore.js'
 import { taskOfKey } from './ActivityPort.js'
 import { actingAs } from './actingAs.js'
@@ -377,7 +378,7 @@ export function mountInbox(
         buildFlowCatalog({
           repos: specs.flatMap((spec) => spec.repos ?? []),
           projects: await runnerProjects(specs.map((spec) => boards.of(spec.projectId))),
-          providers: Object.keys(cfg.providers),
+          providers: providerIds(cfg.providers),
           signals: runnerSignals(cfg),
         }),
     },

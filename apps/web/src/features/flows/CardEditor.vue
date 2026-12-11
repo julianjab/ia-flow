@@ -71,7 +71,7 @@ const text = (event: Event) => (event.target as HTMLTextAreaElement).value;
 
     <section class="ff-band" aria-labelledby="ce-where">
       <h4 id="ce-where" class="ce__h">Dónde corre</h4>
-      <CardWhere :agent="agent" :providers="catalog.providers" :models="catalog.models" @update="emit('agent', $event)" />
+      <CardWhere :agent="agent" :providers="catalog.providers" :org-provider="input.provider" :models="catalog.models" @update="emit('agent', $event)" />
     </section>
 
     <details class="ff-band ff-more ce__more" data-test="card-advanced">

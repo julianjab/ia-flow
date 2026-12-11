@@ -17,6 +17,8 @@ import { eventsOf } from './triggers.js'
 export interface CompileOptions {
   /** Los campos de la card que GitHub (o el runner) edita solos: su edición es eco. */
   echoFields?: string[]
+  /** Dónde corre el agente que no lo dice (el provider de la organización). */
+  provider?: string
 }
 
 const ECHO_FIELDS = ['Linked pull requests', 'Reviewers', 'Sub-issues progress']

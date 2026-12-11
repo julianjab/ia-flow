@@ -268,6 +268,10 @@ export const FlowInputSchema = z.object({
   repos: z.array(z.string().regex(/^[^/\s]+\/[^/\s]+$/)),
   source: FlowSourceSchema,
   template: z.string().min(1),
+  /** Dónde corren sus agentes si la tarjeta no dice otro: un provider del catálogo. Lo hereda
+   *  cada agente sin `provider` ni `providers` al escribir la config. Un flujo guardado antes
+   *  puede no tenerlo. */
+  provider: z.string().min(1).optional(),
   /** Las tarjetas, sus agentes y lo que quedó a mano. */
   board: ReadCardsSchema,
 })
@@ -358,7 +362,8 @@ export const FlowCatalogSchema = z.object({
   agents: z.array(FlowCatalogAgentSchema),
   models: z.array(FlowModelSchema),
   actions: z.array(FlowActionSchema),
-  /** Los providers con nombre del runner (`providers` de `runner.yaml`). Vacío: el de la org. */
+  /** Los providers donde puede correr un agente (los de `runner.yaml` que el runner registra). El
+   *  primero es el default de un flujo nuevo. */
   providers: z.array(z.string()),
   /** Las señales del intake prendidas: los eventos y campos que dependen de otra, en gris. */
   signals: z.array(EventSignalSchema),

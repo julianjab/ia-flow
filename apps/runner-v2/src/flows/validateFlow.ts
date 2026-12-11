@@ -76,6 +76,18 @@ function agentProblems(agent: CardAgent, agents: Set<string>, columns?: FlowColu
   return problems
 }
 
+/** Dónde corre cada agente: el suyo, o el de la organización (que tiene que ser del catálogo). */
+function providerProblems(input: FlowInput, catalog: FlowCatalog): string[] {
+  const known = new Set(catalog.providers)
+  if (input.provider !== undefined && known.size > 0 && !known.has(input.provider)) {
+    return [`El provider ${input.provider} no es de este runner`]
+  }
+  if (input.provider !== undefined) return []
+  return input.board.agents
+    .filter((agent) => !agent.where.provider && !agent.where.providers)
+    .map((agent) => `${agent.id}: no dice dónde corre y el flujo no tiene un provider por defecto`)
+}
+
 function boardProblems(input: FlowInput, columns?: FlowColumn[]): string[] {
   const { cards, agents } = input.board
   const ids = agents.map((agent) => agent.id)
@@ -110,5 +122,6 @@ export function validateFlow(
   }
   // Sin columnas (un Project que no está) ya hay un problema de fuente: no se repite por tarjeta.
   problems.push(...boardProblems(input, columns))
+  problems.push(...providerProblems(input, catalog))
   return problems
 }
