@@ -130,6 +130,16 @@ export const catalog: FlowCatalog = {
     { id: 'in_review', name: 'In review', runs_agents: true },
     { id: 'done', name: 'Done', runs_agents: false },
   ],
+  issue_boards: [
+    {
+      project: 'ops',
+      columns: [
+        { id: 'Todo', name: 'Todo', runs_agents: true },
+        { id: 'Build', name: 'Build', runs_agents: true },
+        { id: 'Done', name: 'Done', runs_agents: false },
+      ],
+    },
+  ],
   projects: [
     {
       owner: 'acme',

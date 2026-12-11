@@ -37,6 +37,22 @@ describe('draft', () => {
     expect(ci?.pipeline).toBeUndefined()
   })
 
+  it('starts a new flow on the first provider of the runner', () => {
+    expect(newFlow(catalog).provider).toBe('local')
+    expect(newFlow({ ...catalog, providers: [] }).provider).toBeUndefined()
+  })
+
+  it('moves the cards to the columns a board of issues declares', () => {
+    const issues = { kind: 'issues' as const, project: 'ops' }
+    const input = withSource(newFlow(catalog), issues, catalog)
+    expect(new Set(places(input).map(([, column]) => column))).toEqual(
+      new Set(['Todo', 'Build', '*']),
+    )
+    expect(sameSource(issues, { kind: 'issues', project: 'ops' })).toBe(true)
+    expect(sameSource(issues, { kind: 'issue_status' })).toBe(false)
+    expect(sourceText(issues, catalog)).toBe('Issues · ops')
+  })
+
   it('resolves the column of another agent in the seeded exits', () => {
     const refiner = catalog.agents[0]
     if (!refiner) throw new Error('fixture')

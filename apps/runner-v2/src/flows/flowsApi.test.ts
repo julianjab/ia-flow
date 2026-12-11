@@ -47,7 +47,7 @@ const input = (over: Partial<FlowInput> = {}): FlowInput => ({
     cards: [
       {
         agent: 'implementer',
-        place: { column: 'in_progress' },
+        place: { column: 'In progress' },
         runs: [
           {
             order: 0,
@@ -68,7 +68,7 @@ const input = (over: Partial<FlowInput> = {}): FlowInput => ({
         runsWhere: 'default',
         where: {},
         uses: [],
-        exits: [{ name: 'done', effects: [{ kind: 'move', column: 'in_review' }] }],
+        exits: [{ name: 'done', effects: [{ kind: 'move', column: 'In review' }] }],
         advanced: {},
       },
     ],

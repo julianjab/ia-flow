@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { AgentCard, CardAgent, Flow, FlowInput } from '@ia-flow/shared'
 import { buildFlowCatalog, projectColumns } from './flowCatalog.js'
+import { runnerIssueBoards } from './runnerProjects.js'
 import { validateFlow } from './validateFlow.js'
 
 const catalog = buildFlowCatalog({
@@ -37,7 +38,7 @@ const agent = (id: string, over: Partial<CardAgent> = {}): CardAgent => ({
   runsWhere: 'default',
   where: {},
   uses: [],
-  exits: [{ name: 'done', effects: [{ kind: 'move', column: 'in_review' }] }],
+  exits: [{ name: 'done', effects: [{ kind: 'move', column: 'In review' }] }],
   advanced: {},
   ...over,
 })
@@ -50,7 +51,7 @@ const input = (over: Partial<FlowInput> = {}): FlowInput => ({
   template: 'basic',
   provider: 'anthropic-api',
   board: {
-    cards: [card('implementer', 'in_progress'), card('implementer', null)],
+    cards: [card('implementer', 'In progress'), card('implementer', null)],
     agents: [agent('implementer')],
     manual: [],
   },
@@ -100,6 +101,40 @@ describe('validateFlow', () => {
     expect(validateFlow(input(), { catalog, others: [] })).toEqual([])
   })
 
+  it('reads the columns of a board of issues from the config, with the names its labels carry', () => {
+    const issueBoards = runnerIssueBoards([
+      {
+        id: 'ops',
+        board: { owner: 'o', number: 0 },
+        boardKind: 'issues',
+        issuesBoard: { statuses: ['Todo', 'Build', 'Done'] },
+      },
+      { id: 'web', board: { owner: 'o', number: 3 }, boardKind: 'projects-v2' },
+    ])
+    expect(issueBoards.map((b) => [b.project, b.columns.map((c) => c.id)])).toEqual([
+      ['ops', ['Todo', 'Build', 'Done']],
+    ])
+    expect(catalog.issue_status_columns.map((c) => c.id)).toEqual([
+      'Backlog',
+      'Todo',
+      'In progress',
+      'In review',
+      'Done',
+    ])
+    const runner = buildFlowCatalog({ repos: ['o/api'], projects: [], issueBoards })
+    const onOps = input({
+      source: { kind: 'issues', project: 'ops' },
+      board: board([card('implementer', 'Build')], [agent('implementer', { exits: [] })]),
+    })
+    expect(validateFlow(onOps, { catalog: runner, others: [] })).toEqual([])
+    expect(
+      validateFlow(
+        { ...onOps, source: { kind: 'issues', project: 'nope' } },
+        { catalog: runner, others: [] },
+      ),
+    ).toEqual(['El board de issues de nope no está en este runner'])
+  })
+
   it('asks where an agent runs: its own provider, or the one of the flow from the runner', () => {
     const { provider: _provider, ...bare } = input()
     expect(validateFlow(bare, { catalog, others: [] })).toEqual([
@@ -146,7 +181,7 @@ describe('validateFlow', () => {
       ),
     ).toEqual([
       'implementer: en Done no corren agentes',
-      'implementer: una salida lleva a in_review, que no existe',
+      'implementer: una salida lleva a In review, que no existe',
     ])
   })
 
@@ -185,7 +220,7 @@ describe('validateFlow', () => {
       ],
     })
     expect(
-      validateFlow(input({ board: board([card('implementer', 'in_progress')], [manual]) }), {
+      validateFlow(input({ board: board([card('implementer', 'In progress')], [manual]) }), {
         catalog,
         others: [],
       }),
@@ -195,14 +230,14 @@ describe('validateFlow', () => {
   it('accepts an own agent only with a prompt', () => {
     const own = agent('custom-1', { prompt: 'Actualizá el README.' })
     expect(
-      validateFlow(input({ board: board([card('custom-1', 'todo')], [own]) }), {
+      validateFlow(input({ board: board([card('custom-1', 'Todo')], [own]) }), {
         catalog,
         others: [],
       }),
     ).toEqual([])
     expect(
       validateFlow(
-        input({ board: board([card('custom-2', 'todo')], [agent('custom-2', { prompt: '  ' })]) }),
+        input({ board: board([card('custom-2', 'Todo')], [agent('custom-2', { prompt: '  ' })]) }),
         { catalog, others: [] },
       ),
     ).toEqual(['custom-2: le falta el prompt'])
