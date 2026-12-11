@@ -16,6 +16,7 @@ src/
 ├── SqliteRunCounter.ts           `run_counts`: el RunCounter de `maxRuns` (sobrevive al reinicio)
 ├── SqliteDispatchJournal.ts      `event_log`: el DispatchJournal del Engine + `append` (lo que la app ignora)
 ├── SqliteTraceJournal.ts         `execution_trace`: el TraceJournal de `traceRecorder` (+ `onWrite`)
+├── SqliteEventSamples.ts         `event_samples`: las últimas N muestras crudas por tipo (rotan)
 ├── SqliteActivityReader.ts       el lado de lectura: eventos, traza, ejecuciones por task, usage, agentOutcome, prune
 ├── node.ts                       entry `./node`: openNodeSqlite + `sqliteStoreDriver` (un store sobre node:sqlite)
 ├── migrations.ts                 el esquema por versión (PRAGMA user_version)
@@ -51,6 +52,9 @@ src/
 - **Las corridas en espera** (migración 4, `execution_queue`): una fila por corrida que espera
   turno o lugar, con el evento que la disparó (`queued`/`unqueued`). Se borra al arrancar o ser
   reemplazada; las que quedan al reiniciar las re-despacha el store por `takeOrphaned`.
+- **Las muestras de eventos** (migración 5, `event_samples`): el payload crudo de las últimas
+  `perType` (default 20) por tipo; al escribir se borran las que sobran. `perType: 0` no guarda
+  nada. De acá salen el esquema inferido de un tipo y la prueba en seco de un `when`.
 - `node:sqlite` imprime un `ExperimentalWarning` al cargarse.
 
 ## Antes de commitear

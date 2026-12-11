@@ -18,6 +18,8 @@ export type {
   SqliteDispatchJournalOptions,
 } from './SqliteDispatchJournal.js'
 export { SqliteDispatchJournal } from './SqliteDispatchJournal.js'
+export type { EventSample, SqliteEventSamplesOptions } from './SqliteEventSamples.js'
+export { DEFAULT_SAMPLES_PER_TYPE, SqliteEventSamples } from './SqliteEventSamples.js'
 export type { SqliteExecutionRepositoryOptions } from './SqliteExecutionRepository.js'
 export { SqliteExecutionRepository } from './SqliteExecutionRepository.js'
 export type { SqliteExecutionStoreOptions } from './SqliteExecutionStore.js'

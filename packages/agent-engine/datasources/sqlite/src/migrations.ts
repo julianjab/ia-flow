@@ -105,6 +105,18 @@ const MIGRATIONS: string[] = [
     event_json  TEXT NOT NULL
   );
   `,
+  // 5 — las últimas muestras de cada tipo de evento crudo, con su payload (`SqliteEventSamples`):
+  // de acá sale el esquema inferido de un tipo y la prueba en seco de un `when`. Rotan por tipo.
+  `
+  CREATE TABLE event_samples (
+    seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+    type         TEXT NOT NULL,
+    event_id     TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    recorded_at  TEXT NOT NULL
+  );
+  CREATE INDEX event_samples_type ON event_samples (type, seq);
+  `,
 ]
 
 /** Lleva la base a la última versión del esquema (`PRAGMA user_version`). */
