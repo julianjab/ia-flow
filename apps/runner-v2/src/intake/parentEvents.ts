@@ -58,6 +58,7 @@ export async function notifyParent(
 
 const CHILD_STATUS_CHANGED = 'issue.child_status_changed'
 const CHILD_LABELED = 'issue.child_labeled'
+const CHILD_CLOSED = 'issue.child_closed'
 
 /** Un webhook ya ubicado que no se saltó: un item del board o un issue de un repo. */
 export type ChildLocation = Exclude<Location, { skip: string }>
@@ -116,4 +117,18 @@ export async function labelToParent(
   const child = await childOf(location)
   if ('skipped' in child) return child
   return notifyParent(port, ctx, child, CHILD_LABELED, { label })
+}
+
+/** `issue.child_closed` sobre el padre del issue recién cerrado, con por qué se cerró y lo que ya
+ *  está construido sobre él (`builtDependents`, que se lee sólo si hay padre). */
+export async function closedToParent(
+  port: ParentPort,
+  ctx: PipelineExecutionContext,
+  closed: IssueRef & { stateReason: string },
+  builtDependents: () => Promise<string[]>,
+): Promise<Resolved> {
+  return notifyParent(port, ctx, closed, CHILD_CLOSED, async () => ({
+    stateReason: closed.stateReason,
+    builtDependents: await builtDependents(),
+  }))
 }
