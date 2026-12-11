@@ -98,6 +98,6 @@ const removeRepo = (repo: string) => emit('update', { ...props.input, repos: pro
 .fs__repo { display: inline-flex; align-items: center; gap: 0.25rem; padding-left: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-alt); font-size: var(--fs-body-sm); color: var(--fg); }
 /* El ✕ mide 24px a la vista y amplía su blanco sin agrandar la fila (DESIGN_SYSTEM, «Grilla vs. blanco táctil»). */
 .fs__drop { position: relative; width: 1.5rem; height: 1.5rem; border: 0; background: none; color: var(--fg-dim); cursor: pointer; }
-.fs__drop::before { content: ''; position: absolute; inset: -0.6rem -0.4rem; }
+.fs__drop::before { content: ''; position: absolute; inset: calc((1.5rem - var(--tap-h)) / 2) -0.4rem; }
 .fs__drop:hover { color: var(--fg); }
 </style>

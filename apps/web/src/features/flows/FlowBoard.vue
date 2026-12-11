@@ -1,98 +1,165 @@
 <script setup lang="ts">
-import type { FlowAgent, FlowCatalog, FlowInput } from '@ia-flow/shared';
-import { computed } from 'vue';
-import { agentName, CUSTOM_CHOICE, columnsFor, conditionText, isCustom, missingAgents } from '@/features/flows/draft';
+import type { CardPlace, FlowCatalog, FlowInput } from '@ia-flow/shared';
+import { computed, onBeforeUnmount, ref } from 'vue';
+import BoardCard from '@/features/flows/BoardCard.vue';
+import { ANYWHERE, CUSTOM_CHOICE, cardsAt } from '@/features/flows/board';
+import { columnsFor, fromTemplate } from '@/features/flows/draft';
 
-// El board del flujo: una columna por cada estado de su fuente, con los agentes que corren ahí.
-// Tocar un agente lo abre al costado; el tilde lo prende o lo pausa sin abrirlo. En una columna
-// de trabajo se suma un agente del catálogo que el flujo no tenga, o uno propio.
+// El tablero del flujo: una columna por estado de su fuente con sus tarjetas en orden (la primera
+// que aplica a un evento es la que corre), la franja de lo que corre en cualquier columna, y lo
+// hecho a mano en la config, que se ve con su motivo y no se edita.
 
-const props = defineProps<{ input: FlowInput; catalog: FlowCatalog; selected: string | null }>();
+const props = defineProps<{ input: FlowInput; catalog: FlowCatalog; selected: number | null }>();
 const emit = defineEmits<{
-  select: [agent: string];
-  toggle: [agent: string, enabled: boolean];
-  add: [choice: string, column: string];
+  select: [index: number];
+  add: [choice: string, place: CardPlace];
+  reorder: [place: CardPlace, from: number, to: number];
 }>();
 
-const columns = computed(() =>
-  columnsFor(props.input.source, props.catalog).map((column) => ({
-    ...column,
-    agents: props.input.agents.filter((agent) => agent.column === column.id),
+const lanes = computed(() => [
+  ...columnsFor(props.input.source, props.catalog).map((column) => ({
+    key: column.id,
+    name: column.name,
+    place: { column: column.id } as CardPlace,
+    runs: column.runs_agents,
+    cards: cardsAt(props.input.board, { column: column.id }),
   })),
-);
+]);
+const anywhere = computed(() => cardsAt(props.input.board, ANYWHERE));
+const agentOf = (id: string) => props.input.board.agents.find((agent) => agent.id === id);
+const seeded = (id: string) => {
+  const agent = agentOf(id);
+  return !!agent && fromTemplate(agent, props.input.source, props.catalog);
+};
 
-const missing = computed(() => missingAgents(props.input, props.catalog));
-const nameOf = (agent: FlowAgent) => agentName(agent, props.catalog);
-const doesOf = (agent: FlowAgent) =>
-  isCustom(agent) ? 'Agente propio' : (props.catalog.agents.find((a) => a.id === agent.agent)?.does ?? '');
-
-function add(event: Event, column: string) {
+function add(event: Event, place: CardPlace) {
   const select = event.target as HTMLSelectElement;
-  if (select.value) emit('add', select.value, column);
+  if (select.value) emit('add', select.value, place);
   select.value = '';
 }
-const modelOf = (agent: FlowAgent) => props.catalog.models.find((m) => m.id === agent.model)?.name ?? agent.model;
+
+// Arrastrar con el handle: Pointer Events (la API de drag de HTML5 no dispara en táctil). La
+// posición de destino sale de los centros de las tarjetas del mismo lugar.
+const drag = ref<{ key: string; place: CardPlace; from: number; to: number; list: HTMLElement } | null>(null);
+function grab(event: PointerEvent, key: string, place: CardPlace, from: number) {
+  const list = (event.currentTarget as HTMLElement).closest('[data-lane]') as HTMLElement | null;
+  if (!list || event.button !== 0) return;
+  drag.value = { key, place, from, to: from, list };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', drop, { once: true });
+}
+function move(event: PointerEvent) {
+  if (!drag.value) return;
+  const centers = [...drag.value.list.querySelectorAll<HTMLElement>('[data-pos]')].map((el) => {
+    const box = el.getBoundingClientRect();
+    return box.top + box.height / 2;
+  });
+  const below = centers.filter((center) => center < event.clientY).length;
+  drag.value.to = Math.max(0, Math.min(centers.length - 1, below > drag.value.from ? below - 1 : below));
+}
+function drop() {
+  window.removeEventListener('pointermove', move);
+  const done = drag.value;
+  drag.value = null;
+  if (done && done.to !== done.from) emit('reorder', done.place, done.from, done.to);
+}
+onBeforeUnmount(() => window.removeEventListener('pointermove', move));
 </script>
 
 <template>
-  <div class="fb" role="list" aria-label="Columnas del flujo">
-    <section v-for="column in columns" :key="column.id" class="fb__col" :class="{ 'fb__col--idle': !column.runs_agents }" role="listitem" :aria-label="column.name">
-      <h3 class="fb__name">
-        {{ column.name }}
-        <span v-if="column.agents.length" class="fb__count">{{ column.agents.length }}</span>
-      </h3>
-      <div v-for="agent in column.agents" :key="agent.agent" class="fb__agent" :class="{ 'fb__agent--on': selected === agent.agent, 'fb__agent--off': !agent.enabled }">
-        <button type="button" class="fb__open" :aria-pressed="selected === agent.agent" :data-test="`agent-${agent.agent}`" @click="emit('select', agent.agent)">
-          <span class="fb__agent-name">{{ nameOf(agent) }}</span>
-          <span class="fb__does">{{ doesOf(agent) }}</span>
-          <span class="fb__tags">
-            <span class="fb__tag">{{ conditionText(agent.condition) }}</span>
-            <span class="fb__tag">{{ modelOf(agent) }}</span>
-          </span>
-        </button>
-        <label class="fb__switch">
-          <input type="checkbox" :checked="agent.enabled" @change="emit('toggle', agent.agent, ($event.target as HTMLInputElement).checked)" />
-          {{ agent.enabled ? 'Activo' : 'Pausado' }}
-        </label>
-      </div>
-      <p v-if="!column.agents.length" class="fb__empty">{{ column.runs_agents ? 'Ningún agente. Espera a una persona.' : 'Aquí no corren agentes.' }}</p>
-      <template v-if="column.runs_agents">
-        <label class="sr-only" :for="`fb-add-${column.id}`">Agregar un agente en {{ column.name }}</label>
-        <select :id="`fb-add-${column.id}`" class="fb__add" :data-test="`add-agent-${column.id}`" @change="add($event, column.id)">
-          <option value="">+ Agregar agente</option>
-          <option v-for="known in missing" :key="known.id" :value="known.id">{{ known.name }}</option>
-          <option :value="CUSTOM_CHOICE">Agente propio…</option>
-        </select>
-      </template>
+  <div class="fb">
+    <div class="fb__cols" role="list" aria-label="Columnas del flujo">
+      <section v-for="lane in lanes" :key="lane.key" class="fb__col" :class="{ 'fb__col--idle': !lane.runs }" role="listitem" :aria-label="lane.name">
+        <h3 class="fb__name">{{ lane.name }}<span v-if="lane.cards.length" class="fb__count">{{ lane.cards.length }}</span></h3>
+        <ol class="fb__cards" :data-lane="lane.key">
+          <li v-for="(item, position) in lane.cards" :key="item.index" :data-pos="position" :class="{ 'fb__slot--to': drag?.key === lane.key && drag.to === position && drag.to !== drag.from }">
+            <BoardCard
+              :card="item.card"
+              :agent="agentOf(item.card.agent)"
+              :catalog="catalog"
+              :selected="selected === item.index"
+              :position="position"
+              :count="lane.cards.length"
+              :seeded="seeded(item.card.agent)"
+              @select="emit('select', item.index)"
+              @move="emit('reorder', lane.place, position, $event)"
+              @grab="grab($event, lane.key, lane.place, position)"
+            />
+          </li>
+        </ol>
+        <p v-if="!lane.cards.length" class="fb__empty">{{ lane.runs ? 'Ninguna tarjeta: espera a una persona.' : 'Acá no corren agentes.' }}</p>
+        <template v-if="lane.runs">
+          <label class="sr-only" :for="`fb-add-${lane.key}`">Agregar una tarjeta en {{ lane.name }}</label>
+          <select :id="`fb-add-${lane.key}`" class="fb__add" :data-test="`add-card-${lane.key}`" @change="add($event, lane.place)">
+            <option value="">+ Agregar agente</option>
+            <option v-for="known in catalog.agents" :key="known.id" :value="known.id">{{ known.name }}</option>
+            <option :value="CUSTOM_CHOICE">Agente propio…</option>
+          </select>
+        </template>
+      </section>
+    </div>
+
+    <section class="fb__strip" aria-labelledby="fb-anywhere">
+      <h3 id="fb-anywhere" class="fb__name">En cualquier columna<span v-if="anywhere.length" class="fb__count">{{ anywhere.length }}</span></h3>
+      <p class="fb__note">Corren donde esté la card: el CI en rojo, un review con cambios, un comentario.</p>
+      <ol class="fb__cards fb__cards--strip" data-lane="anywhere">
+        <li v-for="(item, position) in anywhere" :key="item.index" :data-pos="position">
+          <BoardCard
+            :card="item.card"
+            :agent="agentOf(item.card.agent)"
+            :catalog="catalog"
+            :selected="selected === item.index"
+            :position="position"
+            :count="anywhere.length"
+            :seeded="seeded(item.card.agent)"
+            @select="emit('select', item.index)"
+            @move="emit('reorder', ANYWHERE, position, $event)"
+            @grab="grab($event, 'anywhere', ANYWHERE, position)"
+          />
+        </li>
+      </ol>
+      <label class="sr-only" for="fb-add-anywhere">Agregar una tarjeta en cualquier columna</label>
+      <select id="fb-add-anywhere" class="fb__add" data-test="add-card-anywhere" @change="add($event, ANYWHERE)">
+        <option value="">+ Agregar agente</option>
+        <option v-for="known in catalog.agents" :key="known.id" :value="known.id">{{ known.name }}</option>
+        <option :value="CUSTOM_CHOICE">Agente propio…</option>
+      </select>
+    </section>
+
+    <section v-if="input.board.manual.length" class="fb__strip" aria-labelledby="fb-manual">
+      <h3 id="fb-manual" class="fb__name">Hecho a mano en la config</h3>
+      <p class="fb__note">Sigue corriendo tal cual; se edita en el YAML.</p>
+      <ul class="fb__manual">
+        <li v-for="piece in input.board.manual" :key="`${piece.kind}-${piece.id}`" class="fb__piece" data-test="manual-piece">
+          <span class="fb__piece-id">{{ piece.kind === 'agent' ? 'Agente' : 'Pipeline' }} <code>{{ piece.id }}</code></span>
+          <span v-for="reason in piece.reasons" :key="reason" class="fb__reason">{{ reason }}</span>
+        </li>
+      </ul>
     </section>
   </div>
 </template>
 
 <style scoped>
+.fb { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 /* Las columnas bajan de fila antes que pedir scroll horizontal. */
-.fb { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.5rem; }
-.fb__col { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); min-height: 9rem; }
+.fb__cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 0.5rem; }
+.fb__col, .fb__strip { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); min-width: 0; }
+.fb__col { min-height: 9rem; }
 .fb__col--idle { background: var(--bg); }
 .fb__name { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: var(--fs-body-sm); font-weight: 600; color: var(--fg); }
 .fb__count { font-size: var(--fs-micro); color: var(--fg-dim); font-weight: 500; }
-.fb__agent { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-alt); }
-.fb__agent--on { border-color: var(--border-hi); background: var(--panel-hi); }
-.fb__agent--off .fb__agent-name,
-.fb__agent--off .fb__does { color: var(--fg-dim); }
-.fb__open {
-  display: flex; flex-direction: column; gap: 0.3rem; min-height: var(--tap-h); padding: 0.55rem 0.65rem;
-  border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius);
-}
-.fb__open:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-.fb__agent-name { font-weight: 600; font-size: var(--fs-body-sm); }
-.fb__does { font-size: var(--fs-chrome); color: var(--fg-mute); }
-.fb__tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-.fb__tag { font-size: var(--fs-micro); line-height: var(--row-h); padding: 0 0.45rem; border-radius: var(--radius-sm); background: var(--panel-top); color: var(--fg-mute); }
-.fb__switch { display: flex; align-items: center; gap: 0.45ch; min-height: var(--tap-h); padding: 0 0.65rem; border-top: 1px solid var(--border-mute); font-size: var(--fs-chrome); color: var(--fg-mute); cursor: pointer; }
+.fb__note { margin: 0; font-size: var(--fs-chrome); color: var(--fg-dim); }
+.fb__cards { display: flex; flex-direction: column; gap: 0.4rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.fb__cards--strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+.fb__slot--to { outline: 2px dashed var(--primary); outline-offset: 2px; border-radius: var(--radius); }
 .fb__add {
   min-height: var(--tap-h); margin-top: auto; padding: 0 0.5rem; border: 1px dashed var(--border-hi); border-radius: var(--radius);
   background: none; color: var(--fg-mute); font-family: var(--font-body); font-size: var(--fs-input); cursor: pointer;
 }
 .fb__add:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .fb__empty { margin: 0; font-size: var(--fs-chrome); color: var(--fg-dimmer); }
+.fb__manual { display: flex; flex-direction: column; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+.fb__piece { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.6rem; padding: 0.4rem 0.6rem; border: 1px dashed var(--border); border-radius: var(--radius); }
+.fb__piece-id { font-size: var(--fs-body-sm); color: var(--fg-mute); }
+.fb__reason { font-size: var(--fs-chrome); color: var(--fg-dim); }
 </style>

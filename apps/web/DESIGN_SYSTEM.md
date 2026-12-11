@@ -210,10 +210,12 @@ Antes de escribir CSS nuevo, buscá acá — todas viven en `theme.css` y son gl
   el ámbito de una regla y los settings de provider; los forms de source todavía tienen su propia
   copia con otro prefijo (deuda, ver abajo). **Un formulario nuevo lo importa en vez de reinventar
   el input.**
-- `ui/ConditionRowsEditor.vue` — la fila `campo · operador · valor`, con badge AND/OR opcional
-  (`logic`), catálogo de valores por fila (`valueOptions`) y ops unarios (`opTakesValue`). Es la
-  única: el `when` de un agente, el de una regla y las reglas de admisión de un agent-host la
-  comparten. El conector vive **dentro** de la fila, no en un array paralelo.
+- `features/flows/CardConditions.vue` — la fila `campo · operador · valor` de una condición, y
+  los grupos «todas / alguna» anidados (la forma de `CardCondition` de `@ia-flow/shared`). Los
+  campos salen del catálogo de eventos (`features/flows/fields.ts` sobre `TASK_EVENTS` y
+  `TASK_FIELDS`): uno cuya señal del intake está apagada se ve en gris con su motivo. Es de
+  dominio; si otra feature necesita condiciones, sube a `ui/` con los campos por prop.
+  (`ui/ConditionRowsEditor.vue`, el que hacía esto antes, salió con runner-v2 en #256.)
 - `.mono` — opt-in de la familia mono en un nodo suelto.
 - `.kbd` / `.kbd--primary` — pill de tecla para la barra de hints.
 - `.hairline` — separador de 1px.
@@ -317,17 +319,14 @@ Antes de escribir CSS nuevo, buscá acá — todas viven en `theme.css` y son gl
   abortar. Lo comparten Ejecuciones y Qué sigue.
 - `composables/useIsMobile.ts` — `useIsMobile()` (bajo `--bp-shell`) y `useIsSplit()` (sobre
   `--bp-split`). Un listener por query para toda la app.
-- `composables/useDragReorder.ts` — **el gesto de reordenar**, con Pointer Events. Se arrastra
-  desde el handle: es inmediato (a diferencia de un long-press), no compite con el scroll
-  (`touch-action: none` va sólo en el handle) y la afordancia ya existía. La API de drag de HTML5
-  **no dispara en táctil**, por eso no se usa.
-- `.drag-handle` — **el control de reordenar una lista**, y el único. Es un `button` con el glifo
-  `⠿`: se arrastra con el mouse y se mueve con `ArrowUp`/`ArrowDown` cuando tiene el foco.
-  **No hay botones `↑`/`↓`** — eran dos blancos más en una fila que ya tiene cuatro controles,
-  haciendo el trabajo que el handle ya hace, y el que sobra es el que se toca por error. Que sea
-  un `button` no es cosmético: arrastrar no existe sin mouse, y el orden de estas listas decide
-  qué regla gana y qué provider corre. Lo comparten `RulesSection`, `ActionsEditor` y
-  `ProviderChoicesEditor`, que lo tenían copiado con tres prefijos y tres alturas distintas.
+- **Reordenar** — el handle `⠿` es un `button` al costado de la fila (`features/flows/BoardCard.vue`,
+  el orden de las tarjetas de una columna): se arrastra con Pointer Events desde el handle
+  (`touch-action: none` sólo ahí, así no compite con el scroll; la API de drag de HTML5 **no
+  dispara en táctil**) y se mueve con **Alt+↑/↓** cuando tiene el foco — ↑/↓ solas quedan para
+  moverse entre filas. **No hay botones `↑`/`↓`**: serían dos blancos más haciendo el trabajo del
+  handle. Que sea un `button` no es cosmético: arrastrar no existe sin mouse, y el orden decide
+  qué corre primero. (`composables/useDragReorder.ts` y la clase `.drag-handle` salieron en #256;
+  la próxima lista que se reordene extrae el gesto de `FlowBoard.vue` a `composables/`.)
 - `.live-dot` — 7px con blink, para un run en vuelo. `.cursor-block` para el cursor de terminal.
 - `[data-kbd-item]` — marcá la fila navegable y el foco lo pinta `theme.css`; no escribas tu propio `:focus-visible`.
 
@@ -549,8 +548,8 @@ exactamente así.
 **El procedimiento, en tres pasos:**
 
 1. **Buscá si ya existe con otro nombre.** Es el caso más frecuente. `.btn` y sus variantes,
-   `.select-row`, `.drag-handle`, `EditableCard`, `ScopeGroup`, `Disclosure` (el plegable),
-   `ConditionRowsEditor`, `ComboBox`, `BottomSheet`, `form-fields.css`. Si estás por escribir un
+   `.select-row`, el handle `⠿` de reordenar, `EditableCard`, `ScopeGroup`, `Disclosure` (el
+   plegable), `CardConditions`, `ComboBox`, `BottomSheet`, `form-fields.css`. Si estás por escribir un
    `border: 1px solid var(--border-hi)` sobre un `height`, casi seguro estás reescribiendo uno.
 2. **Si no existe, pedilo — y decí dónde MÁS sirve.** Un control que sólo sirve en una pantalla
    es una decisión local; uno que aparece en tres es una pieza del sistema, y la diferencia
@@ -575,7 +574,7 @@ en» con dos o más entradas es del sistema, no de la pantalla que lo pidió.
 
 | Control | Qué decide | También sirve en | Estado |
 | --- | --- | --- | --- |
-| ~~Reordenar táctil~~ | — | — | **Hecho** — `composables/useDragReorder.ts`: se arrastra desde el handle con Pointer Events (mouse, dedo y lápiz por el mismo camino) |
+| ~~Reordenar táctil~~ | — | — | **Hecho** — el handle de `features/flows/BoardCard.vue`: se arrastra con Pointer Events (mouse, dedo y lápiz por el mismo camino) y Alt+↑/↓ |
 | ~~`StickyActionBar`~~ | — | — | **Hecho** — `ui/StickyActionBar.vue` |
 | ~~`FullScreen`~~ | — | — | **Hecho** — `ui/FullScreen.vue` |
 | ~~`LogLine` + `FollowTail`~~ | — | — | **Hechos y cableados** — `ui/`; en uso en los logs del daemon |
@@ -702,7 +701,7 @@ forma corta con la que se revisa un PR.
       son dos filas de `--tap-h`.
 - [ ] Un resumen nombra excepciones y no dibuja los ceros (R10).
 - [ ] Una lista de más de 8 ítems arranca en lectura y el `+ <ítem>` es su última fila (R11).
-- [ ] Si la lista se reordena, usa `.drag-handle` — no escribí `↑`/`↓` ni un `⠿` decorativo.
+- [ ] Si la lista se reordena, usa el handle `⠿` (arrastre + Alt+↑/↓) — no escribí `↑`/`↓` ni un `⠿` decorativo.
 - [ ] Si me faltó un control, lo pedí (ver «Cuando falta un control») en vez de inventarlo en el
       componente, y degradé a una primitiva existente mientras tanto.
 - [ ] No redeclaré `.settings-section` / `.section-header` / `.section-desc` en el componente.

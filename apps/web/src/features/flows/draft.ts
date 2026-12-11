@@ -1,21 +1,25 @@
 /**
- * Cómo cambia un flujo mientras se edita, sin red: elegir una plantilla, cambiar de fuente,
- * agregar o quitar un agente. Lo que el runner valida al guardar (repos de otro flujo, un
- * Project que ya no está) no se repite acá.
+ * Cómo cambia un flujo mientras se edita, sin red: sembrarlo desde una plantilla, cambiar de
+ * fuente, elegir otra plantilla. Lo que el runner valida al guardar (repos de otro flujo, un
+ * Project que ya no está, una salida a una columna que no existe) no se repite acá.
  */
-import {
-  CUSTOM_AGENT_PREFIX,
-  type Flow,
-  type FlowAgent,
-  type FlowCatalog,
-  type FlowCatalogAgent,
-  type FlowColumn,
-  type FlowCondition,
-  type FlowInput,
-  type FlowSource,
+import type {
+  AgentCard,
+  CardAgent,
+  CardCondition,
+  CardRun,
+  CardTrigger,
+  Flow,
+  FlowCatalog,
+  FlowCatalogAgent,
+  FlowColumn,
+  FlowInput,
+  FlowSource,
 } from '@ia-flow/shared'
 
 const DEFAULT_TEMPLATE = 'basic'
+/** Cómo nombra una semilla la columna de otro agente del catálogo (ver `flowSeeds.ts`). */
+const AGENT_COLUMN = 'agent:'
 
 export function columnsFor(source: FlowSource, catalog: FlowCatalog): FlowColumn[] {
   if (source.kind === 'issue_status') return catalog.issue_status_columns
@@ -36,74 +40,80 @@ export function defaultColumn(
   return (working.find((column) => column.id.toLowerCase() === wanted) ?? working[0])?.id ?? wanted
 }
 
-export function agentFromCatalog(
-  agent: FlowCatalogAgent,
+/** Una vía nueva: el runner le arma su pipeline al compilar. */
+export function newRun(
+  triggers: CardTrigger[],
+  conditions: CardCondition[],
+  order: number,
+  brief?: string,
+): CardRun {
+  return {
+    order,
+    triggers,
+    conditions: { pipeline: [], step: conditions },
+    grouped: false,
+    judge: {},
+    ...(brief ? { brief } : {}),
+    filters: { column: 'item.status' },
+    advanced: {},
+  }
+}
+
+/** El agente de la semilla con las columnas de sus salidas resueltas para esta fuente. */
+export function seededAgent(
+  seed: FlowCatalogAgent,
   source: FlowSource,
   catalog: FlowCatalog,
-): FlowAgent {
+): CardAgent {
+  const column = (value: string) => {
+    if (!value.startsWith(AGENT_COLUMN)) return value
+    const other = catalog.agents.find((agent) => agent.id === value.slice(AGENT_COLUMN.length))
+    return other ? defaultColumn(other, source, catalog) : value
+  }
   return {
-    agent: agent.id,
-    enabled: true,
-    column: defaultColumn(agent, source, catalog),
-    condition: agent.default_condition,
-    model: agent.default_model,
-    prompt: null,
-    budget_usd: agent.default_budget_usd,
-    max_tries: 3,
+    ...seed.agent,
+    exits: seed.agent.exits.map((exit) => ({
+      ...exit,
+      effects: exit.effects.map((effect) => {
+        if (effect.kind === 'move') return { ...effect, column: column(effect.column) }
+        if (effect.kind === 'deliver_pr') return { ...effect, then: column(effect.then) }
+        return effect
+      }),
+    })),
   }
 }
 
-export const isCustom = (agent: FlowAgent) => agent.agent.startsWith(CUSTOM_AGENT_PREFIX)
-
-/** Lo que se agrega desde «+ Agregar agente»: un agente del catálogo o uno propio. */
-export const CUSTOM_CHOICE = 'custom'
-
-/** Los agentes del catálogo que el flujo todavía no tiene: un agente va una sola vez. */
-export function missingAgents(input: FlowInput, catalog: FlowCatalog): FlowCatalogAgent[] {
-  return catalog.agents.filter((known) => !input.agents.some((agent) => agent.agent === known.id))
-}
-
-/** Suma un agente en una columna: el del catálogo con sus defaults, o uno propio vacío (nombre e
- *  instrucciones las pone la persona). Devuelve el flujo y el id del agente nuevo. */
-export function addAgent(
-  input: FlowInput,
-  choice: string,
-  column: string,
+/** Las tarjetas de la semilla: la de su columna y las de «en cualquier columna». */
+export function seededCards(
+  seed: FlowCatalogAgent,
+  source: FlowSource,
   catalog: FlowCatalog,
-): { input: FlowInput; added: string } {
-  const known = catalog.agents.find((agent) => agent.id === choice)
-  if (known) {
-    const agent = { ...agentFromCatalog(known, input.source, catalog), column }
-    return { input: { ...input, agents: [...input.agents, agent] }, added: agent.agent }
-  }
-  const taken = new Set(input.agents.map((agent) => agent.agent))
-  let n = 1
-  while (taken.has(`${CUSTOM_AGENT_PREFIX}${n}`)) n++
-  const agent: FlowAgent = {
-    agent: `${CUSTOM_AGENT_PREFIX}${n}`,
-    name: `Agente propio ${n}`,
-    enabled: true,
-    column,
-    condition: { op: 'always' },
-    model: catalog.models[0]?.id ?? '',
-    prompt: null,
-    budget_usd: 2,
-    max_tries: 3,
-  }
-  return { input: { ...input, agents: [...input.agents, agent] }, added: agent.agent }
+  order: number,
+): AgentCard[] {
+  return [
+    {
+      agent: seed.id,
+      place: { column: defaultColumn(seed, source, catalog) },
+      runs: [newRun(['arrive'], seed.arrive.conditions, order, seed.arrive.brief)],
+    },
+    ...seed.anywhere.map((extra) => ({
+      agent: seed.id,
+      place: { anywhere: true as const },
+      runs: [newRun(extra.triggers, extra.conditions, order, extra.brief)],
+    })),
+  ]
 }
 
-export function removeAgent(input: FlowInput, id: string): FlowInput {
-  return { ...input, agents: input.agents.filter((agent) => agent.agent !== id) }
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Si el agente sigue como lo trajo la plantilla (con esta fuente). */
+export function fromTemplate(agent: CardAgent, source: FlowSource, catalog: FlowCatalog): boolean {
+  const seed = catalog.agents.find((known) => known.id === agent.id)
+  return !!seed && same(agent, seededAgent(seed, source, catalog))
 }
 
-/** El nombre que se muestra: el propio, o el del catálogo. */
-export function agentName(agent: FlowAgent, catalog: FlowCatalog): string {
-  return agent.name ?? catalog.agents.find((known) => known.id === agent.agent)?.name ?? agent.agent
-}
-
-/** Los agentes de la plantilla: los que ya estaban conservan sus ajustes, los nuevos traen los
- *  del catálogo, y los del catálogo que la plantilla no tiene salen. Los propios se quedan. */
+/** Los agentes de la plantilla: los que ya estaban conservan sus tarjetas y ajustes, los nuevos
+ *  se siembran, y los del catálogo que la plantilla no tiene salen. Los propios se quedan. */
 export function withTemplate(
   input: FlowInput,
   templateId: string,
@@ -111,33 +121,45 @@ export function withTemplate(
 ): FlowInput {
   const template = catalog.templates.find((t) => t.id === templateId)
   if (!template) return input
-  const agents = template.agents.flatMap((id) => {
-    const kept = input.agents.find((agent) => agent.agent === id)
-    if (kept) return [kept]
-    const known = catalog.agents.find((agent) => agent.id === id)
-    return known ? [agentFromCatalog(known, input.source, catalog)] : []
+  const known = new Set(catalog.agents.map((agent) => agent.id))
+  const wanted = new Set(template.agents)
+  const stays = (id: string) => !known.has(id) || wanted.has(id)
+  const board = {
+    ...input.board,
+    cards: input.board.cards.filter((card) => stays(card.agent)),
+    agents: input.board.agents.filter((agent) => stays(agent.id)),
+  }
+  template.agents.forEach((id, order) => {
+    const seed = catalog.agents.find((agent) => agent.id === id)
+    if (!seed || board.agents.some((agent) => agent.id === id)) return
+    board.agents.push(seededAgent(seed, input.source, catalog))
+    board.cards.push(...seededCards(seed, input.source, catalog, order))
   })
-  return { ...input, template: templateId, agents: [...agents, ...input.agents.filter(isCustom)] }
+  return { ...input, template: templateId, board }
 }
 
-/** Otra fuente: cada agente cuya columna no existe ahí vuelve a la que le toca. */
+/** Otra fuente: cada tarjeta cuya columna no existe ahí vuelve a la que le toca, y un agente que
+ *  seguía como su plantilla toma las columnas de la nueva fuente en sus salidas. */
 export function withSource(input: FlowInput, source: FlowSource, catalog: FlowCatalog): FlowInput {
-  const working = new Set(
-    columnsFor(source, catalog)
-      .filter((column) => column.runs_agents)
-      .map((column) => column.id),
-  )
-  const first = [...working][0]
-  const agents = input.agents.map((agent) => {
-    if (working.has(agent.column)) return agent
-    const known = catalog.agents.find((candidate) => candidate.id === agent.agent)
-    if (known) return { ...agent, column: defaultColumn(known, source, catalog) }
-    return first ? { ...agent, column: first } : agent
+  const working = columnsFor(source, catalog).filter((column) => column.runs_agents)
+  const ids = new Set(working.map((column) => column.id))
+  const cards = input.board.cards.map((card) => {
+    if (!('column' in card.place) || ids.has(card.place.column)) return card
+    const seed = catalog.agents.find((agent) => agent.id === card.agent)
+    const column = seed ? defaultColumn(seed, source, catalog) : working[0]?.id
+    return column ? { ...card, place: { column } } : card
   })
-  return { ...input, source, agents }
+  const agents = input.board.agents.map((agent) => {
+    const seed = catalog.agents.find((known) => known.id === agent.id)
+    return seed && fromTemplate(agent, input.source, catalog)
+      ? seededAgent(seed, source, catalog)
+      : agent
+  })
+  return { ...input, source, board: { ...input.board, cards, agents } }
 }
 
-/** Un flujo nuevo: Status del issue y la plantilla básica, sin repos. */
+/** Un flujo nuevo: Status del issue y la plantilla básica sembrada, sin repos. Se puede guardar
+ *  sin tocar nada. */
 export function newFlow(catalog: FlowCatalog): FlowInput {
   return withTemplate(
     {
@@ -146,8 +168,7 @@ export function newFlow(catalog: FlowCatalog): FlowInput {
       repos: [],
       source: { kind: 'issue_status' },
       template: DEFAULT_TEMPLATE,
-      agents: [],
-      pr_rules: { ci_failed: true, changes_requested: true, mention: false },
+      board: { cards: [], agents: [], manual: [] },
     },
     DEFAULT_TEMPLATE,
     catalog,
@@ -172,12 +193,6 @@ export function sourceText(source: FlowSource, catalog: FlowCatalog): string {
     (p) => p.owner === source.owner && p.number === source.number,
   )
   return `Project · ${project?.title ?? `${source.owner}#${source.number}`}`
-}
-
-export function conditionText(condition: FlowCondition): string {
-  if (condition.op === 'always') return 'Siempre'
-  if (condition.op === 'has_label') return `Con label ${condition.label}`
-  return `Sin label ${condition.label}`
 }
 
 /** Los repos que este flujo puede sumar: los del runner que no están en otro flujo. */

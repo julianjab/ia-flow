@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import type { FlowAgent, FlowInput, FlowSource } from '@ia-flow/shared';
+import type { AgentCard, CardAgent, CardPlace, FlowInput, FlowSource } from '@ia-flow/shared';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
-import FlowAgentEditor from '@/features/flows/FlowAgentEditor.vue';
+import { addCard, removeCard, reorder, updateAgent, updateCard } from '@/features/flows/board';
+import CardDrawer from '@/features/flows/CardDrawer.vue';
+import CardEditor from '@/features/flows/CardEditor.vue';
 import FlowBoard from '@/features/flows/FlowBoard.vue';
 import FlowSetup from '@/features/flows/FlowSetup.vue';
-import { addAgent, columnsFor, freeRepos, newFlow, removeAgent, sameSource, toInput } from '@/features/flows/draft';
+import { columnsFor, freeRepos, newFlow, sameSource, toInput } from '@/features/flows/draft';
 import { useFlowsStore } from '@/features/flows/store';
 
-// Un flujo entero: su nombre, cómo se arma (fuente, repos, plantilla), el board con sus agentes
-// y qué hace con los PRs. Se edita una copia local y se guarda completa; el runner valida lo que
+// Un flujo entero: su nombre, cómo se arma (fuente, repos, plantilla) y el tablero con sus
+// tarjetas de agente. Se edita una copia local y se guarda completa; el runner valida lo que
 // depende de los otros flujos y lo dice en el error.
 
 const props = defineProps<{ id: string }>();
@@ -21,7 +23,7 @@ const isNew = computed(() => props.id === 'nuevo');
 const draft = ref<FlowInput | null>(null);
 const saved = ref('');
 const savedSource = ref<FlowSource | null>(null);
-const selected = ref<string | null>(null);
+const selected = ref<number | null>(null);
 const saving = ref(false);
 const saveError = ref<string | null>(null);
 const confirmingDelete = ref(false);
@@ -35,7 +37,7 @@ function reset() {
   draft.value = isNew.value ? newFlow(catalog) : flow ? toInput(flow) : null;
   saved.value = isNew.value ? '' : JSON.stringify(draft.value);
   savedSource.value = draft.value ? { ...draft.value.source } : null;
-  selected.value = draft.value?.agents[0]?.agent ?? null;
+  selected.value = null;
   saveError.value = null;
 }
 
@@ -51,30 +53,25 @@ const sourceChanged = computed(
 );
 const free = computed(() => (store.catalog ? freeRepos(store.catalog, store.flows, isNew.value ? null : props.id) : []));
 const columns = computed(() => (draft.value && store.catalog ? columnsFor(draft.value.source, store.catalog) : []));
-const selectedAgent = computed(() => draft.value?.agents.find((a) => a.agent === selected.value) ?? null);
+const selectedCard = computed(() => (selected.value === null ? null : (draft.value?.board.cards[selected.value] ?? null)));
 
-function updateAgent(agent: FlowAgent) {
-  if (!draft.value) return;
-  draft.value = { ...draft.value, agents: draft.value.agents.map((a) => (a.agent === agent.agent ? agent : a)) };
+function setBoard(board: FlowInput['board']) {
+  if (draft.value) draft.value = { ...draft.value, board };
 }
-function add(choice: string, column: string) {
+const setCard = (card: AgentCard) => draft.value && selected.value !== null && setBoard(updateCard(draft.value.board, selected.value, card));
+const setAgent = (agent: CardAgent) => draft.value && setBoard(updateAgent(draft.value.board, agent));
+function add(choice: string, place: CardPlace) {
   if (!draft.value || !store.catalog) return;
-  const result = addAgent(draft.value, choice, column, store.catalog);
+  const result = addCard(draft.value, choice, place, store.catalog);
   draft.value = result.input;
   selected.value = result.added;
 }
-function removeOne(agent: string) {
-  if (!draft.value) return;
-  draft.value = removeAgent(draft.value, agent);
-  selected.value = draft.value.agents[0]?.agent ?? null;
+function removeSelected() {
+  if (!draft.value || selected.value === null) return;
+  setBoard(removeCard(draft.value.board, selected.value));
+  selected.value = null;
 }
-function toggle(agent: string, enabled: boolean) {
-  const found = draft.value?.agents.find((a) => a.agent === agent);
-  if (found) updateAgent({ ...found, enabled });
-}
-function setPrRule(key: keyof FlowInput['pr_rules'], value: boolean) {
-  if (draft.value) draft.value = { ...draft.value, pr_rules: { ...draft.value.pr_rules, [key]: value } };
-}
+const move = (place: CardPlace, from: number, to: number) => draft.value && setBoard(reorder(draft.value.board, place, from, to));
 
 async function save() {
   if (!draft.value) return;
@@ -101,11 +98,6 @@ async function remove() {
   }
 }
 
-const PR_RULES: Array<{ key: keyof FlowInput['pr_rules']; label: string }> = [
-  { key: 'ci_failed', label: 'El CI queda en rojo: el Implementer lo corrige' },
-  { key: 'changes_requested', label: 'El review pide cambios: el Implementer los aplica' },
-  { key: 'mention', label: 'Alguien escribe @ia-flow: responde el agente de la columna' },
-];
 </script>
 
 <template>
@@ -127,22 +119,14 @@ const PR_RULES: Array<{ key: keyof FlowInput['pr_rules']; label: string }> = [
         <FlowSetup :input="draft" :catalog="store.catalog" :free-repos="free" :source-changed="sourceChanged" @update="draft = $event" />
       </section>
 
-      <section class="fe__work" aria-labelledby="fe-board">
+      <section aria-labelledby="fe-board">
         <div class="fe__board">
-          <h2 id="fe-board" class="fe__h">Cuando un issue pasa a…</h2>
-          <FlowBoard :input="draft" :catalog="store.catalog" :selected="selected" @select="selected = $event" @toggle="toggle" @add="add" />
+          <h2 id="fe-board" class="fe__h">Tablero</h2>
+          <FlowBoard :input="draft" :catalog="store.catalog" :selected="selected" @select="selected = $event" @add="add" @reorder="move" />
         </div>
-        <aside v-if="selectedAgent" class="settings-section fe__agent" aria-label="Agente elegido">
-          <FlowAgentEditor :agent="selectedAgent" :catalog="store.catalog" :columns="columns" @update="updateAgent" @remove="removeOne" />
-        </aside>
-      </section>
-
-      <section class="settings-section" aria-labelledby="fe-pr">
-        <h2 id="fe-pr" class="fe__h">Cuando un PR…</h2>
-        <label v-for="rule in PR_RULES" :key="rule.key" class="fe__check">
-          <input type="checkbox" :checked="draft.pr_rules[rule.key]" @change="setPrRule(rule.key, ($event.target as HTMLInputElement).checked)" />
-          {{ rule.label }}
-        </label>
+        <CardDrawer v-if="selectedCard && selected !== null" title="Tarjeta abierta" @close="selected = null">
+          <CardEditor :key="selected" :input="draft" :index="selected" :catalog="store.catalog" :columns="columns" @card="setCard" @agent="setAgent" @remove="removeSelected" />
+        </CardDrawer>
       </section>
 
       <div v-if="saveError" class="fe__err" role="alert">
@@ -185,9 +169,7 @@ const PR_RULES: Array<{ key: keyof FlowInput['pr_rules']; label: string }> = [
 .fe__name:focus { outline: none; border-color: var(--primary); }
 .fe__check { display: flex; align-items: center; gap: 0.5ch; min-height: var(--tap-h); color: var(--fg-mute); font-size: var(--fs-body-sm); cursor: pointer; }
 .fe__h { margin: 0 0 0.5rem; font-size: var(--fs-body); }
-.fe__work { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
-.fe__board { flex: 999 1 32rem; min-width: 0; }
-.fe__agent { flex: 1 1 20rem; min-width: 0; }
+.fe__board { min-width: 0; }
 .fe__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
 .fe__foot > :first-child { margin-right: auto; }
 .fe__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--fg-mute); font-size: var(--fs-body-sm); }

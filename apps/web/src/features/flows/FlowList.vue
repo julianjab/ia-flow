@@ -4,13 +4,13 @@ import { onMounted } from 'vue';
 import { sourceText } from '@/features/flows/draft';
 import { useFlowsStore } from '@/features/flows/store';
 
-// Los flujos del runner: cada uno con sus repos, de dónde lee el estado y cuántos agentes corren.
+// Los flujos del runner: cada uno con sus repos, de dónde lee el estado y cuántos agentes corren y en cuántas tarjetas.
 // Abrir uno lleva a su editor; «Nuevo flujo» abre el editor vacío.
 
 const store = useFlowsStore();
 onMounted(() => void store.load());
 
-const active = (flow: Flow) => flow.agents.filter((agent) => agent.enabled).length;
+const agents = (flow: Flow) => flow.board.agents.length;
 </script>
 
 <template>
@@ -40,7 +40,7 @@ const active = (flow: Flow) => flow.agents.filter((agent) => agent.enabled).leng
               <span v-for="repo in flow.repos" :key="repo" class="fl__repo mono">{{ repo }}</span>
               <span v-if="!flow.repos.length" class="fl__empty">sin repos</span>
             </span>
-            <span class="fl__meta">{{ active(flow) }} agentes activos</span>
+            <span class="fl__meta">{{ agents(flow) }} agentes · {{ flow.board.cards.length }} tarjetas</span>
           </RouterLink>
         </li>
       </ul>
