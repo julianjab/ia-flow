@@ -405,6 +405,7 @@ async function main(): Promise<'serving' | 'done'> {
     workspaceDir: process.env.WORKSPACE_DIR,
     log,
     dispatchJournal: store.dispatchJournal,
+    canvas: store.canvas,
     ...(mcpHost ? { mcpHost } : {}),
   })
   reportBoot(mounted, envReport)

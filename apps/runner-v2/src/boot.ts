@@ -50,6 +50,10 @@ import { revalidateTask } from './engine/revalidateTask.js'
 import { withRepoPrompts } from './engine/withRepoPrompts.js'
 import { withScope } from './engine/withScope.js'
 import { trackWorking } from './engine/workingMarker.js'
+import type { CanvasStore } from './flows/canvas/CanvasStore.js'
+import { CANVAS_SOURCE } from './flows/canvas/canvasDocs.js'
+import { canvasSource } from './flows/canvas/canvasSource.js'
+import { SEEDED_CONDITIONS } from './flows/canvas/savedConditions.js'
 import { resolveGithubAuth, runnerLogin, verifyGithubAuth } from './github/githubAuth.js'
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
@@ -67,6 +71,8 @@ export interface MountOptions {
   textClassifier?: TextClassifier
   /** Dónde queda cada evento despachado (`storage/activityStore.ts`). */
   dispatchJournal?: DispatchJournal
+  /** Las pipelines del lienzo: con esto se montan las activas como la fuente `canvas`. */
+  canvas?: CanvasStore
   /** Los MCP que levantó este runner (`mcpHost:`): los `mcp` con `hosted` se prueban contra ellos. */
   mcpHost?: McpHost
   /** Sólo tests: la API de GitHub la contesta `githubFetch` (con un token de prueba), no se
@@ -244,6 +250,22 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
       id: project.id,
       source: new DefinitionPipelineSource(projectSource(project), catalogs),
     })),
+    ...(opts.canvas
+      ? [
+          {
+            id: CANVAS_SOURCE,
+            source: new DefinitionPipelineSource(
+              canvasSource({
+                store: opts.canvas,
+                conditions: () => SEEDED_CONDITIONS,
+                context: () => ({ runner: runnerBot ? { bot: runnerBot } : {} }),
+                warn: (line) => opts.log(`→ aviso: ${line}`),
+              }),
+              catalogs,
+            ),
+          },
+        ]
+      : []),
   ]
 
   const mounted = mountEngine(cfg.engine, {

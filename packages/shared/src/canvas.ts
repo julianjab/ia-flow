@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CardConditionSchema } from './flows.js'
 
 /**
  * El lienzo de eventos (`/eventos` en la web): los tipos de evento que conoce el runner, el
@@ -52,3 +53,58 @@ export const EventSampleSchema = z.object({
 export type EventSampleInfo = z.infer<typeof EventSampleSchema>
 
 export const EventSamplesResponseSchema = z.object({ samples: z.array(EventSampleSchema) })
+
+/** Un paso de una pipeline del lienzo: una acción del catálogo con su input, o emitir un evento. */
+export const CanvasStepSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('action'),
+    /** El id de la acción en el catálogo del runner (`GET /api/catalog/actions`). */
+    action: z.string().min(1),
+    /** Su input: valores fijos o plantillas `{{campo}}` sobre el payload del evento. */
+    with: z.record(z.string(), z.unknown()).default({}),
+  }),
+  z.object({
+    kind: z.literal('emit'),
+    type: z.string().min(1),
+    payload: z.record(z.string(), z.unknown()).optional(),
+  }),
+])
+export type CanvasStep = z.infer<typeof CanvasStepSchema>
+
+export const CanvasPipelineInputSchema = z.object({
+  name: z.string().min(1),
+  /** El tipo de evento que la dispara (`github.issue_comment`). */
+  on: z.string().min(1),
+  /** Las condiciones guardadas que usa (`not-echo`), antes de su `when`. */
+  uses: z.array(z.string().min(1)).default([]),
+  when: z.array(CardConditionSchema).default([]),
+  steps: z.array(CanvasStepSchema).min(1),
+  /** Sólo las activas corren; una nueva arranca apagada. */
+  enabled: z.boolean().default(false),
+})
+export type CanvasPipelineInput = z.input<typeof CanvasPipelineInputSchema>
+
+export const CanvasPipelineSchema = CanvasPipelineInputSchema.extend({
+  id: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+export type CanvasPipeline = z.infer<typeof CanvasPipelineSchema>
+
+export const CanvasPipelinesResponseSchema = z.object({ pipelines: z.array(CanvasPipelineSchema) })
+
+/**
+ * Una condición con nombre que una pipeline usa por id («No es eco»): se expande al cargar, así
+ * el engine no la conoce. Su `when` puede leer `{{runner.bot}}`; `proposed`, lo que todavía no
+ * corre y la web muestra deshabilitado.
+ */
+export const SavedConditionSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string(),
+  when: z.array(CardConditionSchema).min(1),
+  proposed: z.array(z.object({ label: z.string(), detail: z.string() })).default([]),
+})
+export type SavedCondition = z.infer<typeof SavedConditionSchema>
+
+export const SavedConditionsResponseSchema = z.object({ conditions: z.array(SavedConditionSchema) })

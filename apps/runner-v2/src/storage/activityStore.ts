@@ -25,10 +25,12 @@ import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
 import type { TraceInsight } from '../assistant/TraceInsight.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
+import type { CanvasStore } from '../flows/canvas/CanvasStore.js'
 import type { FlowStore } from '../flows/FlowStore.js'
 import { summarizeEvent } from '../inbox/eventSummary.js'
 import { pricingTable } from '../inbox/pricing.js'
 import { SqliteActivity } from '../inbox/SqliteActivity.js'
+import { SqliteCanvasStore } from './SqliteCanvasStore.js'
 import { SqliteConversationStore } from './SqliteConversationStore.js'
 import { SqliteFlowStore } from './SqliteFlowStore.js'
 import { SqliteImprovementStore } from './SqliteImprovementStore.js'
@@ -48,6 +50,8 @@ export interface ActivityStore {
   flowsIn(scope: string): FlowStore
   /** Búsquedas sobre las trazas de todas las ejecuciones, y cada agente de una por separado. */
   traceInsight: TraceInsight
+  /** Las pipelines del lienzo (`/eventos` en la web): una fuente más del engine. */
+  canvas: CanvasStore
   /** Las últimas muestras crudas de cada tipo de evento (`inbox.eventSamples` por tipo). */
   samples: SqliteEventSamples
   /** El journal del engine: anota y avisa. */
@@ -114,6 +118,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     flows: new SqliteFlowStore(database),
     flowsIn: (scope) => new SqliteFlowStore(database).forScope(scope),
     traceInsight: new SqliteTraceInsight(database),
+    canvas: new SqliteCanvasStore(database),
     samples: new SqliteEventSamples({ database, perType: cfg.inbox.eventSamples }),
     dispatchJournal: {
       record: (entry) => {
