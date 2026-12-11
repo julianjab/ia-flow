@@ -3,6 +3,11 @@ import {
   type FlowExport,
   FlowExportSchema,
   type FlowInput,
+  type FlowPublishPreview,
+  FlowPublishPreviewSchema,
+  type FlowPublishResult,
+  FlowPublishResultSchema,
+  type FlowPublishTarget,
   FlowSchema,
   type FlowsResponse,
   FlowsResponseSchema,
@@ -47,4 +52,23 @@ export async function importFlow(project: string): Promise<Flow> {
 export async function exportFlow(id: string): Promise<FlowExport> {
   const { data } = await axios.get<unknown>(`${base}/${id}/export`)
   return FlowExportSchema.parse(data)
+}
+
+/** Qué cambiaría el flujo guardado en la rama base del repo de config. */
+export async function previewPublish(
+  id: string,
+  target: FlowPublishTarget,
+): Promise<FlowPublishPreview> {
+  const { data } = await axios.post<unknown>(`${base}/${id}/publish/preview`, { target })
+  return FlowPublishPreviewSchema.parse(data)
+}
+
+/** Abre la PR con lo que se vio en el preview. Un 409: la base se movió, hay que volver a mirar. */
+export async function publishFlow(
+  id: string,
+  target: FlowPublishTarget,
+  baseSha: string,
+): Promise<FlowPublishResult> {
+  const { data } = await axios.post<unknown>(`${base}/${id}/publish`, { target, base_sha: baseSha })
+  return FlowPublishResultSchema.parse(data)
 }

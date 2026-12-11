@@ -8,6 +8,7 @@ import CardDrawer from '@/features/flows/CardDrawer.vue';
 import CardEditor from '@/features/flows/CardEditor.vue';
 import FlowBoard from '@/features/flows/FlowBoard.vue';
 import FlowExport from '@/features/flows/FlowExport.vue';
+import FlowPublish from '@/features/flows/FlowPublish.vue';
 import FlowSetup from '@/features/flows/FlowSetup.vue';
 import { columnsFor, forSave, freeRepos, newFlow, sameSource, toInput } from '@/features/flows/draft';
 import { triggerLabel } from '@/features/flows/fields';
@@ -164,9 +165,10 @@ async function remove() {
 
       <p v-if="check" class="fe__note" data-test="flow-check">{{ check }}</p>
 
-      <section v-if="!isNew && store.catalog.config_projects" class="settings-section" aria-labelledby="fe-config">
+      <section v-if="!isNew && store.catalog.config_projects" class="settings-section fe__config" aria-labelledby="fe-config">
         <h2 id="fe-config" class="fe__h">En la config</h2>
         <FlowExport :id="id" :dirty="dirty" />
+        <FlowPublish :id="id" :dirty="dirty" :target="store.catalog.publish_target" />
       </section>
 
       <footer class="fe__foot">
@@ -207,6 +209,7 @@ async function remove() {
 .fe__check { display: flex; align-items: center; gap: 0.5ch; min-height: var(--tap-h); color: var(--fg-mute); font-size: var(--fs-body-sm); cursor: pointer; }
 .fe__h { margin: 0 0 0.5rem; font-size: var(--fs-body); }
 .fe__board { min-width: 0; }
+.fe__config { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
 .fe__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
 .fe__foot > :first-child { margin-right: auto; }
 .fe__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--fg-mute); font-size: var(--fs-body-sm); }
