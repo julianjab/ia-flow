@@ -90,4 +90,42 @@ describe('exportFiles', () => {
     expect(parse(contentOf(files, 'pipelines/build-ci.yaml') ?? '')).toEqual(fresh)
     expect(parse(contentOf(files, 'runner.yaml: pipelines[0]') ?? '')).toEqual(build)
   })
+
+  it('writes the when that means the same as it was, so only the edited line changes', () => {
+    const text = `id: refine
+on: [ issue.created ]
+when:
+  - { field: item.type, op: neq, value: functional }
+  - { field: item.blocked, op: neq, value: true, logic: or }
+  - { field: item.status, op: eq, value: Refine }
+do:
+  - agent: dev
+    brief: Refiná.
+`
+    const read = parse(text) as PipelineDoc
+    const compiled: PipelineDoc = {
+      ...read,
+      when: [
+        { field: 'item.status', op: 'eq', value: 'Refine' },
+        {
+          any: [
+            { field: 'item.type', op: 'neq', value: 'functional' },
+            { field: 'item.blocked', op: 'neq', value: true },
+          ],
+        },
+      ],
+      do: [{ agent: 'dev', brief: 'Refiná y avisá.' }],
+    }
+    const path = '/cfg/pipelines/refine.yaml'
+    const files = exportFiles(
+      { agents: [], pipelines: [{ path, doc: compiled }] },
+      [],
+      '/cfg',
+      () => text,
+      { agents: [], pipelines: [{ path, doc: read }] },
+    )
+    expect(contentOf(files, 'pipelines/refine.yaml')).toBe(
+      text.replace('Refiná.', 'Refiná y avisá.'),
+    )
+  })
 })
