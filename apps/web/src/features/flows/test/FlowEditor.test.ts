@@ -137,7 +137,7 @@ describe('FlowEditor', () => {
     expect(wrapper.find('.cd__panel').exists()).toBe(false)
   })
 
-  it('brings its condition along with «CI en rojo» and saves it in the card', async () => {
+  it('saves «CI en rojo» as a run of its own, with its condition', async () => {
     saveFlow.mockImplementation(async (_id: string, input: FlowInput) => ({ ...flow(), ...input }))
     const { wrapper } = await editor('f1')
     await wrapper.get('[data-test="card-reviewer"]').trigger('click')
@@ -145,9 +145,9 @@ describe('FlowEditor', () => {
     await wrapper.get('[data-test="save-flow"]').trigger('click')
     await flushPromises()
     const [, input] = saveFlow.mock.calls[0] as [string, FlowInput]
-    const run = input.board.cards.find((card) => card.agent === 'reviewer')?.runs[0]
-    expect(run?.triggers).toEqual(['arrive', 'ci'])
-    expect(run?.conditions.step).toEqual([{ field: 'conclusion', op: 'eq', value: 'failure' }])
+    const runs = input.board.cards.find((card) => card.agent === 'reviewer')?.runs ?? []
+    expect(runs.map((run) => run.triggers)).toEqual([['arrive'], ['ci']])
+    expect(runs[1]?.conditions.step).toEqual([{ field: 'conclusion', op: 'eq', value: 'failure' }])
   })
 
   it('reorders the cards of a column with Alt+arrow on the handle', async () => {

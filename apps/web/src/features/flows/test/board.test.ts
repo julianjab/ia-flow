@@ -1,4 +1,4 @@
-import type { CardRun } from '@ia-flow/shared'
+import type { AgentCard, CardRun } from '@ia-flow/shared'
 import { describe, expect, it } from 'vitest'
 import {
   ANYWHERE,
@@ -6,6 +6,8 @@ import {
   advancedSummary,
   agentName,
   cardsAt,
+  hasTrigger,
+  onlyTrigger,
   removeCard,
   reorder,
   toggleTrigger,
@@ -78,15 +80,39 @@ describe('board', () => {
     )
   })
 
-  it('brings and takes the condition of «CI en rojo», and never leaves a run without triggers', () => {
-    const run = newRun(['arrive'], [], 0)
-    const on = toggleTrigger(run, 'ci')
-    expect(on.triggers).toEqual(['arrive', 'ci'])
-    expect(on.conditions.step).toEqual([{ field: 'conclusion', op: 'eq', value: 'failure' }])
+  it('adds «CI en rojo» as a run of its own and leaves the arrival in its pipeline', () => {
+    const arrive: CardRun = {
+      ...newRun(['arrive'], [{ field: 'item.labels', op: 'notContains', value: 'blocked' }], 2),
+      pipeline: '20-build',
+      on: ['issue.status_changed'],
+      advanced: { exclusive: true },
+    }
+    const card: AgentCard = { agent: 'implementer', place: { column: 'Build' }, runs: [arrive] }
+    const on = toggleTrigger(card, 'ci')
+    expect(on.runs[0]).toBe(arrive)
+    expect(on.runs[1]).toMatchObject({
+      order: 2,
+      triggers: ['ci'],
+      conditions: { pipeline: [], step: [{ field: 'conclusion', op: 'eq', value: 'failure' }] },
+    })
+    expect(on.runs[1]?.pipeline).toBeUndefined()
+    expect(hasTrigger(on, 'ci')).toBe(true)
     const off = toggleTrigger(on, 'ci')
-    expect(off.triggers).toEqual(['arrive'])
-    expect(off.conditions.step).toEqual([])
+    expect(off.runs).toEqual([arrive])
+    expect(onlyTrigger(off, 'arrive')).toBe(true)
     expect(toggleTrigger(off, 'arrive')).toBe(off)
+  })
+
+  it('takes a trigger out of a run that mixes several, with its condition', () => {
+    const mixed = {
+      ...newRun(['arrive', 'ci'], [{ field: 'conclusion', op: 'eq', value: 'failure' }], 0),
+      pipeline: 'mixed',
+    } as CardRun
+    const card: AgentCard = { agent: 'implementer', place: { column: 'Build' }, runs: [mixed] }
+    const off = toggleTrigger(card, 'ci')
+    expect(off.runs).toHaveLength(1)
+    expect(off.runs[0]).toMatchObject({ triggers: ['arrive'], conditions: { step: [] } })
+    expect(off.runs[0]?.pipeline).toBeUndefined()
   })
 })
 
