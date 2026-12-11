@@ -108,3 +108,20 @@ export const SavedConditionSchema = z.object({
 export type SavedCondition = z.infer<typeof SavedConditionSchema>
 
 export const SavedConditionsResponseSchema = z.object({ conditions: z.array(SavedConditionSchema) })
+
+/** Una acción del catálogo del runner, con su input como JSON Schema: de ahí la web arma el
+ *  formulario de un paso (`SchemaForm`). */
+export const CatalogActionSchema = z.object({
+  id: z.string(),
+  description: z.string(),
+  input: z.record(z.string(), z.unknown()),
+})
+export type CatalogAction = z.infer<typeof CatalogActionSchema>
+
+export const CatalogActionsResponseSchema = z.object({ actions: z.array(CatalogActionSchema) })
+
+export type EventTypesResponse = z.infer<typeof EventTypesResponseSchema>
+export type EventSamplesResponse = z.infer<typeof EventSamplesResponseSchema>
+export type CanvasPipelinesResponse = z.infer<typeof CanvasPipelinesResponseSchema>
+export type SavedConditionsResponse = z.infer<typeof SavedConditionsResponseSchema>
+export type CatalogActionsResponse = z.infer<typeof CatalogActionsResponseSchema>

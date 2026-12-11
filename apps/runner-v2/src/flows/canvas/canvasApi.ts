@@ -1,0 +1,178 @@
+/**
+ * `/api/app/installations/:installation/{events,canvas,catalog}`: el lienzo de eventos desde la
+ * página de config de la GitHub App. Entra quien administra la instalación del runner (su login
+ * de GitHub en `x-github-token`, como `appFlowsApi.ts`). En F1 el lienzo es del runner: otra
+ * instalación responde 404.
+ *
+ * Una pipeline se valida antes de guardarse (que el engine la pueda armar con las acciones del
+ * runner); activada, corre en caliente por la fuente `canvas`.
+ */
+
+import type { EventSample } from '@ia-flow/agent-engine-datasource-sqlite'
+import {
+  type CanvasPipeline,
+  type CanvasPipelineInput,
+  CanvasPipelineInputSchema,
+  type CanvasPipelinesResponse,
+  type CatalogAction,
+  type CatalogActionsResponse,
+  type EventSamplesResponse,
+  type EventSchema,
+  type EventTypesResponse,
+  type SavedCondition,
+  type SavedConditionsResponse,
+} from '@ia-flow/shared'
+import { eventSchema, eventTypes } from '../../events/eventTypes.js'
+import { type ApiRequest, type ApiRouter, HttpError } from '../../http/ApiRouter.js'
+import { github, installationId, userToken } from '../appFlowsApi.js'
+import type { GithubAppAccess } from '../GithubAppAccess.js'
+import type { CanvasStore } from './CanvasStore.js'
+
+const PUBLIC = { public: true }
+
+export interface CanvasApiOptions {
+  access: Pick<GithubAppAccess, 'installation'>
+  /** La instalación de la App con la que corre este runner: la única cuyo lienzo se edita. */
+  installation: number
+  store: CanvasStore
+  samples: { types(): string[]; list(type: string): EventSample[] }
+  actions: () => CatalogAction[]
+  conditions: () => readonly SavedCondition[]
+  /** Los problemas de armar la pipeline como lo haría el runner; vacío si carga. */
+  problems: (pipeline: CanvasPipeline) => string[]
+  log: (line: string) => void
+}
+
+export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOptions): void {
+  const { store } = options
+  const base = '/api/app/installations/:installation'
+
+  /** Admin de la instalación de este runner, o nada. */
+  const admitted = async (req: ApiRequest) => {
+    const id = installationId(req)
+    if (id !== options.installation) {
+      throw new HttpError(404, 'El lienzo de este runner es de otra instalación')
+    }
+    const installation = await github(() => options.access.installation(userToken(req), id))
+    if (!installation.can_admin) {
+      throw new HttpError(403, `Sólo un admin de ${installation.account} edita sus eventos`)
+    }
+  }
+
+  const checked = async (req: ApiRequest, id?: string): Promise<CanvasPipelineInput> => {
+    const parsed = CanvasPipelineInputSchema.safeParse(await req.json())
+    if (!parsed.success) throw new HttpError(400, `body inválido: ${String(parsed.error)}`)
+    const draft: CanvasPipeline = {
+      ...parsed.data,
+      id: id ?? 'nueva',
+      created_at: '',
+      updated_at: '',
+    }
+    const problems = options.problems(draft)
+    if (problems.length) throw new HttpError(422, problems.join(' · '))
+    return parsed.data
+  }
+
+  router.get(
+    `${base}/events/types`,
+    async (req): Promise<EventTypesResponse> => {
+      await admitted(req)
+      const counts = new Map(
+        options.samples.types().map((type) => [type, options.samples.list(type).length]),
+      )
+      return { types: eventTypes(counts) }
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/events/types/:type/schema`,
+    async (req): Promise<EventSchema> => {
+      await admitted(req)
+      const type = req.params.type as string
+      return eventSchema(
+        type,
+        options.samples.list(type).map((sample) => sample.payload),
+      )
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/events/types/:type/samples`,
+    async (req): Promise<EventSamplesResponse> => {
+      await admitted(req)
+      const samples = options.samples.list(req.params.type as string)
+      return {
+        samples: samples.map(({ eventId, recordedAt, payload }) => ({
+          eventId,
+          recordedAt,
+          payload,
+        })),
+      }
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/catalog/actions`,
+    async (req): Promise<CatalogActionsResponse> => {
+      await admitted(req)
+      return { actions: options.actions() }
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/canvas/conditions`,
+    async (req): Promise<SavedConditionsResponse> => {
+      await admitted(req)
+      return { conditions: [...options.conditions()] }
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/canvas`,
+    async (req): Promise<CanvasPipelinesResponse> => {
+      await admitted(req)
+      return { pipelines: store.list() }
+    },
+    PUBLIC,
+  )
+
+  router.post(
+    `${base}/canvas`,
+    async (req): Promise<CanvasPipeline> => {
+      await admitted(req)
+      const saved = store.create(await checked(req))
+      options.log(`lienzo «${saved.name}» creado${saved.enabled ? ' y activo' : ''}`)
+      return saved
+    },
+    PUBLIC,
+  )
+
+  router.post(
+    `${base}/canvas/:id`,
+    async (req): Promise<CanvasPipeline> => {
+      await admitted(req)
+      const id = req.params.id as string
+      if (!store.get(id)) throw new HttpError(404, 'Esa pipeline no existe')
+      const saved = store.update(id, await checked(req, id))
+      if (!saved) throw new HttpError(404, 'Esa pipeline no existe')
+      options.log(`lienzo «${saved.name}» guardado${saved.enabled ? ' (activo)' : ' (apagado)'}`)
+      return saved
+    },
+    PUBLIC,
+  )
+
+  router.delete(
+    `${base}/canvas/:id`,
+    async (req) => {
+      await admitted(req)
+      if (!store.remove(req.params.id as string)) throw new HttpError(404, 'Esa pipeline no existe')
+      return { ok: true }
+    },
+    PUBLIC,
+  )
+}

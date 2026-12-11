@@ -5,14 +5,24 @@
  */
 import { dirname } from 'node:path'
 import { createEvent } from '@ia-flow/agent-engine'
-import type { RunnerCapacity, RunnerResources, RunnerStreamEvent } from '@ia-flow/shared'
+import type {
+  CanvasPipeline,
+  RunnerCapacity,
+  RunnerResources,
+  RunnerStreamEvent,
+} from '@ia-flow/shared'
 import { addLogSink } from '@ia-flow/telemetry'
+import { actionCatalog } from '../actions/actionCatalog.js'
+import { GLOBAL_SOURCE } from '../actions/loader.js'
 import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
 import type { MountedRunner } from '../boot.js'
 import { gitConfigFromEnv } from '../config/gitConfigSource.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
 import { githubAppAccessFromEnv } from '../flows/appCredentials.js'
+import { CANVAS_SOURCE } from '../flows/canvas/canvasDocs.js'
+import { canvasProblems } from '../flows/canvas/canvasProblems.js'
+import { SEEDED_CONDITIONS } from '../flows/canvas/savedConditions.js'
 import { githubConfigRepo } from '../flows/configRepo.js'
 import { buildFlowCatalog } from '../flows/flowCatalog.js'
 import { runnerFlowCatalogs, runnerFlowConfig } from '../flows/runnerDefinitions.js'
@@ -400,7 +410,7 @@ export function mountInbox(
       },
       publish: { root: dirname(cfg.runnerPath), repo: githubConfigRepo(mounted.github) },
     },
-    ...appFlows(store),
+    ...appFlows(store, mounted),
     hub,
     log: options.log,
   })
@@ -425,7 +435,29 @@ export function mountInbox(
 }
 
 /** La página de config de la GitHub App, si el ambiente trae sus credenciales. */
-function appFlows(store: ActivityStore) {
+function appFlows(store: ActivityStore, mounted: MountedRunner) {
   const access = githubAppAccessFromEnv()
-  return access ? { appFlows: { access, flowsIn: store.flowsIn } } : {}
+  if (!access) return {}
+  // El lienzo es de la instalación con la que corre el runner (`IA_FLOW_GITHUB_APP_INSTALLATION_ID`).
+  const installation = Number(process.env.IA_FLOW_GITHUB_APP_INSTALLATION_ID)
+  const context = () => ({ runner: mounted.runnerBot ? { bot: mounted.runnerBot } : {} })
+  const canvas =
+    Number.isInteger(installation) && installation > 0
+      ? {
+          canvas: {
+            access,
+            installation,
+            store: store.canvas,
+            samples: store.samples,
+            actions: () =>
+              actionCatalog(mounted.actions[GLOBAL_SOURCE] ?? [], (name) =>
+                mounted.instantiateAction(name, CANVAS_SOURCE, mounted.services),
+              ),
+            conditions: () => SEEDED_CONDITIONS,
+            problems: (pipeline: CanvasPipeline) =>
+              canvasProblems(pipeline, SEEDED_CONDITIONS, context(), mounted.catalogs),
+          },
+        }
+      : {}
+  return { appFlows: { access, flowsIn: store.flowsIn }, ...canvas }
 }

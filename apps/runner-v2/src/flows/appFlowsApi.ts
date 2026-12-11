@@ -36,14 +36,14 @@ export interface AppFlowsApiOptions {
 
 const PUBLIC = { public: true }
 
-function userToken(req: ApiRequest): string {
+export function userToken(req: ApiRequest): string {
   const token = req.header('x-github-token')
   if (!token) throw new HttpError(401, 'Entrá con GitHub para ver tus instalaciones')
   return token
 }
 
 /** Un error de GitHub con su status; lo demás sigue como 500. */
-async function github<T>(call: () => Promise<T>): Promise<T> {
+export async function github<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call()
   } catch (err) {
@@ -52,7 +52,7 @@ async function github<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-function installationId(req: ApiRequest): number {
+export function installationId(req: ApiRequest): number {
   const id = Number(req.params.installation)
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'instalación inválida')
   return id

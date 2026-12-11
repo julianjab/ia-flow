@@ -42,6 +42,7 @@ import type { Assistant } from '../assistant/Assistant.js'
 import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
 import { type AppFlowsApiOptions, registerAppFlowRoutes } from '../flows/appFlowsApi.js'
+import { type CanvasApiOptions, registerCanvasRoutes } from '../flows/canvas/canvasApi.js'
 import { type FlowsApiOptions, registerFlowRoutes } from '../flows/flowsApi.js'
 import { type DeviceFlow, githubLogin, RefreshRejectedError } from '../github/deviceFlow.js'
 import { type ApiRequest, ApiRouter, HttpError, sendJson } from '../http/ApiRouter.js'
@@ -87,6 +88,8 @@ export interface RunnerApiOptions {
   flows?: Omit<FlowsApiOptions, 'log'>
   /** La página de config de la GitHub App (`/api/app/*`). Sin las credenciales de la App, 404. */
   appFlows?: Omit<AppFlowsApiOptions, 'log'>
+  /** El lienzo de eventos, desde la página de config de la App (`flows/canvas/canvasApi.ts`). */
+  canvas?: Omit<CanvasApiOptions, 'log'>
   hub: SseHub<RunnerStreamEvent>
   log: (line: string) => void
   fetchImpl?: typeof fetch
@@ -602,6 +605,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
 
   if (options.flows) registerFlowRoutes(router, { ...options.flows, log: options.log })
   if (options.appFlows) registerAppFlowRoutes(router, { ...options.appFlows, log: options.log })
+  if (options.canvas) registerCanvasRoutes(router, { ...options.canvas, log: options.log })
 
   return router
 }
