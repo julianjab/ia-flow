@@ -9,6 +9,7 @@
     "start": "bun run src/main.ts",
     "serve": "bun run src/main.ts --serve",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "flows:coverage": "bun run src/flows/cards/coverageCli.ts",
     "test": "bun test",
     "host": "bun --env-file=.env.host run src/main.ts --host",
     "host:serve": "bun --env-file=.env.host run src/main.ts --host",
