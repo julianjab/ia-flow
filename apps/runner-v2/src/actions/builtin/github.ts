@@ -11,6 +11,7 @@ import {
   AddToProjectAction,
   ApprovePullRequestAction,
   CheckPrMergeableAction,
+  CommentAction,
   CreateGithubIssueAction,
   DismissPullRequestApprovalAction,
   EnsurePullRequestAction,
@@ -75,6 +76,9 @@ export default [
     'post_notice',
     (ctx) => new PostCommentAction({ client: ctx.services.github, id: 'post_notice' }),
   ),
+  // Un comentario libre en el issue o PR del evento, sin formato de reporte: lo que arma el lienzo
+  // («→ comentar "pong"»). Sirve también sobre un crudo de GitHub sin task.
+  withClient('comment', (ctx) => new CommentAction({ client: ctx.services.github })),
   // El comentario de una persona (la bandeja: responder y destrabar), a su nombre y sin la marca
   // del engine: cuenta como un comentario humano.
   withClient(

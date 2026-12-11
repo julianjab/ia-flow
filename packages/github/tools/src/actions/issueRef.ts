@@ -22,16 +22,33 @@ function payloadOf(ctx: PipelineExecutionContext): Record<string, unknown> {
   return typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
 }
 
+/** El issue o PR de un webhook crudo de GitHub (`issue_comment`, `issues`, `pull_request`…):
+ *  `repository.full_name` y el número del issue o del PR. */
+function rawIssueRef(payload: Record<string, unknown>): IssueRef | undefined {
+  const repository = payload.repository as { full_name?: unknown } | undefined
+  const issue = payload.issue as { number?: unknown } | undefined
+  const pr = payload.pull_request as { number?: unknown } | undefined
+  const number = issue?.number ?? pr?.number
+  const fullName = repository?.full_name
+  if (typeof fullName !== 'string' || typeof number !== 'number') return undefined
+  const [owner, repo] = fullName.split('/')
+  return owner && repo ? { owner, repo, number } : undefined
+}
+
 /** Default: los campos de `GithubIssuePayload` (`@ia-flow/github-webhook`) — `owner`, `repo`,
- *  `number` en el payload del evento. */
+ *  `number` en el payload del evento —; si no están, el issue o PR de un webhook crudo de GitHub
+ *  (una pipeline sobre `github.*` sin `resolve_task`). */
 export const issueFromPayload: IssueRefResolver = (ctx) => {
-  const { owner, repo, number } = payloadOf(ctx)
-  if (typeof owner !== 'string' || typeof repo !== 'string' || typeof number !== 'number') {
-    throw new Error(
-      'GithubAction: el evento no trae owner/repo/number — pasá un `issue` resolver propio',
-    )
+  const payload = payloadOf(ctx)
+  const { owner, repo, number } = payload
+  if (typeof owner === 'string' && typeof repo === 'string' && typeof number === 'number') {
+    return { owner, repo, number }
   }
-  return { owner, repo, number }
+  const raw = rawIssueRef(payload)
+  if (raw) return raw
+  throw new Error(
+    'GithubAction: el evento no trae owner/repo/number ni un issue o PR crudo — pasá un `issue` resolver propio',
+  )
 }
 
 /** Default: `pr.number` o `prNumber` en el payload del evento. */
