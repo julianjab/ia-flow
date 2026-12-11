@@ -9,7 +9,9 @@
   schema junto a su tipo (`z.infer`, el nombre sin sufijo `Schema`).
 - `src/flows.ts` — los flujos que se configuran desde la web (`/api/flows`): repos, de dónde sale
   el estado (Status del issue o un Project), qué agente corre en cada columna, y el catálogo con
-  que se arman.
+  que se arman. Además, el contrato de la **tarjeta de agente** (`ReadCardsSchema`, `AgentCard`,
+  `CardAgent`, `CardCondition`…): lo que el runner lee de una config y la web edita. Su test de
+  contrato es `apps/runner-v2/src/flows/cards/contract.test.ts`.
 - `src/events.ts` — los eventos de una task que una tarjeta puede escuchar y sus campos (`TASK_EVENTS`,
   `TASK_FIELDS`), con los valores que fija el payload y la señal del intake que los prende. Lo amarra
   al payload real `apps/runner-v2/src/intake/eventCatalog.test.ts`.

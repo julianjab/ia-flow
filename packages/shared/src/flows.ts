@@ -7,6 +7,7 @@
  * El runner los guarda; todavía no los traduce a pipelines del engine.
  */
 import { z } from 'zod'
+import type { CardTrigger } from './events.js'
 
 /** De dónde sale la columna de un issue. `project`: un Project v2 de la organización. */
 export const FlowSourceSchema = z.discriminatedUnion('kind', [
@@ -173,3 +174,240 @@ export const AppInstallationsResponseSchema = z.object({
   installations: z.array(AppInstallationSchema),
 })
 export type AppInstallationsResponse = z.infer<typeof AppInstallationsResponseSchema>
+
+/**
+ * La tarjeta de agente: un agente en un lugar del board, con cuándo corre, su brief, sus salidas,
+ * qué puede usar y dónde corre. Es lo que la web edita en vez del YAML del engine; el runner la
+ * lee de una config (`readCards`) y la vuelve a escribir (`compileCards`) sin cambiar lo que
+ * significa. Lo que no entra queda "a mano" (`ManualPiece`): se ve, no se edita.
+ *
+ * El orden de las tarjetas de un lugar es la prioridad: si varias aplican al mismo evento, corre
+ * la primera. Lo que la tarjeta no muestra (los filtros del eco, "Avanzado") viaja en ella tal
+ * cual: la web lo conserva sin interpretarlo.
+ *
+ * Reemplaza al modelo simple de arriba (`FlowAgent`, `FlowCondition`) cuando la web edite
+ * tarjetas.
+ */
+
+const CARD_CONDITION_OPS = [
+  'eq',
+  'neq',
+  'exists',
+  'notExists',
+  'in',
+  'notIn',
+  'contains',
+  'notContains',
+  'matches',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+] as const
+
+/** Una condición sobre el payload del evento (los campos de `TASK_EVENTS`), o un grupo: `all` es
+ *  una lista entre paréntesis, `any` se cumple con alguna. La misma forma que el `when` del
+ *  engine; en una tarjeta van sin `logic` (forma canónica). */
+export type CardCondition =
+  | {
+      field: string
+      op: (typeof CARD_CONDITION_OPS)[number]
+      value?: unknown
+      valueFrom?: string
+      logic?: 'and' | 'or'
+    }
+  | { all: CardCondition[]; any?: never; logic?: 'and' | 'or' }
+  | { any: CardCondition[]; all?: never; logic?: 'and' | 'or' }
+
+const CardLeafSchema = z.strictObject({
+  field: z.string().min(1),
+  op: z.enum(CARD_CONDITION_OPS),
+  value: z.unknown().optional(),
+  valueFrom: z.string().min(1).optional(),
+  logic: z.enum(['and', 'or']).optional(),
+})
+
+export const CardConditionSchema: z.ZodType<CardCondition> = z.lazy(() =>
+  z.union([
+    CardLeafSchema,
+    z.strictObject({
+      all: z.array(CardConditionSchema).min(1),
+      logic: z.enum(['and', 'or']).optional(),
+    }),
+    z.strictObject({
+      any: z.array(AnyMemberSchema).min(1),
+      logic: z.enum(['and', 'or']).optional(),
+    }),
+  ]),
+) as z.ZodType<CardCondition>
+
+/** Las filas de un `any` no llevan `logic`: alcanza con una. */
+const AnyMemberSchema: z.ZodType<CardCondition> = z.lazy(() =>
+  z.union([
+    CardLeafSchema.omit({ logic: true }),
+    z.strictObject({ all: z.array(CardConditionSchema).min(1) }),
+    z.strictObject({ any: z.array(AnyMemberSchema).min(1) }),
+  ]),
+) as z.ZodType<CardCondition>
+
+/** El criterio en lenguaje natural de un juez (`whenText`), o con sus system prompts. */
+export const CardJudgeSchema = z.union([
+  z.string().min(1),
+  z.strictObject({
+    text: z.string().min(1),
+    systemPrompts: z
+      .array(z.union([z.string().min(1), z.strictObject({ text: z.string().min(1) })]))
+      .optional(),
+  }),
+])
+export type CardJudge = z.infer<typeof CardJudgeSchema>
+
+export const CardTriggerSchema = z.enum([
+  'arrive',
+  'created',
+  'card_edited',
+  'comment',
+  'ci',
+  'pr_review',
+  'pull_request',
+  'labeled',
+  'unlabeled',
+  'unblocked',
+  'blockers_refined',
+  'related_merged',
+  'pr_conflict',
+  'base_merged',
+  'child_status_changed',
+  'child_labeled',
+  'child_closed',
+]) satisfies z.ZodType<CardTrigger>
+
+/** Una columna del board, o la franja de lo que corre en cualquiera (el CI rojo, un review). */
+export const CardPlaceSchema = z.union([
+  z.object({ column: z.string().min(1) }),
+  z.object({ anywhere: z.literal(true) }),
+])
+export type CardPlace = z.infer<typeof CardPlaceSchema>
+
+const ConditionsByLevel = z.object({
+  pipeline: z.array(CardConditionSchema),
+  step: z.array(CardConditionSchema),
+})
+
+/** Una vía por la que corre la tarjeta: una pipeline del engine y el paso que es suyo. */
+export const CardRunSchema = z.object({
+  /** La pipeline de la config; sin esto, una vía nueva (el runner le pone id). */
+  pipeline: z.string().min(1).optional(),
+  /** Su lugar entre los pasos de la pipeline: la prioridad dentro de su lugar. */
+  order: z.number().int().min(0),
+  triggers: z.array(CardTriggerSchema).min(1),
+  /** Los eventos del engine; sin esto, los de `triggers`. */
+  on: z.array(z.string().min(1)).min(1).optional(),
+  /** El `when` de la pipeline y el del paso, sin la columna ni los filtros del eco. */
+  conditions: ConditionsByLevel,
+  /** Las condiciones usaban «o»: en la tarjeta son grupos. */
+  grouped: z.boolean(),
+  /** Un modelo decide si corre. */
+  judge: z.object({ pipeline: CardJudgeSchema.optional(), step: CardJudgeSchema.optional() }),
+  brief: z.string().optional(),
+  /** Lo que la tarjeta no muestra y el runner escribe solo. */
+  filters: z.object({
+    /** Cómo nombra el YAML la columna: el estado de la card o el destino del cambio (`to`). */
+    column: z.enum(['item.status', 'to']),
+    /** Los filtros del eco leídos del YAML; sin esto, los del generador. */
+    echo: ConditionsByLevel.optional(),
+  }),
+  /** Claves de la pipeline que la tarjeta no edita, con su valor ("Avanzado"). */
+  advanced: z.record(z.string(), z.unknown()),
+})
+export type CardRun = z.infer<typeof CardRunSchema>
+
+export const AgentCardSchema = z.object({
+  agent: z.string().min(1),
+  place: CardPlaceSchema,
+  runs: z.array(CardRunSchema),
+})
+export type AgentCard = z.infer<typeof AgentCardSchema>
+
+/** Qué pasa al elegir una salida, si entra en lo básico. */
+export const ExitEffectSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('move'), column: z.string().min(1) }),
+  z.object({ kind: z.literal('labels'), add: z.array(z.string()), remove: z.array(z.string()) }),
+  z.object({ kind: z.literal('field'), field: z.string().min(1), value: z.string() }),
+  z.object({ kind: z.literal('close') }),
+  z.object({ kind: z.literal('agent'), agent: z.string().min(1) }),
+  z.object({ kind: z.literal('slack'), with: z.record(z.string(), z.unknown()).optional() }),
+  /** Publica la rama, abre o completa el PR y espera el CI; en verde o al vencer, pasa a `then`. */
+  z.object({
+    kind: z.literal('deliver_pr'),
+    then: z.string().min(1),
+    timeout: z.string().regex(/^\d+(s|m|h)$/),
+  }),
+  z.object({ kind: z.literal('nothing') }),
+])
+export type ExitEffect = z.infer<typeof ExitEffectSchema>
+
+export const CardExitSchema = z.object({
+  name: z.string().min(1),
+  /** Cuándo la elige el agente: texto para el modelo, no condiciones. */
+  when: z.string().optional(),
+  effects: z.array(ExitEffectSchema),
+  /** Por qué no es básica: `route` viaja tal cual y `effects` sólo la describe. */
+  manual: z.string().optional(),
+  route: z.record(z.string(), z.unknown()).optional(),
+})
+export type CardExit = z.infer<typeof CardExitSchema>
+
+export const CardUseSchema = z.object({
+  action: z.string().min(1),
+  write: z.boolean(),
+  /** Trae `with` u `options` en el YAML. */
+  configured: z.boolean(),
+  /** La entrada del YAML, tal cual. */
+  entry: z.union([
+    z.string(),
+    z.strictObject({
+      action: z.string().min(1),
+      allowWrite: z.boolean().optional(),
+      with: z.record(z.string(), z.unknown()).optional(),
+      options: z.record(z.string(), z.unknown()).optional(),
+    }),
+  ]),
+})
+export type CardUse = z.infer<typeof CardUseSchema>
+
+/** Lo que la tarjeta muestra del agente, igual en todos sus lugares. */
+export const CardAgentSchema = z.object({
+  id: z.string().min(1),
+  prompt: z.string(),
+  /** `conditional`: elige host o modelo según la task. */
+  runsWhere: z.enum(['default', 'simple', 'conditional']),
+  /** Dónde corre, tal como lo dice el YAML (`provider`, `providers`, `providerConfig`). */
+  where: z.object({
+    provider: z.string().optional(),
+    providers: z.array(z.record(z.string(), z.unknown())).optional(),
+    providerConfig: z.record(z.string(), z.unknown()).optional(),
+  }),
+  allowWrites: z.boolean().optional(),
+  uses: z.array(CardUseSchema),
+  exits: z.array(CardExitSchema),
+  /** Claves del agente fuera de las cinco secciones, con su valor ("Avanzado"). */
+  advanced: z.record(z.string(), z.unknown()),
+})
+export type CardAgent = z.infer<typeof CardAgentSchema>
+
+/** Una pieza de la config que no entra como tarjeta: se ve, no se edita. */
+export const ManualPieceSchema = z.object({
+  kind: z.enum(['pipeline', 'agent']),
+  id: z.string(),
+  reasons: z.array(z.string()),
+})
+export type ManualPiece = z.infer<typeof ManualPieceSchema>
+
+/** Una config leída como tarjetas. */
+export const ReadCardsSchema = z.object({
+  cards: z.array(AgentCardSchema),
+  agents: z.array(CardAgentSchema),
+  manual: z.array(ManualPieceSchema),
+})
+export type ReadCards = z.infer<typeof ReadCardsSchema>
