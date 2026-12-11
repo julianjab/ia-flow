@@ -1,16 +1,20 @@
 /**
- * Con qué se arma un flujo: las plantillas, los agentes y los modelos (fijos) más lo que este
- * runner ve (sus repos y los Projects que ya lee, con sus columnas). Puro: lo del runner entra
- * como parámetro.
+ * Con qué se arma un flujo: las plantillas, los agentes, los modelos y las acciones (fijos) más
+ * lo que este runner ve (sus repos, los Projects que ya lee, sus providers y las señales que
+ * prende su intake). Puro: lo del runner entra como parámetro.
  */
 import type {
+  EventSignal,
+  FlowAction,
   FlowCatalog,
-  FlowCatalogAgent,
   FlowColumn,
   FlowModel,
   FlowProject,
   FlowTemplate,
 } from '@ia-flow/shared'
+import { FLOW_AGENTS } from './flowSeeds.js'
+
+export { FLOW_AGENTS } from './flowSeeds.js'
 
 /** Las columnas del Status nativo de un issue de GitHub. Not planned y Duplicate cierran el issue:
  *  no son columnas de trabajo. */
@@ -28,62 +32,25 @@ export const FLOW_MODELS: FlowModel[] = [
   { id: 'claude-opus-5-5', name: 'Opus 5.5', note: 'El más capaz. Cambios grandes.' },
 ]
 
-export const FLOW_AGENTS: FlowCatalogAgent[] = [
-  {
-    id: 'refiner',
-    name: 'Refiner',
-    does: 'Escribe el plan técnico en el issue',
-    default_model: 'claude-sonnet-5-5',
-    default_prompt:
-      'Leé el issue y el código del repo.\nEscribí un plan accionable: archivos a tocar, criterios de aceptación y riesgos.',
-    default_budget_usd: 2,
-    default_condition: { op: 'always' },
-    default_column: { issue_status: 'todo', project: 'Refine' },
-  },
-  {
-    id: 'designer',
-    name: 'Designer',
-    does: 'Propone la pantalla antes del código',
-    default_model: 'claude-opus-5-5',
-    default_prompt:
-      'Proponé la interfaz que pide el issue con los componentes del repo.\nDejá capturas y decisiones en un comentario.',
-    default_budget_usd: 4,
-    default_condition: { op: 'has_label', label: 'needs-design' },
-    default_column: { issue_status: 'todo', project: 'Refined' },
-  },
-  {
-    id: 'implementer',
-    name: 'Implementer',
-    does: 'Escribe el código y abre el PR',
-    default_model: 'claude-opus-5-5',
-    default_prompt:
-      'Implementá el plan del issue en una rama nueva.\nCorré lint y tests antes de abrir el PR.',
-    default_budget_usd: 5,
-    default_condition: { op: 'lacks_label', label: 'blocked' },
-    default_column: { issue_status: 'in_progress', project: 'Build' },
-  },
-  {
-    id: 'reviewer',
-    name: 'Reviewer',
-    does: 'Revisa el PR contra el plan',
-    default_model: 'claude-sonnet-5-5',
-    default_prompt:
-      'Revisá que el PR cumpla el plan y los criterios.\nComentá sólo lo que bloquea o es un bug.',
-    default_budget_usd: 2,
-    default_condition: { op: 'always' },
-    default_column: { issue_status: 'in_review', project: 'Review' },
-  },
-  {
-    id: 'e2e',
-    name: 'E2E',
-    does: 'Prueba el cambio en un navegador',
-    default_model: 'claude-sonnet-5-5',
-    default_prompt:
-      'Levantá la app del PR y probá lo que promete.\nAdjuntá capturas y un veredicto.',
-    default_budget_usd: 3,
-    default_condition: { op: 'has_label', label: 'e2e-test' },
-    default_column: { issue_status: 'in_review', project: 'Review' },
-  },
+/** Las acciones de GitHub que un agente puede usar como tool. `writes` es su `sideEffects`: las
+ *  que no declaran `none` escriben. */
+export const FLOW_ACTIONS: FlowAction[] = [
+  { id: 'post_comment', name: 'Comentar en el issue', writes: true },
+  { id: 'update_issue', name: 'Mover, etiquetar o cerrar el issue', writes: true },
+  { id: 'update_issue_body', name: 'Editar la descripción', writes: true },
+  { id: 'create_github_issue', name: 'Crear un issue', writes: true },
+  { id: 'add_sub_issue', name: 'Sumar un sub-issue', writes: true },
+  { id: 'mark_blocked_by', name: 'Marcar un prerrequisito', writes: true },
+  { id: 'remove_blocked_by', name: 'Quitar un prerrequisito', writes: true },
+  { id: 'react_to_comment', name: 'Reaccionar a un comentario', writes: true },
+  { id: 'review_pull_request', name: 'Dejar un review en el PR', writes: true },
+  { id: 'reply_pr_review_thread', name: 'Responder un hilo del review', writes: true },
+  { id: 'resolve_pr_review_thread', name: 'Resolver un hilo del review', writes: true },
+  { id: 'ensure_pull_request', name: 'Abrir o completar el PR', writes: true },
+  { id: 'pr_checks', name: 'Ver el CI del PR', writes: false },
+  { id: 'check_pr_mergeable', name: 'Ver si el PR se puede mergear', writes: false },
+  { id: 'list_sub_issues_brief', name: 'Ver los sub-issues', writes: false },
+  { id: 'view_image', name: 'Ver una imagen del issue', writes: false },
 ]
 
 export const FLOW_TEMPLATES: FlowTemplate[] = [
@@ -117,11 +84,16 @@ export function projectColumns(statuses: string[]): FlowColumn[] {
 export function buildFlowCatalog(runner: {
   repos: string[]
   projects: FlowProject[]
+  providers?: string[]
+  signals?: EventSignal[]
 }): FlowCatalog {
   return {
     templates: FLOW_TEMPLATES,
     agents: FLOW_AGENTS,
     models: FLOW_MODELS,
+    actions: FLOW_ACTIONS,
+    providers: runner.providers ?? [],
+    signals: runner.signals ?? [],
     issue_status_columns: ISSUE_STATUS_COLUMNS,
     projects: runner.projects,
     repos: [...new Set(runner.repos)].sort(),

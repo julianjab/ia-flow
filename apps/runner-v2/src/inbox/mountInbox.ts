@@ -13,6 +13,7 @@ import type { RunnerConfig } from '../config/RunnerConfig.js'
 import { githubAppAccessFromEnv } from '../flows/appCredentials.js'
 import { buildFlowCatalog } from '../flows/flowCatalog.js'
 import { runnerProjects } from '../flows/runnerProjects.js'
+import { runnerSignals } from '../flows/runnerSignals.js'
 import { DeviceFlow } from '../github/deviceFlow.js'
 import type { ApiRouter } from '../http/ApiRouter.js'
 import { GITHUB_WEBHOOK_PATH } from '../http/server.js'
@@ -376,6 +377,8 @@ export function mountInbox(
         buildFlowCatalog({
           repos: specs.flatMap((spec) => spec.repos ?? []),
           projects: await runnerProjects(specs.map((spec) => boards.of(spec.projectId))),
+          providers: Object.keys(cfg.providers),
+          signals: runnerSignals(cfg),
         }),
     },
     ...appFlows(store),

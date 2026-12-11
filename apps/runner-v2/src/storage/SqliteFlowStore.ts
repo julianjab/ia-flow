@@ -28,9 +28,13 @@ interface Row {
   body_json: string
 }
 
+/** Un flujo guardado antes de las tarjetas (con `agents` y `pr_rules`) vuelve sin tarjetas: la
+ *  web lo abre vacío y se vuelve a sembrar desde su plantilla. */
+const EMPTY_BOARD = { cards: [], agents: [], manual: [] }
+
 function flow(row: Row): Flow {
   // Lo guardado ya pasó por el schema; parsearlo de nuevo deja afuera una fila escrita a mano.
-  const body = FlowInputSchema.parse(JSON.parse(row.body_json))
+  const body = FlowInputSchema.parse({ board: EMPTY_BOARD, ...JSON.parse(row.body_json) })
   return { ...body, id: row.id, created_at: row.created_at, updated_at: row.updated_at }
 }
 

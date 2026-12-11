@@ -1,179 +1,5 @@
-/**
- * Los flujos: la config simple que se edita desde la web. Un flujo agrupa repos, dice de dónde se
- * lee el estado de sus issues (el Status nativo del issue o un GitHub Project) y qué agente corre
- * en cada columna. Es la forma de configurar el runner sin escribir YAML: cada agente es una
- * plantilla del catálogo con los ajustes de ese flujo encima.
- *
- * El runner los guarda; todavía no los traduce a pipelines del engine.
- */
 import { z } from 'zod'
-import type { CardTrigger } from './events.js'
-
-/** De dónde sale la columna de un issue. `project`: un Project v2 de la organización. */
-export const FlowSourceSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('issue_status') }),
-  z.object({
-    kind: z.literal('project'),
-    owner: z.string().min(1),
-    number: z.number().int().positive(),
-  }),
-])
-export type FlowSource = z.infer<typeof FlowSourceSchema>
-export type FlowSourceKind = FlowSource['kind']
-
-/** Cuándo corre un agente además de llegar a su columna. */
-export const FlowConditionSchema = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('always') }),
-  z.object({ op: z.literal('has_label'), label: z.string().min(1) }),
-  z.object({ op: z.literal('lacks_label'), label: z.string().min(1) }),
-])
-export type FlowCondition = z.infer<typeof FlowConditionSchema>
-
-/** El id de un agente propio del flujo (no del catálogo): `custom-<n>`. Lleva nombre e
- *  instrucciones propias, porque no hay plantilla de donde sacarlas. */
-export const CUSTOM_AGENT_PREFIX = 'custom-'
-
-export const FlowAgentSchema = z.object({
-  /** El id del agente en el catálogo (`refiner`, `implementer`…) o uno propio (`custom-<n>`). */
-  agent: z.string().min(1),
-  /** El nombre de un agente propio. Los del catálogo usan el suyo. */
-  name: z.string().trim().min(1).max(40).optional(),
-  enabled: z.boolean(),
-  /** La columna donde corre: el id de una columna de la fuente del flujo. */
-  column: z.string().min(1),
-  condition: FlowConditionSchema,
-  model: z.string().min(1),
-  /** Las instrucciones propias del flujo. Sin ellas, las de la plantilla. */
-  prompt: z.string().nullable(),
-  budget_usd: z.number().positive().max(100),
-  max_tries: z.number().int().min(1).max(10),
-})
-export type FlowAgent = z.infer<typeof FlowAgentSchema>
-
-/** Lo que hace el flujo con la actividad de un PR. */
-export const FlowPrRulesSchema = z.object({
-  ci_failed: z.boolean(),
-  changes_requested: z.boolean(),
-  mention: z.boolean(),
-})
-export type FlowPrRules = z.infer<typeof FlowPrRulesSchema>
-
-/** Lo que manda la web al crear o guardar un flujo. */
-export const FlowInputSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  paused: z.boolean(),
-  /** `owner/repo`. Un repo está en un solo flujo. */
-  repos: z.array(z.string().regex(/^[^/\s]+\/[^/\s]+$/)),
-  source: FlowSourceSchema,
-  template: z.string().min(1),
-  agents: z.array(FlowAgentSchema),
-  pr_rules: FlowPrRulesSchema,
-})
-export type FlowInput = z.infer<typeof FlowInputSchema>
-
-export const FlowSchema = FlowInputSchema.extend({
-  id: z.string(),
-  created_at: z.string(),
-  updated_at: z.string(),
-})
-export type Flow = z.infer<typeof FlowSchema>
-
-export const FlowColumnSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  /** Si un agente puede correr ahí. Backlog y Done, no. */
-  runs_agents: z.boolean(),
-})
-export type FlowColumn = z.infer<typeof FlowColumnSchema>
-
-export const FlowCatalogAgentSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  /** Qué hace, en una línea. */
-  does: z.string(),
-  default_model: z.string(),
-  default_prompt: z.string(),
-  default_budget_usd: z.number(),
-  default_condition: FlowConditionSchema,
-  /** La columna que le toca con cada fuente: al cambiar de fuente, el agente se mueve ahí. Para
-   *  un Project es un nombre de columna; si el Project no la tiene, va a la primera que corre. */
-  default_column: z.object({ issue_status: z.string(), project: z.string() }),
-})
-export type FlowCatalogAgent = z.infer<typeof FlowCatalogAgentSchema>
-
-export const FlowTemplateSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  description: z.string(),
-  agents: z.array(z.string()),
-})
-export type FlowTemplate = z.infer<typeof FlowTemplateSchema>
-
-export const FlowModelSchema = z.object({ id: z.string(), name: z.string(), note: z.string() })
-export type FlowModel = z.infer<typeof FlowModelSchema>
-
-/** Un Project v2 que el runner ya lee, con sus columnas. */
-export const FlowProjectSchema = z.object({
-  owner: z.string(),
-  number: z.number(),
-  title: z.string(),
-  columns: z.array(FlowColumnSchema),
-})
-export type FlowProject = z.infer<typeof FlowProjectSchema>
-
-/** Con qué se arma un flujo: lo fijo (plantillas, agentes, modelos) y lo de este runner. */
-export const FlowCatalogSchema = z.object({
-  templates: z.array(FlowTemplateSchema),
-  agents: z.array(FlowCatalogAgentSchema),
-  models: z.array(FlowModelSchema),
-  issue_status_columns: z.array(FlowColumnSchema),
-  projects: z.array(FlowProjectSchema),
-  /** Los repos que el runner ve (`owner/repo`). */
-  repos: z.array(z.string()),
-})
-export type FlowCatalog = z.infer<typeof FlowCatalogSchema>
-
-export const FlowsResponseSchema = z.object({
-  flows: z.array(FlowSchema),
-  catalog: FlowCatalogSchema,
-})
-export type FlowsResponse = z.infer<typeof FlowsResponseSchema>
-
-/**
- * La GitHub App: quien la instala entra con su login de GitHub y configura los flujos de cada
- * instalación (una organización o una cuenta) desde la página de config, sin token del runner.
- */
-
-/** `POST /api/app/auth/token`: el `code` que GitHub dejó en el callback, a cambio del token. */
-export const AppTokenRequestSchema = z.object({
-  code: z.string().min(1),
-  redirect_uri: z.string().url(),
-})
-export type AppTokenRequest = z.infer<typeof AppTokenRequestSchema>
-
-export const AppTokenSchema = z.object({
-  access_token: z.string(),
-  /** Segundos hasta que vence (el token de usuario de una GitHub App dura 8 h). */
-  expires_in: z.number().optional(),
-  refresh_token: z.string().optional(),
-  login: z.string(),
-})
-export type AppToken = z.infer<typeof AppTokenSchema>
-
-export const AppInstallationSchema = z.object({
-  id: z.number(),
-  account: z.string(),
-  account_type: z.enum(['Organization', 'User']),
-  /** Si quien pregunta puede editar sus flujos: admin de la organización, o la cuenta misma. */
-  can_admin: z.boolean(),
-})
-export type AppInstallation = z.infer<typeof AppInstallationSchema>
-
-export const AppInstallationsResponseSchema = z.object({
-  login: z.string(),
-  installations: z.array(AppInstallationSchema),
-})
-export type AppInstallationsResponse = z.infer<typeof AppInstallationsResponseSchema>
+import type { CardTrigger, EventSignal } from './events.js'
 
 /**
  * La tarjeta de agente: un agente en un lugar del board, con cuándo corre, su brief, sus salidas,
@@ -184,9 +10,6 @@ export type AppInstallationsResponse = z.infer<typeof AppInstallationsResponseSc
  * El orden de las tarjetas de un lugar es la prioridad: si varias aplican al mismo evento, corre
  * la primera. Lo que la tarjeta no muestra (los filtros del eco, "Avanzado") viaja en ella tal
  * cual: la web lo conserva sin interpretarlo.
- *
- * Reemplaza al modelo simple de arriba (`FlowAgent`, `FlowCondition`) cuando la web edite
- * tarjetas.
  */
 
 const CARD_CONDITION_OPS = [
@@ -411,3 +234,179 @@ export const ReadCardsSchema = z.object({
   manual: z.array(ManualPieceSchema),
 })
 export type ReadCards = z.infer<typeof ReadCardsSchema>
+
+/**
+ * Los flujos: la config que se edita desde la web. Un flujo agrupa repos, dice de dónde se lee el
+ * estado de sus issues (el Status nativo del issue o un GitHub Project) y qué tarjetas de agente
+ * corren en su board. Es la forma de configurar el runner sin escribir YAML.
+ *
+ * El runner los guarda; `compileCards` los traduce a agentes y pipelines del engine al proponer
+ * el PR al repo de config.
+ */
+
+/** De dónde sale la columna de un issue. `project`: un Project v2 de la organización. */
+export const FlowSourceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('issue_status') }),
+  z.object({
+    kind: z.literal('project'),
+    owner: z.string().min(1),
+    number: z.number().int().positive(),
+  }),
+])
+export type FlowSource = z.infer<typeof FlowSourceSchema>
+export type FlowSourceKind = FlowSource['kind']
+
+/** El id de un agente propio del flujo (no del catálogo): `custom-<n>`. Su prompt lo escribe
+ *  quien lo agrega, porque no hay plantilla de donde sacarlo. */
+export const CUSTOM_AGENT_PREFIX = 'custom-'
+
+/** Lo que manda la web al crear o guardar un flujo. */
+export const FlowInputSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  paused: z.boolean(),
+  /** `owner/repo`. Un repo está en un solo flujo. */
+  repos: z.array(z.string().regex(/^[^/\s]+\/[^/\s]+$/)),
+  source: FlowSourceSchema,
+  template: z.string().min(1),
+  /** Las tarjetas, sus agentes y lo que quedó a mano. */
+  board: ReadCardsSchema,
+})
+export type FlowInput = z.infer<typeof FlowInputSchema>
+
+export const FlowSchema = FlowInputSchema.extend({
+  id: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+export type Flow = z.infer<typeof FlowSchema>
+
+export const FlowColumnSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Si un agente puede correr ahí. Backlog y Done, no. */
+  runs_agents: z.boolean(),
+})
+export type FlowColumn = z.infer<typeof FlowColumnSchema>
+
+/** Una tarjeta del agente que corre en cualquier columna (el CI rojo, un review con cambios). */
+export const FlowSeedRunSchema = z.object({
+  triggers: z.array(CardTriggerSchema).min(1),
+  conditions: z.array(CardConditionSchema),
+  brief: z.string().optional(),
+})
+export type FlowSeedRun = z.infer<typeof FlowSeedRunSchema>
+
+export const FlowCatalogAgentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Qué hace, en una línea. */
+  does: z.string(),
+  /** El agente con el que se siembra: prompt, salidas, lo que usa y dónde corre. */
+  agent: CardAgentSchema,
+  /** La columna que le toca con cada fuente: al cambiar de fuente, la tarjeta se mueve ahí. Para
+   *  un Project es un nombre de columna; si el Project no la tiene, va a la primera que corre. */
+  default_column: z.object({ issue_status: z.string(), project: z.string() }),
+  /** Lo que llega a su columna y algo más, en el mismo lugar. */
+  arrive: FlowSeedRunSchema.omit({ triggers: true }),
+  /** Sus tarjetas «en cualquier columna». */
+  anywhere: z.array(FlowSeedRunSchema),
+})
+export type FlowCatalogAgent = z.infer<typeof FlowCatalogAgentSchema>
+
+export const FlowTemplateSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  agents: z.array(z.string()),
+})
+export type FlowTemplate = z.infer<typeof FlowTemplateSchema>
+
+export const FlowModelSchema = z.object({ id: z.string(), name: z.string(), note: z.string() })
+export type FlowModel = z.infer<typeof FlowModelSchema>
+
+/** Una acción que un agente puede usar. `writes`: cambia algo en GitHub (o afuera) y el agente
+ *  sólo la recibe si se le permite escribir. */
+export const FlowActionSchema = z.object({ id: z.string(), name: z.string(), writes: z.boolean() })
+export type FlowAction = z.infer<typeof FlowActionSchema>
+
+/** Un Project v2 que el runner ya lee, con sus columnas. */
+export const FlowProjectSchema = z.object({
+  owner: z.string(),
+  number: z.number(),
+  title: z.string(),
+  columns: z.array(FlowColumnSchema),
+})
+export type FlowProject = z.infer<typeof FlowProjectSchema>
+
+export const EventSignalSchema = z.enum([
+  'unblockDependents',
+  'notifyParent',
+  'notifyParentOfStatus',
+  'childPrdOn',
+  'notifyParentOfLabels',
+  'notifySiblingConflicts',
+  'refinedStatuses',
+  'notifyBlockersRefined',
+  'notifyRelatedMerged',
+  'stacking',
+]) satisfies z.ZodType<EventSignal>
+
+/** Con qué se arma un flujo: lo fijo (plantillas, agentes, modelos, acciones) y lo de este runner
+ *  o esta instalación. */
+export const FlowCatalogSchema = z.object({
+  templates: z.array(FlowTemplateSchema),
+  agents: z.array(FlowCatalogAgentSchema),
+  models: z.array(FlowModelSchema),
+  actions: z.array(FlowActionSchema),
+  /** Los providers con nombre del runner (`providers` de `runner.yaml`). Vacío: el de la org. */
+  providers: z.array(z.string()),
+  /** Las señales del intake prendidas: los eventos y campos que dependen de otra, en gris. */
+  signals: z.array(EventSignalSchema),
+  issue_status_columns: z.array(FlowColumnSchema),
+  projects: z.array(FlowProjectSchema),
+  /** Los repos que el runner ve (`owner/repo`). */
+  repos: z.array(z.string()),
+})
+export type FlowCatalog = z.infer<typeof FlowCatalogSchema>
+
+export const FlowsResponseSchema = z.object({
+  flows: z.array(FlowSchema),
+  catalog: FlowCatalogSchema,
+})
+export type FlowsResponse = z.infer<typeof FlowsResponseSchema>
+
+/**
+ * La GitHub App: quien la instala entra con su login de GitHub y configura los flujos de cada
+ * instalación (una organización o una cuenta) desde la página de config, sin token del runner.
+ */
+
+/** `POST /api/app/auth/token`: el `code` que GitHub dejó en el callback, a cambio del token. */
+export const AppTokenRequestSchema = z.object({
+  code: z.string().min(1),
+  redirect_uri: z.string().url(),
+})
+export type AppTokenRequest = z.infer<typeof AppTokenRequestSchema>
+
+export const AppTokenSchema = z.object({
+  access_token: z.string(),
+  /** Segundos hasta que vence (el token de usuario de una GitHub App dura 8 h). */
+  expires_in: z.number().optional(),
+  refresh_token: z.string().optional(),
+  login: z.string(),
+})
+export type AppToken = z.infer<typeof AppTokenSchema>
+
+export const AppInstallationSchema = z.object({
+  id: z.number(),
+  account: z.string(),
+  account_type: z.enum(['Organization', 'User']),
+  /** Si quien pregunta puede editar sus flujos: admin de la organización, o la cuenta misma. */
+  can_admin: z.boolean(),
+})
+export type AppInstallation = z.infer<typeof AppInstallationSchema>
+
+export const AppInstallationsResponseSchema = z.object({
+  login: z.string(),
+  installations: z.array(AppInstallationSchema),
+})
+export type AppInstallationsResponse = z.infer<typeof AppInstallationsResponseSchema>
