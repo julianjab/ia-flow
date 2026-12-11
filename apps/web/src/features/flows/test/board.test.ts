@@ -8,6 +8,7 @@ import {
   cardsAt,
   hasTrigger,
   onlyTrigger,
+  plainBrief,
   removeCard,
   reorder,
   toggleTrigger,
@@ -126,3 +127,16 @@ function withoutAgent(input: ReturnType<typeof newFlow>, id: string) {
     },
   }
 }
+
+describe('plainBrief', () => {
+  it('reads a markdown brief as running text and keeps snake_case words', () => {
+    expect(
+      plainBrief(
+        '## Contexto\n- **Llega** sin plan: usá `update_issue`.\n- Ver [el PRD](https://x).',
+      ),
+    ).toBe('Contexto Llega sin plan: usá update_issue. Ver el PRD.')
+    expect(plainBrief('Un *énfasis* y un _otro_ en snake_case_word.')).toBe(
+      'Un énfasis y un otro en snake_case_word.',
+    )
+  })
+})

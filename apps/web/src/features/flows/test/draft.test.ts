@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  forSave,
   freeRepos,
   fromTemplate,
   newFlow,
@@ -35,6 +36,26 @@ describe('draft', () => {
     expect(ci?.triggers).toEqual(['ci'])
     expect(ci?.conditions.step).toEqual([{ field: 'conclusion', op: 'eq', value: 'failure' }])
     expect(ci?.pipeline).toBeUndefined()
+  })
+
+  it('does not save a labels effect without labels', () => {
+    const input = newFlow(catalog)
+    const [agent] = input.board.agents
+    const exits = [
+      { name: 'a', effects: [{ kind: 'labels' as const, add: [], remove: [] }] },
+      {
+        name: 'b',
+        effects: [
+          { kind: 'labels' as const, add: [], remove: [] },
+          { kind: 'labels' as const, add: ['x'], remove: [] },
+        ],
+      },
+    ]
+    const saved = forSave({ ...input, board: { ...input.board, agents: [{ ...agent!, exits }] } })
+    expect(saved.board.agents[0]?.exits.map((exit) => exit.effects)).toEqual([
+      [{ kind: 'nothing' }],
+      [{ kind: 'labels', add: ['x'], remove: [] }],
+    ])
   })
 
   it('starts a new flow on the first provider of the runner', () => {

@@ -52,6 +52,7 @@ describe('readEffects / effectSteps', () => {
     ])
     expect(effectSteps([{ kind: 'nothing' }])).toEqual(['end'])
     expect(effectSteps([])).toEqual([])
+    expect(effectSteps([{ kind: 'labels', add: [], remove: [] }])).toEqual([])
     expect(readEffects('end').effects).toEqual([{ kind: 'nothing' }])
     expect(readEffects(undefined).effects).toEqual([])
   })
