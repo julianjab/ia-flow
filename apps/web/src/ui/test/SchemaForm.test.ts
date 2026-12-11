@@ -17,7 +17,14 @@ const SCHEMA = {
 
 function render(modelValue: Record<string, unknown> = {}) {
   return mount(SchemaForm, {
-    props: { schema: SCHEMA, modelValue, paths: ['comment.body', 'issue.number'] },
+    props: {
+      schema: SCHEMA,
+      modelValue,
+      fields: [
+        { path: 'comment.body', type: 'string', hint: 'ej. /ping' },
+        { path: 'issue.number', type: 'number' },
+      ],
+    },
   })
 }
 const last = (w: ReturnType<typeof render>) =>
@@ -32,9 +39,9 @@ describe('SchemaForm', () => {
     expect(w.get('[data-test="schema-count"] input').attributes('type')).toBe('number')
     expect(w.get('[data-test="schema-count"] input').attributes('placeholder')).toBe('3')
     expect(w.get('[data-test="schema-draft"] input').attributes('type')).toBe('checkbox')
-    expect(
-      w.findAll('[data-test="schema-state"] option').map((o) => o.attributes('value')),
-    ).toEqual(['', 'open', 'closed'])
+    expect(w.get('[data-test="schema-state"] [data-test="combobox"]').text()).toContain(
+      'sin elegir',
+    )
     expect(w.find('[data-test="add-labels"]').exists()).toBe(true)
     expect(w.get('[data-test="schema-extra"]').text()).toContain('todavía no se edita')
   })
@@ -47,7 +54,13 @@ describe('SchemaForm', () => {
     expect(last(w)).toEqual({ body: 'hola', count: 7 })
     await w.get('[data-test="schema-draft"] input').setValue(true)
     expect(last(w)).toEqual({ body: 'hola', draft: true })
-    await w.get('[data-test="schema-state"] select').setValue('closed')
+    await w.get('[data-test="schema-state"] [data-test="combobox"]').trigger('click')
+    expect(w.findAll('[data-test="schema-state"] .cb__title').map((o) => o.text())).toEqual([
+      '— sin elegir —',
+      'open',
+      'closed',
+    ])
+    await w.get('[data-test="schema-state"] [data-test="option-closed"]').trigger('click')
     expect(last(w)).toEqual({ body: 'hola', state: 'closed' })
   })
 
@@ -73,7 +86,10 @@ describe('SchemaForm', () => {
     const el = input.element as HTMLInputElement
     el.setSelectionRange(el.value.length, el.value.length)
     await input.trigger('keyup')
-    expect(w.findAll('[data-test^="template-"]').map((b) => b.text())).toEqual(['comment.body'])
+    const suggested = w.findAll('[data-test^="template-"]')
+    expect(suggested.map((b) => b.attributes('data-test'))).toEqual(['template-comment.body'])
+    expect(suggested[0]?.text()).toContain('string')
+    expect(suggested[0]?.text()).toContain('ej. /ping')
     await w.get('[data-test="template-comment.body"]').trigger('click')
     expect(last(w)).toEqual({ body: 'Hola {{comment.body}}' })
   })

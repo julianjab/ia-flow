@@ -76,6 +76,17 @@ describe('CanvasEditor', () => {
         id: 'comment',
         description: 'Comenta',
         input: { type: 'object', properties: { body: { type: 'string' } } },
+        writes: true,
+        use: 'raw',
+        needs: ['un issue o PR'],
+      },
+      {
+        id: 'fs_read',
+        description: 'Lee un archivo',
+        input: { type: 'object' },
+        writes: false,
+        use: 'agent',
+        needs: ['el worktree de una task'],
       },
     ])
     api.getPipelines.mockResolvedValue([PIPELINE])
@@ -129,5 +140,14 @@ describe('CanvasEditor', () => {
     const w = await render('nueva')
     expect(w.get('[data-test="canvas-status"]').text()).toBe('Falta: nombre, evento, un paso')
     expect(w.get('[data-test="save-canvas"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('el paso ofrece las acciones sin las del agente, con escribe y requiere abajo', async () => {
+    const w = await render()
+    await w.get('[data-test="step-0-action"] [data-test="combobox"]').trigger('click')
+    const options = w.findAll('[data-test="step-0"] [data-test^="option-"]')
+    expect(options.map((o) => o.attributes('data-test'))).toEqual(['option-comment'])
+    expect(options[0]?.text()).toContain('escribe')
+    expect(options[0]?.text()).toContain('requiere un issue o PR')
   })
 })

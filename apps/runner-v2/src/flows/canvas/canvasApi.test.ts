@@ -51,7 +51,16 @@ async function start(installation = 1) {
     installation,
     store: new SqliteCanvasStore(database),
     samples,
-    actions: () => [{ id: 'comment', description: 'comenta', input: { type: 'object' } }],
+    actions: () => [
+      {
+        id: 'comment',
+        description: 'comenta',
+        input: { type: 'object' },
+        writes: true,
+        use: 'raw',
+        needs: [],
+      },
+    ],
     conditions: () => SEEDED_CONDITIONS,
     bot: () => 'ia-flow[bot]',
     problems: (pipeline) =>
