@@ -144,6 +144,7 @@ export type { PauseJSON } from './pipeline/actions/Pause.js'
 export { Pause, TIMEOUT_BRANCH } from './pipeline/actions/Pause.js'
 export type { PauseActionProps, PauseBranchProps } from './pipeline/actions/PauseAction.js'
 export { PauseAction } from './pipeline/actions/PauseAction.js'
+export { canonicalKeyTemplate, concurrencyKey } from './pipeline/ConcurrencyKey.js'
 export type { MaxRunsProps } from './pipeline/MaxRuns.js'
 export { MaxRuns } from './pipeline/MaxRuns.js'
 export type {

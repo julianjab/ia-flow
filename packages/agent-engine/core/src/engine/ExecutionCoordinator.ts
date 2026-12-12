@@ -5,6 +5,7 @@ import type { TextClassifier } from '../condition/TextClassifier.js'
 import { createEvent, type DomainEvent } from '../events/DomainEvent.js'
 import type { EventBus } from '../events/EventBus.js'
 import type { StepNote } from '../pipeline/actions/NoteStep.js'
+import { keyMatches } from '../pipeline/ConcurrencyKey.js'
 import type { Pipeline, Resumption } from '../pipeline/Pipeline.js'
 import type {
   ExecutionHandle,
@@ -130,10 +131,6 @@ export class ExecutionCoordinator {
   >()
   /** La primera ejecución que abrió cada evento — lo que su `dispatch` anota en el journal. */
   private readonly opened = new WeakMap<DomainEvent<any>, string>()
-  /** Las pipelines con clave propia (`Pipeline.key`), por id: se anotan al despachar
-   *  (`resetRuns` las ve todas). Tras un reinicio, hasta el primer despacho, un evento sólo
-   *  encuentra las ejecuciones por la clave del engine. */
-  private readonly keyed = new Map<string, Pipeline>()
 
   constructor(opts: ExecutionCoordinatorOptions) {
     this.bus = opts.bus
@@ -210,12 +207,6 @@ export class ExecutionCoordinator {
     return pipeline.executionKey(event) ?? this.executionKey(event)
   }
 
-  /** Las pipelines con clave propia que el engine ya vio, para encontrar sus ejecuciones al
-   *  inyectar o despertar (ver `currentFor`). */
-  private rememberKeyed(pipelines: Pipeline[]): void {
-    for (const pipeline of pipelines) if (pipeline.key) this.keyed.set(pipeline.id, pipeline)
-  }
-
   /**
    * Qué hacer con una pipeline que matcheó (ver `Resolution`). Sincrónico a propósito: decide y
    * marca la task ocupada sin ceder el turno, así otro despacho no la ve libre a medias. Lo que
@@ -229,7 +220,6 @@ export class ExecutionCoordinator {
   resolveRunning(candidate: Candidate, event: DomainEvent<any>, offer?: Offer): Resolution {
     const { pipeline } = candidate
     const executions = this.executions
-    this.rememberKeyed([pipeline])
     const key =
       executions && (pipeline.needsExecution || pipeline.key)
         ? this.keyFor(pipeline, event)
@@ -324,7 +314,6 @@ export class ExecutionCoordinator {
    * resetea el contador del loop aunque su pipeline no corra por ese evento.
    */
   resetRuns(event: DomainEvent<any>, pipelines: Pipeline[]): void {
-    this.rememberKeyed(pipelines)
     if (!this.executions) return
     for (const pipeline of pipelines) {
       const budget = pipeline.maxRuns
@@ -388,20 +377,18 @@ export class ExecutionCoordinator {
 
   /**
    * La ejecución de `event`, salvo que el evento haya nacido en ella: la de su task (la clave del
-   * engine) o, si no hay, la de alguna pipeline con clave propia, calculada sobre este evento. Por
-   * eso una pausa sólo la despierta un evento que da la MISMA clave que la pipeline que espera.
+   * engine) o, si no hay, una viva cuya clave de pipeline (`key:<plantilla>=<valor>`) es la que
+   * da este evento con esa plantilla (`keyMatches`). Por eso una pausa sólo la despierta un evento
+   * que da la MISMA clave, y se la encuentra también tras un reinicio: la plantilla viaja en la
+   * clave, no hace falta haber leído las pipelines.
    */
   private currentFor(event: DomainEvent<any>): Execution | undefined {
-    if (!this.executions) return undefined
-    const keys = new Set<string>()
+    const executions = this.executions
+    if (!executions) return undefined
     const own = this.executionKey(event)
-    if (own !== undefined) keys.add(own)
-    for (const pipeline of this.keyed.values()) {
-      const key = pipeline.executionKey(event)
-      if (key !== undefined) keys.add(key)
-    }
-    for (const key of keys) {
-      const current = this.executions.current(key)
+    const keys = executions.keys().filter((key) => key !== own && keyMatches(key, event))
+    for (const key of own === undefined ? keys : [own, ...keys]) {
+      const current = executions.current(key)
       if (current && !current.owns(event)) return current
     }
     return undefined
