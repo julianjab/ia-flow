@@ -68,6 +68,11 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
     bot: () => 'ia-flow[bot]',
     inMemory,
     events: (type, limit) => logged.filter((entry) => entry.type === type).slice(0, limit),
+    chain: (originId) => ({
+      origin_id: originId,
+      events: logged.filter((entry) => entry.origin_id === originId),
+      cost_usd: 1.25,
+    }),
     problems: (pipeline) =>
       pipeline.steps.some((step) => step.kind === 'action' && step.action !== 'comment')
         ? ['la action "nope" no está']
@@ -202,5 +207,62 @@ describe('canvasApi', () => {
     expect(lines.some((line) => line.includes('el lienzo vive en memoria'))).toBe(true)
     const listed = (await (await call('/1/canvas')).json()) as { in_memory: boolean }
     expect(listed.in_memory).toBe(true)
+  })
+
+  it('los ajustes de la org: vacíos al principio, se guardan y se leen', async () => {
+    const lines: string[] = []
+    const call = await start(1, false, lines)
+    expect(await (await call('/1/canvas/settings')).json()).toEqual({ limits: {} })
+
+    const saved = await call('/1/canvas/settings', {
+      method: 'POST',
+      body: { limits: { max_depth: 3, max_cost_per_origin: 2 } },
+    })
+    expect(saved.status).toBe(200)
+    expect(lines.some((line) => line.includes('topes de la org'))).toBe(true)
+    expect(await (await call('/1/canvas/settings')).json()).toEqual({
+      limits: { max_depth: 3, max_cost_per_origin: 2 },
+    })
+  })
+
+  it('unos ajustes inválidos son un 400 y no se guardan', async () => {
+    const call = await start()
+    const res = await call('/1/canvas/settings', {
+      method: 'POST',
+      body: { limits: { max_depth: -1 } },
+    })
+    expect(res.status).toBe(400)
+    expect(await (await call('/1/canvas/settings')).json()).toEqual({ limits: {} })
+  })
+
+  it('los ajustes piden el login del admin como el resto', async () => {
+    const call = await start()
+    expect((await call('/1/canvas/settings', { token: 'otro' })).status).toBe(401)
+  })
+
+  it('la cadena de un origin: sus eventos y lo que gastó', async () => {
+    const call = await start()
+    logged = [
+      {
+        id: 'a',
+        type: 't',
+        occurred_at: '2026-12-11T00:00:00Z',
+        depth: 0,
+        summary: {},
+        outcome: 'dispatched',
+        decisions: [],
+        origin_id: 'root',
+      },
+    ]
+    const chain = (await (await call('/1/canvas/chains/root')).json()) as {
+      origin_id: string
+      events: { id: string }[]
+      cost_usd: number
+    }
+    logged = []
+    expect(chain.origin_id).toBe('root')
+    expect(chain.events.map((e) => e.id)).toEqual(['a'])
+    expect(chain.cost_usd).toBe(1.25)
+    expect((await call('/1/canvas/chains/root', { token: 'otro' })).status).toBe(401)
   })
 })

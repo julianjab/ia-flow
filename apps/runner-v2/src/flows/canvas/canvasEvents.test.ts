@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import type { CanvasPipeline } from '@ia-flow/shared'
-import { namedReason } from './canvasEvents.js'
+import type { CanvasPipeline, EventLogEntry } from '@ia-flow/shared'
+import { canvasEvents, namedReason } from './canvasEvents.js'
 import { SEEDED_CONDITIONS } from './savedConditions.js'
 
 const PIPELINE: CanvasPipeline = {
@@ -30,5 +30,44 @@ describe('namedReason', () => {
     expect(namedReason(reason, { ...PIPELINE, uses: [] }, SEEDED_CONDITIONS, CONTEXT)).toBe(reason)
     expect(namedReason(reason, PIPELINE, SEEDED_CONDITIONS, { runner: {} })).toBe(reason)
     expect(namedReason('deshabilitada', PIPELINE, SEEDED_CONDITIONS, CONTEXT)).toBe('deshabilitada')
+  })
+})
+
+describe('canvasEvents', () => {
+  const entry = (patch: Partial<EventLogEntry>): EventLogEntry => ({
+    id: 'e1',
+    type: 'github.issue_comment',
+    occurred_at: '2026-12-11T00:00:00Z',
+    depth: 0,
+    summary: {},
+    outcome: 'dispatched',
+    decisions: [{ pipeline_id: 'canvas-p1', source_id: 'canvas', verdict: 'ran' }],
+    ...patch,
+  })
+
+  it('carries the lineage of the event: origin, parent and depth', () => {
+    const [event] = canvasEvents(
+      [entry({ id: 'c', origin_id: 'root', parent_id: 'b', depth: 2 })],
+      PIPELINE,
+      SEEDED_CONDITIONS,
+      CONTEXT,
+      10,
+    )
+    expect(event).toMatchObject({ id: 'c', origin_id: 'root', parent_id: 'b', depth: 2 })
+  })
+
+  it('leaves origin and parent out of a raw event written before the lineage, depth 0', () => {
+    const [event] = canvasEvents([entry({})], PIPELINE, SEEDED_CONDITIONS, CONTEXT, 10)
+    expect(event).toBeDefined()
+    expect('origin_id' in (event ?? {})).toBe(false)
+    expect('parent_id' in (event ?? {})).toBe(false)
+    expect(event?.depth).toBe(0)
+  })
+
+  it('skips events with no decision for the pipeline and honors the limit', () => {
+    const entries = [entry({ id: 'other', decisions: [] }), entry({ id: 'a' }), entry({ id: 'b' })]
+    expect(canvasEvents(entries, PIPELINE, SEEDED_CONDITIONS, CONTEXT, 1).map((e) => e.id)).toEqual(
+      ['a'],
+    )
   })
 })

@@ -103,4 +103,45 @@ describe('canvasSource', () => {
     store.remove(saved.id)
     expect(await selected('/ping', 'julianjab')).toEqual([])
   })
+
+  it('deja afuera una activa que cierra un ciclo de tipos y avisa, sin apagar a las demás', async () => {
+    const { store, selected, warnings } = setup()
+    store.create(PING)
+    store.create({
+      ...PING,
+      name: 'eco',
+      on: 'loop.x',
+      uses: [],
+      when: [],
+      steps: [{ kind: 'emit', type: 'loop.x' }],
+    })
+
+    expect(await selected('/ping', 'julianjab')).toEqual(['ping'])
+    expect(warnings).toEqual(['lienzo «eco»: tipo repetido en la cadena: loop.x → loop.x'])
+  })
+
+  it('un ciclo con una apagada no cuenta: sólo se miran las activas', async () => {
+    const { store, selected, warnings } = setup()
+    store.create(PING)
+    store.create({
+      ...PING,
+      name: 'a',
+      on: 'x',
+      uses: [],
+      when: [],
+      steps: [{ kind: 'emit', type: 'y' }],
+    })
+    store.create({
+      ...PING,
+      name: 'b',
+      enabled: false,
+      on: 'y',
+      uses: [],
+      when: [],
+      steps: [{ kind: 'emit', type: 'x' }],
+    })
+
+    expect(await selected('/ping', 'julianjab')).toEqual(['ping'])
+    expect(warnings).toEqual([])
+  })
 })
