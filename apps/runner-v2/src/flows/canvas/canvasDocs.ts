@@ -42,11 +42,10 @@ export function limitsNode(limits: CanvasLimits | undefined): LimitsNode | undef
   return Object.keys(node).length > 0 ? node : undefined
 }
 
-/** La nota de un tope de corridas sin `on_exhausted`: que se vea en «Lo que llegó» por qué no
- *  corrió. */
-function exhaustedNote(max: number, key: string | undefined): string {
-  const times = max === 1 ? '1 vez' : `${max} veces`
-  return key ? `tope: ya corrió ${times} para ${key}` : `tope: ya corrió ${times} en esta task`
+/** La nota de un tope de corridas sin `on_exhausted`: el engine ya marca la decisión «agotó su
+ *  tope» (veredicto `exhausted`); la nota dice para qué clave. */
+function exhaustedNote(key: string | undefined): string {
+  return key ? `para la clave ${key}` : 'para la task'
 }
 
 /** Cada pipeline en el grafo de tipos: lo que escucha y los `emit` de tipo fijo (sin `{{…}}`). */
@@ -86,7 +85,7 @@ export function canvasPipelineDoc(
             onExhausted:
               maxRuns.on_exhausted.length > 0
                 ? maxRuns.on_exhausted.map((step) => stepNode(step, 'ok'))
-                : [{ log: exhaustedNote(maxRuns.max, pipeline.key) }],
+                : [{ log: exhaustedNote(pipeline.key) }],
           },
         }
       : {}),

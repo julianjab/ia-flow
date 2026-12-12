@@ -92,6 +92,7 @@ const line = computed(() => eventSummary(props.event.summary, props.hide));
 .er__verdict--ran { color: var(--accent); }
 .er__verdict--mismatch { color: var(--fg-dim); }
 .er__verdict--lost_to_exclusive { color: var(--warn); }
+.er__verdict--exhausted { color: var(--warn); }
 /* Chip: una caja, el color lo da el estado (DESIGN_SYSTEM «Chip / tag»). */
 .er__outcome { line-height: var(--row-h); padding: 0 0.4rem; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--fg-dim); font-family: var(--font-mono); font-size: var(--fs-micro); }
 .er__outcome[data-outcome='error'] { border-color: var(--danger); color: var(--danger); }

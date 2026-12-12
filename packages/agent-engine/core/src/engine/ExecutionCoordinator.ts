@@ -269,7 +269,7 @@ export class ExecutionCoordinator {
       }
       // El tope se cuenta recién acá, con el turno tomado: lo anterior de la task ya terminó, y
       // una corrida reemplazada o salteada no cuenta.
-      if (this.exhausted(pipeline, key, now.event, executions)) {
+      if (this.exhausted(candidate, key, now.event, executions, event)) {
         return this.runAsExecution(execution, () =>
           this.runExhausted(candidate, now.event, execution),
         )
@@ -286,12 +286,14 @@ export class ExecutionCoordinator {
   }
 
   /** Si `pipeline` ya agotó su `maxRuns` para la task (y, si no, cuenta esta corrida). Sólo cuentan
-   *  los disparos que pasan su `counts`. */
+   *  los disparos que pasan su `counts`. Agotada, deja la nota `exhausted` en la decisión de
+   *  `event` (el que llegó, no el revalidado): el journal la anota con veredicto propio. */
   private exhausted(
-    pipeline: Pipeline,
+    { pipeline, source }: Candidate,
     key: string,
     event: DomainEvent<any>,
     executions: ExecutionStore,
+    arrived: DomainEvent<any>,
   ): boolean {
     const budget = pipeline.maxRuns
     if (!budget?.counts(event)) return false
@@ -304,6 +306,12 @@ export class ExecutionCoordinator {
         'ia.pipeline.runs': count,
         'ia.pipeline.max_runs': budget.max,
       },
+    )
+    const times = budget.max === 1 ? '1 corrida' : `${budget.max} corridas`
+    this.onNote?.(
+      arrived,
+      { pipelineId: pipeline.id, sourceId: source.id ?? '' },
+      { kind: 'exhausted', text: `agotó su tope de ${times}` },
     )
     return true
   }

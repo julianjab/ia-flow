@@ -577,6 +577,9 @@ Reglas que no son obvias al leer el código:
     antes de lanzar: un comentario resetea el loop aunque su pipeline no corra por él, y la
     corrida que ese mismo evento dispara ya cuenta desde cero.
   - **`windowMs`**: una cuenta cuya última corrida es más vieja arranca de cero.
+  - **En el journal, una corrida de `onExhausted` es `exhausted`, no `ran`.** El coordinador deja
+    una nota `exhausted` («agotó su tope de 1 corrida») y `dispatchDecisions` (o `note` del journal,
+    si llega tarde) la vuelve el veredicto con ese `reason`; las notas de `onExhausted` siguen.
   - **`RunCounter` es un puerto síncrono** (`InMemoryRunCounter` por default;
     `SqliteRunCounter` en el datasource, que sobrevive al reinicio). `resetRuns(key)` lo expone el
     store para una app (la acción `reset_runs` del runner, al destrabar una task).

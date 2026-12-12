@@ -17,12 +17,14 @@ export const GLYPH: Record<PipelineDecision['verdict'], string> = {
   ran: '✓',
   mismatch: '○',
   lost_to_exclusive: '⛔',
+  exhausted: '⊘',
 }
 
 export const VERDICT: Record<PipelineDecision['verdict'], string> = {
   ran: 'corrió',
   mismatch: 'no aplicó',
   lost_to_exclusive: 'perdió el turno',
+  exhausted: 'agotó su tope',
 }
 
 /** Los datos del evento en una línea, sin las claves que ya dice el contexto (p. ej. `issue`). */
@@ -41,7 +43,9 @@ export function tally(decisions: PipelineDecision[]): { ran: string; rest: strin
   const ran = decisions.filter((d) => d.verdict === 'ran').map((d) => d.pipeline_id)
   const lost = decisions.filter((d) => d.verdict === 'lost_to_exclusive').length
   const skipped = decisions.filter((d) => d.verdict === 'mismatch').length
+  const capped = decisions.filter((d) => d.verdict === 'exhausted').length
   const rest = [
+    capped ? `${capped} ${capped === 1 ? 'agotó su tope' : 'agotaron su tope'}` : '',
     lost ? `${lost} perdió el turno` : '',
     skipped ? `${skipped} ${skipped === 1 ? 'no aplicó' : 'no aplicaron'}` : '',
   ].filter(Boolean)

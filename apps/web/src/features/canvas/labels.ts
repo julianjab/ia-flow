@@ -227,6 +227,9 @@ export function decisionText(
     return notes.length ? `${name}: ${notes.join(' · ')}` : `${name}: corrió`
   }
   if (decision.verdict === 'lost_to_exclusive') return `${name}: ganó otra`
+  if (decision.verdict === 'exhausted') {
+    return `${name}: tope${decision.reason ? ` · ${decision.reason}` : ''}`
+  }
   return `${name}: no corrió${decision.reason ? ` · ${decision.reason}` : ''}`
 }
 

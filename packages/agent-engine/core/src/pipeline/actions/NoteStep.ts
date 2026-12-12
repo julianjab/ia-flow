@@ -7,12 +7,14 @@ import { type PipelineExecutionContext, Runnable, type RunnableProps } from '../
  * - `log`: una entrada visible, con su texto ya resuelto.
  */
 export interface StepNote {
-  kind: 'ignored' | 'log'
+  /** `exhausted` no lo deja un paso: lo deja el engine cuando la pipeline agotó su `maxRuns` y
+   *  corrió `onExhausted` (ver `dispatchDecisions`). */
+  kind: 'ignored' | 'log' | 'exhausted'
   text: string
 }
 
 export interface NoteStepProps extends RunnableProps {
-  kind: StepNote['kind']
+  kind: Exclude<StepNote['kind'], 'exhausted'>
   /** `ignored`: la salida que ignora. `log`: el texto; admite `{{...}}`. */
   text: string
 }

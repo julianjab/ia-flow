@@ -38,6 +38,14 @@ const VERDICT: Record<CanvasEvent['verdict'], string> = {
   ran: 'Corrió',
   mismatch: 'No corrió',
   lost_to_exclusive: 'No corrió: ganó otra',
+  exhausted: 'Tope',
+};
+/** ✓ corrió, ⊘ tope (corrió su «si se agota»), ✕ no corrió. */
+const GLYPH: Record<CanvasEvent['verdict'], { glyph: string; tone: string }> = {
+  ran: { glyph: '✓', tone: 'ok' },
+  exhausted: { glyph: '⊘', tone: 'cap' },
+  mismatch: { glyph: '✕', tone: 'no' },
+  lost_to_exclusive: { glyph: '✕', tone: 'no' },
 };
 /** «Corrió», o «Ignorado» si una salida decidió no hacer nada. */
 const verdictText = (event: CanvasEvent) =>
@@ -66,7 +74,7 @@ const summary = (event: CanvasEvent) =>
     <p v-if="error" class="ff-error" role="alert">✕ {{ error }}</p>
     <ul v-if="events?.length" class="pe__list">
       <li v-for="event in events" :key="event.id" class="pe__row" :data-test="`event-${event.id}`">
-        <span class="pe__glyph" :class="event.verdict === 'ran' ? 'pe__glyph--ok' : 'pe__glyph--no'" aria-hidden="true">{{ event.verdict === 'ran' ? '✓' : '✕' }}</span>
+        <span class="pe__glyph" :class="`pe__glyph--${GLYPH[event.verdict].tone}`" aria-hidden="true">{{ GLYPH[event.verdict].glyph }}</span>
         <span class="pe__body">
           <span class="pe__line">
             <span class="pe__verdict">{{ verdictText(event) }}</span>
@@ -103,6 +111,7 @@ const summary = (event: CanvasEvent) =>
 .pe__glyph { flex: none; line-height: var(--row-h); }
 .pe__glyph--ok { color: var(--ok, var(--accent)); }
 .pe__glyph--no { color: var(--danger); }
+.pe__glyph--cap { color: var(--warn); }
 .pe__body { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
 .pe__line { display: flex; flex-wrap: wrap; gap: 0 0.75rem; line-height: var(--row-h); font-size: var(--fs-body-sm); }
 .pe__verdict { font-weight: 600; }

@@ -98,18 +98,30 @@ export class SqliteDispatchJournal implements DispatchJournal {
   /** Una nota que llegó después de anotarse el despacho: a la decisión de su pipeline, que pasa a
    *  `ran` si no lo era (una pausa que la reanudó). Sin entrada del evento, la crea `resumed`. */
   note(event: DomainEvent<any>, by: NoteAuthor, note: StepNote): void {
+    // La nota `exhausted` no se lista: es el veredicto (corrió su `onExhausted`), con su motivo.
+    const capped = note.kind === 'exhausted'
+    const fresh = (): DispatchDecision =>
+      capped
+        ? { ...by, verdict: 'exhausted', reason: note.text }
+        : { ...by, verdict: 'ran', notes: [note] }
     const row = this.decisionsOf.get({ $id: event.id }) as { decisions_json: string } | null
     if (!row) {
-      this.write(event, 'resumed', [{ ...by, verdict: 'ran', notes: [note] }], undefined, undefined)
+      this.write(event, 'resumed', [fresh()], undefined, undefined)
       return
     }
     const decisions = JSON.parse(row.decisions_json) as DispatchDecision[]
     const own = decisions.find((d) => d.pipelineId === by.pipelineId && d.sourceId === by.sourceId)
-    if (own) {
-      own.verdict = 'ran'
-      delete own.reason
+    if (!own) decisions.push(fresh())
+    else if (capped) {
+      own.verdict = 'exhausted'
+      own.reason = note.text
+    } else {
+      if (own.verdict !== 'exhausted') {
+        own.verdict = 'ran'
+        delete own.reason
+      }
       own.notes = [...(own.notes ?? []), note]
-    } else decisions.push({ ...by, verdict: 'ran', notes: [note] })
+    }
     this.setDecisions.run({
       $id: event.id,
       $decisions: JSON.stringify(decisions),

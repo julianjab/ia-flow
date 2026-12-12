@@ -71,7 +71,7 @@ struct PipelineDecision: Decodable, Hashable {
 
     /// «review · no corrió: no tiene PR».
     var line: String {
-        let what = verdict == "ran" ? "arrancó" : verdict == "lost_to_exclusive" ? "no corrió: ganó otra" : "no corrió"
+        let what = verdict == "ran" ? "arrancó" : verdict == "lost_to_exclusive" ? "no corrió: ganó otra" : verdict == "exhausted" ? "agotó su tope" : "no corrió"
         return "\(pipeline_id) · \(what)" + (reason.map { verdict == "lost_to_exclusive" ? " (\($0))" : ": \($0)" } ?? "")
     }
 }

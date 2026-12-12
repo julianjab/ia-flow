@@ -8,12 +8,13 @@ import type { DispatchOutcome } from './RunLauncher.js'
  * - `ran`: corrió (o se resolvió contra la ejecución de su task: esperó, se inyectó, reanudó).
  * - `mismatch`: no pasó su filtro (el de la fuente, `on`, scope, `when`, `whenText`) — `reason`.
  * - `lost_to_exclusive`: pasó, pero la tapó una `exclusive` de mayor prioridad — `reason` la nombra.
+ * - `exhausted`: pasó, pero agotó su `maxRuns` y corrió su `onExhausted` — `reason` dice el tope.
  */
 export interface DispatchDecision {
   pipelineId: string
   /** El `id` de su `PipelineSource` (el proyecto), o `''` si la fuente no tiene. */
   sourceId: string
-  verdict: 'ran' | 'mismatch' | 'lost_to_exclusive'
+  verdict: 'ran' | 'mismatch' | 'lost_to_exclusive' | 'exhausted'
   reason?: string
   /** Lo que su corrida dejó dicho (`ignore`, `log`), en orden. */
   notes?: StepNote[]
@@ -73,10 +74,8 @@ export function dispatchDecisions(
   for (const { pipeline, source, mismatch } of plan.candidates) {
     if (!pipeline.on.includes(event.type)) continue
     const base = { pipelineId: pipeline.id, sourceId: source.id ?? '' }
-    if (running.has(pipeline)) {
-      const own = notes?.get(pipeline.id)?.notes
-      decisions.push({ ...base, verdict: 'ran', ...(own?.length ? { notes: own } : {}) })
-    } else if (mismatch) decisions.push({ ...base, verdict: 'mismatch', reason: mismatch })
+    if (running.has(pipeline)) decisions.push(ran(base, notes?.get(pipeline.id)?.notes))
+    else if (mismatch) decisions.push({ ...base, verdict: 'mismatch', reason: mismatch })
     else {
       decisions.push({
         ...base,
@@ -87,7 +86,20 @@ export function dispatchDecisions(
   }
   for (const [pipelineId, { by, notes: own }] of notes ?? []) {
     if (!decisions.some((decision) => decision.pipelineId === pipelineId))
-      decisions.push({ ...by, verdict: 'ran', notes: own })
+      decisions.push(ran(by, own))
   }
   return decisions
+}
+
+/** La decisión de una que corrió: `exhausted` si lo que corrió fue su `onExhausted` (la nota que
+ *  deja el engine pasa a ser el motivo), `ran` si no. */
+function ran(base: NoteAuthor, notes: StepNote[] | undefined): DispatchDecision {
+  const cap = notes?.find((note) => note.kind === 'exhausted')
+  const rest = notes?.filter((note) => note !== cap) ?? []
+  return {
+    ...base,
+    verdict: cap ? 'exhausted' : 'ran',
+    ...(cap ? { reason: cap.text } : {}),
+    ...(rest.length ? { notes: rest } : {}),
+  }
 }
