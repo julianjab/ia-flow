@@ -15,6 +15,7 @@ export { StepFactoryRegistry } from './StepFactoryRegistry.js'
 export {
   AgentDoc,
   ConditionRows,
+  LimitsNode,
   PipelineDoc,
   SourceDoc,
   StepNode,

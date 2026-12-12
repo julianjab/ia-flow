@@ -2,6 +2,7 @@ import { createLogger, tagged } from '@ia-flow/telemetry'
 import type { TextClassifier } from '../condition/TextClassifier.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type { Checkpoint, Pipeline } from '../pipeline/Pipeline.js'
+import { type LimitContext, limitMismatch } from './Limits.js'
 import type { PipelineSource } from './PipelineSource.js'
 import { planTag } from './tracing.js'
 
@@ -31,6 +32,8 @@ export class DispatchPlanner {
     private readonly sources: PipelineSource[],
     /** Quién evalúa el `whenText` de una pipeline. */
     private readonly classifier?: TextClassifier,
+    /** Los topes de la cadena (de la org) y lo gastado por origin, leídos en cada plan. */
+    private readonly limits: () => LimitContext = () => ({}),
   ) {}
 
   /**
@@ -49,7 +52,8 @@ export class DispatchPlanner {
 
   /**
    * La cascada de filtros: primero el `when` de cada fuente (el proyecto) — si no pasa, ninguna
-   * de sus pipelines se evalúa —, después cada pipeline (`on`, scope, `when`)
+   * de sus pipelines se evalúa —, después cada pipeline (`on`, scope, `when`, y los topes de la
+   * cadena: `limitMismatch`)
    * y, para las que pasaron, su `whenText`. Entre las que
    * pasan, corren TODAS las no-exclusive; si alguna es `exclusive`, sólo la de mayor prioridad
    * (menor `position`) entre las exclusive, MÁS cualquier otra de prioridad todavía mayor. Antes
@@ -59,10 +63,14 @@ export class DispatchPlanner {
    */
   async plan(event: DomainEvent<any>): Promise<DispatchPlan> {
     const candidates: Candidate[] = []
+    const limits = this.limits()
     for (const source of this.sources) {
       const sourceMismatch = source.explainMismatch?.(event)
       for (const pipeline of await source.list()) {
-        const mismatch = sourceMismatch ?? pipeline.explainMismatch(event)
+        const mismatch =
+          sourceMismatch ??
+          pipeline.explainMismatch(event) ??
+          limitMismatch(event, pipeline.limits, limits)
         candidates.push({ pipeline, source, ...(mismatch ? { mismatch } : {}) })
       }
     }

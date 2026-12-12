@@ -234,6 +234,14 @@ export type AgentDoc = z.infer<typeof AgentDoc>
  * El tope de corridas por task (`MaxRuns` del core). `counts`/`resetOn` son filtros de evento,
  * como `interruptOn`; `onExhausted`, los pasos (acciones) que corren en vez de la pipeline.
  */
+/** Los topes de la cadena de eventos de una pipeline: reemplazan a los de la org (`OriginLimits`
+ *  del engine). Sin una clave, manda la de la org; sin ninguna de las dos, sin tope. */
+export const LimitsNode = z.strictObject({
+  maxDepth: z.number().int().nonnegative().optional(),
+  maxCostPerOrigin: z.number().nonnegative().optional(),
+})
+export type LimitsNode = z.infer<typeof LimitsNode>
+
 const MaxRunsNode = z.strictObject({
   max: z.number().int().min(1),
   /** Default: el id de la pipeline. Dos pipelines con el mismo nombre comparten la cuenta. */
@@ -265,6 +273,8 @@ export const PipelineDoc = z.strictObject({
   supersedes: z.array(z.string().min(1)).min(1).optional(),
   /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. */
   maxRuns: MaxRunsNode.optional(),
+  /** Topes de la cadena de eventos propios (profundidad, costo por origin): ver `LimitsNode`. */
+  limits: LimitsNode.optional(),
   when: ConditionRows.optional(),
   /** Después del `when`: un modelo decide si la pipeline corre (ver `WhenTextNode`). */
   whenText: WhenTextNode.optional(),

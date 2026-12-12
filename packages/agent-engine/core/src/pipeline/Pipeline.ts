@@ -3,6 +3,7 @@ import type { Agent } from '../agent/Agent.js'
 import type { ConditionalProps } from '../condition/Conditional.js'
 import { EventFilter, type EventFilterProps } from '../condition/EventFilter.js'
 import type { TextClassifier, WhenText } from '../condition/TextClassifier.js'
+import type { OriginLimits } from '../engine/Limits.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type {
   ExitDefaults,
@@ -173,6 +174,8 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    * eventos, y ningún grafo lo puede acotar.
    */
   maxRuns?: MaxRunsProps
+  /** Sus topes de la cadena de eventos: reemplazan a los de la org (ver `OriginLimits`). */
+  limits?: OriginLimits
 }
 
 /**
@@ -203,6 +206,7 @@ export class Pipeline {
   readonly do: Runnable[]
   readonly defaults: ExitDefaults
   readonly maxRuns?: MaxRuns
+  readonly limits?: OriginLimits
   private readonly graph: PipelineGraph
   private readonly runner: StepRunner
   private readonly checkpoints: Checkpoints
@@ -238,6 +242,7 @@ export class Pipeline {
     })
     this.runner = new StepRunner(this.id, this.graph, this.defaults)
     if (props.maxRuns) this.maxRuns = new MaxRuns(this.id, props.maxRuns)
+    if (props.limits) this.limits = props.limits
     this.checkpoints = new Checkpoints(this.id, this.do, this.graph)
   }
 

@@ -231,6 +231,7 @@ export class SourceBuilder {
           ifQueued: doc.ifQueued,
           ...(doc.supersedes ? { supersedes: doc.supersedes } : {}),
           ...(doc.maxRuns ? { maxRuns: this.maxRuns(doc.maxRuns, context, path) } : {}),
+          ...(doc.limits ? { limits: doc.limits } : {}),
           when: Condition.fromRows(doc.when),
           ...located(`${path}: whenText`, () => this.whenText(doc.whenText)),
           do: steps,

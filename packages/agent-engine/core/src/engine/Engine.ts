@@ -19,14 +19,15 @@ import {
 import { type DispatchPlan, DispatchPlanner } from './DispatchPlanner.js'
 import { ExecutionCoordinator } from './ExecutionCoordinator.js'
 import type { ExecutionStore } from './ExecutionStore.js'
+import type { OriginLimits } from './Limits.js'
 import type { PipelineSource } from './PipelineSource.js'
 import { Redelivery } from './Redelivery.js'
 import { type DispatchOutcome, RunLauncher } from './RunLauncher.js'
 import { TransientRetries } from './TransientRetries.js'
 import { dispatchTrace } from './tracing.js'
 
-/** Tope de la cadena de derivación de eventos (EmitAction, Agent.emitOn). Sin esto un
- *  Pipeline que se re-emite a sí mismo —directo o vía un ciclo de N pipelines— no tiene fondo. */
+/** La red del engine sobre la cadena de derivación (EmitAction, Agent.emitOn), aparte de los
+ *  topes de producto (`originLimits`, `Limits.ts`): corta aunque nadie haya fijado ninguno. */
 export const DEFAULT_MAX_EVENT_DEPTH = 10
 
 export interface EngineOptions {
@@ -87,6 +88,14 @@ export interface EngineOptions {
   interruptReason?: (event: DomainEvent<any>, pipeline: Pipeline) => string
   /** Dónde anotar cada evento despachado y qué se decidió con él (ver `DispatchJournal`). */
   dispatchJournal?: DispatchJournal
+  /**
+   * Los topes de la org sobre la cadena de un evento (profundidad, costo por origin), leídos en
+   * cada despacho: se editan en caliente. Una pipeline los reemplaza con su `limits`. Sin esto,
+   * sin tope (más allá de `maxEventDepth`, la red del engine). Ver `Limits.ts`.
+   */
+  originLimits?: () => OriginLimits | undefined
+  /** Lo gastado (USD estimados) por la cadena de un origin: sin esto, el tope de costo no aplica. */
+  originCost?: (originId: string) => number
 }
 
 /** La task de un evento: su `scope` con las claves ordenadas — dos eventos de la misma task
@@ -139,7 +148,11 @@ export class Engine {
     const capabilities = new Capabilities(opts.capabilities ?? {}, opts.bus)
     this.capabilities = capabilities
     const classifier = opts.textClassifier ?? new CapabilityTextClassifier(capabilities)
-    this.planner = new DispatchPlanner([opts.pipelines].flat(), classifier)
+    const { originLimits, originCost } = opts
+    this.planner = new DispatchPlanner([opts.pipelines].flat(), classifier, () => ({
+      ...(originLimits ? { org: originLimits() } : {}),
+      ...(originCost ? { originCost } : {}),
+    }))
     // Una corrida que falló por infraestructura se reintenta más tarde (ver `TransientRetries`).
     this.launcher = new RunLauncher((event, pipelineId, error) =>
       this.retries.record(event, pipelineId, error),
