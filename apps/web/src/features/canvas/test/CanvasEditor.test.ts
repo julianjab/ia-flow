@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   getEventTypes: vi.fn(),
   getSavedConditions: vi.fn(),
   getCatalogActions: vi.fn(),
+  getHookSourceNames: vi.fn(),
   getPipelines: vi.fn(),
   getEventSchema: vi.fn(),
   getEventSamples: vi.fn(),
@@ -77,24 +78,28 @@ describe('CanvasEditor', () => {
         },
       ],
     })
-    api.getCatalogActions.mockResolvedValue([
-      {
-        id: 'comment',
-        description: 'Comenta',
-        input: { type: 'object', properties: { body: { type: 'string' } } },
-        writes: true,
-        use: 'raw',
-        needs: ['un issue o PR'],
-      },
-      {
-        id: 'fs_read',
-        description: 'Lee un archivo',
-        input: { type: 'object' },
-        writes: false,
-        use: 'agent',
-        needs: ['el worktree de una task'],
-      },
-    ])
+    api.getHookSourceNames.mockResolvedValue(['acme-eco'])
+    api.getCatalogActions.mockResolvedValue({
+      providers: ['claude-cli', 'codex'],
+      actions: [
+        {
+          id: 'comment',
+          description: 'Comenta',
+          input: { type: 'object', properties: { body: { type: 'string' } } },
+          writes: true,
+          use: 'raw',
+          needs: ['un issue o PR'],
+        },
+        {
+          id: 'fs_read',
+          description: 'Lee un archivo',
+          input: { type: 'object' },
+          writes: false,
+          use: 'agent',
+          needs: ['el worktree de una task'],
+        },
+      ],
+    })
     api.getPipelines.mockResolvedValue({ pipelines: [PIPELINE], inMemory: false })
     api.getPipelineEvents.mockResolvedValue([
       {

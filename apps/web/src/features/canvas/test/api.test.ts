@@ -1,6 +1,12 @@
 import axios from 'axios'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deleteCondition, getSavedConditions, saveCondition } from '../api'
+import {
+  deleteCondition,
+  getCatalogActions,
+  getHookSourceNames,
+  getSavedConditions,
+  saveCondition,
+} from '../api'
 
 vi.mock('axios')
 
@@ -44,5 +50,23 @@ describe('api de condiciones guardadas', () => {
   it('borra por id', async () => {
     await deleteCondition('7', 'pais-en')
     expect(axios.delete).toHaveBeenCalledWith('/api/app/installations/7/canvas/conditions/pais-en')
+  })
+})
+
+describe('api del catálogo', () => {
+  afterEach(() => vi.resetAllMocks())
+
+  it('lee los providers (el primero, el default) y un runner viejo sin ellos da vacío', async () => {
+    vi.mocked(axios.get).mockResolvedValue({ data: { actions: [], providers: ['claude-cli'] } })
+    expect(await getCatalogActions('7')).toEqual({ actions: [], providers: ['claude-cli'] })
+    vi.mocked(axios.get).mockResolvedValue({ data: { actions: [] } })
+    expect((await getCatalogActions('7')).providers).toEqual([])
+  })
+
+  it('las fuentes con que firmar son sólo sus nombres', async () => {
+    const source = { name: 'acme-eco', created_at: '', rotated_at: '', path: '/hooks/7/acme-eco' }
+    vi.mocked(axios.get).mockResolvedValue({ data: { sources: [source] } })
+    expect(await getHookSourceNames('7')).toEqual(['acme-eco'])
+    expect(axios.get).toHaveBeenCalledWith('/api/app/installations/7/hooks')
   })
 })
