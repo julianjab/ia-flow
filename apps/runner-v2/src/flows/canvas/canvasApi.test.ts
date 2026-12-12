@@ -146,6 +146,18 @@ describe('canvasApi', () => {
     expect((await call(`/1/canvas/${created.id}`, { method: 'DELETE' })).status).toBe(404)
   })
 
+  it('un body inválido es un 400 dicho en palabras, no el JSON de zod', async () => {
+    const call = await start()
+    const res = await call('/1/canvas', {
+      method: 'POST',
+      body: { ...PING, on_error: [{ kind: 'log', text: '' }] },
+    })
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { error: string }).error).toBe(
+      'Falta el texto del paso 1 si falla',
+    )
+  })
+
   it('una que no carga no se guarda: 422 con el motivo', async () => {
     const call = await start()
     const res = await call('/1/canvas', {
