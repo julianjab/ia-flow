@@ -3,7 +3,9 @@ import {
   type DispatchJournal,
   type DispatchRecord,
   type DomainEvent,
+  type NoteAuthor,
   originOf,
+  type StepNote,
 } from '@ia-flow/agent-engine'
 import { migrate } from './migrations.js'
 import type { SqliteDatabase, SqliteStatement } from './SqliteDatabase.js'
@@ -46,6 +48,8 @@ export interface SqliteDispatchJournalOptions {
 export class SqliteDispatchJournal implements DispatchJournal {
   private readonly insert: SqliteStatement
   private readonly seen: SqliteStatement
+  private readonly decisionsOf: SqliteStatement
+  private readonly setDecisions: SqliteStatement
   private readonly summarize: (event: DomainEvent<any>) => Record<string, EventSummaryValue>
   private readonly keepPayload: (event: DomainEvent<any>) => boolean
   private readonly traceId: () => string | undefined
@@ -75,6 +79,12 @@ export class SqliteDispatchJournal implements DispatchJournal {
       `SELECT 1 FROM event_log WHERE dedupe_key = $key AND outcome NOT IN ('duplicate', 'error')
        LIMIT 1`,
     )
+    this.decisionsOf = options.database.prepare(
+      'SELECT decisions_json FROM event_log WHERE id = $id',
+    )
+    this.setDecisions = options.database.prepare(
+      'UPDATE event_log SET decisions_json = $decisions, recorded_at = $recordedAt WHERE id = $id',
+    )
   }
 
   dispatched(dedupeKey: string): boolean {
@@ -83,6 +93,28 @@ export class SqliteDispatchJournal implements DispatchJournal {
 
   record(entry: DispatchRecord): void {
     this.write(entry.event, entry.outcome, entry.decisions, entry.error, entry.executionId)
+  }
+
+  /** Una nota que llegó después de anotarse el despacho: a la decisión de su pipeline, que pasa a
+   *  `ran` si no lo era (una pausa que la reanudó). Sin entrada del evento, la crea `resumed`. */
+  note(event: DomainEvent<any>, by: NoteAuthor, note: StepNote): void {
+    const row = this.decisionsOf.get({ $id: event.id }) as { decisions_json: string } | null
+    if (!row) {
+      this.write(event, 'resumed', [{ ...by, verdict: 'ran', notes: [note] }], undefined, undefined)
+      return
+    }
+    const decisions = JSON.parse(row.decisions_json) as DispatchDecision[]
+    const own = decisions.find((d) => d.pipelineId === by.pipelineId && d.sourceId === by.sourceId)
+    if (own) {
+      own.verdict = 'ran'
+      delete own.reason
+      own.notes = [...(own.notes ?? []), note]
+    } else decisions.push({ ...by, verdict: 'ran', notes: [note] })
+    this.setDecisions.run({
+      $id: event.id,
+      $decisions: JSON.stringify(decisions),
+      $recordedAt: new Date().toISOString(),
+    })
   }
 
   /** Un evento que la app descartó antes de despacharlo: `ignored`, sin decisiones. */

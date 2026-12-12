@@ -12,6 +12,7 @@ import type {
   PipelineExecutionContext,
 } from '../pipeline/Runnable.js'
 import type { ConcurrencyLimits } from './ConcurrencyLimits.js'
+import type { NoteAuthor } from './DispatchJournal.js'
 import type { Candidate, DispatchPlanner } from './DispatchPlanner.js'
 import type { Execution, Wake } from './Execution.js'
 import type { ExecutionStore } from './ExecutionStore.js'
@@ -83,8 +84,8 @@ export interface ExecutionCoordinatorOptions {
   interruptReason?: (event: DomainEvent<any>, pipeline: Pipeline) => string
   /** El evento con los hechos de AHORA, para una pipeline que esperó su turno (ver `EngineOptions`). */
   revalidate?: Revalidate
-  /** Una nota que dejó una corrida de `pipelineId` sobre `event` (`ctx.note`). */
-  onNote?: (event: DomainEvent<any>, pipelineId: string, note: StepNote) => void
+  /** Una nota que dejó una corrida de una pipeline sobre `event` (`ctx.note`). */
+  onNote?: (event: DomainEvent<any>, by: NoteAuthor, note: StepNote) => void
 }
 
 function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): string {
@@ -464,7 +465,12 @@ export class ExecutionCoordinator {
       ...(this.capabilities ? { capabilities: this.capabilities } : {}),
       ...(this.limits ? { limits: this.limits } : {}),
       ...(execution ? { execution } : {}),
-      ...(this.onNote ? { note: (note: StepNote) => this.onNote?.(event, pipeline.id, note) } : {}),
+      ...(this.onNote
+        ? {
+            note: (note: StepNote) =>
+              this.onNote?.(event, { pipelineId: pipeline.id, sourceId: source.id ?? '' }, note),
+          }
+        : {}),
     }
   }
 }

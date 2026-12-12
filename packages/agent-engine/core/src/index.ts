@@ -80,6 +80,7 @@ export type {
   DispatchDecision,
   DispatchJournal,
   DispatchRecord,
+  NoteAuthor,
 } from './engine/DispatchJournal.js'
 export { dispatchDecisions } from './engine/DispatchJournal.js'
 export type { Candidate, DispatchPlan } from './engine/DispatchPlanner.js'

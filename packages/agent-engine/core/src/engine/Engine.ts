@@ -16,6 +16,7 @@ import {
   type DispatchJournal,
   type DispatchRecord,
   dispatchDecisions,
+  type NoteAuthor,
 } from './DispatchJournal.js'
 import { type DispatchPlan, DispatchPlanner } from './DispatchPlanner.js'
 import { ExecutionCoordinator } from './ExecutionCoordinator.js'
@@ -178,7 +179,7 @@ export class Engine {
       ...(opts.selfOriginated ? { selfOriginated: opts.selfOriginated } : {}),
       ...(opts.interruptReason ? { interruptReason: opts.interruptReason } : {}),
       ...(opts.revalidate ? { revalidate: opts.revalidate } : {}),
-      onNote: (event, pipelineId, note) => this.addNote(event, pipelineId, note),
+      onNote: (event, by, note) => this.addNote(event, by, note),
     })
     this.redelivery = new Redelivery({
       planner: this.planner,
@@ -247,12 +248,20 @@ export class Engine {
     }
   }
 
-  /** Una nota de una corrida: la de un evento que ya terminó su despacho (una pausa que se
-   *  reanudó después) no tiene dónde ir. */
-  private addNote(event: DomainEvent<any>, pipelineId: string, note: StepNote): void {
+  /** Una nota de una corrida: con el despacho de su evento en curso, va en la decisión al
+   *  anotarlo; si ya terminó (una pausa que se reanudó, una corrida desacoplada), directo al
+   *  journal. */
+  private addNote(event: DomainEvent<any>, by: NoteAuthor, note: StepNote): void {
     const byPipeline = this.notes.get(event.id)
-    if (!byPipeline) return
-    byPipeline.set(pipelineId, [...(byPipeline.get(pipelineId) ?? []), note])
+    if (byPipeline) {
+      byPipeline.set(by.pipelineId, [...(byPipeline.get(by.pipelineId) ?? []), note])
+      return
+    }
+    try {
+      this.dispatchJournal?.note?.(event, by, note)
+    } catch (err) {
+      this.log.warn(`no se pudo anotar una nota de "${by.pipelineId}": ${errorMessage(err)}`)
+    }
   }
 
   /** Si el journal ya tiene un despacho con esa clave. Un journal roto no corta el despacho. */

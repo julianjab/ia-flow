@@ -36,8 +36,19 @@ export interface DispatchRecord {
  * con el resultado real —, también si lo descartó el tope de profundidad o si tiró. Uno que tira no
  * corta el despacho: se loguea y sigue.
  */
+/** Quién dejó una nota: la pipeline y su fuente, como en su `DispatchDecision`. */
+export interface NoteAuthor {
+  pipelineId: string
+  sourceId: string
+}
+
 export interface DispatchJournal {
   record(entry: DispatchRecord): void
+  /** Una nota de una corrida que terminó DESPUÉS de anotarse el despacho de su evento: una pausa
+   *  que se reanudó (por otro evento o porque venció) o una corrida desacoplada. Va a la decisión
+   *  de su pipeline en la entrada del evento; si el evento no tiene entrada (`execution.expired`
+   *  no pasa por `dispatch`), la crea como `resumed`. Sin esto, esas notas se pierden. */
+  note?(event: DomainEvent<any>, by: NoteAuthor, note: StepNote): void
   /** Si ya se despachó un evento con esta `dedupeKey` (uno anotado `duplicate` o `error` no
    *  cuenta: un reintento de uno que falló vuelve a correr). Sin esto, no se deduplica. */
   dispatched?(dedupeKey: string): boolean
