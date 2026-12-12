@@ -286,6 +286,26 @@ describe('CanvasEditor', () => {
     expect(w.get('[data-test="save-canvas"]').attributes('disabled')).toBeDefined()
   })
 
+  it('«+ Paso» nace sin acción, con la lista abierta, y Guardar dice qué falta hasta elegirla', async () => {
+    const w = await render()
+    await w.get('[data-test="add-step"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="step-1"] [data-test="option-comment"]').exists()).toBe(true)
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Falta: acción del paso 2')
+    expect(w.get('[data-test="save-canvas"]').attributes('disabled')).toBeDefined()
+
+    await w.get('[data-test="step-1"] [data-test="option-comment"]').trigger('click')
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Cambios sin guardar')
+  })
+
+  it('«+ Condición» nace sin campo, con la lista abierta, y Guardar dice qué falta', async () => {
+    const w = await render()
+    await w.get('[data-test="add-condition"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('[data-test="combobox-search"]')).toHaveLength(1)
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Falta: campo de una condición')
+  })
+
   it('el paso ofrece las acciones sin las del agente, con escribe y requiere abajo', async () => {
     const w = await render()
     await w.get('[data-test="step-0-action"] [data-test="combobox"]').trigger('click')

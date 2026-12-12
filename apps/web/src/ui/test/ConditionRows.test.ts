@@ -60,4 +60,15 @@ describe('ConditionRows', () => {
     const emitted = wrapper.emitted('update')?.at(-1)?.[0] as { value: unknown }[]
     expect(emitted[0]?.value).toBe('edited')
   })
+
+  it('«+ Condición» y «+ Grupo» nacen sin campo, no con el primero de la lista', async () => {
+    const fields = [{ path: 'action', label: 'action', type: 'string', values: ['created'] }]
+    const wrapper = mount(ConditionRows, { props: { conditions: [], fields } })
+    await wrapper.get('[data-test="add-condition"]').trigger('click')
+    expect(wrapper.emitted('update')?.at(-1)?.[0]).toEqual([{ field: '', op: 'eq', value: '' }])
+    await wrapper.get('[data-test="add-group"]').trigger('click')
+    expect(wrapper.emitted('update')?.at(-1)?.[0]).toEqual([
+      { any: [{ field: '', op: 'eq', value: '' }] },
+    ])
+  })
 })
