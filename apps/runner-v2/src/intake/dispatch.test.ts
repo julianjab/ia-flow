@@ -104,4 +104,17 @@ describe('deliveryEvent', () => {
   it('sin id de delivery no hay dedupeKey', () => {
     expect(deliveryEvent({ event: 'push', payload: {} }).dedupeKey).toBeUndefined()
   })
+
+  it('con writeAge, suma edad_escritura_runner al payload; sin escritura, no la suma', () => {
+    const delivery = {
+      event: 'issue_comment',
+      id: 'd-1',
+      payload: { sender: { login: 'ia-flow[bot]' }, issue: { number: 2 } },
+    }
+    const aged = deliveryEvent(delivery, () => 4).payload
+    expect(aged).toMatchObject({ actor: 'ia-flow[bot]', edad_escritura_runner: 4 })
+    expect(deliveryEvent(delivery, () => undefined).payload).not.toHaveProperty(
+      'edad_escritura_runner',
+    )
+  })
 })

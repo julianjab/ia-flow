@@ -5,10 +5,20 @@ import { expandUses, NOT_ECHO, SEEDED_CONDITIONS } from './savedConditions.js'
 const context = { runner: { bot: 'ia-flow[bot]' } }
 
 describe('expandUses', () => {
-  it('«No es eco» se expande con el login del runner', () => {
+  it('«No es eco» se expande con el login del runner: actor ≠ bot O edad > 30, en un grupo', () => {
     expect(expandUses(['not-echo'], SEEDED_CONDITIONS, context)).toEqual([
-      { field: 'actor', op: 'neq', value: 'ia-flow[bot]' },
+      {
+        any: [
+          { field: 'actor', op: 'neq', value: 'ia-flow[bot]' },
+          { field: 'edad_escritura_runner', op: 'gt', value: 30 },
+        ],
+      },
     ])
+  })
+
+  it('«No es eco» avisa su límite conocido: lo escrito con gh en bash', () => {
+    expect(NOT_ECHO.caveats.join(' ')).toContain('gh en bash')
+    expect(NOT_ECHO.proposed).toEqual([])
   })
 
   it('sin usos, nada', () => {
@@ -51,7 +61,12 @@ describe('canvasPipelineDoc', () => {
       on: ['github.issue_comment'],
       enabled: true,
       when: [
-        { field: 'actor', op: 'neq', value: 'ia-flow[bot]' },
+        {
+          any: [
+            { field: 'actor', op: 'neq', value: 'ia-flow[bot]' },
+            { field: 'edad_escritura_runner', op: 'gt', value: 30 },
+          ],
+        },
         { field: 'comment.body', op: 'contains', value: '/ping' },
       ],
       do: [{ action: 'comment', with: { body: 'pong' } }, { emit: 'acme.pinged' }],

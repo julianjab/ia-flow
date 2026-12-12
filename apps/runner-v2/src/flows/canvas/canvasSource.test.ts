@@ -31,8 +31,12 @@ const PING: CanvasPipelineInput = {
   enabled: true,
 }
 
-const comment = (body: string, actor: string) =>
-  createEvent('github.issue_comment', { comment: { body }, actor })
+const comment = (body: string, actor: string, age?: number) =>
+  createEvent('github.issue_comment', {
+    comment: { body },
+    actor,
+    ...(age === undefined ? {} : { edad_escritura_runner: age }),
+  })
 
 function setup(bot: string | null = 'ia-flow[bot]') {
   const store = new SqliteCanvasStore(new Database(':memory:'))
@@ -48,8 +52,8 @@ function setup(bot: string | null = 'ia-flow[bot]') {
     { actions: { comment: action } },
   )
   const engine = new Engine({ bus: new EventBus(), pipelines: source })
-  const selected = async (body: string, actor: string) =>
-    (await engine.select(comment(body, actor))).map(
+  const selected = async (body: string, actor: string, age?: number) =>
+    (await engine.select(comment(body, actor, age))).map(
       (pipeline) => store.get(pipeline.id.slice(CANVAS_ID_PREFIX.length))?.name,
     )
   return { store, source, engine, action, warnings, selected }
@@ -73,6 +77,19 @@ describe('canvasSource', () => {
 
     expect(await selected('/ping', 'ia-flow[bot]')).toEqual([])
     expect(await selected('hola', 'julianjab')).toEqual([])
+  })
+
+  it('«No es eco» por edad: el bot sobre un objeto donde el runner escribió hace más de 30 s, sí', async () => {
+    const { store, selected } = setup()
+    store.create(PING)
+
+    // Recién escrito por el runner: eco.
+    expect(await selected('/ping', 'ia-flow[bot]', 2)).toEqual([])
+    expect(await selected('/ping', 'ia-flow[bot]', 30)).toEqual([])
+    // Hace más de 30 s: no es eco.
+    expect(await selected('/ping', 'ia-flow[bot]', 31)).toEqual(['ping'])
+    // Otro actor corre aunque el runner acabe de escribir ahí.
+    expect(await selected('/ping', 'julianjab', 1)).toEqual(['ping'])
   })
 
   it('corre sus pasos: la acción del catálogo con su input', async () => {

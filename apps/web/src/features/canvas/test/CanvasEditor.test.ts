@@ -73,6 +73,7 @@ describe('CanvasEditor', () => {
           description: 'El evento no lo causó el propio runner.',
           when: [{ field: 'actor', op: 'neq', value: '{{runner.bot}}' }],
           proposed: [{ label: 'o el runner no escribió ahí', detail: 'Llega con F2.' }],
+          caveats: ['Lo que un agente escribe con gh en bash no queda en el registro.'],
         },
       ],
     })
@@ -135,7 +136,7 @@ describe('CanvasEditor', () => {
     ])
   })
 
-  it('«usa: No es eco ▸» se despliega con lo que pide, el login y la rama propuesta', async () => {
+  it('«usa: No es eco ▸» se despliega con lo que pide, el login, sus límites y lo propuesto', async () => {
     const w = await render()
     expect((w.get('[data-test="uses-not-echo"]').element as HTMLInputElement).checked).toBe(true)
     expect(w.find('[data-test="proposed"]').exists()).toBe(false)
@@ -145,6 +146,9 @@ describe('CanvasEditor', () => {
     expect(more).toContain('ia-flow[bot]')
     expect(w.get('[data-test="proposed"]').text()).toContain('Propuesta')
     expect(w.find('[data-test="proposed"] input').exists()).toBe(false)
+    const caveat = w.get('[data-test="caveat"]').text()
+    expect(caveat).toContain('Límite')
+    expect(caveat).toContain('gh en bash')
   })
 
   it('el estado del evento va en una línea', async () => {

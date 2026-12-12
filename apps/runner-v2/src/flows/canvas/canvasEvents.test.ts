@@ -25,6 +25,19 @@ describe('namedReason', () => {
     )
   })
 
+  it('el grupo de «No es eco» se dice por su nombre, con lo que vino en cada campo', () => {
+    const reason =
+      'no cumple: any(actor neq "ia-flow[bot]" (vino "ia-flow[bot]"); edad_escritura_runner gt 30 (vino 2)); comment.body contains "/ping" (vino "a; (b)")'
+    expect(namedReason(reason, PIPELINE, SEEDED_CONDITIONS, CONTEXT)).toBe(
+      'no cumple: No es eco (actor vino "ia-flow[bot]", edad_escritura_runner vino 2); comment.body contains "/ping" (vino "a; (b)")',
+    )
+  })
+
+  it('un grupo que no salió de una condición guardada queda como vino', () => {
+    const reason = 'no cumple: any(label eq "x" (vino nada); label eq "y" (vino nada))'
+    expect(namedReason(reason, PIPELINE, SEEDED_CONDITIONS, CONTEXT)).toBe(reason)
+  })
+
   it('sin la condición en uso, o sin login del runner, la razón queda como vino', () => {
     const reason = 'no cumple: actor neq "ia-flow[bot]" (vino "ia-flow[bot]")'
     expect(namedReason(reason, { ...PIPELINE, uses: [] }, SEEDED_CONDITIONS, CONTEXT)).toBe(reason)
