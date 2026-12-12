@@ -112,6 +112,17 @@ describe('CanvasEditor', () => {
         summary: { actor: 'ana' },
         verdict: 'ran',
       },
+      {
+        id: 'quiet',
+        type: 'github.issue_comment',
+        occurred_at: '2026-12-11T09:58:00Z',
+        summary: { actor: 'luis' },
+        verdict: 'ran',
+        notes: [
+          { kind: 'log', text: 'visto por luis' },
+          { kind: 'ignored', text: 'ignorado por ok' },
+        ],
+      },
     ])
     api.getEventSchema.mockResolvedValue({
       type: 'github.issue_comment',
@@ -245,7 +256,7 @@ describe('CanvasEditor', () => {
   it('el «…» de un paso lo cambia a emitir y lo quita', async () => {
     const w = await render()
     await w.get('[data-test="step-0"] [data-test="more"]').trigger('click')
-    await w.get('[data-test="more-emit"]').trigger('click')
+    await w.get('[data-test="more-kind:emit"]').trigger('click')
     expect(w.get('[data-test="step-0"] .iaf-chip').text()).toBe('emitir')
     await w.get('[data-test="step-0"] [data-test="more"]').trigger('click')
     await w.get('[data-test="more-remove"]').trigger('click')
@@ -284,7 +295,7 @@ describe('CanvasEditor', () => {
 
   it('«Lo que llegó» dice si corrió o por qué no, y una nueva no lo muestra', async () => {
     const w = await render()
-    expect(w.get('[data-test="events-summary"]').text()).toBe('Los últimos 2')
+    expect(w.get('[data-test="events-summary"]').text()).toBe('Los últimos 3')
     expect(w.get('[data-test="event-pong"]').text()).toContain('No corrió')
     expect(w.get('[data-test="event-pong"]').text()).toContain('no cumple: No es eco')
     expect(w.get('[data-test="event-ping"]').text()).toContain('Corrió')
@@ -310,5 +321,40 @@ describe('CanvasEditor', () => {
     await w.get('form').trigger('submit')
     await flushPromises()
     expect(api.savePipeline.mock.calls.at(-1)?.[2]).toMatchObject({ limits: { max_depth: 4 } })
+  })
+
+  it('una corrida ignorada se lee «Ignorado», con sus entradas de log', async () => {
+    const w = await render()
+    const quiet = w.get('[data-test="event-quiet"]').text()
+    expect(quiet).toContain('Ignorado')
+    expect(w.get('[data-test="note-quiet-0"]').text()).toBe('log: visto por luis')
+    expect(w.get('[data-test="note-quiet-1"]').text()).toBe('ignorado por ok')
+  })
+
+  it('un paso cambia a anotar (con su texto) o a ignorar, y «Si un paso falla» guarda on_error', async () => {
+    api.savePipeline.mockImplementation(async (_i: string, _id: string, input: object) => ({
+      ...PIPELINE,
+      ...input,
+    }))
+    const w = await render()
+    await w.get('[data-test="step-0"] [data-test="more"]').trigger('click')
+    await w.get('[data-test="more-kind:log"]').trigger('click')
+    expect(w.get('[data-test="step-0"] .iaf-chip').text()).toBe('anotar')
+    await w.get('[data-test="step-0-log"]').setValue('hola {{actor}}')
+    await w.get('[data-test="step-0-log"]').trigger('change')
+
+    expect(w.find('[data-test="error-step-0"]').exists()).toBe(false)
+    await w.get('[data-test="add-error-step"]').trigger('click')
+    expect(w.get('[data-test="error-step-0"] .iaf-chip').text()).toBe('anotar')
+    await w.get('[data-test="error-step-0"] [data-test="more"]').trigger('click')
+    await w.get('[data-test="more-kind:ignore"]').trigger('click')
+    expect(w.get('[data-test="error-step-0"]').text()).toContain('ignorado por error')
+
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.savePipeline.mock.calls.at(-1)?.[2]).toMatchObject({
+      steps: [{ kind: 'log', text: 'hola {{actor}}' }],
+      on_error: [{ kind: 'ignore' }],
+    })
   })
 })

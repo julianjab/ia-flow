@@ -5,6 +5,7 @@ import { Condition } from '../../condition/Condition.js'
 import { createEvent } from '../../events/DomainEvent.js'
 import { EventBus } from '../../events/EventBus.js'
 import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
+import { NoteStep } from '../../pipeline/actions/NoteStep.js'
 import { Pipeline } from '../../pipeline/Pipeline.js'
 import type { DispatchJournal, DispatchRecord } from '../DispatchJournal.js'
 import { Engine } from '../Engine.js'
@@ -384,6 +385,45 @@ describe('Engine dispatch journal', () => {
       const { engine, ran } = counting(journal)
       expect(await engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))).toBe('dispatched')
       expect(ran).toEqual(['a'])
+    })
+  })
+
+  it('pins the notes a run left (log, ignore) to the decision of its pipeline', async () => {
+    const journal = recording()
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: new StaticPipelineSource([
+        new Pipeline({
+          id: 'noted',
+          on: ['build'],
+          do: [
+            new NoteStep({ kind: 'log', text: 'hola {{who}}' }),
+            new NoteStep({ kind: 'ignored', text: 'aprobado' }),
+          ],
+        }),
+        pipeline('quiet'),
+      ]),
+      dispatchJournal: journal,
+    })
+
+    await engine.dispatch(createEvent('build', { who: 'ana' }))
+    expect(journal.entries.at(-1)?.decisions).toEqual([
+      {
+        pipelineId: 'noted',
+        sourceId: '',
+        verdict: 'ran',
+        notes: [
+          { kind: 'log', text: 'hola ana' },
+          { kind: 'ignored', text: 'ignorado por aprobado' },
+        ],
+      },
+      { pipelineId: 'quiet', sourceId: '', verdict: 'ran' },
+    ])
+    // Las del despacho anterior no se cuelan en el siguiente.
+    await engine.dispatch(createEvent('build', { who: 'luis' }))
+    expect(journal.entries.at(-1)?.decisions[0]?.notes?.[0]).toEqual({
+      kind: 'log',
+      text: 'hola luis',
     })
   })
 })

@@ -10,6 +10,7 @@ const PIPELINE: CanvasPipeline = {
   uses: ['not-echo'],
   when: [{ field: 'comment.body', op: 'contains', value: '/ping' }],
   steps: [{ kind: 'action', action: 'comment', with: { body: 'pong' } }],
+  on_error: [],
   enabled: true,
   created_at: '',
   updated_at: '',
@@ -67,6 +68,27 @@ describe('canvasEvents', () => {
       10,
     )
     expect(event).toMatchObject({ id: 'c', origin_id: 'root', parent_id: 'b', depth: 2 })
+  })
+
+  it('carries what its run left said: the log entries and «ignorado por …»', () => {
+    const notes = [
+      { kind: 'log' as const, text: 'pong para ana' },
+      { kind: 'ignored' as const, text: 'ignorado por ok' },
+    ]
+    const [event] = canvasEvents(
+      [
+        entry({
+          decisions: [{ pipeline_id: 'canvas-p1', source_id: 'canvas', verdict: 'ran', notes }],
+        }),
+      ],
+      PIPELINE,
+      SEEDED_CONDITIONS,
+      CONTEXT,
+      10,
+    )
+    expect(event?.notes).toEqual(notes)
+    const [plain] = canvasEvents([entry({})], PIPELINE, SEEDED_CONDITIONS, CONTEXT, 10)
+    expect(plain).not.toHaveProperty('notes')
   })
 
   it('leaves origin and parent out of a raw event written before the lineage, depth 0', () => {

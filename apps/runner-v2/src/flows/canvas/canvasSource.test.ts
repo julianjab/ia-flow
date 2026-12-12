@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
-import { Action, createEvent, Engine, EventBus } from '@ia-flow/agent-engine'
+import { Action, createEvent, type DispatchRecord, Engine, EventBus } from '@ia-flow/agent-engine'
 import { DefinitionPipelineSource } from '@ia-flow/agent-engine-definitions'
 import type { CanvasPipelineInput } from '@ia-flow/shared'
 import { z } from 'zod'
@@ -160,5 +160,78 @@ describe('canvasSource', () => {
 
     expect(await selected('/ping', 'julianjab')).toEqual(['ping'])
     expect(warnings).toEqual([])
+  })
+})
+
+class Broken extends Action<z.ZodObject<{ body: z.ZodString }>> {
+  readonly description = 'falla'
+  readonly input = z.strictObject({ body: z.string() })
+  constructor() {
+    super({ id: 'broken' })
+  }
+  async execute(): Promise<string> {
+    throw new Error('GitHub dijo 422')
+  }
+}
+
+describe('canvasSource: las salidas ignorar y log', () => {
+  /** Lo que el engine anotó de cada evento, con la nota de su pipeline del lienzo. */
+  function journaled() {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    const records: DispatchRecord[] = []
+    const source = new DefinitionPipelineSource(
+      canvasSource({
+        store,
+        conditions: () => SEEDED_CONDITIONS,
+        context: () => ({ runner: { bot: 'ia-flow[bot]' } }),
+        warn: () => {},
+      }),
+      { actions: { comment: new FakeComment(), broken: new Broken() } },
+    )
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: source,
+      dispatchJournal: { record: (entry) => records.push(entry) },
+    })
+    const notes = () => records.at(-1)?.decisions[0]?.notes
+    return { store, engine, records, notes }
+  }
+
+  it('log deja su texto resuelto y ignore «ignorado por ok» en la decisión de la pipeline', async () => {
+    const { store, engine, notes } = journaled()
+    store.create({
+      ...PING,
+      steps: [{ kind: 'log', text: 'pong para {{actor}}' }, { kind: 'ignore' }],
+    })
+
+    expect(await engine.dispatch(comment('/ping', 'ana'))).toBe('dispatched')
+    expect(notes()).toEqual([
+      { kind: 'log', text: 'pong para ana' },
+      { kind: 'ignored', text: 'ignorado por ok' },
+    ])
+  })
+
+  it('la salida «error»: si un paso falla corre on_error, y su ignore dice «por error»', async () => {
+    const { store, engine, records, notes } = journaled()
+    store.create({
+      ...PING,
+      steps: [{ kind: 'action', action: 'broken', with: { body: 'x' } }],
+      on_error: [{ kind: 'log', text: 'falló para {{actor}}' }, { kind: 'ignore' }],
+    })
+
+    expect(await engine.dispatch(comment('/ping', 'ana'))).toBe('dispatched')
+    expect(records.at(-1)?.outcome).toBe('dispatched')
+    expect(notes()).toEqual([
+      { kind: 'log', text: 'falló para ana' },
+      { kind: 'ignored', text: 'ignorado por error' },
+    ])
+  })
+
+  it('sin on_error, el paso que falla deja el evento en error', async () => {
+    const { store, engine, records } = journaled()
+    store.create({ ...PING, steps: [{ kind: 'action', action: 'broken', with: { body: 'x' } }] })
+
+    await expect(engine.dispatch(comment('/ping', 'ana'))).rejects.toThrow()
+    expect(records.at(-1)?.outcome).toBe('error')
   })
 })

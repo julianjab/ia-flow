@@ -47,6 +47,7 @@ describe('canvasPipelineDoc', () => {
           { kind: 'action', action: 'comment', with: { body: 'pong' } },
           { kind: 'emit', type: 'acme.pinged' },
         ],
+        on_error: [],
         enabled: true,
         created_at: '',
         updated_at: '',

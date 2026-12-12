@@ -157,4 +157,21 @@ describe('topes', () => {
       'x: ganó otra',
     )
   })
+
+  it('decisionText de una corrida con notas dice lo que dejó dicho', () => {
+    const names = new Map([['canvas-a', '«A»']])
+    expect(
+      decisionText(
+        {
+          pipeline_id: 'canvas-a',
+          verdict: 'ran',
+          notes: [
+            { kind: 'log', text: 'hola' },
+            { kind: 'ignored', text: 'ignorado por ok' },
+          ],
+        },
+        names,
+      ),
+    ).toBe('«A»: log: hola · ignorado por ok')
+  })
 })

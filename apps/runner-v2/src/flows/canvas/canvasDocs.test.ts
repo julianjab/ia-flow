@@ -9,6 +9,7 @@ const pipeline = (over: Partial<CanvasPipeline> = {}): CanvasPipeline => ({
   uses: [],
   when: [],
   steps: [{ kind: 'action', action: 'comment', with: { body: 'x' } }],
+  on_error: [],
   enabled: true,
   created_at: '',
   updated_at: '',
@@ -74,5 +75,30 @@ describe('canvasLimits', () => {
     expect(read()).toBeUndefined()
     limits = { max_depth: 4 }
     expect(read()).toEqual({ maxDepth: 4 })
+  })
+})
+
+describe('canvasPipelineDoc: las salidas', () => {
+  it('log, ignore y la salida «error» como los lee el engine', () => {
+    expect(
+      canvasPipelineDoc(
+        pipeline({
+          steps: [{ kind: 'log', text: 'hola {{actor}}' }, { kind: 'ignore' }],
+          on_error: [{ kind: 'ignore' }, { kind: 'action', action: 'comment', with: {} }],
+        }),
+        [],
+        { runner: {} },
+      ),
+    ).toMatchObject({
+      do: [{ log: 'hola {{actor}}' }, { ignore: 'ok' }],
+      onError: { to: [{ ignore: 'error' }, { action: 'comment' }] },
+    })
+    expect(canvasPipelineDoc(pipeline(), [], { runner: {} })).not.toHaveProperty('onError')
+  })
+
+  it('el grafo de tipos también ve los emit de la salida «error»', () => {
+    expect(
+      canvasEdges([pipeline({ on_error: [{ kind: 'emit', type: 'x.failed' }] })])[0]?.emits,
+    ).toEqual(['x.failed'])
   })
 })

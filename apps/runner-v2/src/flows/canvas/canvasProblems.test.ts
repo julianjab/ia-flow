@@ -28,6 +28,7 @@ const pipeline = (id: string, on: string, emits: string[] = []): CanvasPipeline 
     { kind: 'action', action: 'comment', with: { body: 'x' } },
     ...emits.map((type) => ({ kind: 'emit' as const, type })),
   ],
+  on_error: [],
   enabled: true,
   created_at: '',
   updated_at: '',
