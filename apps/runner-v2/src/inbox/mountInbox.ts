@@ -458,6 +458,8 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
               ),
             conditions: () => SEEDED_CONDITIONS,
             bot: () => mounted.runnerBot,
+            events: (type: string, limit: number) =>
+              store.activity.ingressEvents(type, limit).filter((event) => event.type === type),
             problems: (pipeline: CanvasPipeline) =>
               canvasProblems(pipeline, SEEDED_CONDITIONS, context(), mounted.catalogs),
           },

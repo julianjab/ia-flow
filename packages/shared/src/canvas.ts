@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { CardConditionSchema } from './flows.js'
+import { PipelineDecisionSchema } from './inbox.js'
 
 /**
  * El lienzo de eventos (`/eventos` en la web): los tipos de evento que conoce el runner, el
@@ -133,6 +134,22 @@ export const CatalogActionSchema = z.object({
 export type CatalogAction = z.infer<typeof CatalogActionSchema>
 
 export const CatalogActionsResponseSchema = z.object({ actions: z.array(CatalogActionSchema) })
+
+/** Un evento en el que el engine decidió sobre una pipeline del lienzo: si corrió o por qué no
+ *  (con las condiciones guardadas dichas por su nombre: «no cumple: No es eco (…)»). */
+export const CanvasEventSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  occurred_at: z.string(),
+  summary: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+  verdict: PipelineDecisionSchema.shape.verdict,
+  reason: z.string().optional(),
+  execution_id: z.string().optional(),
+})
+export type CanvasEvent = z.infer<typeof CanvasEventSchema>
+
+export const CanvasEventsResponseSchema = z.object({ events: z.array(CanvasEventSchema) })
+export type CanvasEventsResponse = z.infer<typeof CanvasEventsResponseSchema>
 
 export type EventTypesResponse = z.infer<typeof EventTypesResponseSchema>
 export type EventSamplesResponse = z.infer<typeof EventSamplesResponseSchema>

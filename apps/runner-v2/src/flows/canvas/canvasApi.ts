@@ -10,12 +10,14 @@
 
 import type { EventSample } from '@ia-flow/agent-engine-datasource-sqlite'
 import {
+  type CanvasEventsResponse,
   type CanvasPipeline,
   type CanvasPipelineInput,
   CanvasPipelineInputSchema,
   type CanvasPipelinesResponse,
   type CatalogAction,
   type CatalogActionsResponse,
+  type EventLogEntry,
   type EventSamplesResponse,
   type EventSchema,
   type EventTypesResponse,
@@ -27,8 +29,13 @@ import { type ApiRequest, type ApiRouter, HttpError } from '../../http/ApiRouter
 import { github, installationId, userToken } from '../appFlowsApi.js'
 import type { GithubAppAccess } from '../GithubAppAccess.js'
 import type { CanvasStore } from './CanvasStore.js'
+import { canvasEvents } from './canvasEvents.js'
 
 const PUBLIC = { public: true }
+/** Cuántos eventos devuelve el explorador, y cuántos del tipo revisa para encontrarlos. */
+const EVENTS = 30
+const EVENTS_MAX = 100
+const SCAN = 300
 
 export interface CanvasApiOptions {
   access: Pick<GithubAppAccess, 'installation'>
@@ -40,6 +47,8 @@ export interface CanvasApiOptions {
   conditions: () => readonly SavedCondition[]
   /** El login del runner (`{{runner.bot}}`), si lo sabe. */
   bot: () => string | undefined
+  /** Lo último que llegó de un tipo de evento (`event_log`), del más nuevo. */
+  events: (type: string, limit: number) => EventLogEntry[]
   /** Los problemas de armar la pipeline como lo haría el runner; vacío si carga. */
   problems: (pipeline: CanvasPipeline) => string[]
   log: (line: string) => void
@@ -140,6 +149,22 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     async (req): Promise<CanvasPipelinesResponse> => {
       await admitted(req)
       return { pipelines: store.list() }
+    },
+    PUBLIC,
+  )
+
+  // El explorador de una pipeline: lo que llegó de su tipo y qué decidió el engine sobre ella.
+  router.get(
+    `${base}/canvas/:id/events`,
+    async (req): Promise<CanvasEventsResponse> => {
+      await admitted(req)
+      const pipeline = store.get(req.params.id as string)
+      if (!pipeline) throw new HttpError(404, 'Esa pipeline no existe')
+      const limit = Math.min(Math.max(Number(req.query.get('limit')) || EVENTS, 1), EVENTS_MAX)
+      const bot = options.bot()
+      const context = { runner: bot ? { bot } : {} }
+      const entries = options.events(pipeline.on, SCAN)
+      return { events: canvasEvents(entries, pipeline, options.conditions(), context, limit) }
     },
     PUBLIC,
   )

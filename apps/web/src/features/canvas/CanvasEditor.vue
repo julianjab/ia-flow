@@ -19,6 +19,7 @@ import DryRunList from '@/features/canvas/DryRunList.vue';
 import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
 import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
 import EventPicker from '@/features/canvas/EventPicker.vue';
+import PipelineEvents from '@/features/canvas/PipelineEvents.vue';
 import { conditionFields, eventOptions, eventStatus, templateFields } from '@/features/canvas/labels';
 import StepList from '@/features/canvas/StepList.vue';
 import UsesPicker from '@/features/canvas/UsesPicker.vue';
@@ -102,6 +103,8 @@ const result = computed(() => (draft.value?.on && schema.value ? dryRun(draft.va
 const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value) !== saved.value);
 const lacking = computed(() => (draft.value ? missing(draft.value) : []));
 const saving = ref(false);
+/** Cuántas veces se guardó: el explorador vuelve a leer después de guardar. */
+const savedCount = ref(0);
 const saveError = ref<string | null>(null);
 const canSave = computed(() => !saving.value && !lacking.value.length && (dirty.value || isNew.value));
 const status = computed(() => {
@@ -120,6 +123,7 @@ async function save() {
     else {
       draft.value = toDraft(pipeline);
       saved.value = JSON.stringify(draft.value);
+      savedCount.value++;
     }
   } catch (err) {
     saveError.value = extractErrorMessage(err);
@@ -193,6 +197,11 @@ function addCondition() {
       <section class="iaf-card ce__card" aria-labelledby="ce-steps">
         <h2 id="ce-steps" class="uc-label ce__h">Qué hace</h2>
         <StepList :steps="draft.steps" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.steps = $event" />
+      </section>
+
+      <section v-if="!isNew" class="iaf-card ce__card" aria-labelledby="ce-events" data-test="pipeline-events">
+        <h2 id="ce-events" class="uc-label ce__h">Lo que llegó</h2>
+        <PipelineEvents :installation="installation" :id="id" :reload-key="savedCount" />
       </section>
 
       <div v-if="saveError" class="iaf-notice iaf-notice--bad" role="alert" data-test="save-error">

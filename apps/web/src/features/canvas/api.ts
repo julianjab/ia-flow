@@ -1,4 +1,6 @@
 import {
+  type CanvasEvent,
+  CanvasEventsResponseSchema,
   type CanvasPipeline,
   type CanvasPipelineInput,
   CanvasPipelineSchema,
@@ -82,4 +84,12 @@ export async function savePipeline(
 
 export async function deletePipeline(installation: string, id: string): Promise<void> {
   await axios.delete(`${base(installation)}/canvas/${encodeURIComponent(id)}`)
+}
+
+/** Lo que llegó para una pipeline: los eventos de su tipo y si corrió o por qué no. */
+export async function getPipelineEvents(installation: string, id: string): Promise<CanvasEvent[]> {
+  const { data } = await axios.get<unknown>(
+    `${base(installation)}/canvas/${encodeURIComponent(id)}/events`,
+  )
+  return CanvasEventsResponseSchema.parse(data).events
 }
