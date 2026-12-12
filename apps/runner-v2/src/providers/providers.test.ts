@@ -25,6 +25,14 @@ describe('providers', () => {
       ),
     ).not.toThrow()
     expect(() => agentConfigValidator(PROVIDERS)('anthropic-api')?.({ baseUrl: 'x' })).toThrow()
+    for (const baseUrl of ['', 'llm.local', 'ftp://llm.local', 4141]) {
+      expect(() =>
+        registerProviders(
+          { 'anthropic-api': { baseUrl } },
+          { cwd: async () => '/tmp', log: () => {} },
+        ),
+      ).toThrow(/baseUrl/)
+    }
   })
 
   it('validates each agent providerConfig against its provider', () => {
