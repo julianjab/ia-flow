@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
   actionOptions,
   conditionFields,
+  decisionText,
   eventOptions,
   eventStatus,
   exampleAt,
+  limitsText,
+  pipelineLimitsText,
   templateFields,
   whenText,
 } from '../labels'
@@ -125,6 +128,33 @@ describe('labels', () => {
       ]),
     ).toBe(
       'actor no es {{runner.bot}} y (action es created o label es uno de a, b) y issue.pull_request viene',
+    )
+  })
+})
+
+describe('topes', () => {
+  it('limitsText los dice en una línea, o «sin tope»', () => {
+    expect(limitsText(undefined)).toBe('sin tope')
+    expect(limitsText({ max_depth: 0, max_cost_per_origin: 5 })).toBe(
+      'profundidad 0 · US$ 5 por origin',
+    )
+  })
+
+  it('pipelineLimitsText: los propios pisan a los de la org, clave por clave', () => {
+    expect(pipelineLimitsText(undefined, {})).toBe('los de la org: sin tope')
+    expect(pipelineLimitsText({ max_depth: 3 }, { max_depth: 1, max_cost_per_origin: 2 })).toBe(
+      'propios: profundidad 3 · US$ 2 por origin',
+    )
+  })
+
+  it('decisionText nombra la pipeline y dice por qué no corrió', () => {
+    const names = new Map([['canvas-a', '«A»']])
+    expect(decisionText({ pipeline_id: 'canvas-a', verdict: 'ran' }, names)).toBe('«A»: corrió')
+    expect(
+      decisionText({ pipeline_id: 'x', verdict: 'mismatch', reason: 'tipo repetido' }, names),
+    ).toBe('x: no corrió · tipo repetido')
+    expect(decisionText({ pipeline_id: 'x', verdict: 'lost_to_exclusive' }, names)).toBe(
+      'x: ganó otra',
     )
   })
 })

@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   getEventSchema: vi.fn(),
   getEventSamples: vi.fn(),
   getPipelineEvents: vi.fn(),
+  getSettings: vi.fn(),
+  getChain: vi.fn(),
   savePipeline: vi.fn(),
   deletePipeline: vi.fn(),
 }))
@@ -58,6 +60,7 @@ async function render(id = 'p1') {
 describe('CanvasEditor', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    api.getSettings.mockResolvedValue({ limits: { max_depth: 2 } })
     api.getEventTypes.mockResolvedValue([
       { type: 'github.issue_comment', origins: ['seen'], samples: 2 },
     ])
@@ -283,5 +286,25 @@ describe('CanvasEditor', () => {
     expect(w.get('[data-test="event-ping"]').text()).toContain('Corrió')
     const fresh = await render('nueva')
     expect(fresh.find('[data-test="pipeline-events"]').exists()).toBe(false)
+  })
+
+  it('muestra los topes de la org que hereda y guarda los propios', async () => {
+    api.savePipeline.mockImplementation(async (_i: string, _id: string, input: object) => ({
+      ...PIPELINE,
+      ...input,
+    }))
+    const w = await render()
+    expect(w.get('[data-test="pipeline-limits-summary"]').text()).toBe(
+      'los de la org: profundidad 2',
+    )
+    await w.get('[data-test="pipeline-limits-open"]').trigger('click')
+    const depth = w.get('[data-test="pipeline-max-depth"]')
+    expect(depth.attributes('placeholder')).toBe('org: 2')
+    ;(depth.element as HTMLInputElement).value = '4'
+    await depth.trigger('change')
+    expect(w.get('[data-test="pipeline-limits-summary"]').text()).toBe('propios: profundidad 4')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.savePipeline.mock.calls.at(-1)?.[2]).toMatchObject({ limits: { max_depth: 4 } })
   })
 })
