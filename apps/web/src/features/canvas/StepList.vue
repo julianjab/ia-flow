@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CanvasStep, CatalogAction } from '@ia-flow/shared';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { actionOptions } from '@/features/canvas/labels';
 import type { ComboOption } from '@/ui/combobox';
 import Combobox from '@/ui/Combobox.vue';
@@ -25,7 +25,6 @@ const payloadDraft = ref<Record<number, { text: string; error: string | null }>>
 
 const actionOf = (id: string) => props.actions.find((action) => action.id === id);
 const options = computed(() => actionOptions(props.actions));
-const firstAction = () => options.value[0]?.value ?? '';
 
 function set(index: number, step: CanvasStep | null) {
   const copy = [...props.steps];
@@ -42,17 +41,31 @@ const KINDS: Record<CanvasStep['kind'], { chip: string; menu: string }> = {
   log: { chip: 'anotar', menu: 'Cambiar a anotar en el log' },
   ignore: { chip: 'ignorar', menu: 'Cambiar a ignorar' },
 };
+/** Un paso nuevo nace vacío: la acción (o el tipo, o el texto) la elige quien lo agrega, nunca
+ *  la primera de la lista. Hasta que la elija, el pie dice qué falta (`draft.missing`). */
 function blank(kind: CanvasStep['kind']): CanvasStep {
-  if (kind === 'action') return { kind, action: firstAction(), with: {} };
+  if (kind === 'action') return { kind, action: '', with: {} };
   if (kind === 'emit') return { kind, type: '' };
   if (kind === 'log') return { kind, text: '' };
   return { kind };
 }
+const root = ref<HTMLElement | null>(null);
+/** Lo primero que hay que completar en el paso `index`: abre su combobox o enfoca su texto. */
+async function focusStep(index: number) {
+  await nextTick();
+  const node = root.value?.querySelector(`[data-test="${dt.value}${index}"]`);
+  const target = node?.querySelector<HTMLElement>('[aria-label="Acción"], [aria-label="Tipo del evento"], input');
+  if (target?.tagName === 'BUTTON') target.click();
+  else target?.focus();
+}
 function setKind(index: number, kind: CanvasStep['kind']) {
-  if (props.steps[index]?.kind !== kind) set(index, blank(kind));
+  if (props.steps[index]?.kind === kind) return;
+  set(index, blank(kind));
+  void focusStep(index);
 }
 function add() {
   emit('update', [...props.steps, blank(props.exit === 'error' ? 'log' : 'action')]);
+  void focusStep(props.steps.length);
 }
 /** Los ids y `data-test` de cada lista: la de «ok» y la de «error» conviven en el editor. */
 const pre = computed(() => (props.exit === 'ok' ? 'sl' : 'sl-error'));
@@ -107,7 +120,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
 </script>
 
 <template>
-  <ol class="sl">
+  <ol ref="root" class="sl">
     <li v-for="(step, index) in steps" :key="index" class="sl__step" :data-test="`${dt}${index}`">
       <span v-if="index > 0" class="sl__arrow" aria-hidden="true">↓</span>
       <div class="sl__node">
@@ -126,7 +139,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
             :model-value="step.action"
             label="Acción"
             placeholder="Buscar: comentar, label, slack…"
-            empty="— elegí una —"
+            empty="Elige una acción…"
             mono
             :data-test="`${dt}${index}-action`"
             @update:model-value="set(index, { kind: 'action', action: $event, with: {} })"
@@ -167,7 +180,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
             :model-value="step.type"
             label="Tipo del evento"
             placeholder="mi-org.algo_paso"
-            empty="— escribí el tipo —"
+            empty="Escribe el tipo…"
             mono
             free
             @update:model-value="set(index, { ...step, type: $event.trim() })"

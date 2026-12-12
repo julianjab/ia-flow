@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ConditionOp, ConditionRow } from '@ia-flow/rules';
-import { computed } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import Combobox from '@/ui/Combobox.vue';
 import { type ConditionField, fieldOption, type Leaf, OP_LABELS, opsFor, parseValue, takesValue, valueOptions, valueText } from '@/ui/conditionRows';
 
@@ -25,7 +25,6 @@ const members = (c: ConditionRow) => ('all' in c && c.all ? c.all : 'any' in c &
 const fieldOptions = computed(() => props.fields.map(fieldOption));
 const opOptions = (path: string) => opsFor(fieldOf(path)).map((op) => ({ value: op, title: OP_LABELS[op] }));
 
-const firstField = computed(() => props.fields.find((field) => !field.off));
 
 function set(index: number, next: ConditionRow | null) {
   const copy = [...props.conditions];
@@ -39,20 +38,27 @@ function setLeaf(index: number, leaf: Leaf, patch: Partial<Leaf>) {
   if (!takesValue(next.op)) delete next.value;
   set(index, next);
 }
+/** Una condición nueva nace sin campo: lo elige quien la agrega, nunca el primero de la lista. */
 function newLeaf(): Leaf {
-  const field = firstField.value;
-  const op = opsFor(field)[0] ?? 'eq';
-  return takesValue(op) ? { field: field?.path ?? '', op, value: field?.values?.[0] ?? '' } : { field: field?.path ?? '', op };
+  return { field: '', op: 'eq', value: '' };
 }
 function setGroup(index: number, kind: 'all' | 'any', list: ConditionRow[]) {
   set(index, list.length ? (kind === 'all' ? { all: list } : { any: list }) : null);
 }
-const add = (condition: ConditionRow) => emit('update', [...props.conditions, condition]);
+const root = ref<HTMLElement | null>(null);
+/** Agrega y abre el combobox de campo de la fila nueva (dentro de un grupo, su primera fila). */
+async function add(condition: ConditionRow) {
+  const index = props.conditions.length;
+  emit('update', [...props.conditions, condition]);
+  await nextTick();
+  const rows = [...(root.value?.children ?? [])].filter((row) => row.classList.contains('cc__item'));
+  rows[index]?.querySelector<HTMLElement>('[aria-label="Campo"]')?.click();
+}
 const text = (event: Event) => (event.target as HTMLInputElement).value;
 </script>
 
 <template>
-  <ul class="cc" :class="{ 'cc--nested': depth > 0 }">
+  <ul ref="root" class="cc" :class="{ 'cc--nested': depth > 0 }">
     <li v-for="(condition, index) in conditions" :key="index" class="cc__item">
       <span v-if="index > 0" class="cc__join">{{ joinWord }}</span>
 

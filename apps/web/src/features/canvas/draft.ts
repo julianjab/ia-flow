@@ -1,5 +1,11 @@
 /** La copia que edita `CanvasEditor`: una pipeline del lienzo sin lo que pone el runner. */
-import type { CanvasPipeline, CanvasPipelineInput, SavedCondition } from '@ia-flow/shared'
+import type { ConditionRow } from '@ia-flow/rules'
+import type {
+  CanvasPipeline,
+  CanvasPipelineInput,
+  CanvasStep,
+  SavedCondition,
+} from '@ia-flow/shared'
 
 export type CanvasDraft = Pick<
   CanvasPipeline,
@@ -35,7 +41,26 @@ export function missing(draft: CanvasDraft): string[] {
   if (!draft.name.trim()) out.push('nombre')
   if (!draft.on) out.push('evento')
   if (!draft.steps.length) out.push('un paso')
+  if (draft.when.some(lacksField)) out.push('campo de una condición')
+  out.push(...draft.steps.flatMap((step, index) => stepGap(step, `del paso ${index + 1}`)))
+  out.push(
+    ...draft.on_error.flatMap((step, index) => stepGap(step, `del paso ${index + 1} si falla`)),
+  )
   return out
+}
+
+/** Lo que le falta a un paso recién agregado (nace vacío, ver `StepList.blank`). */
+function stepGap(step: CanvasStep, where: string): string[] {
+  if (step.kind === 'action' && !step.action) return [`acción ${where}`]
+  if (step.kind === 'emit' && !step.type.trim()) return [`tipo ${where}`]
+  if (step.kind === 'log' && !step.text.trim()) return [`texto ${where}`]
+  return []
+}
+
+/** Una condición (o una de su grupo) sin campo: nace así hasta que se elige. */
+function lacksField(row: ConditionRow): boolean {
+  if ('field' in row) return !row.field
+  return [...(row.all ?? []), ...(row.any ?? [])].some(lacksField)
 }
 
 export function toInput(draft: CanvasDraft): CanvasPipelineInput {
