@@ -23,6 +23,7 @@ import {
   type EventLogEntry,
   type EventSamplesResponse,
   type EventSchema,
+  type EventSchemaVersion,
   type EventTypesResponse,
   type SavedCondition,
   type SavedConditionsResponse,
@@ -49,6 +50,8 @@ export interface CanvasApiOptions {
   installation: number
   store: CanvasStore
   samples: { types(): string[]; list(type: string): EventSample[] }
+  /** La última versión del esquema inferido de cada tipo. */
+  schemas: { latest(type: string): EventSchemaVersion | undefined }
   actions: () => CatalogAction[]
   conditions: () => readonly SavedCondition[]
   /** El login del runner (`{{runner.bot}}`), si lo sabe. */
@@ -122,6 +125,7 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
       return eventSchema(
         type,
         options.samples.list(type).map((sample) => sample.payload),
+        options.schemas.latest(type),
       )
     },
     PUBLIC,

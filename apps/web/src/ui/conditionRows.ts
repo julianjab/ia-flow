@@ -12,7 +12,8 @@ export interface ConditionField {
   /** Ruta punteada sobre el payload (`comment.body`). */
   path: string
   label: string
-  type?: 'string' | 'number' | 'boolean' | 'list' | 'object' | 'null'
+  /** `mixed`: vino con más de un tipo; se pregunta como texto. */
+  type?: 'string' | 'number' | 'boolean' | 'list' | 'object' | 'null' | 'mixed'
   /** Valores posibles: el valor se elige de una lista en vez de escribirse. */
   values?: readonly string[]
   /** Se ve en gris y no se elige. */

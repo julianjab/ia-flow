@@ -36,6 +36,7 @@ import { SqliteConversationStore } from './SqliteConversationStore.js'
 import { SqliteFlowStore } from './SqliteFlowStore.js'
 import { SqliteHookSources } from './SqliteHookSources.js'
 import { SqliteImprovementStore } from './SqliteImprovementStore.js'
+import { SqliteSchemaVersions } from './SqliteSchemaVersions.js'
 import { SqliteTraceInsight } from './SqliteTraceInsight.js'
 import { secretBoxFor } from './secretBox.js'
 
@@ -60,6 +61,8 @@ export interface ActivityStore {
   canvas: CanvasStore
   /** Las últimas muestras crudas de cada tipo de evento (`inbox.eventSamples` por tipo). */
   samples: SqliteEventSamples
+  /** Las versiones del esquema inferido de cada tipo (la unión de sus últimas muestras). */
+  schemas: SqliteSchemaVersions
   /** Las fuentes de webhook genérico. Perezoso: la clave que cifra sus secretos (`hooks.key`,
    *  junto a la base) se crea la primera vez que se piden. */
   hooks(): HookSources
@@ -131,6 +134,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     inMemory: path === ':memory:',
     canvas: new SqliteCanvasStore(database),
     samples: new SqliteEventSamples({ database, perType: cfg.inbox.eventSamples }),
+    schemas: new SqliteSchemaVersions(database),
     hooks: () => {
       hookSources ??= new SqliteHookSources(database, secretBoxFor(path))
       return hookSources

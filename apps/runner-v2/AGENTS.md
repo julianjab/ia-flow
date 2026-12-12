@@ -12,7 +12,7 @@ no código de acá. El modelo completo (pipelines, intake, providers, MCP) está
 | `config/` | `runner.yaml` → `RunnerConfig` (con su catálogo de `systemPrompts`), `IA_FLOW_HOME` | agregás o cambiás una clave de la config |
 | `http/` | servidor, router, SSE — el borde, sin lógica | cambia cómo se recibe un request |
 | `intake/` | webhook o Slack → evento de task (`item.*`, `task.*`) | cambia qué ven las pipelines de un evento |
-| `events/` | los tipos de evento y su esquema (inferido de las muestras); el webhook genérico `/hooks/:installation/:fuente` (`events/hooks/`: firma, límite de tasa, evento) | cambia qué eventos conoce el lienzo o cómo entra uno que no es de GitHub ni Slack |
+| `events/` | los tipos de evento y su esquema (inferido de las muestras, con versiones: `schemaVersions.ts`); el webhook genérico `/hooks/:installation/:fuente` (`events/hooks/`: firma, límite de tasa, evento) | cambia qué eventos conoce el lienzo o cómo entra uno que no es de GitHub ni Slack |
 | `actions/` | contrato, loader y catálogo built-in (`builtin/`) | registrás una acción estándar del runner |
 | `engine/` | montar el engine, scope por proyecto, marca Working | cambia cómo corre el engine en el runner |
 | `providers/` | providers, hosts remotos y su telemetría | un provider nuevo o un cambio de hosts |

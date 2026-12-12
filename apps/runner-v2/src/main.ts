@@ -30,6 +30,7 @@ import { type GitConfigSource, openGitConfig, watchConfig } from './config/gitCo
 import { applyRunnerEnv, loadRunnerConfig, type RunnerConfig } from './config/RunnerConfig.js'
 import { defaultWorkspaceRoot, runnerHome } from './config/runnerHome.js'
 import { mountHooks } from './events/hooks/mountHooks.js'
+import { recordSample, versionText } from './events/schemaVersions.js'
 import { resolveGithubAuth } from './github/githubAuth.js'
 import { serve } from './http/serve.js'
 import { mountInbox } from './inbox/mountInbox.js'
@@ -161,13 +162,12 @@ async function startServing(
   const stopHeartbeat = startHeartbeat(
     () => mounted.engine.executions?.stats ?? { running: 0, waiting: 0, paused: 0 },
   )
-  const sample = (event: DomainEvent<any>) =>
-    store.samples.record({
-      type: event.type,
-      eventId: event.id,
-      payload: event.payload,
-      recordedAt: event.occurredAt,
-    })
+  // Cada muestra puede abrir una versión del esquema de su tipo: un campo que aparece o que ya no
+  // viene en ninguna de las últimas. Al log van las rutas, nunca el payload.
+  const sample = (event: DomainEvent<any>) => {
+    const next = recordSample(store.samples, store.schemas, event)
+    if (next) runnerLog.info(`esquema de ${event.type}: ${versionText(next)}`)
+  }
   const serveLog = (line: string) => {
     console.log(line)
     runnerLog.info(line)

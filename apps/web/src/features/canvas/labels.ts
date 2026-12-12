@@ -54,6 +54,15 @@ function valueHint(field: SchemaField, samples: readonly EventSampleInfo[]): str
   return example === undefined ? undefined : `ej. ${example}`
 }
 
+/** Lo que se agrega al nombre: si a veces no viene, o si vino con tipos distintos. */
+function fieldNote(field: SchemaField): string | undefined {
+  const notes = [
+    ...(field.optional ? ['a veces no viene'] : []),
+    ...(field.type === 'mixed' ? ['tipo mixto'] : []),
+  ]
+  return notes.length ? ` — ${notes.join(', ')}` : undefined
+}
+
 /** Los campos del esquema de un tipo, como los pide el editor de condiciones. */
 export function conditionFields(
   fields: readonly SchemaField[],
@@ -66,7 +75,7 @@ export function conditionFields(
       label: field.label ?? field.path,
       type: field.type,
       ...(field.values?.length ? { values: field.values } : {}),
-      ...(field.optional ? { note: ' — puede no venir' } : {}),
+      ...(fieldNote(field) ? { note: fieldNote(field) } : {}),
       ...(hint ? { hint } : {}),
     }
   })
@@ -176,7 +185,28 @@ export function eventStatus(
     schema.source === 'declared'
       ? 'Campos declarados'
       : `Campos de ${schema.samples} ${schema.samples === 1 ? 'muestra' : 'muestras'}`
-  return `${fields} · ${samples ? `prueba en seco con ${samples}` : 'sin muestras para probar'}`
+  return [
+    fields,
+    ...(schema.version ? [versionText(schema.version)] : []),
+    samples ? `prueba en seco con ${samples}` : 'sin muestras para probar',
+  ].join(' · ')
+}
+
+const SHOWN_CHANGES = 3
+
+/** `v2 · +pais −region`: la versión del esquema inferido y qué cambió respecto de la anterior
+ *  (las primeras tres rutas; el resto, contado). */
+export function versionText(version: NonNullable<EventSchema['version']>): string {
+  if (version.version === 1) return 'v1'
+  const changes = [
+    ...version.added.map((path) => `+${path}`),
+    ...version.removed.map((path) => `−${path}`),
+  ]
+  const shown = changes.slice(0, SHOWN_CHANGES).join(' ')
+  const rest = changes.length - SHOWN_CHANGES
+  return [`v${version.version}`, rest > 0 ? `${shown} y ${rest} más` : shown]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 /** Unos topes en una línea («profundidad 2 · US$ 5 por origin»); sin ninguno, «sin tope». */

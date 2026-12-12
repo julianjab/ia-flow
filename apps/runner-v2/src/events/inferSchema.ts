@@ -1,7 +1,7 @@
 /**
  * El esquema de un tipo de evento, inferido de sus muestras: cada ruta que aparece en algún
  * payload, con su tipo, si falta en alguna muestra y, si son pocos, los valores vistos. Puro: no
- * guarda nada ni versiona (eso es F4); lo que entra son payloads y lo que sale, campos.
+ * guarda nada ni versiona (eso es `schemaVersions.ts`); lo que entra son payloads y lo que sale, campos.
  */
 import type { SchemaField } from '@ia-flow/shared'
 
@@ -33,14 +33,16 @@ function typeOf(value: unknown): FieldType {
 }
 
 /** Si varios tipos se vieron en la misma ruta, el que no es `null` (un campo nulo a veces es el
- *  mismo campo vacío); si hay más de uno, `string`. */
+ *  mismo campo vacío); si hay más de uno, `mixed`. */
 function settle(types: Set<FieldType>): FieldType {
   const concrete = [...types].filter((type) => type !== 'null')
   if (concrete.length === 0) return 'null'
-  return concrete.length === 1 ? (concrete[0] as FieldType) : 'string'
+  return concrete.length === 1 ? (concrete[0] as FieldType) : 'mixed'
 }
 
 const SCALARS: ReadonlySet<FieldType> = new Set(['string', 'number', 'boolean'])
+/** Los que guardan valores vistos: un `mixed` de escalares también (`42` y `"42"`). */
+const VALUED: ReadonlySet<FieldType> = new Set([...SCALARS, 'mixed'])
 
 /** Anota un valor escalar visto, hasta que son demasiados o uno es muy largo. */
 function noteValue(entry: Seen, value: unknown, limits: Required<InferOptions>): void {
@@ -56,7 +58,7 @@ function noteValue(entry: Seen, value: unknown, limits: Required<InferOptions>):
 
 function toField(path: string, entry: Seen, total: number): SchemaField {
   const type = settle(entry.types)
-  const listValues = SCALARS.has(type) && !entry.tooMany && entry.values.size > 0
+  const listValues = VALUED.has(type) && !entry.tooMany && entry.values.size > 0
   return {
     path,
     type,

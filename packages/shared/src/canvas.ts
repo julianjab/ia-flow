@@ -8,7 +8,16 @@ import { EventLogEntrySchema, PipelineDecisionSchema } from './inbox.js'
  * ellos sin YAML. Es el contrato de `/api/events/*` y `/api/canvas/*`.
  */
 
-export const SCHEMA_FIELD_TYPES = ['string', 'number', 'boolean', 'list', 'object', 'null'] as const
+/** `mixed`: en las muestras vino con más de un tipo (un número a veces, un texto otras). */
+export const SCHEMA_FIELD_TYPES = [
+  'string',
+  'number',
+  'boolean',
+  'list',
+  'object',
+  'null',
+  'mixed',
+] as const
 
 export const SchemaFieldSchema = z.object({
   /** Ruta punteada sobre el payload, como la escribe un `when` (`comment.body`). */
@@ -22,6 +31,19 @@ export const SchemaFieldSchema = z.object({
 })
 export type SchemaField = z.infer<typeof SchemaFieldSchema>
 
+/** Una versión del esquema inferido de un tipo: la unión de los campos de sus últimas muestras.
+ *  Cambia cuando aparece un campo o cuando uno ya no viene en ninguna de ellas. */
+export const EventSchemaVersionSchema = z.object({
+  version: z.number().int().min(1),
+  /** Desde cuándo rige (la muestra que la abrió). */
+  since: z.string(),
+  /** Las rutas que entraron y las que salieron respecto de la anterior (en la 1, todas entran). */
+  added: z.array(z.string()),
+  removed: z.array(z.string()),
+  fields: z.array(SchemaFieldSchema),
+})
+export type EventSchemaVersion = z.infer<typeof EventSchemaVersionSchema>
+
 export const EventSchemaSchema = z.object({
   type: z.string(),
   /** De dónde sale: el catálogo declarado, las muestras, o ninguno (todavía no llegó nada). */
@@ -29,6 +51,8 @@ export const EventSchemaSchema = z.object({
   /** Cuántas muestras se usaron para inferirlo. */
   samples: z.number().int(),
   fields: z.array(SchemaFieldSchema),
+  /** La versión del registro de lo inferido, si el tipo tiene muestras: número y qué cambió. */
+  version: EventSchemaVersionSchema.omit({ fields: true }).optional(),
 })
 export type EventSchema = z.infer<typeof EventSchemaSchema>
 

@@ -4,7 +4,13 @@
  * `seen` (llegó y tiene muestras), `declared` (el catálogo de eventos de una task, `TASK_EVENTS`)
  * y `known` (los crudos que el runner sabe recibir aunque todavía no llegó ninguno).
  */
-import { type EventSchema, type EventTypeInfo, TASK_EVENTS, TASK_FIELDS } from '@ia-flow/shared'
+import {
+  type EventSchema,
+  type EventSchemaVersion,
+  type EventTypeInfo,
+  TASK_EVENTS,
+  TASK_FIELDS,
+} from '@ia-flow/shared'
 import { inferSchema } from './inferSchema.js'
 import { RAW_SCHEMAS } from './rawSchemas.js'
 
@@ -38,10 +44,12 @@ export function eventTypes(sampled: ReadonlyMap<string, number>): EventTypeInfo[
 }
 
 /** El declarado si el tipo está en el catálogo de tasks; el de un crudo conocido de GitHub más lo
- *  inferido de sus muestras; si no, sólo lo inferido. */
+ *  inferido de sus muestras; si no, sólo lo inferido. `version` es la última del registro de lo
+ *  inferido (`schemaVersions.ts`): sale con el esquema si el tipo no es de una task. */
 export function eventSchema(
   type: string,
   samples: readonly Record<string, unknown>[],
+  version?: EventSchemaVersion,
 ): EventSchema {
   const declared = TASK_EVENTS.find((event) => event.type === type)
   if (declared) {
@@ -60,6 +68,16 @@ export function eventSchema(
   }
   const raw = RAW_SCHEMAS[type]
   const inferred = samples.length > 0 ? inferSchema(samples) : []
+  const versioned = version
+    ? {
+        version: {
+          version: version.version,
+          since: version.since,
+          added: version.added,
+          removed: version.removed,
+        },
+      }
+    : {}
   if (raw) {
     // Lo declarado primero; lo inferido suma las rutas que no declara.
     const known = new Set(raw.map((field) => field.path))
@@ -68,8 +86,9 @@ export function eventSchema(
       source: 'declared',
       samples: samples.length,
       fields: [...raw, ...inferred.filter((field) => !known.has(field.path))],
+      ...versioned,
     }
   }
   if (samples.length === 0) return { type, source: 'none', samples: 0, fields: [] }
-  return { type, source: 'inferred', samples: samples.length, fields: inferred }
+  return { type, source: 'inferred', samples: samples.length, fields: inferred, ...versioned }
 }
