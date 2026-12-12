@@ -14,6 +14,7 @@ import { SqliteSchemaVersions } from '../../storage/SqliteSchemaVersions.js'
 import { aesGcmBox } from '../../storage/secretBox.js'
 import { GithubAppError } from '../GithubAppAccess.js'
 import { registerCanvasRoutes } from './canvasApi.js'
+import { resolvedPipeline } from './canvasDocs.js'
 import { expandUses, orgConditions, SEEDED_CONDITIONS } from './savedConditions.js'
 
 let server: Server | undefined
@@ -92,11 +93,12 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
       events: logged.filter((entry) => entry.origin_id === originId),
       cost_usd: 1.25,
     }),
-    problems: (pipeline, conditions) => {
+    problems: (pipeline, conditions, composites) => {
       if (pipeline.steps.some((step) => step.kind === 'action' && step.action !== 'comment')) {
         return ['la action "nope" no está']
       }
       try {
+        resolvedPipeline(pipeline, composites ?? store.composites())
         expandUses(pipeline.uses, conditions ?? orgConditions(store), {
           runner: { bot: 'ia-flow[bot]' },
         })
@@ -474,5 +476,17 @@ describe('canvasApi', () => {
       expect((await call('/1/canvas/conditions/not-echo', { method: 'DELETE' })).status).toBe(200)
       expect((await call('/1/canvas/conditions/nada', { method: 'DELETE' })).status).toBe(404)
     })
+  })
+
+  it('una pipeline que usa una acción compuesta que no existe no se guarda', async () => {
+    const call = await start()
+    const saved = await call('/1/canvas', {
+      method: 'POST',
+      body: { ...PING, steps: [{ kind: 'composite', id: 'avisar-y-anotar', with: {} }] },
+    })
+    expect(saved.status).toBe(422)
+    expect(((await saved.json()) as { error: string }).error).toContain(
+      'que no es una acción compuesta',
+    )
   })
 })

@@ -375,3 +375,57 @@ describe('canvasSource: el agente escrito en la pipeline', () => {
     expect(emitted).not.toContain('acme.lead.qualified')
   })
 })
+
+describe('canvasSource: entrada y acción compuesta, de punta a punta', () => {
+  it('«avisar y anotar» con {{input.pais}} deja la nota «lead de CO»', async () => {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    const records: DispatchRecord[] = []
+    const warnings: string[] = []
+    const source = new DefinitionPipelineSource(
+      canvasSource({
+        store,
+        conditions: () => SEEDED_CONDITIONS,
+        composites: () => store.composites(),
+        context: () => ({ runner: { bot: 'ia-flow[bot]' } }),
+        provider: () => undefined,
+        warn: (line) => warnings.push(line),
+      }),
+      { actions: {} },
+    )
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: source,
+      dispatchJournal: { record: (entry) => records.push(entry) },
+    })
+    store.saveComposite({
+      id: 'avisar-y-anotar',
+      name: 'Avisar y anotar',
+      params: [{ name: 'texto', label: 'Texto', type: 'text' }],
+      steps: [{ kind: 'log', text: '{{params.texto}}' }],
+    })
+    store.create({
+      name: 'Lead nuevo',
+      on: 'acme.lead_created',
+      inputs: { pais: 'lead.pais' },
+      steps: [
+        { kind: 'composite', id: 'avisar-y-anotar', with: { texto: 'lead de {{input.pais}}' } },
+      ],
+      enabled: true,
+    })
+
+    const event = createEvent('acme.lead_created', { lead: { pais: 'CO' }, actor: 'acme' })
+    expect(await engine.dispatch(event)).toBe('dispatched')
+    expect(warnings).toEqual([])
+    expect(records.at(-1)?.decisions[0]?.notes).toEqual([{ kind: 'log', text: 'lead de CO' }])
+  })
+
+  it('una que usa una compuesta que no existe queda afuera con aviso', () => {
+    const { store, warnings, source } = setup()
+    store.create({
+      ...PING,
+      steps: [{ kind: 'composite', id: 'nada', with: {} }],
+    })
+    expect(source.list()).toEqual([])
+    expect(warnings).toEqual(['lienzo «ping»: usa "nada", que no es una acción compuesta'])
+  })
+})

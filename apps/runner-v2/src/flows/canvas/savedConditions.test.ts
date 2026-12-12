@@ -140,6 +140,7 @@ describe('canvasPipelineDoc', () => {
         id: 'p1',
         name: 'ping',
         on: 'github.issue_comment',
+        inputs: {},
         uses: ['not-echo'],
         when: [{ field: 'comment.body', op: 'contains', value: '/ping' }],
         steps: [

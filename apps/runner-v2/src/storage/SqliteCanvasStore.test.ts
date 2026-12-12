@@ -58,3 +58,39 @@ describe('SqliteCanvasStore conditions', () => {
     expect(new Set([v0, v1, store.version()]).size).toBe(3)
   })
 })
+
+describe('SqliteCanvasStore composite actions', () => {
+  const AVISAR = {
+    id: 'avisar-y-anotar',
+    name: 'Avisar y anotar',
+    description: '',
+    params: [{ name: 'texto', label: 'Texto', type: 'text' as const }],
+    steps: [{ kind: 'log' as const, text: '{{params.texto}}' }],
+  }
+
+  it('saves, replaces and removes one; each write bumps the version the source watches', () => {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    const v0 = store.version()
+    store.saveComposite(AVISAR)
+    const v1 = store.version()
+    store.saveComposite({ ...AVISAR, name: 'Avisar' })
+    expect(store.composites()).toEqual([{ ...AVISAR, name: 'Avisar' }])
+    const v2 = store.version()
+    expect(store.removeComposite('avisar-y-anotar')).toBe(true)
+    expect(store.removeComposite('avisar-y-anotar')).toBe(false)
+    expect(store.composites()).toEqual([])
+    expect(new Set([v0, v1, v2, store.version()]).size).toBe(4)
+  })
+
+  it('survives reopening the same database', () => {
+    const database = new Database(':memory:')
+    new SqliteCanvasStore(database).saveComposite(AVISAR)
+    expect(new SqliteCanvasStore(database).composites()).toEqual([AVISAR])
+  })
+
+  it('rejects a composite without steps', () => {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    expect(() => store.saveComposite({ ...AVISAR, steps: [] })).toThrow()
+    expect(store.composites()).toEqual([])
+  })
+})

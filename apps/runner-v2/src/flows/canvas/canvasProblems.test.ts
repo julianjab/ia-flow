@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { Action } from '@ia-flow/agent-engine'
 import type { CanvasPipeline } from '@ia-flow/shared'
 import { z } from 'zod'
-import { canvasProblems } from './canvasProblems.js'
+import { type CanvasProblemsInput, canvasProblems } from './canvasProblems.js'
 
 class FakeComment extends Action<z.ZodObject<{ body: z.ZodString }>> {
   readonly description = 'comenta'
@@ -22,6 +22,7 @@ const pipeline = (id: string, on: string, emits: string[] = []): CanvasPipeline 
   id,
   name: id,
   on,
+  inputs: {},
   uses: [],
   when: [],
   steps: [
@@ -35,9 +36,13 @@ const pipeline = (id: string, on: string, emits: string[] = []): CanvasPipeline 
   updated_at: '',
 })
 
+/** Sin condiciones, con el contexto y los catálogos del fixture; `extra` pone lo demás. */
+const problems = (p: CanvasPipeline, extra: Partial<CanvasProblemsInput> = {}) =>
+  canvasProblems({ pipeline: p, conditions: [], context: CTX, catalogs, ...extra })
+
 describe('canvasProblems', () => {
   it('returns nothing for a pipeline that loads', () => {
-    expect(canvasProblems(pipeline('p', 'a'), [], CTX, catalogs)).toEqual([])
+    expect(problems(pipeline('p', 'a'))).toEqual([])
   })
 
   it('reports an action the catalog does not have', () => {
@@ -45,18 +50,16 @@ describe('canvasProblems', () => {
       ...pipeline('p', 'a'),
       steps: [{ kind: 'action' as const, action: 'nope', with: {} }],
     }
-    expect(canvasProblems(bad, [], CTX, catalogs)[0]).toContain('nope')
+    expect(problems(bad)[0]).toContain('nope')
   })
 
   it('reports a pipeline that emits the type it listens to', () => {
-    expect(canvasProblems(pipeline('p', 'x', ['x']), [], CTX, catalogs)).toEqual([
-      'tipo repetido en la cadena: x → x',
-    ])
+    expect(problems(pipeline('p', 'x', ['x']))).toEqual(['tipo repetido en la cadena: x → x'])
   })
 
   it('reports a cycle through another active pipeline', () => {
     const others = [pipeline('q', 'y', ['x'])]
-    expect(canvasProblems(pipeline('p', 'x', ['y']), [], CTX, catalogs, others)).toEqual([
+    expect(problems(pipeline('p', 'x', ['y']), { others })).toEqual([
       'tipo repetido en la cadena: x → y → x',
     ])
   })
@@ -64,21 +67,49 @@ describe('canvasProblems', () => {
   it('ignores the stored copy of the pipeline being saved', () => {
     const stored = pipeline('p', 'x', ['y'])
     const edited = pipeline('p', 'x', ['z'])
-    expect(canvasProblems(edited, [], CTX, catalogs, [stored, pipeline('q', 'y', ['x'])])).toEqual(
-      [],
-    )
+    expect(problems(edited, { others: [stored, pipeline('q', 'y', ['x'])] })).toEqual([])
   })
 
   it('does not report a chain without a cycle', () => {
     const others = [pipeline('q', 'y', ['z'])]
-    expect(canvasProblems(pipeline('p', 'x', ['y']), [], CTX, catalogs, others)).toEqual([])
+    expect(problems(pipeline('p', 'x', ['y']), { others })).toEqual([])
   })
 
   it('a run cap needs a key; with one, it loads', () => {
     const capped = { ...pipeline('p', 'a'), max_runs: { max: 1, on_exhausted: [] } }
-    expect(canvasProblems(capped, [], CTX, catalogs)).toEqual([
-      'el tope de corridas necesita una clave',
+    expect(problems(capped)).toEqual(['el tope de corridas necesita una clave'])
+    expect(problems({ ...capped, key: '{{issue.number}}' })).toEqual([])
+  })
+
+  it('reports an {{input.x}} the pipeline does not map; mapped, it loads', () => {
+    const reading = {
+      ...pipeline('p', 'a'),
+      steps: [{ kind: 'action' as const, action: 'comment', with: { body: '{{input.pais}}' } }],
+    }
+    expect(problems(reading)).toEqual(['usa {{input.pais}} y la pipeline no lo mapea'])
+    expect(problems({ ...reading, inputs: { pais: 'lead.pais' } })).toEqual([])
+  })
+
+  it('a composite: unknown id, a missing value, and a cycle through its emit', () => {
+    const avisar = {
+      id: 'avisar',
+      name: 'Avisar',
+      description: '',
+      params: [{ name: 'tipo', label: 'Tipo', type: 'text' as const }],
+      steps: [{ kind: 'emit' as const, type: 'x' }],
+    }
+    const using = (id: string, tipo = 'y') => ({
+      ...pipeline('p', 'x'),
+      steps: [{ kind: 'composite' as const, id, with: { tipo } }],
+    })
+    expect(problems(using('nada'), { composites: [avisar] })).toEqual([
+      'usa "nada", que no es una acción compuesta',
     ])
-    expect(canvasProblems({ ...capped, key: '{{issue.number}}' }, [], CTX, catalogs)).toEqual([])
+    expect(problems(using('avisar', ''), { composites: [avisar] })).toEqual([
+      '«Avisar» necesita un valor para «Tipo»',
+    ])
+    expect(problems(using('avisar'), { composites: [avisar] })).toEqual([
+      'tipo repetido en la cadena: x → x',
+    ])
   })
 })

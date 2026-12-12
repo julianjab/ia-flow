@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'bun:test'
-import type { CanvasPipeline } from '@ia-flow/shared'
+import type { CanvasPipeline, CompositeAction } from '@ia-flow/shared'
 import {
   canvasAgentDocs,
   canvasEdges,
   canvasLimits,
   canvasPipelineDoc,
   limitsNode,
+  resolvedPipeline,
 } from './canvasDocs.js'
 
 const pipeline = (over: Partial<CanvasPipeline> = {}): CanvasPipeline => ({
   id: 'p1',
   name: 'ping',
   on: 'a',
+  inputs: {},
   uses: [],
   when: [],
   steps: [{ kind: 'action', action: 'comment', with: { body: 'x' } }],
@@ -211,5 +213,135 @@ describe('pasos agente y http', () => {
 
   it('los emit de las salidas del agente cuentan para el grafo de tipos', () => {
     expect(canvasEdges([CLASSIFY])[0]?.emits).toEqual(['acme.lead.qualified'])
+  })
+})
+
+const AVISAR: CompositeAction = {
+  id: 'avisar',
+  name: 'Avisar y anotar',
+  description: '',
+  params: [
+    { name: 'texto', label: 'Texto', type: 'text' },
+    { name: 'canal', label: 'Canal', type: 'text', default: 'general' },
+  ],
+  steps: [
+    { kind: 'log', text: '{{params.texto}}' },
+    { kind: 'emit', type: 'acme.avisado', payload: { canal: '{{params.canal}}' } },
+  ],
+}
+
+describe('resolvedPipeline: la entrada', () => {
+  it('cada {{input.x}} se vuelve la ruta que mapea; entera conserva el tipo, embebida es texto', () => {
+    const resolved = resolvedPipeline(
+      pipeline({
+        inputs: { pais: 'lead.pais', datos: 'lead' },
+        steps: [
+          {
+            kind: 'action',
+            action: 'comment',
+            with: { body: 'de {{input.pais}}', d: '{{input.datos}}' },
+          },
+          {
+            kind: 'http',
+            url: 'https://acme.test/x',
+            method: 'POST',
+            body: { p: '{{input.pais}}' },
+          },
+        ],
+        on_error: [{ kind: 'log', text: 'falló {{input.pais}} ({{actor}})' }],
+      }),
+      [],
+    )
+    expect(resolved.steps).toEqual([
+      { kind: 'action', action: 'comment', with: { body: 'de {{lead.pais}}', d: '{{lead}}' } },
+      { kind: 'http', url: 'https://acme.test/x', method: 'POST', body: { p: '{{lead.pais}}' } },
+    ])
+    expect(resolved.on_error).toEqual([{ kind: 'log', text: 'falló {{lead.pais}} ({{actor}})' }])
+  })
+
+  it('el prompt y las salidas de un agente también leen la entrada', () => {
+    const resolved = resolvedPipeline(
+      pipeline({
+        inputs: { pais: 'lead.pais' },
+        steps: [
+          {
+            kind: 'agent',
+            prompt: 'clasificá un lead de {{input.pais}}',
+            exits: [{ name: 'ok', when: '', steps: [{ kind: 'log', text: '{{input.pais}}' }] }],
+          },
+        ],
+      }),
+      [],
+    )
+    const [agent] = canvasAgentDocs(resolved, 'mac')
+    expect(agent?.prompt).toBe('clasificá un lead de {{lead.pais}}')
+    expect(agent?.routes).toEqual({ ok: { to: [{ log: '{{lead.pais}}' }] } })
+  })
+
+  it('un {{input.x}} sin mapeo rompe la carga diciendo cuál', () => {
+    expect(() =>
+      resolvedPipeline(pipeline({ steps: [{ kind: 'log', text: '{{input.pais}}' }] }), []),
+    ).toThrow('usa {{input.pais}} y la pipeline no lo mapea')
+  })
+})
+
+describe('resolvedPipeline: la acción compuesta', () => {
+  it('se expande en sus pasos con sus parámetros: el dado o el de por defecto', () => {
+    const resolved = resolvedPipeline(
+      pipeline({ steps: [{ kind: 'composite', id: 'avisar', with: { texto: 'hola' } }] }),
+      [AVISAR],
+    )
+    expect(canvasPipelineDoc(resolved, [], { runner: {} }).do).toEqual([
+      { log: 'hola' },
+      { emit: 'acme.avisado', payload: { canal: 'general' } },
+    ])
+  })
+
+  it('primero la compuesta, después la entrada: el with puede leer {{input.x}}', () => {
+    const resolved = resolvedPipeline(
+      pipeline({
+        inputs: { pais: 'lead.pais' },
+        steps: [{ kind: 'composite', id: 'avisar', with: { texto: 'lead de {{input.pais}}' } }],
+      }),
+      [AVISAR],
+    )
+    expect(resolved.steps[0]).toEqual({ kind: 'log', text: 'lead de {{lead.pais}}' })
+  })
+
+  it('también en las salidas de un agente, on_error y on_exhausted', () => {
+    const use = { kind: 'composite' as const, id: 'avisar', with: { texto: 't' } }
+    const resolved = resolvedPipeline(
+      pipeline({
+        key: '{{lead_id}}',
+        steps: [{ kind: 'agent', prompt: 'p', exits: [{ name: 'ok', when: '', steps: [use] }] }],
+        on_error: [use],
+        max_runs: { max: 1, on_exhausted: [use] },
+      }),
+      [AVISAR],
+    )
+    const step = resolved.steps[0]
+    expect(step?.kind === 'agent' ? step.exits[0]?.steps.length : 0).toBe(2)
+    expect(resolved.on_error.length).toBe(2)
+    expect(resolved.max_runs?.on_exhausted.length).toBe(2)
+  })
+
+  it('un parámetro sin valor (vacío no cuenta) o un id inexistente rompen la carga', () => {
+    const using = (id: string, texto: string) =>
+      pipeline({ steps: [{ kind: 'composite', id, with: { texto } }] })
+    expect(() => resolvedPipeline(using('avisar', ''), [AVISAR])).toThrow(
+      '«Avisar y anotar» necesita un valor para «Texto»',
+    )
+    expect(() => resolvedPipeline(using('nada', 'x'), [AVISAR])).toThrow(
+      'usa "nada", que no es una acción compuesta',
+    )
+  })
+
+  it('el grafo de tipos ve los emit de una compuesta expandida', () => {
+    const p = pipeline({ steps: [{ kind: 'composite', id: 'avisar', with: { texto: 'x' } }] })
+    expect(canvasEdges([p], [AVISAR])).toEqual([
+      { pipelineId: 'p1', on: ['a'], emits: ['acme.avisado'] },
+    ])
+    // Sin la compuesta no hay qué expandir: no rompe el grafo.
+    expect(canvasEdges([p])).toEqual([{ pipelineId: 'p1', on: ['a'], emits: [] }])
   })
 })
