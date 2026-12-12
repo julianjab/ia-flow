@@ -3,6 +3,7 @@ import { flowsEnabled } from '@/composables/flags'
 import ConfigCallbackView from '@/views/config/ConfigCallbackView.vue'
 import ConfigCanvasListView from '@/views/config/ConfigCanvasListView.vue'
 import ConfigCanvasView from '@/views/config/ConfigCanvasView.vue'
+import ConfigConditionView from '@/views/config/ConfigConditionView.vue'
 import ConfigFlowsView from '@/views/config/ConfigFlowsView.vue'
 import ConfigFlowView from '@/views/config/ConfigFlowView.vue'
 import ConfigHomeView from '@/views/config/ConfigHomeView.vue'
@@ -40,6 +41,12 @@ export function configRoutes(): RouteRecordRaw[] {
       path: '/o/:installation/eventos/:id',
       name: 'canvas-pipeline',
       component: ConfigCanvasView,
+      props: true,
+    },
+    {
+      path: '/o/:installation/condiciones/:id',
+      name: 'canvas-condition',
+      component: ConfigConditionView,
       props: true,
     },
     ...(flows

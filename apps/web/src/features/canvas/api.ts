@@ -18,7 +18,11 @@ import {
   type EventTypeInfo,
   EventTypesResponseSchema,
   type SavedCondition,
+  type SavedConditionInput,
+  SavedConditionInputSchema,
+  SavedConditionSchema,
   SavedConditionsResponseSchema,
+  type SavedConditionUsage,
 } from '@ia-flow/shared'
 import axios from 'axios'
 
@@ -63,9 +67,29 @@ export async function getCatalogActions(installation: string): Promise<CatalogAc
  *  runner (`{{runner.bot}}`) con que se expanden, si el runner lo sabe. */
 export async function getSavedConditions(
   installation: string,
-): Promise<{ conditions: SavedCondition[]; bot?: string }> {
+): Promise<{ conditions: SavedConditionUsage[]; bot?: string }> {
   const { data } = await axios.get<unknown>(`${base(installation)}/canvas/conditions`)
   return SavedConditionsResponseSchema.parse(data)
+}
+
+/** Crea (`existing` false) o edita una condición guardada. Un 409 (el id existe) o un 422 (rompe
+ *  una pipeline que la usa) traen en `error` el motivo. */
+export async function saveCondition(
+  installation: string,
+  input: SavedConditionInput,
+  existing: boolean,
+): Promise<SavedCondition> {
+  const body = SavedConditionInputSchema.parse(input)
+  const url = existing
+    ? `${base(installation)}/canvas/conditions/${encodeURIComponent(body.id)}`
+    : `${base(installation)}/canvas/conditions`
+  const { data } = await axios.post<unknown>(url, body)
+  return SavedConditionSchema.parse(data)
+}
+
+/** Borra una condición no sembrada. Un 409 dice dónde se usa. */
+export async function deleteCondition(installation: string, id: string): Promise<void> {
+  await axios.delete(`${base(installation)}/canvas/conditions/${encodeURIComponent(id)}`)
 }
 
 /** Las pipelines del lienzo, y si el runner las guarda en memoria (se pierden al relanzarlo). */

@@ -5,7 +5,12 @@
  * Puro: sin red ni estado.
  */
 import { Condition, type ConditionRow, render } from '@ia-flow/rules'
-import type { CanvasPipelineInput, EventSampleInfo, SavedCondition } from '@ia-flow/shared'
+import {
+  type CanvasPipelineInput,
+  type ConditionParamValue,
+  type EventSampleInfo,
+  type SavedCondition,
+} from '@ia-flow/shared'
 
 /** El login del runner en GitHub (`{{runner.bot}}`) si el runner no lo dice (`GET canvas/conditions`). */
 export const DEFAULT_BOT = 'ia-flow[bot]'
@@ -24,16 +29,42 @@ export interface DryRunResult {
   error?: string
 }
 
-/** El `uses` como filas, con `{{runner.bot}}` resuelto. Tira si un id no es una condición. */
+/** Un `uses` de una pipeline, con `with` opcional como llega en `CanvasPipelineInput`. */
+type UseLike = string | { id: string; with?: Record<string, ConditionParamValue> }
+
+const isEmpty = (value: ConditionParamValue | undefined): value is undefined =>
+  value === undefined || value === '' || (Array.isArray(value) && value.length === 0)
+
+/** Los parámetros de una condición con los valores de la pipeline sobre sus `default`. Tira si a
+ *  uno no le toca ningún valor. */
+export function resolveParams(
+  condition: SavedCondition,
+  given: Record<string, ConditionParamValue>,
+): Record<string, ConditionParamValue> {
+  const params: Record<string, ConditionParamValue> = {}
+  for (const param of condition.params ?? []) {
+    // Un valor vacío (`''`, `[]`) cuenta como no dado, igual que en el runner (`savedConditions.ts`).
+    const value = [given[param.name], param.default].find((candidate) => !isEmpty(candidate))
+    if (value === undefined)
+      throw new Error(`"${condition.name}" necesita un valor para "${param.label}"`)
+    params[param.name] = value
+  }
+  return params
+}
+
+/** El `uses` como filas, con `{{runner.bot}}` y `{{params.x}}` resueltos. Tira si un id no es una
+ *  condición o si falta el valor de un parámetro. */
 export function expandUses(
-  uses: readonly string[],
+  uses: readonly UseLike[],
   conditions: readonly SavedCondition[],
   bot: string,
 ): ConditionRow[] {
-  return uses.flatMap((id) => {
+  return uses.flatMap((use) => {
+    const id = typeof use === 'string' ? use : use.id
     const condition = conditions.find((candidate) => candidate.id === id)
     if (!condition) throw new Error(`usa "${id}", que no es una condición guardada`)
-    return render(condition.when, { runner: { bot } }) as ConditionRow[]
+    const params = resolveParams(condition, typeof use === 'string' ? {} : (use.with ?? {}))
+    return render(condition.when, { runner: { bot }, params }) as ConditionRow[]
   })
 }
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CanvasLimits, CanvasPipeline, CatalogAction, EventSampleInfo, EventSchema, EventTypeInfo, SavedCondition } from '@ia-flow/shared';
+import { canvasUseId } from '@ia-flow/shared';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
@@ -220,7 +221,7 @@ function addCondition() {
           :model-value="draft.enabled"
           :type="(savedDraft ?? draft).on"
           :conditions="(savedDraft ?? draft).when.length"
-          :echo="(savedDraft ?? draft).uses.includes('not-echo')"
+          :echo="(savedDraft ?? draft).uses.some((use) => canvasUseId(use) === 'not-echo')"
           :busy="toggling"
           :saves="!isNew"
           @update:model-value="setEnabled"

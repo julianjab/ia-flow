@@ -16,12 +16,12 @@ const route = useRoute();
 // `VITE_FLOWS=1` (D4).
 const installation = computed(() => (typeof route.params.installation === 'string' ? route.params.installation : null));
 const SECTIONS = [
-  { label: 'Eventos', routes: ['canvas', 'canvas-pipeline'], to: 'canvas' },
+  { label: 'Eventos', routes: ['canvas', 'canvas-pipeline', 'canvas-condition'], to: 'canvas' },
   ...(flowsEnabled() ? [{ label: 'Flujos', routes: ['flows', 'flow'], to: 'flows' }] : []),
 ];
 const isHere = (routes: string[]) => routes.includes(String(route.name));
 // /eventos va con el DS ia-flow (`styles/iaf.css`); el resto de la página, todavía con v5.
-const designed = computed(() => isHere(['canvas', 'canvas-pipeline']));
+const designed = computed(() => isHere(['canvas', 'canvas-pipeline', 'canvas-condition']));
 
 function logout() {
   auth.logout();
