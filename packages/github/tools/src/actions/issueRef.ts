@@ -35,19 +35,31 @@ function rawIssueRef(payload: Record<string, unknown>): IssueRef | undefined {
   return owner && repo ? { owner, repo, number } : undefined
 }
 
+/** El `issue` del scope (`owner/repo#n`): lo pone el runner desde el delivery y lo hereda todo
+ *  evento derivado (un `emit` del lienzo), aunque su payload no traiga el issue. */
+function scopeIssueRef(scope: Record<string, unknown> | undefined): IssueRef | undefined {
+  const issue = scope?.issue
+  if (typeof issue !== 'string') return undefined
+  const match = /^([^/\s#]+)\/([^/\s#]+)#(\d+)$/.exec(issue)
+  return match
+    ? { owner: match[1] as string, repo: match[2] as string, number: Number(match[3]) }
+    : undefined
+}
+
 /** Default: los campos de `GithubIssuePayload` (`@ia-flow/github-webhook`) — `owner`, `repo`,
  *  `number` en el payload del evento —; si no están, el issue o PR de un webhook crudo de GitHub
- *  (una pipeline sobre `github.*` sin `resolve_task`). */
+ *  (una pipeline sobre `github.*` sin `resolve_task`); y si tampoco, el `issue` del scope (un
+ *  evento derivado con su propio payload). */
 export const issueFromPayload: IssueRefResolver = (ctx) => {
   const payload = payloadOf(ctx)
   const { owner, repo, number } = payload
   if (typeof owner === 'string' && typeof repo === 'string' && typeof number === 'number') {
     return { owner, repo, number }
   }
-  const raw = rawIssueRef(payload)
+  const raw = rawIssueRef(payload) ?? scopeIssueRef(ctx.event.scope)
   if (raw) return raw
   throw new Error(
-    'GithubAction: el evento no trae owner/repo/number ni un issue o PR crudo — pasá un `issue` resolver propio',
+    'GithubAction: el evento no trae owner/repo/number, un issue o PR crudo ni un issue en su scope — pasá un `issue` resolver propio',
   )
 }
 
