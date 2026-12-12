@@ -1,10 +1,13 @@
 import axios from 'axios'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  deleteCompositeAction,
   deleteCondition,
   getCatalogActions,
+  getCompositeActions,
   getHookSourceNames,
   getSavedConditions,
+  saveCompositeAction,
   saveCondition,
 } from '../api'
 
@@ -68,5 +71,42 @@ describe('api del catálogo', () => {
     vi.mocked(axios.get).mockResolvedValue({ data: { sources: [source] } })
     expect(await getHookSourceNames('7')).toEqual(['acme-eco'])
     expect(axios.get).toHaveBeenCalledWith('/api/app/installations/7/hooks')
+  })
+})
+
+describe('api de acciones compuestas', () => {
+  afterEach(() => vi.resetAllMocks())
+  const AVISAR = {
+    id: 'avisar',
+    name: 'Avisar',
+    description: '',
+    params: [{ name: 'texto', label: 'Texto', type: 'text' as const }],
+    steps: [{ kind: 'log' as const, text: '{{params.texto}}' }],
+  }
+
+  it('lista con sus pipelines', async () => {
+    vi.mocked(axios.get).mockResolvedValue({
+      data: { actions: [{ ...AVISAR, used_by: [{ id: 'p1', name: 'Lead' }] }] },
+    })
+    const actions = await getCompositeActions('7')
+    expect(axios.get).toHaveBeenCalledWith('/api/app/installations/7/canvas/actions')
+    expect(actions[0]?.used_by).toEqual([{ id: 'p1', name: 'Lead' }])
+  })
+
+  it('crea o edita según exista, y no manda una sin pasos', async () => {
+    vi.mocked(axios.post).mockResolvedValue({ data: { ...AVISAR, used_by: [] } })
+    await saveCompositeAction('7', AVISAR, false)
+    expect(axios.post).toHaveBeenLastCalledWith('/api/app/installations/7/canvas/actions', AVISAR)
+    await saveCompositeAction('7', AVISAR, true)
+    expect(axios.post).toHaveBeenLastCalledWith(
+      '/api/app/installations/7/canvas/actions/avisar',
+      AVISAR,
+    )
+    await expect(saveCompositeAction('7', { ...AVISAR, steps: [] }, false)).rejects.toThrow()
+  })
+
+  it('borra por id', async () => {
+    await deleteCompositeAction('7', 'avisar')
+    expect(axios.delete).toHaveBeenCalledWith('/api/app/installations/7/canvas/actions/avisar')
   })
 })

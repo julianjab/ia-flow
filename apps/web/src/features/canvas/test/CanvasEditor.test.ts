@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   getEventTypes: vi.fn(),
   getSavedConditions: vi.fn(),
   getCatalogActions: vi.fn(),
+  getCompositeActions: vi.fn(),
   getHookSourceNames: vi.fn(),
   getPipelines: vi.fn(),
   getEventSchema: vi.fn(),
@@ -20,6 +21,17 @@ const api = vi.hoisted(() => ({
 vi.mock('@/features/canvas/api', () => api)
 
 import CanvasEditor from '../CanvasEditor.vue'
+import InputsPicker from '../InputsPicker.vue'
+import StepList from '../StepList.vue'
+
+const AVISAR = {
+  id: 'avisar',
+  name: 'Avisar y anotar',
+  description: 'deja una nota',
+  params: [{ name: 'texto', label: 'Texto', type: 'text' }],
+  steps: [{ kind: 'log', text: '{{params.texto}}' }],
+  used_by: [],
+}
 
 const PIPELINE = {
   id: 'p1',
@@ -62,6 +74,7 @@ describe('CanvasEditor', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     api.getSettings.mockResolvedValue({ limits: { max_depth: 2 } })
+    api.getCompositeActions.mockResolvedValue([AVISAR])
     api.getEventTypes.mockResolvedValue([
       { type: 'github.issue_comment', origins: ['seen'], samples: 2 },
     ])
@@ -436,6 +449,40 @@ describe('CanvasEditor', () => {
     expect(api.savePipeline.mock.calls.at(-1)?.[2]).toMatchObject({
       steps: [{ kind: 'log', text: 'hola {{actor}}' }],
       on_error: [{ kind: 'ignore' }],
+    })
+  })
+
+  it('la entrada y un paso «acción compuesta» con sus parámetros se guardan', async () => {
+    api.savePipeline.mockImplementation(async (_i: string, _id: string, input: object) => ({
+      ...PIPELINE,
+      ...input,
+    }))
+    const w = await render()
+    expect(w.get('[data-test="inputs-summary"]').text()).toBe('ninguna')
+    w.findComponent(InputsPicker).vm.$emit('update:modelValue', { pais: 'comment.body' })
+    await flushPromises()
+    expect(w.get('[data-test="inputs-summary"]').text()).toBe('pais ← comment.body')
+
+    const steps = w.findAllComponents(StepList)[0]
+    steps?.vm.$emit('update', [...PIPELINE.steps, { kind: 'composite', id: '', with: {} }])
+    await flushPromises()
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Falta: acción compuesta del paso 2')
+    await w.get('[data-test="step-1-composite"] button').trigger('click')
+    await w.get('[data-test="step-1"] [data-test="option-avisar"]').trigger('click')
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Falta: Texto del paso 2')
+    const texto = w.get('[data-test="step-1-param-input-texto"]')
+    ;(texto.element as HTMLInputElement).value = 'lead de {{input.pais}}'
+    await texto.trigger('change')
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Cambios sin guardar')
+
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.savePipeline.mock.calls.at(-1)?.[2]).toMatchObject({
+      inputs: { pais: 'comment.body' },
+      steps: [
+        ...PIPELINE.steps,
+        { kind: 'composite', id: 'avisar', with: { texto: 'lead de {{input.pais}}' } },
+      ],
     })
   })
 })

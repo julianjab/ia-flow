@@ -1,6 +1,7 @@
 import type { CanvasPipeline } from '@ia-flow/shared'
 import { describe, expect, it } from 'vitest'
 import { missing, newDraft, toDraft, toInput } from '../draft'
+import { blank, kindsFor, title } from '../steps'
 
 const PIPELINE: CanvasPipeline = {
   id: 'p1',
@@ -71,5 +72,54 @@ describe('draft', () => {
       'URL del paso 1 de la salida ok del paso 1',
       'una salida del paso 2',
     ])
+  })
+  it('conserva la entrada y el paso compuesto; un runner sin inputs queda con {}', () => {
+    const withBoth = {
+      ...PIPELINE,
+      inputs: { pais: 'lead.pais' },
+      steps: [{ kind: 'composite' as const, id: 'avisar', with: { texto: 'de {{input.pais}}' } }],
+    }
+    const input = toInput(toDraft(withBoth))
+    expect(input.inputs).toEqual({ pais: 'lead.pais' })
+    expect(input.steps).toEqual(withBoth.steps)
+    const { inputs: _inputs, ...old } = withBoth
+    expect(toDraft(old as CanvasPipeline).inputs).toEqual({})
+    expect(newDraft([]).inputs).toEqual({})
+  })
+
+  it('dice lo que falta en una compuesta y en la entrada', () => {
+    const avisar = {
+      id: 'avisar',
+      name: 'Avisar',
+      description: '',
+      params: [
+        { name: 'texto', label: 'Texto', type: 'text' as const },
+        { name: 'canal', label: 'Canal', type: 'text' as const, default: 'general' },
+      ],
+      steps: [{ kind: 'log' as const, text: '{{params.texto}}' }],
+    }
+    const draft = toDraft({
+      ...PIPELINE,
+      inputs: { Pais: 'lead.pais' },
+      steps: [
+        { kind: 'composite', id: '', with: {} },
+        { kind: 'composite', id: 'avisar', with: { texto: '' } },
+        { kind: 'composite', id: 'avisar', with: { texto: 'hola' } },
+      ],
+    })
+    expect(missing(draft, [avisar])).toEqual([
+      'nombre y campo de cada entrada',
+      'acción compuesta del paso 1',
+      'Texto del paso 2',
+    ])
+  })
+})
+
+describe('steps: la acción compuesta', () => {
+  it('se ofrece sólo si hay compuestas; nace vacía y su cabecera es su id', () => {
+    expect(kindsFor(false)).not.toContain('composite')
+    expect(kindsFor(true, true)).toEqual(['action', 'http', 'emit', 'log', 'ignore', 'composite'])
+    expect(blank('composite')).toEqual({ kind: 'composite', id: '', with: {} })
+    expect(title({ kind: 'composite', id: 'avisar', with: {} }, 'ok')).toBe('avisar')
   })
 })
