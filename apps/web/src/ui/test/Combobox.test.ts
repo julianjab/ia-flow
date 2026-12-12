@@ -34,7 +34,7 @@ describe('Combobox', () => {
     w.unmount()
   })
 
-  it('un solo input: al abrir, el campo es el buscador, con lo elegido de placeholder', async () => {
+  it('una sola caja: al abrir, la línea 1 es el input con el valor como texto, todo seleccionado', async () => {
     const w = render()
     expect(w.findAll('input')).toHaveLength(0)
     expect(w.get('[data-test="combobox"]').text()).toContain('requiere un issue o PR')
@@ -42,8 +42,36 @@ describe('Combobox', () => {
     expect(w.find('[data-test="combobox"]').exists()).toBe(false)
     const inputs = w.findAll('input')
     expect(inputs).toHaveLength(1)
-    expect(inputs[0]?.attributes('placeholder')).toBe('comment')
-    expect(document.activeElement).toBe(inputs[0]?.element)
+    const input = inputs[0]?.element as HTMLInputElement
+    expect(input.value).toBe('comment')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'comment'.length])
+    expect(document.activeElement).toBe(input)
+    // La línea 2 y el ▾ siguen a la vista, con la misma caja de dos líneas.
+    expect(w.get('[data-test="combobox-sub"]').text()).toContain('requiere un issue o PR')
+    expect(w.get('.cb__box').classes()).toContain('cb__box--two')
+    expect(w.find('.cb__box .cb__caret').exists()).toBe(true)
+    // Sin escribir, no filtra: están todas.
+    expect(w.findAll('[data-test^="option-"]')).toHaveLength(3)
+    w.unmount()
+  })
+
+  it('al filtrar, la línea 2 dice cuántas coinciden', async () => {
+    const w = render()
+    await w.get('[data-test="combobox"]').trigger('click')
+    await w.get('[data-test="combobox-search"]').setValue('zzz')
+    expect(w.get('[data-test="combobox-sub"]').text()).toBe('0 coincidencias')
+    await w.get('[data-test="combobox-search"]').setValue('slack')
+    expect(w.get('[data-test="combobox-sub"]').text()).toBe('1 coincidencia')
+    w.unmount()
+  })
+
+  it('cerrar sin elegir (Esc) deja el valor de antes', async () => {
+    const w = render()
+    await w.get('[data-test="combobox"]').trigger('click')
+    await w.get('[data-test="combobox-search"]').setValue('slack')
+    await w.get('[data-test="combobox-search"]').trigger('keydown', { key: 'Escape' })
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    expect(w.get('[data-test="combobox"]').text()).toContain('comment')
     w.unmount()
   })
 
