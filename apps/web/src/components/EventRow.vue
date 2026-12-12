@@ -19,6 +19,11 @@ const props = withDefaults(
   { hide: () => [], showTask: false },
 );
 
+// Lo que el chip no dice solo: un duplicado es una entrega repetida, no un fallo.
+const OUTCOME_HINT: Partial<Record<EventLogEntry['outcome'], string>> = {
+  duplicate: 'Duplicado: esta entrega ya se había despachado; no corrió nada.',
+};
+
 const counts = computed(() => tally(props.event.decisions));
 const line = computed(() => eventSummary(props.event.summary, props.hide));
 </script>
@@ -31,7 +36,7 @@ const line = computed(() => eventSummary(props.event.summary, props.hide));
         <span class="er__line">
           <span class="er__dim mono">{{ clock(event.occurred_at) }}</span>
           <span class="mono er__type">{{ event.type }}</span>
-          <span class="er__outcome" :data-outcome="event.outcome">{{ event.outcome }}</span>
+          <span class="er__outcome" :data-outcome="event.outcome" :title="OUTCOME_HINT[event.outcome]">{{ event.outcome }}</span>
           <span v-if="counts.ran" class="er__ran">{{ counts.ran }}</span>
           <span v-if="counts.rest" class="er__dim">{{ counts.rest }}</span>
         </span>
@@ -92,4 +97,6 @@ const line = computed(() => eventSummary(props.event.summary, props.hide));
 .er__outcome[data-outcome='error'] { border-color: var(--danger); color: var(--danger); }
 .er__outcome[data-outcome='dispatched'],
 .er__outcome[data-outcome='resumed'] { color: var(--accent); }
+/* Un reintento de una entrega ya despachada: no es error, pero tampoco pasó en silencio. */
+.er__outcome[data-outcome='duplicate'] { border-style: dashed; border-color: var(--warn); color: var(--warn); }
 </style>
