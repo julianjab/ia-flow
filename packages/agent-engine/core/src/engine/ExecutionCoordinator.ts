@@ -130,6 +130,10 @@ export class ExecutionCoordinator {
   >()
   /** La primera ejecución que abrió cada evento — lo que su `dispatch` anota en el journal. */
   private readonly opened = new WeakMap<DomainEvent<any>, string>()
+  /** Las pipelines con clave propia (`Pipeline.key`), por id: se anotan al despachar
+   *  (`resetRuns` las ve todas). Tras un reinicio, hasta el primer despacho, un evento sólo
+   *  encuentra las ejecuciones por la clave del engine. */
+  private readonly keyed = new Map<string, Pipeline>()
 
   constructor(opts: ExecutionCoordinatorOptions) {
     this.bus = opts.bus
@@ -198,8 +202,18 @@ export class ExecutionCoordinator {
 
   /** La ejecución (corriendo o pausada) de la task de `event`, si hay. */
   currentId(event: DomainEvent<any>): string | undefined {
-    const key = this.executions ? this.executionKey(event) : undefined
-    return key === undefined ? undefined : this.executions?.current(key)?.id
+    return this.currentFor(event)?.id
+  }
+
+  /** La clave de `event` para `pipeline`: la suya (`Pipeline.key`) o la del engine. */
+  private keyFor(pipeline: Pipeline, event: DomainEvent<any>): string | undefined {
+    return pipeline.executionKey(event) ?? this.executionKey(event)
+  }
+
+  /** Las pipelines con clave propia que el engine ya vio, para encontrar sus ejecuciones al
+   *  inyectar o despertar (ver `currentFor`). */
+  private rememberKeyed(pipelines: Pipeline[]): void {
+    for (const pipeline of pipelines) if (pipeline.key) this.keyed.set(pipeline.id, pipeline)
   }
 
   /**
@@ -215,7 +229,11 @@ export class ExecutionCoordinator {
   resolveRunning(candidate: Candidate, event: DomainEvent<any>, offer?: Offer): Resolution {
     const { pipeline } = candidate
     const executions = this.executions
-    const key = executions && pipeline.needsExecution ? this.executionKey(event) : undefined
+    this.rememberKeyed([pipeline])
+    const key =
+      executions && (pipeline.needsExecution || pipeline.key)
+        ? this.keyFor(pipeline, event)
+        : undefined
     const direct = () => this.runPipeline(candidate, event)
     if (!executions || key === undefined) return { decision: 'direct', run: direct }
 
@@ -306,11 +324,13 @@ export class ExecutionCoordinator {
    * resetea el contador del loop aunque su pipeline no corra por ese evento.
    */
   resetRuns(event: DomainEvent<any>, pipelines: Pipeline[]): void {
-    const key = this.executions ? this.executionKey(event) : undefined
-    if (key === undefined) return
+    this.rememberKeyed(pipelines)
+    if (!this.executions) return
     for (const pipeline of pipelines) {
       const budget = pipeline.maxRuns
       if (!budget?.resets(event)) continue
+      const key = this.keyFor(pipeline, event)
+      if (key === undefined) continue
       this.executions?.resetRuns(key, budget.counter)
       this.log.info(`${pipeline.id}: "${event.type}" pone en cero el contador "${budget.counter}"`)
     }
@@ -366,11 +386,25 @@ export class ExecutionCoordinator {
     return 'resumed'
   }
 
-  /** La ejecución de la task de `event`, salvo que el evento haya nacido en ella. */
+  /**
+   * La ejecución de `event`, salvo que el evento haya nacido en ella: la de su task (la clave del
+   * engine) o, si no hay, la de alguna pipeline con clave propia, calculada sobre este evento. Por
+   * eso una pausa sólo la despierta un evento que da la MISMA clave que la pipeline que espera.
+   */
   private currentFor(event: DomainEvent<any>): Execution | undefined {
-    const key = this.executions ? this.executionKey(event) : undefined
-    const current = key === undefined ? undefined : this.executions?.current(key)
-    return current && !current.owns(event) ? current : undefined
+    if (!this.executions) return undefined
+    const keys = new Set<string>()
+    const own = this.executionKey(event)
+    if (own !== undefined) keys.add(own)
+    for (const pipeline of this.keyed.values()) {
+      const key = pipeline.executionKey(event)
+      if (key !== undefined) keys.add(key)
+    }
+    for (const key of keys) {
+      const current = this.executions.current(key)
+      if (current && !current.owns(event)) return current
+    }
+    return undefined
   }
 
   /**

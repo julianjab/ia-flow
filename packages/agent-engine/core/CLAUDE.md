@@ -344,6 +344,23 @@ ejecuciones en paralelo. Un evento para una task con una ejecución en curso sig
    cierra `superseded` con el motivo. `undefined` o un error: corre con el evento original. Sin
    `revalidate`, corre con lo que se decidió cuando llegó el evento.
 
+**«Task» es la clave de concurrencia.** Donde esta sección dice «task» se lee «clave»: la del
+engine (`executionKey`, default el `scope`) o la de la pipeline (`Pipeline.key`, una plantilla
+sobre el payload como `{{lead_id}}`). La API conserva los nombres (`maxRuns` «por task», `busy(key)`).
+Reglas de la clave por pipeline:
+
+- **Sin `key`, nada cambia**: la del engine, idéntica a la de siempre.
+- **Con `key`, la pipeline corre como ejecución aunque no tenga agentes**: declararla es pedir cola,
+  `ifRunning`/`ifQueued`/`interruptOn` y `maxRuns` por esa clave.
+- **La clave es un valor, no un nombre de pipeline**: dos pipelines cuyas plantillas dan lo mismo
+  comparten cola y cuenta (las del board, con `{{card.id}}`). Una plantilla que no resuelve da
+  `event:<id>`: el evento corre solo.
+- **Una pausa sólo la despierta (o la alimenta un `injects`) un evento que da la MISMA clave.**
+  `currentFor` prueba la clave del engine y la de cada pipeline con `key` ya vista, sobre el evento
+  que llega. Una pausa de la clave X que espera un evento de la clave Y no despierta nunca.
+- Las pipelines con `key` se aprenden al despachar (`resetRuns` recibe todas): tras un reinicio,
+  hasta el primer despacho, sólo se encuentra por la clave del engine.
+
 Reglas que no son obvias al leer el código:
 
 - **Cada comportamiento vive en quien lo tiene.** Qué eventos acepta un paso lo declara el paso

@@ -11,6 +11,7 @@ import type {
   ResolvedExit,
   ResolvedRoutes,
 } from '../routing/ExitRoutes.js'
+import { renderText } from '../template/Template.js'
 import type { Pause } from './actions/Pause.js'
 import { Checkpoints } from './Checkpoints.js'
 import { MaxRuns, type MaxRunsProps } from './MaxRuns.js'
@@ -109,6 +110,15 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
   position?: number
   /** Si matchea, impide que corran los pipelines de menor prioridad para este evento. */
   exclusive?: boolean
+  /**
+   * Su clave de concurrencia: qué eventos son «la misma cosa» (ver `executionKey`). Una plantilla
+   * sobre el payload, en la raíz como un `when` (`{{lead_id}}`, `{{card.id}}`). Dos eventos con el
+   * mismo valor comparten cola, `ifRunning`/`ifQueued`/`interruptOn` y la cuenta de `maxRuns` —
+   * también entre pipelines distintas con la misma clave. Sin ella, la del `Engine`
+   * (`EngineOptions.executionKey`, la task); declararla hace que la pipeline corra como ejecución
+   * aunque no tenga agentes, para que esos topes cuenten.
+   */
+  key?: string
   /** Los pasos de `do` son ALTERNATIVAS: corre sólo el primero cuyo `when`/`whenText` pasa, y al
    *  reanudar una pausa de ese paso no sigue con los demás. Para una pipeline que elige un agente
    *  por paso (uno por columna, tipo o repo) sin que dos corran para el mismo evento. */
@@ -197,6 +207,7 @@ export class Pipeline {
   readonly trigger: PipelineTrigger
   readonly position: number
   readonly exclusive: boolean
+  readonly key?: string
   readonly firstMatch: boolean
   readonly ifRunning: IfRunning
   private readonly interruptFilters?: EventFilter[]
@@ -222,6 +233,7 @@ export class Pipeline {
     })
     this.position = props.position ?? 0
     this.exclusive = props.exclusive ?? false
+    if (props.key) this.key = props.key
     this.firstMatch = props.firstMatch ?? false
     this.ifRunning = props.ifRunning ?? 'wait'
     this.interruptFilters = props.interruptOn?.map((filter) => new EventFilter(filter))
@@ -311,6 +323,19 @@ export class Pipeline {
    *  sólo existe dentro de una ejecución). */
   get needsExecution(): boolean {
     return this.graph.needsExecution
+  }
+
+  /**
+   * La clave de concurrencia de `event` según esta pipeline (`key`), o `undefined` si no declara
+   * una (vale la del `Engine`). Una plantilla que no resuelve (el campo no vino) da una clave
+   * propia del evento: corre solo, en vez de juntarse con todos los que tampoco lo traen.
+   */
+  executionKey(event: DomainEvent<any>): string | undefined {
+    if (!this.key) return undefined
+    const payload = event.payload
+    const root = typeof payload === 'object' && payload !== null ? payload : {}
+    const value = renderText(this.key, root).trim()
+    return value === '' ? `event:${event.id}` : value
   }
 
   /** Las rutas efectivas de un agente en esta pipeline, con el origen de cada una. Con

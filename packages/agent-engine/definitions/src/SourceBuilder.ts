@@ -217,6 +217,7 @@ export class SourceBuilder {
           enabled: doc.enabled,
           position: doc.position,
           exclusive: doc.exclusive,
+          ...(doc.key ? { key: doc.key } : {}),
           firstMatch: doc.firstMatch,
           ifRunning: doc.ifRunning,
           ...(doc.interruptOn
