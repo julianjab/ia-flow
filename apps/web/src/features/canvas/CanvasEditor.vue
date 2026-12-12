@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CanvasPipeline, CatalogAction, EventSampleInfo, EventSchema, EventTypeInfo, SavedCondition } from '@ia-flow/shared';
+import type { CanvasLimits, CanvasPipeline, CatalogAction, EventSampleInfo, EventSchema, EventTypeInfo, SavedCondition } from '@ia-flow/shared';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
@@ -11,6 +11,7 @@ import {
   getEventTypes,
   getPipelines,
   getSavedConditions,
+  getSettings,
   savePipeline,
 } from '@/features/canvas/api';
 import ActiveSwitch from '@/features/canvas/ActiveSwitch.vue';
@@ -19,6 +20,7 @@ import DryRunList from '@/features/canvas/DryRunList.vue';
 import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
 import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
 import EventPicker from '@/features/canvas/EventPicker.vue';
+import LimitsPicker from '@/features/canvas/LimitsPicker.vue';
 import MemoryNotice from '@/features/canvas/MemoryNotice.vue';
 import PipelineEvents from '@/features/canvas/PipelineEvents.vue';
 import { conditionFields, eventOptions, eventStatus, templateFields } from '@/features/canvas/labels';
@@ -45,16 +47,20 @@ const loadError = ref<string | null>(null);
 const notFound = ref(false);
 /** El runner guarda el lienzo en memoria: se avisa antes de armar nada. */
 const inMemory = ref(false);
+/** Los topes de la org: lo que hereda la pipeline donde no pone los suyos. */
+const orgLimits = ref<CanvasLimits>({});
 
 async function load() {
   loadError.value = null;
   try {
-    const [t, c, a, canvas] = await Promise.all([
+    const [t, c, a, canvas, settings] = await Promise.all([
       getEventTypes(props.installation),
       getSavedConditions(props.installation),
       getCatalogActions(props.installation),
       getPipelines(props.installation),
+      getSettings(props.installation),
     ]);
+    orgLimits.value = settings.limits;
     const pipelines: CanvasPipeline[] = isNew.value ? [] : canvas.pipelines;
     inMemory.value = canvas.inMemory;
     types.value = t;
@@ -242,6 +248,7 @@ function addCondition() {
       <section class="iaf-card ce__card" aria-labelledby="ce-steps">
         <h2 id="ce-steps" class="uc-label ce__h">Qué hace</h2>
         <StepList :steps="draft.steps" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.steps = $event" />
+        <LimitsPicker v-model="draft.limits" :org="orgLimits" id-prefix="pipeline" />
       </section>
 
       <section v-if="!isNew" class="iaf-card ce__card" aria-labelledby="ce-events" data-test="pipeline-events">

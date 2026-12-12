@@ -3,7 +3,7 @@ import type { CanvasPipeline, CanvasPipelineInput, SavedCondition } from '@ia-fl
 
 export type CanvasDraft = Pick<
   CanvasPipeline,
-  'name' | 'on' | 'uses' | 'when' | 'steps' | 'enabled'
+  'name' | 'on' | 'uses' | 'when' | 'steps' | 'enabled' | 'limits'
 >
 
 /** Una nueva: apagada, sin pasos y usando «No es eco» si el runner la ofrece. */
@@ -19,9 +19,9 @@ export function newDraft(conditions: readonly SavedCondition[]): CanvasDraft {
 }
 
 export function toDraft(pipeline: CanvasPipeline): CanvasDraft {
-  const { name, on, uses, when, steps, enabled } = pipeline
+  const { name, on, uses, when, steps, enabled, limits } = pipeline
   // JSON y no structuredClone: lo que llega de un ref es un Proxy, que structuredClone rechaza.
-  return JSON.parse(JSON.stringify({ name, on, uses, when, steps, enabled })) as CanvasDraft
+  return JSON.parse(JSON.stringify({ name, on, uses, when, steps, enabled, limits })) as CanvasDraft
 }
 
 /** Lo que falta para poder guardar, dicho como se lee en el pie. */

@@ -1,10 +1,14 @@
 import {
+  type CanvasChain,
+  CanvasChainSchema,
   type CanvasEvent,
   CanvasEventsResponseSchema,
   type CanvasPipeline,
   type CanvasPipelineInput,
   CanvasPipelineSchema,
   CanvasPipelinesResponseSchema,
+  type CanvasSettings,
+  CanvasSettingsSchema,
   type CatalogAction,
   CatalogActionsResponseSchema,
   type EventSampleInfo,
@@ -96,4 +100,26 @@ export async function getPipelineEvents(installation: string, id: string): Promi
     `${base(installation)}/canvas/${encodeURIComponent(id)}/events`,
   )
   return CanvasEventsResponseSchema.parse(data).events
+}
+
+/** Los ajustes del lienzo de la org: sus topes (vacío = sin tope). */
+export async function getSettings(installation: string): Promise<CanvasSettings> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/canvas/settings`)
+  return CanvasSettingsSchema.parse(data)
+}
+
+export async function saveSettings(
+  installation: string,
+  settings: CanvasSettings,
+): Promise<CanvasSettings> {
+  const { data } = await axios.post<unknown>(`${base(installation)}/canvas/settings`, settings)
+  return CanvasSettingsSchema.parse(data)
+}
+
+/** La cadena de un origin: el evento que llegó, lo que derivó de él y lo que lleva gastado. */
+export async function getChain(installation: string, origin: string): Promise<CanvasChain> {
+  const { data } = await axios.get<unknown>(
+    `${base(installation)}/canvas/chains/${encodeURIComponent(origin)}`,
+  )
+  return CanvasChainSchema.parse(data)
 }

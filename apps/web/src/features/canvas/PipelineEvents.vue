@@ -3,10 +3,12 @@ import type { CanvasEvent } from '@ia-flow/shared';
 import { onMounted, ref, watch } from 'vue';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import { getPipelineEvents } from '@/features/canvas/api';
+import ChainView from '@/features/canvas/ChainView.vue';
 
 // El explorador de una pipeline: lo último que llegó de su tipo y qué hizo el engine con ella
-// (corrió, o no y por qué, con las condiciones guardadas por su nombre). Se lee al abrir y con
-// «Actualizar»; no se refresca solo.
+// (corrió, o no y por qué, con las condiciones guardadas por su nombre), y de cada uno su cadena:
+// de qué evento que llegó deriva y qué pasó en ella. Se lee al abrir y con «Actualizar»; no se
+// refresca solo.
 
 const props = defineProps<{ installation: string; id: string; reloadKey?: number }>();
 
@@ -27,6 +29,10 @@ async function load() {
 }
 onMounted(load);
 watch(() => [props.id, props.reloadKey], load);
+
+/** El evento cuya cadena está abierta. */
+const open = ref<string | null>(null);
+const lineage = (event: CanvasEvent) => (event.depth > 0 ? `derivado · profundidad ${event.depth}` : 'llegó');
 
 const VERDICT: Record<CanvasEvent['verdict'], string> = {
   ran: 'Corrió',
@@ -65,6 +71,17 @@ const summary = (event: CanvasEvent) =>
           </span>
           <span v-if="event.reason" class="pe__why">{{ event.reason }}</span>
           <span v-if="summary(event)" class="pe__what">{{ summary(event) }}</span>
+          <button
+            v-if="event.origin_id"
+            type="button"
+            class="pe__chain"
+            :aria-expanded="open === event.id"
+            :data-test="`chain-open-${event.id}`"
+            @click="open = open === event.id ? null : event.id"
+          >
+            {{ lineage(event) }} · cadena {{ open === event.id ? '▾' : '▸' }}
+          </button>
+          <ChainView v-if="open === event.id && event.origin_id" :installation="installation" :origin="event.origin_id" />
         </span>
       </li>
     </ul>
@@ -87,5 +104,10 @@ const summary = (event: CanvasEvent) =>
 .pe__verdict { font-weight: 600; }
 .pe__when { color: var(--fg-dim); font-size: var(--fs-chrome); }
 .pe__why { color: var(--fg-mute); font-family: var(--font-mono); font-size: var(--fs-chrome); overflow-wrap: anywhere; }
+.pe__chain {
+  align-self: flex-start; min-height: var(--tap-h); padding: 0; border: 0; background: none;
+  color: var(--fg-mute); font: inherit; font-size: var(--fs-chrome); text-align: left; cursor: pointer;
+}
+.pe__chain:hover { color: var(--fg); }
 .pe__what { overflow: hidden; color: var(--fg-dim); font-size: var(--fs-chrome); white-space: nowrap; text-overflow: ellipsis; }
 </style>

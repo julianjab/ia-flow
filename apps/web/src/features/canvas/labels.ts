@@ -1,6 +1,7 @@
 /** Cómo se dicen las cosas del lienzo en la web. */
 import type { ConditionOp } from '@ia-flow/rules'
 import type {
+  CanvasLimits,
   CardCondition,
   CatalogAction,
   EventSampleInfo,
@@ -175,4 +176,45 @@ export function eventStatus(
       ? 'Campos declarados'
       : `Campos de ${schema.samples} ${schema.samples === 1 ? 'muestra' : 'muestras'}`
   return `${fields} · ${samples ? `prueba en seco con ${samples}` : 'sin muestras para probar'}`
+}
+
+/** Unos topes en una línea («profundidad 2 · US$ 5 por origin»); sin ninguno, «sin tope». */
+export function limitsText(limits: CanvasLimits | undefined): string {
+  const parts = [
+    ...(limits?.max_depth !== undefined ? [`profundidad ${limits.max_depth}`] : []),
+    ...(limits?.max_cost_per_origin !== undefined
+      ? [`US$ ${limits.max_cost_per_origin} por origin`]
+      : []),
+  ]
+  return parts.length ? parts.join(' · ') : 'sin tope'
+}
+
+/** Los topes de una pipeline dichos contra los de la org: los propios, y lo que hereda. */
+export function pipelineLimitsText(
+  own: CanvasLimits | undefined,
+  org: CanvasLimits | undefined,
+): string {
+  const merged: CanvasLimits = {
+    ...(org?.max_depth !== undefined ? { max_depth: org.max_depth } : {}),
+    ...(org?.max_cost_per_origin !== undefined
+      ? { max_cost_per_origin: org.max_cost_per_origin }
+      : {}),
+    ...(own?.max_depth !== undefined ? { max_depth: own.max_depth } : {}),
+    ...(own?.max_cost_per_origin !== undefined
+      ? { max_cost_per_origin: own.max_cost_per_origin }
+      : {}),
+  }
+  const mine = own?.max_depth !== undefined || own?.max_cost_per_origin !== undefined
+  return `${mine ? 'propios' : 'los de la org'}: ${limitsText(merged)}`
+}
+
+/** Qué hizo una pipeline con un evento de la cadena, en una línea («Responder: corrió»). */
+export function decisionText(
+  decision: { pipeline_id: string; verdict: string; reason?: string },
+  names: ReadonlyMap<string, string>,
+): string {
+  const name = names.get(decision.pipeline_id) ?? decision.pipeline_id
+  if (decision.verdict === 'ran') return `${name}: corrió`
+  if (decision.verdict === 'lost_to_exclusive') return `${name}: ganó otra`
+  return `${name}: no corrió${decision.reason ? ` · ${decision.reason}` : ''}`
 }
