@@ -506,3 +506,53 @@ describe('with the engine and a real store', () => {
     expect(reader.event(event.id)?.executionId).toBe(run?.id)
   })
 })
+
+describe('SqliteDispatchJournal + SqliteActivityReader: lineage', () => {
+  function chain() {
+    const ctx = setup()
+    const root = createEvent('github.issues', {}, { scope: SCOPE })
+    const child = deriveEvent(root, 'build.requested', {})
+    const grandchild = deriveEvent(child, 'build.done', {})
+    const other = createEvent('github.issues', {}, { scope: SCOPE })
+    ctx.events.record({ event: root, decisions: [], outcome: 'dispatched', executionId: 'e1' })
+    ctx.events.record({ event: child, decisions: [], outcome: 'dispatched', executionId: 'e2' })
+    ctx.events.record({ event: grandchild, decisions: [], outcome: 'skipped' })
+    ctx.events.record({ event: other, decisions: [], outcome: 'dispatched', executionId: 'e3' })
+    return { ...ctx, root, child, grandchild, other }
+  }
+
+  it('stores the origin of every event, its own id in a raw one', () => {
+    const { reader, root, child } = chain()
+    expect(reader.event(root.id)).toMatchObject({ originId: root.id })
+    expect(reader.event(child.id)).toMatchObject({ originId: root.id })
+  })
+
+  it('reads the whole chain of an origin in depth order, without other chains', () => {
+    const { reader, root, child, grandchild } = chain()
+    expect(reader.eventsForOrigin(root.id).map((entry) => entry.id)).toEqual([
+      root.id,
+      child.id,
+      grandchild.id,
+    ])
+  })
+
+  it('returns nothing for an unknown origin', () => {
+    const { reader } = chain()
+    expect(reader.eventsForOrigin('nope')).toEqual([])
+    expect(reader.executionsForOrigin('nope')).toEqual([])
+  })
+
+  it('lists the distinct executions of a chain, skipping events without one', () => {
+    const { reader, root, other } = chain()
+    expect(reader.executionsForOrigin(root.id).sort()).toEqual(['e1', 'e2'])
+    expect(reader.executionsForOrigin(other.id)).toEqual(['e3'])
+  })
+
+  it('leaves originId out of rows written before the migration', () => {
+    const { db, reader } = chain()
+    db.prepare('UPDATE event_log SET origin_id = NULL').run()
+    expect(reader.recentEvents({ limit: 10 }).every((entry) => entry.originId === undefined)).toBe(
+      true,
+    )
+  })
+})
