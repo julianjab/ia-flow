@@ -1,8 +1,14 @@
 /**
- * Lo puro de los pasos del lienzo (`StepList`, `AgentStep`, `EmitsPicker`): cómo se llama cada
+ * Lo puro de los pasos del lienzo (`StepList`, `AgentStep`, `EmitsPicker`, `CompositeEditor`): cómo se llama cada
  * tipo, cómo nace vacío, qué se lee en su cabecera y qué tipos de evento emiten.
  */
-import type { CanvasAgentExit, CanvasEmit, CanvasLeafStep, CanvasStep } from '@ia-flow/shared'
+import type {
+  CanvasAgentExit,
+  CanvasEmit,
+  CanvasLeafStep,
+  CanvasStep,
+  CompositeStep,
+} from '@ia-flow/shared'
 
 export type StepKind = CanvasStep['kind']
 
@@ -13,11 +19,15 @@ export const KINDS: Record<StepKind, { chip: string; menu: string }> = {
   emit: { chip: 'emitir', menu: 'Cambiar a emitir un evento' },
   log: { chip: 'anotar', menu: 'Cambiar a anotar en el log' },
   ignore: { chip: 'ignorar', menu: 'Cambiar a ignorar' },
+  composite: { chip: 'compuesta', menu: 'Cambiar a una acción compuesta' },
 }
 
-/** Los tipos que se ofrecen: en modo hoja (`on_error`, salidas de un agente), sin agente. */
-export const kindsFor = (leaf: boolean): StepKind[] =>
-  (Object.keys(KINDS) as StepKind[]).filter((kind) => !leaf || kind !== 'agent')
+/** Los tipos que se ofrecen: en modo hoja (`on_error`, salidas de un agente), sin agente; la
+ *  acción compuesta, sólo si la instalación tiene alguna (y nunca dentro de otra compuesta). */
+export const kindsFor = (leaf: boolean, composite = false): StepKind[] =>
+  (Object.keys(KINDS) as StepKind[]).filter(
+    (kind) => (!leaf || kind !== 'agent') && (composite || kind !== 'composite'),
+  )
 
 /** Una salida nueva de un agente: sin nombre ni pasos, hasta que se completen. */
 export const blankExit = (): CanvasAgentExit => ({ name: '', when: '', steps: [] })
@@ -30,6 +40,7 @@ export function blank(kind: StepKind): CanvasStep {
   if (kind === 'log') return { kind, text: '' }
   if (kind === 'http') return { kind, url: '', method: 'POST' }
   if (kind === 'agent') return { kind, prompt: '', exits: [blankExit()] }
+  if (kind === 'composite') return { kind, id: '', with: {} }
   return { kind }
 }
 
@@ -40,6 +51,7 @@ export function title(step: CanvasStep, exit: 'ok' | 'error'): string {
   if (step.kind === 'log') return step.text
   if (step.kind === 'http') return step.url ? `${step.method} ${step.url}` : ''
   if (step.kind === 'agent') return step.exits.map((e) => e.name || '…').join(' · ')
+  if (step.kind === 'composite') return step.id
   return `ignorado por ${exit}`
 }
 
@@ -83,3 +95,7 @@ export function exitNameError(exits: readonly CanvasAgentExit[], index: number):
     return 'Ya hay una salida con ese nombre.'
   return null
 }
+
+/** Los pasos de una acción compuesta: lo que no es un agente ni otra compuesta. */
+export const compositeSteps = (steps: readonly CanvasStep[]): CompositeStep[] =>
+  steps.filter((step): step is CompositeStep => step.kind !== 'agent' && step.kind !== 'composite')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CanvasLimits, CanvasPipeline, CatalogAction, EventTypeInfo, SavedCondition } from '@ia-flow/shared';
+import type { CanvasLimits, CanvasPipeline, CatalogAction, CompositeAction, EventTypeInfo, SavedCondition } from '@ia-flow/shared';
 import { canvasUseId } from '@ia-flow/shared';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
@@ -7,6 +7,7 @@ import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import {
   deletePipeline,
   getCatalogActions,
+  getCompositeActions,
   getEventTypes,
   getHookSourceNames,
   getPipelines,
@@ -21,6 +22,7 @@ import EmitsPicker from '@/features/canvas/EmitsPicker.vue';
 import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
 import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
 import EventPicker from '@/features/canvas/EventPicker.vue';
+import InputsPicker from '@/features/canvas/InputsPicker.vue';
 import KeyPicker from '@/features/canvas/KeyPicker.vue';
 import LimitsPicker from '@/features/canvas/LimitsPicker.vue';
 import MemoryNotice from '@/features/canvas/MemoryNotice.vue';
@@ -48,6 +50,8 @@ const actions = ref<CatalogAction[]>([]);
 /** Con qué puede correr un agente (el primero, el default) y con qué fuente firmar un request. */
 const providers = ref<string[]>([]);
 const sources = ref<string[]>([]);
+/** Las acciones compuestas de la instalación: un paso puede correr una. */
+const composites = ref<CompositeAction[]>([]);
 const draft = ref<CanvasDraft | null>(null);
 const saved = ref('');
 const loadError = ref<string | null>(null);
@@ -60,7 +64,7 @@ const orgLimits = ref<CanvasLimits>({});
 async function load() {
   loadError.value = null;
   try {
-    const [t, c, a, canvas, settings, hooks] = await Promise.all([
+    const [t, c, a, canvas, settings, hooks, comp] = await Promise.all([
       getEventTypes(props.installation),
       getSavedConditions(props.installation),
       getCatalogActions(props.installation),
@@ -68,7 +72,10 @@ async function load() {
       getSettings(props.installation),
       // Sin fuentes (o sin permiso para leerlas) se edita igual: sólo no se ofrece firmar.
       getHookSourceNames(props.installation).catch(() => [] as string[]),
+      // Un runner de antes de las compuestas no las sirve: se edita igual, sin ofrecerlas.
+      getCompositeActions(props.installation).catch(() => []),
     ]);
+    composites.value = comp;
     sources.value = hooks;
     orgLimits.value = settings.limits;
     const pipelines: CanvasPipeline[] = isNew.value ? [] : canvas.pipelines;
@@ -105,11 +112,12 @@ const stepProps = computed(() => ({
   types: typeOptions.value,
   providers: providers.value,
   sources: sources.value,
+  composites: composites.value,
 }));
 const result = computed(() => (draft.value?.on && schema.value ? dryRun(draft.value, conditions.value, samples.value, runnerBot.value) : null));
 
 const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value) !== saved.value);
-const lacking = computed(() => (draft.value ? missing(draft.value) : []));
+const lacking = computed(() => (draft.value ? missing(draft.value, composites.value) : []));
 const saving = ref(false);
 /** Cuántas veces se guardó: el explorador vuelve a leer después de guardar. */
 const savedCount = ref(0);
@@ -241,6 +249,7 @@ function addCondition() {
 
       <section class="iaf-card ce__card" aria-labelledby="ce-steps">
         <h2 id="ce-steps" class="uc-label ce__h">Qué hace</h2>
+        <InputsPicker v-model="draft.inputs" :fields="fields" />
         <StepList v-bind="stepProps" :steps="draft.steps" @update="draft.steps = $event" />
         <h3 class="uc-label ce__h" data-test="on-error-title">Si un paso falla</h3>
         <StepList v-bind="stepProps" exit="error" leaf :steps="draft.on_error" @update="draft.on_error = leafSteps($event)" />

@@ -6,6 +6,7 @@ import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import { getPipelines } from '@/features/canvas/api';
 import MemoryNotice from '@/features/canvas/MemoryNotice.vue';
 import OrgLimits from '@/features/canvas/OrgLimits.vue';
+import CompositeActionsList from '@/features/canvas/CompositeActionsList.vue';
 import SavedConditionsList from '@/features/canvas/SavedConditionsList.vue';
 
 // Las pipelines del lienzo de una instalación: cada una con el evento que la dispara, cuántos
@@ -65,6 +66,8 @@ const steps = (p: CanvasPipeline) => `${p.steps.length} ${p.steps.length === 1 ?
     </template>
 
     <SavedConditionsList :installation="installation" />
+
+    <CompositeActionsList :installation="installation" />
 
     <OrgLimits :installation="installation" />
   </div>

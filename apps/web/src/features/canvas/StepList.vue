@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import type { CanvasStep, CatalogAction } from '@ia-flow/shared';
+import type { CanvasStep, CatalogAction, CompositeAction } from '@ia-flow/shared';
 import { computed, nextTick, ref } from 'vue';
 import AgentStep from '@/features/canvas/AgentStep.vue';
+import CompositeStep from '@/features/canvas/CompositeStep.vue';
 import HttpStep from '@/features/canvas/HttpStep.vue';
 import { actionOptions } from '@/features/canvas/labels';
 import { KINDS, type StepKind, blank, kindsFor, leafSteps, title } from '@/features/canvas/steps';
@@ -17,7 +18,8 @@ import SchemaForm from '@/ui/SchemaForm.vue';
 // evento dejándolo dicho. Las acciones del agente no se ofrecen; las que sirven con un crudo van
 // arriba (`actionOptions`). `exit` es la salida: «ok» (los pasos) o «error» (lo que corre si uno
 // falla). `leaf`: la lista de `on_error` o de una salida de un agente, donde no va otro agente.
-// `scope` distingue los ids de una lista anidada (los pasos de una salida).
+// `scope` distingue los ids de una lista anidada (los pasos de una salida). `composites`: las
+// acciones compuestas de la instalación; sin ninguna (o dentro de una compuesta) no se ofrecen.
 
 const props = withDefaults(
   defineProps<{
@@ -27,11 +29,12 @@ const props = withDefaults(
     types?: readonly ComboOption[];
     providers?: readonly string[];
     sources?: readonly string[];
+    composites?: readonly CompositeAction[];
     exit?: 'ok' | 'error';
     leaf?: boolean;
     scope?: string;
   }>(),
-  { exit: 'ok', types: () => [], providers: () => [], sources: () => [], leaf: false, scope: undefined },
+  { exit: 'ok', types: () => [], providers: () => [], sources: () => [], composites: () => [], leaf: false, scope: undefined },
 );
 const emit = defineEmits<{ update: [steps: CanvasStep[]] }>();
 
@@ -55,7 +58,7 @@ const root = ref<HTMLElement | null>(null);
 async function focusStep(index: number) {
   await nextTick();
   const node = root.value?.querySelector(`[data-test="${dt.value}${index}"]`);
-  const target = node?.querySelector<HTMLElement>('[aria-label="Acción"], [aria-label="Tipo del evento"], input, textarea');
+  const target = node?.querySelector<HTMLElement>('[aria-label="Acción"], [aria-label="Acción compuesta"], [aria-label="Tipo del evento"], input, textarea');
   if (target?.tagName === 'BUTTON') target.click();
   else target?.focus();
 }
@@ -98,7 +101,7 @@ function move(index: number, by: number) {
   emit('update', copy);
 }
 const menu = (index: number): MenuItem[] => [
-  ...kindsFor(props.leaf)
+  ...kindsFor(props.leaf, props.composites.length > 0)
     .filter((kind) => kind !== props.steps[index]?.kind)
     .map((kind) => ({ id: `kind:${kind}`, label: KINDS[kind].menu })),
   { id: 'up', label: 'Subir', disabled: index === 0 },
@@ -193,10 +196,20 @@ const exitScope = (index: number, e: number) => `${dt.value}${index}-exit-${e}`;
             :fields="fields"
             :types="types"
             :sources="sources"
+            :composites="composites"
             @update="update(leafSteps($event))"
           />
         </template>
       </AgentStep>
+
+      <CompositeStep
+        v-else-if="step.kind === 'composite'"
+        :step="step"
+        :composites="composites"
+        :id-prefix="`${pre}-composite-${index}`"
+        :dt="`${dt}${index}`"
+        @update="set(index, $event)"
+      />
 
       <p v-else-if="step.kind === 'ignore'" class="ff-hint">No hace nada; en «Lo que llegó» queda «ignorado por {{ exit }}».</p>
 

@@ -11,6 +11,11 @@ import {
   CanvasSettingsSchema,
   type CatalogAction,
   CatalogActionsResponseSchema,
+  type CompositeActionInput,
+  CompositeActionInputSchema,
+  CompositeActionsResponseSchema,
+  type CompositeActionUsage,
+  CompositeActionUsageSchema,
   type EventSampleInfo,
   EventSamplesResponseSchema,
   type EventSchema,
@@ -103,6 +108,33 @@ export async function saveCondition(
 /** Borra una condición no sembrada. Un 409 dice dónde se usa. */
 export async function deleteCondition(installation: string, id: string): Promise<void> {
   await axios.delete(`${base(installation)}/canvas/conditions/${encodeURIComponent(id)}`)
+}
+
+/** Las acciones compuestas de la instalación («avisar y anotar»), con las pipelines que usan
+ *  cada una. */
+export async function getCompositeActions(installation: string): Promise<CompositeActionUsage[]> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/canvas/actions`)
+  return CompositeActionsResponseSchema.parse(data).actions
+}
+
+/** Crea (`existing` false) o edita una acción compuesta. Un 409 (el id existe) o un 422 (usa un
+ *  parámetro que no declara, o rompe una pipeline que la usa) traen en `error` el motivo. */
+export async function saveCompositeAction(
+  installation: string,
+  input: CompositeActionInput,
+  existing: boolean,
+): Promise<CompositeActionUsage> {
+  const body = CompositeActionInputSchema.parse(input)
+  const url = existing
+    ? `${base(installation)}/canvas/actions/${encodeURIComponent(body.id)}`
+    : `${base(installation)}/canvas/actions`
+  const { data } = await axios.post<unknown>(url, body)
+  return CompositeActionUsageSchema.parse(data)
+}
+
+/** Borra una acción compuesta. Un 409 dice dónde se usa. */
+export async function deleteCompositeAction(installation: string, id: string): Promise<void> {
+  await axios.delete(`${base(installation)}/canvas/actions/${encodeURIComponent(id)}`)
 }
 
 /** Las pipelines del lienzo, y si el runner las guarda en memoria (se pierden al relanzarlo). */
