@@ -17,6 +17,16 @@ describe('providers', () => {
     expect(cli?.maxConcurrent).toBe(1)
   })
 
+  it('takes baseUrl as a provider setting, not as an agent run config', () => {
+    expect(() =>
+      registerProviders(
+        { 'anthropic-api': { baseUrl: 'http://127.0.0.1:4141', maxTokens: 1000 } },
+        { cwd: async () => '/tmp', log: () => {} },
+      ),
+    ).not.toThrow()
+    expect(() => agentConfigValidator(PROVIDERS)('anthropic-api')?.({ baseUrl: 'x' })).toThrow()
+  })
+
   it('validates each agent providerConfig against its provider', () => {
     const validatorFor = agentConfigValidator(PROVIDERS)
     expect(() => validatorFor('claude-tmux')?.({ maxTokens: 1 })).toThrow(/claude-cli inválido/)
