@@ -50,3 +50,29 @@ describe('DispatchPlanner', () => {
     )
   })
 })
+
+describe('DispatchPlanner limits', () => {
+  const deep = () => createEvent('build', {}, { depth: 3 })
+  const planner = (...pipelines: Pipeline[]) =>
+    new DispatchPlanner([new StaticPipelineSource(pipelines)], undefined, () => ({
+      org: { maxDepth: 1 },
+    }))
+
+  it('leaves a pipeline in mismatch with the reason of the org limit', async () => {
+    const plan = await planner(pipeline('a')).plan(deep())
+    expect(plan.toRun).toEqual([])
+    expect(plan.candidates[0]?.mismatch).toContain('tope de profundidad (1, de la org)')
+  })
+
+  it('lets a pipeline run when its own limit overrides the org one', async () => {
+    const plan = await planner(pipeline('a', { limits: { maxDepth: 5 } }), pipeline('b')).plan(
+      deep(),
+    )
+    expect(plan.toRun.map(({ pipeline }) => pipeline.id)).toEqual(['a'])
+  })
+
+  it('does not apply limits to an event within them', async () => {
+    const plan = await planner(pipeline('a')).plan(createEvent('build', {}, { depth: 1 }))
+    expect(plan.toRun.map(({ pipeline }) => pipeline.id)).toEqual(['a'])
+  })
+})
