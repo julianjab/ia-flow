@@ -26,6 +26,7 @@ import {
   RemoveBlockedByAction,
   ReplyPrReviewThreadAction,
   RequestChangesPullRequestAction,
+  RequestPrReviewersAction,
   ResolvePrReviewThreadAction,
   RetargetPullRequestAction,
   ReviewPullRequestAction,
@@ -131,6 +132,8 @@ export default [
     'request_changes_pull_request',
     (ctx) => new RequestChangesPullRequestAction(ctx.services.github),
   ),
+  // Pedirle review del PR a personas (la ruta de un gate que aprobó): GitHub les avisa.
+  withClient('request_pr_reviewers', (ctx) => new RequestPrReviewersAction(ctx.services.github)),
   withClient(
     'dismiss_pull_request_approval',
     (ctx) => new DismissPullRequestApprovalAction(ctx.services.github),
