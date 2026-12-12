@@ -6,7 +6,7 @@ describe('actionFailure', () => {
   it('un error de red dice que el runner no respondió y que se revise la conexión', () => {
     expect(actionFailure('Relanzar', 'Network Error')).toEqual({
       what: 'No se pudo relanzar: el runner no respondió (Network Error).',
-      next: 'Revisá la conexión y reintentá.',
+      next: 'Revisa la conexión y reintenta.',
     })
   })
 

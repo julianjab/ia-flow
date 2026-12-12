@@ -238,7 +238,7 @@ describe('AssistantLauncher', () => {
 
   it('una conversación vacía pregunta de qué hablar; elegir cambia el contexto', async () => {
     const { wrapper, chat } = await open()
-    expect(document.body.textContent).toContain('¿De qué querés hablar?')
+    expect(document.body.textContent).toContain('¿De qué quieres hablar?')
     const general = $$('.st__opt').find((b) =>
       b.textContent?.includes('Todo el runner'),
     ) as HTMLElement

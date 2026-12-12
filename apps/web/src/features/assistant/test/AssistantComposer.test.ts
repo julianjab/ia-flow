@@ -16,7 +16,7 @@ function render() {
   return mount(AssistantComposer, {
     global: { plugins: [pinia] },
     props: {
-      placeholder: 'Preguntá…',
+      placeholder: 'Pregunta…',
       streaming: false,
       scope: { kind: 'general' },
       tasks,

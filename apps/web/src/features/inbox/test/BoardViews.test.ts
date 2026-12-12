@@ -333,7 +333,7 @@ describe('InboxBoard', () => {
     const { wrapper } = await mountBoard()
     const alert = wrapper.get('[role="alert"]')
     expect(alert.text()).toContain('✕ No se pudo cargar la bandeja: runner caído')
-    expect(alert.text()).toContain('→ Reintentá; si persiste, revisá que el runner esté corriendo.')
+    expect(alert.text()).toContain('→ Reintenta; si persiste, revisa que el runner esté corriendo.')
     expect(alert.get('button').text()).toBe('Reintentar')
   })
 

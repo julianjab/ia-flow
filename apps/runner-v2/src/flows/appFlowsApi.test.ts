@@ -30,7 +30,7 @@ const access: AppFlowsApiOptions['access'] = {
   },
   installation: async (_token, id) => {
     const found = installs.find((i) => i.id === id)
-    if (!found) throw new GithubAppError(404, 'Esa instalación no existe o no tenés acceso')
+    if (!found) throw new GithubAppError(404, 'Esa instalación no existe o no tienes acceso')
     return found
   },
   repos: async (id) => (id === 1 ? ['acme/api', 'acme/web'] : ['other/x']),

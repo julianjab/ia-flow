@@ -162,7 +162,7 @@ describe('«Agregar al board» al pie del feed', () => {
   it('sin sesión, el botón invita a iniciarla', async () => {
     const w = mountFeed([core], false)
     const button = w.get('[data-test="add-to-board"] button')
-    expect(button.text()).toBe('Iniciá sesión para agregar')
+    expect(button.text()).toBe('Inicia sesión para agregar')
     expect(button.attributes('disabled')).toBeUndefined()
     expect(button.attributes('type')).toBe('submit')
     await w.get('[data-test="add-to-board"]').trigger('submit')
