@@ -3,7 +3,8 @@
  * Puro: las condiciones que usa se expanden antes de su `when` (`savedConditions.ts`), cada paso
  * es una acción del catálogo, un `emit`, un `http`, un `log`, un `ignore` o un agente escrito en
  * la pipeline (con sus salidas), su salida «error» es el `onError` de la pipeline, y los ids
- * llevan el prefijo `canvas-` para no chocar con los de la config.
+ * llevan el prefijo `canvas-` para no chocar con los de la config. Antes de armarla se resuelve
+ * (`resolvedPipeline`): primero sus acciones compuestas, después su entrada (`{{input.x}}`).
  */
 import type { TypeEdge } from '@ia-flow/agent-engine'
 import type { AgentDoc, LimitsNode, PipelineDoc } from '@ia-flow/agent-engine-definitions'
@@ -12,9 +13,12 @@ import type {
   CanvasLimits,
   CanvasPipeline,
   CanvasStep,
+  CompositeAction,
   SavedCondition,
 } from '@ia-flow/shared'
 import type { CanvasStore } from './CanvasStore.js'
+import { mapInputs } from './canvasInputs.js'
+import { allLeaves, expandComposites } from './compositeActions.js'
 import { type ExpandContext, expandUses } from './savedConditions.js'
 
 export const CANVAS_SOURCE = 'canvas'
@@ -42,6 +46,8 @@ function leafNode(step: CanvasLeafStep, exit: string): PipelineDoc['do'][number]
       return { log: step.text }
     case 'ignore':
       return { ignore: exit }
+    case 'composite':
+      throw new Error(`la acción compuesta "${step.id}" no se expandió`)
     default:
       return {
         action: step.action,
@@ -101,18 +107,39 @@ function exhaustedNote(key: string | undefined): string {
   return key ? `para la clave ${key}` : 'para la task'
 }
 
-/** Cada pipeline en el grafo de tipos: lo que escucha y los `emit` de tipo fijo (sin `{{…}}`). */
-export function canvasEdges(pipelines: readonly CanvasPipeline[]): TypeEdge[] {
+/**
+ * La pipeline como la arma el engine: sus acciones compuestas expandidas y, después, su entrada
+ * mapeada (así el `with` de una compuesta puede decir `{{input.pais}}`). Una compuesta que no
+ * existe, un parámetro sin valor o un `{{input.x}}` sin mapeo rompen la carga, diciendo cuál.
+ */
+export function resolvedPipeline(
+  pipeline: CanvasPipeline,
+  composites: readonly CompositeAction[],
+): CanvasPipeline {
+  return mapInputs(expandComposites(pipeline, composites))
+}
+
+/** Para el grafo de tipos: expandida si se puede; si no, sin sus compuestas (no carga igual). */
+function forEdges(pipeline: CanvasPipeline, composites: readonly CompositeAction[]) {
+  try {
+    return expandComposites(pipeline, composites)
+  } catch {
+    return pipeline
+  }
+}
+
+/** Cada pipeline en el grafo de tipos: lo que escucha y los `emit` de tipo fijo (sin `{{…}}`),
+ *  también los de sus acciones compuestas. */
+export function canvasEdges(
+  pipelines: readonly CanvasPipeline[],
+  composites: readonly CompositeAction[] = [],
+): TypeEdge[] {
   return pipelines.map((pipeline) => ({
     pipelineId: pipeline.id,
     on: [pipeline.on],
-    emits: [
-      ...pipeline.steps.flatMap((step) =>
-        step.kind === 'agent' ? step.exits.flatMap((exit) => exit.steps) : [step],
-      ),
-      ...pipeline.on_error,
-      ...(pipeline.max_runs?.on_exhausted ?? []),
-    ].flatMap((step) => (step.kind === 'emit' && !step.type.includes('{{') ? [step.type] : [])),
+    emits: allLeaves(forEdges(pipeline, composites)).flatMap((step) =>
+      step.kind === 'emit' && !step.type.includes('{{') ? [step.type] : [],
+    ),
   }))
 }
 

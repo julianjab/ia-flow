@@ -20,6 +20,7 @@ import {
   CanvasSettingsSchema,
   type CatalogAction,
   type CatalogActionsResponse,
+  type CompositeAction,
   type EventLogEntry,
   type EventSamplesResponse,
   type EventSchema,
@@ -35,6 +36,7 @@ import type { GithubAppAccess } from '../GithubAppAccess.js'
 import type { CanvasStore } from './CanvasStore.js'
 import { canvasEvents } from './canvasEvents.js'
 import { canvasIssues } from './canvasIssues.js'
+import { registerCompositeRoutes } from './compositesApi.js'
 import { registerConditionRoutes } from './conditionsApi.js'
 import { registerHookSourceRoutes } from './hookSourcesApi.js'
 
@@ -68,10 +70,13 @@ export interface CanvasApiOptions {
   events: (type: string, limit: number) => EventLogEntry[]
   /** La cadena de un origin (el crudo y lo derivado) y lo que lleva gastado. */
   chain: (originId: string) => CanvasChain
-  /** Los problemas de armar la pipeline como lo haría el runner; vacío si carga. */
-  /** Lo que impide que cargue, con las condiciones de la org o con `conditions` (las que quedarían
-   *  al guardar una condición). */
-  problems: (pipeline: CanvasPipeline, conditions?: readonly SavedCondition[]) => string[]
+  /** Lo que impide que cargue (vacío si carga), con las condiciones y las compuestas de la org o
+   *  con las que quedarían al guardar una condición (`conditions`) o una compuesta (`composites`). */
+  problems: (
+    pipeline: CanvasPipeline,
+    conditions?: readonly SavedCondition[],
+    composites?: readonly CompositeAction[],
+  ) => string[]
   /** Las fuentes de webhook genérico (`/hooks`), con el mismo control de admin. */
   hooks?: () => HookSources
   log: (line: string) => void
@@ -119,7 +124,7 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     return parsed.data
   }
 
-  // Antes que `/canvas/:id`: si no, `conditions` se leería como el id de una pipeline.
+  // Antes que `/canvas/:id`: si no, `conditions` o `actions` se leería como el id de una pipeline.
   registerConditionRoutes(router, {
     base,
     admitted,
@@ -127,6 +132,12 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     store,
     problems: options.problems,
     bot: options.bot,
+  })
+  registerCompositeRoutes(router, {
+    base,
+    admitted,
+    store,
+    problems: (pipeline, composites) => options.problems(pipeline, undefined, composites),
   })
 
   router.get(

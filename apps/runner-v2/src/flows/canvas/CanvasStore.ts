@@ -2,6 +2,8 @@ import type {
   CanvasPipeline,
   CanvasPipelineInput,
   CanvasSettings,
+  CompositeAction,
+  CompositeActionInput,
   SavedConditionInput,
 } from '@ia-flow/shared'
 
@@ -22,6 +24,11 @@ export interface CanvasStore {
   saveCondition(input: SavedConditionInput): SavedConditionInput
   /** `false` si no existía. */
   removeCondition(id: string): boolean
+  /** Las acciones compuestas de la org. */
+  composites(): CompositeAction[]
+  saveComposite(input: CompositeActionInput): CompositeAction
+  /** `false` si no existía. */
+  removeComposite(id: string): boolean
   /** Cambia con cada escritura: la fuente del engine la mira para recargar en caliente. */
   version(): string
 }

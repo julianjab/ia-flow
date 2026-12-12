@@ -7,6 +7,7 @@ import { dirname } from 'node:path'
 import { createEvent } from '@ia-flow/agent-engine'
 import type {
   CanvasPipeline,
+  CompositeAction,
   RunnerCapacity,
   RunnerResources,
   RunnerStreamEvent,
@@ -470,15 +471,20 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
               events: store.activity.eventsForOrigin(originId),
               cost_usd: store.activity.originCost(originId),
             }),
-            problems: (pipeline: CanvasPipeline, conditions?: readonly SavedCondition[]) =>
-              canvasProblems(
+            problems: (
+              pipeline: CanvasPipeline,
+              conditions?: readonly SavedCondition[],
+              composites?: readonly CompositeAction[],
+            ) =>
+              canvasProblems({
                 pipeline,
-                conditions ?? orgConditions(store.canvas),
-                context(),
-                mounted.catalogs,
-                store.canvas.list().filter((other) => other.enabled),
-                mounted.agentProviders[0],
-              ),
+                conditions: conditions ?? orgConditions(store.canvas),
+                context: context(),
+                catalogs: mounted.catalogs,
+                others: store.canvas.list().filter((other) => other.enabled),
+                provider: mounted.agentProviders[0],
+                composites: composites ?? store.canvas.composites(),
+              }),
             providers: () => mounted.agentProviders,
           },
         }

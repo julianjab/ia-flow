@@ -280,6 +280,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
               canvasSource({
                 store: canvasStore,
                 conditions: () => orgConditions(canvasStore),
+                composites: () => canvasStore.composites(),
                 context: () => ({ runner: runnerBot ? { bot: runnerBot } : {} }),
                 provider: () => agentProviders[0],
                 warn: (line) => opts.log(`→ aviso: ${line}`),

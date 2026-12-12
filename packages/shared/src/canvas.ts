@@ -116,6 +116,29 @@ const HttpStep = z.object({
   sign: z.object({ source: z.string().min(1) }).optional(),
 })
 
+/** El valor de un parámetro de una condición guardada o de una acción compuesta: un texto, un
+ *  número o una lista de textos («país ∈ [CO, MX]»). */
+export const ConditionParamValueSchema = z.union([z.string(), z.number(), z.array(z.string())])
+export type ConditionParamValue = z.infer<typeof ConditionParamValueSchema>
+
+/** Un paso de una acción compuesta: todo paso menos un agente y menos otra compuesta. */
+export const CompositeStepSchema = z.discriminatedUnion('kind', [
+  ActionStep,
+  EmitStep,
+  LogStep,
+  IgnoreStep,
+  HttpStep,
+])
+export type CompositeStep = z.infer<typeof CompositeStepSchema>
+
+/** Una acción compuesta de la org usada en una pipeline (`canvas/actions`), con los valores de
+ *  sus parámetros: se expande al cargar, como una condición guardada. */
+const CompositeUseStep = z.object({
+  kind: z.literal('composite'),
+  id: z.string().min(1),
+  with: z.record(z.string(), ConditionParamValueSchema).default({}),
+})
+
 /** Lo que corre una salida de un agente, `on_error` o `on_exhausted`: todo paso menos un agente. */
 export const CanvasLeafStepSchema = z.discriminatedUnion('kind', [
   ActionStep,
@@ -123,6 +146,7 @@ export const CanvasLeafStepSchema = z.discriminatedUnion('kind', [
   LogStep,
   IgnoreStep,
   HttpStep,
+  CompositeUseStep,
 ])
 export type CanvasLeafStep = z.infer<typeof CanvasLeafStepSchema>
 
@@ -159,6 +183,7 @@ export const CanvasStepSchema = z.discriminatedUnion('kind', [
   LogStep,
   IgnoreStep,
   HttpStep,
+  CompositeUseStep,
   AgentStep,
 ])
 export type CanvasStep = z.infer<typeof CanvasStepSchema>
@@ -187,11 +212,6 @@ export const CanvasSettingsSchema = z.object({
 })
 export type CanvasSettings = z.infer<typeof CanvasSettingsSchema>
 
-/** El valor de un parámetro de una condición guardada: un texto, un número o una lista de textos
- *  («país ∈ [CO, MX]»). */
-export const ConditionParamValueSchema = z.union([z.string(), z.number(), z.array(z.string())])
-export type ConditionParamValue = z.infer<typeof ConditionParamValueSchema>
-
 /** Una condición guardada que usa una pipeline: por id (`not-echo`), o con los valores de sus
  *  parámetros (`{ id: pais-en, with: { paises: [CO, MX] } }`). */
 export const CanvasUseSchema = z.union([
@@ -213,10 +233,25 @@ export const CanvasEmitSchema = z.object({
 })
 export type CanvasEmit = z.infer<typeof CanvasEmitSchema>
 
+/** El nombre de una entrada de la pipeline (`{{input.<nombre>}}`); la web valida con la misma. */
+export const INPUT_NAME = /^[a-z][a-z0-9_]*$/
+const INPUT_PATH = /^[A-Za-z_][\w.]*$/
+
 export const CanvasPipelineInputSchema = z.object({
   name: z.string().min(1),
   /** El tipo de evento que la dispara (`github.issue_comment`). */
   on: z.string().min(1),
+  /**
+   * Su entrada: nombre → ruta punteada del payload (`pais ← lead.pais`). Un paso lee
+   * `{{input.pais}}` y al cargar se vuelve `{{lead.pais}}`: el mismo prompt o la misma acción
+   * sirve a eventos distintos.
+   */
+  inputs: z
+    .record(
+      z.string().regex(INPUT_NAME, 'minúsculas, dígitos y _; empieza con una letra'),
+      z.string().regex(INPUT_PATH, 'una ruta del payload (lead.pais), sin llaves'),
+    )
+    .default({}),
   /** Las condiciones guardadas que usa (`not-echo`, o con parámetros), antes de su `when`. */
   uses: z.array(CanvasUseSchema).default([]),
   when: z.array(CardConditionSchema).default([]),
@@ -308,6 +343,29 @@ export const SavedConditionsResponseSchema = z.object({
   /** El login del runner en GitHub (`{{runner.bot}}`), si lo sabe: la prueba en seco lo usa. */
   bot: z.string().optional(),
 })
+
+/** Lo que se edita de una acción compuesta («avisar y anotar»): una secuencia de pasos con
+ *  nombre, cuyos parámetros leen sus pasos como `{{params.<name>}}`. */
+export const CompositeActionInputSchema = z.object({
+  id: SavedConditionInputSchema.shape.id,
+  name: z.string().min(1),
+  description: z.string().default(''),
+  params: z.array(ConditionParamSchema).default([]),
+  steps: z.array(CompositeStepSchema).min(1),
+})
+export type CompositeActionInput = z.input<typeof CompositeActionInputSchema>
+export type CompositeAction = z.infer<typeof CompositeActionInputSchema>
+
+/** Una acción compuesta con las pipelines que la usan: «se usa en N» antes de guardar. */
+export const CompositeActionUsageSchema = CompositeActionInputSchema.extend({
+  used_by: z.array(z.object({ id: z.string(), name: z.string() })).default([]),
+})
+export type CompositeActionUsage = z.infer<typeof CompositeActionUsageSchema>
+
+export const CompositeActionsResponseSchema = z.object({
+  actions: z.array(CompositeActionUsageSchema),
+})
+export type CompositeActionsResponse = z.infer<typeof CompositeActionsResponseSchema>
 
 /** Dónde sirve una acción: `raw`, en un paso sobre el crudo; `task`, sólo después de
  *  `resolve_task` (necesita el payload de una task); `agent`, sólo dentro de un agente (su

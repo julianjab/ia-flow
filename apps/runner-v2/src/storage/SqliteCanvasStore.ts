@@ -4,7 +4,8 @@
  * (también al borrar): es la versión que mira el engine para recargar la fuente en caliente.
  * `canvas_settings` es una sola fila: los ajustes de la org, que el engine lee en cada despacho.
  * `canvas_condition`, las condiciones guardadas de la org (y lo editado de las sembradas): se
- * expanden al cargar, así que escribir una también sube `canvas_rev`.
+ * expanden al cargar, así que escribir una también sube `canvas_rev`. Lo mismo `canvas_composite`,
+ * las acciones compuestas de la org.
  */
 import type { Database } from 'bun:sqlite'
 import {
@@ -13,6 +14,9 @@ import {
   CanvasPipelineInputSchema,
   type CanvasSettings,
   CanvasSettingsSchema,
+  type CompositeAction,
+  type CompositeActionInput,
+  CompositeActionInputSchema,
   type SavedConditionInput,
   SavedConditionInputSchema,
 } from '@ia-flow/shared'
@@ -31,6 +35,11 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS canvas_pipeline (
     body_json TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS canvas_condition (
+    id         TEXT PRIMARY KEY,
+    updated_at TEXT NOT NULL,
+    body_json  TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS canvas_composite (
     id         TEXT PRIMARY KEY,
     updated_at TEXT NOT NULL,
     body_json  TEXT NOT NULL
@@ -139,6 +148,32 @@ export class SqliteCanvasStore implements CanvasStore {
   removeCondition(id: string): boolean {
     const removed =
       this.database.query('DELETE FROM canvas_condition WHERE id = ?').run(id).changes > 0
+    if (removed) this.bump()
+    return removed
+  }
+
+  composites(): CompositeAction[] {
+    return this.database
+      .query<{ body_json: string }, []>('SELECT body_json FROM canvas_composite ORDER BY id')
+      .all()
+      .map((row) => CompositeActionInputSchema.parse(JSON.parse(row.body_json)))
+  }
+
+  saveComposite(input: CompositeActionInput): CompositeAction {
+    const body = CompositeActionInputSchema.parse(input)
+    this.database
+      .query(
+        `INSERT INTO canvas_composite (id, updated_at, body_json) VALUES (?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, body_json = excluded.body_json`,
+      )
+      .run(body.id, this.now().toISOString(), JSON.stringify(body))
+    this.bump()
+    return body
+  }
+
+  removeComposite(id: string): boolean {
+    const removed =
+      this.database.query('DELETE FROM canvas_composite WHERE id = ?').run(id).changes > 0
     if (removed) this.bump()
     return removed
   }
