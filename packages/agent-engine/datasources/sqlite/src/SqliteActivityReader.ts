@@ -13,6 +13,9 @@ import type { EventLogOutcome, EventSummaryValue } from './SqliteDispatchJournal
 export interface LoggedEvent {
   id: string
   parentId?: string
+  /** El crudo que abrió su cadena (el suyo propio en un crudo). Ausente en filas de antes del
+   *  linaje. */
+  originId?: string
   deliveryId?: string
   type: string
   occurredAt: string
@@ -97,6 +100,7 @@ const AGENT_FAILURE = /el agente declaró que falló: ([\s\S]*)$/
 interface EventRow {
   id: string
   parent_id: string | null
+  origin_id: string | null
   delivery_id: string | null
   type: string
   occurred_at: string
@@ -200,6 +204,28 @@ export class SqliteActivityReader {
       )
       .all({ $deliveryId: deliveryId }) as EventRow[]
     return rows.map(toEntry)
+  }
+
+  /** La cadena de un origin: el crudo y todo lo que derivó de él, en orden. */
+  eventsForOrigin(originId: string): LoggedEvent[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM event_log WHERE origin_id = $originId
+         ORDER BY depth, occurred_at, recorded_at`,
+      )
+      .all({ $originId: originId }) as EventRow[]
+    return rows.map(toEntry)
+  }
+
+  /** Las ejecuciones que abrió, alimentó o reanudó la cadena de un origin: lo que gastó. */
+  executionsForOrigin(originId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT DISTINCT execution_id FROM event_log
+         WHERE origin_id = $originId AND execution_id IS NOT NULL`,
+      )
+      .all({ $originId: originId }) as Array<{ execution_id: string }>
+    return rows.map((row) => row.execution_id)
   }
 
   /** Un evento, con su scope y su payload (si se guardó): para mostrarlo o reproducirlo. */
@@ -437,6 +463,7 @@ function toEntry(row: EventRow): LoggedEvent {
   return {
     id: row.id,
     ...(row.parent_id ? { parentId: row.parent_id } : {}),
+    ...(row.origin_id ? { originId: row.origin_id } : {}),
     ...(row.delivery_id ? { deliveryId: row.delivery_id } : {}),
     type: row.type,
     occurredAt: row.occurred_at,

@@ -1,8 +1,9 @@
-import type {
-  DispatchDecision,
-  DispatchJournal,
-  DispatchRecord,
-  DomainEvent,
+import {
+  type DispatchDecision,
+  type DispatchJournal,
+  type DispatchRecord,
+  type DomainEvent,
+  originOf,
 } from '@ia-flow/agent-engine'
 import { migrate } from './migrations.js'
 import type { SqliteDatabase, SqliteStatement } from './SqliteDatabase.js'
@@ -54,10 +55,10 @@ export class SqliteDispatchJournal implements DispatchJournal {
     this.keepPayload = options.keepPayload ?? ((event) => event.depth > 0)
     this.traceId = options.traceId ?? (() => undefined)
     this.insert = options.database.prepare(
-      `INSERT INTO event_log (id, parent_id, delivery_id, type, occurred_at, depth, project_id,
+      `INSERT INTO event_log (id, parent_id, origin_id, delivery_id, type, occurred_at, depth, project_id,
          task_ref, summary_json, scope_json, payload_json, outcome, error, decisions_json,
          execution_id, trace_id, recorded_at)
-       VALUES ($id, $parentId, $deliveryId, $type, $occurredAt, $depth, $projectId, $taskRef,
+       VALUES ($id, $parentId, $originId, $deliveryId, $type, $occurredAt, $depth, $projectId, $taskRef,
          $summary, $scope, $payload, $outcome, $error, $decisions, $executionId, $traceId,
          $recordedAt)
        ON CONFLICT (id) DO UPDATE SET
@@ -96,6 +97,7 @@ export class SqliteDispatchJournal implements DispatchJournal {
     this.insert.run({
       $id: event.id,
       $parentId: event.parentId ?? null,
+      $originId: originOf(event),
       $deliveryId: text(scope.deliveryId),
       $type: event.type,
       $occurredAt: event.occurredAt,

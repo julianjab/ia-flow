@@ -117,6 +117,12 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX event_samples_type ON event_samples (type, seq);
   `,
+  // 6 — el linaje: el evento crudo que abrió la cadena de cada uno (`origin_id`, el suyo propio en
+  // un crudo). Por él se lee la cadena entera y se suma lo gastado por un origin.
+  `
+  ALTER TABLE event_log ADD COLUMN origin_id TEXT;
+  CREATE INDEX event_log_origin ON event_log (origin_id);
+  `,
 ]
 
 /** Lleva la base a la última versión del esquema (`PRAGMA user_version`). */
