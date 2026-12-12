@@ -5,6 +5,7 @@ import { AgentStepFactory } from './factories/AgentStepFactory.js'
 import { EmitStepFactory } from './factories/EmitStepFactory.js'
 import { FunctionStepFactory } from './factories/FunctionStepFactory.js'
 import { HttpStepFactory } from './factories/HttpStepFactory.js'
+import { IgnoreStepFactory, LogStepFactory } from './factories/NoteStepFactory.js'
 import { ParallelStepFactory } from './factories/ParallelStepFactory.js'
 import { PauseStepFactory } from './factories/PauseStepFactory.js'
 import { located } from './located.js'
@@ -26,6 +27,8 @@ export class StepFactoryRegistry {
       new PauseStepFactory(),
       new ParallelStepFactory(),
       new FunctionStepFactory(),
+      new IgnoreStepFactory(),
+      new LogStepFactory(),
       ...extra,
     ]) {
       this.register(factory)

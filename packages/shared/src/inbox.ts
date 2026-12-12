@@ -289,6 +289,8 @@ export const PipelineDecisionSchema = z.object({
   source_id: z.string(),
   verdict: z.enum(['ran', 'mismatch', 'lost_to_exclusive']),
   reason: z.string().optional(),
+  /** Lo que dejó dicho su corrida: `ignored` («ignorado por <salida>») o una entrada `log`. */
+  notes: z.array(z.object({ kind: z.enum(['ignored', 'log']), text: z.string() })).optional(),
 })
 export type PipelineDecision = z.infer<typeof PipelineDecisionSchema>
 

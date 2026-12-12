@@ -1,4 +1,5 @@
 import type { DomainEvent } from '../events/DomainEvent.js'
+import type { StepNote } from '../pipeline/actions/NoteStep.js'
 import type { DispatchPlan } from './DispatchPlanner.js'
 import type { DispatchOutcome } from './RunLauncher.js'
 
@@ -14,6 +15,8 @@ export interface DispatchDecision {
   sourceId: string
   verdict: 'ran' | 'mismatch' | 'lost_to_exclusive'
   reason?: string
+  /** Lo que su corrida dejó dicho (`ignore`, `log`), en orden. */
+  notes?: StepNote[]
 }
 
 /** Un evento despachado y qué se decidió con él — una entrada por `Engine.dispatch`. */
@@ -44,14 +47,20 @@ export interface DispatchJournal {
  * Las decisiones de un plan, sólo de las pipelines que escuchan el tipo del evento — las que
  * escuchan otros tipos serían ruido (el mismo criterio que el span event `pipeline.match`).
  */
-export function dispatchDecisions(plan: DispatchPlan, event: DomainEvent<any>): DispatchDecision[] {
+export function dispatchDecisions(
+  plan: DispatchPlan,
+  event: DomainEvent<any>,
+  notes?: ReadonlyMap<string, StepNote[]>,
+): DispatchDecision[] {
   const running = new Set(plan.toRun.map(({ pipeline }) => pipeline))
   const decisions: DispatchDecision[] = []
   for (const { pipeline, source, mismatch } of plan.candidates) {
     if (!pipeline.on.includes(event.type)) continue
     const base = { pipelineId: pipeline.id, sourceId: source.id ?? '' }
-    if (running.has(pipeline)) decisions.push({ ...base, verdict: 'ran' })
-    else if (mismatch) decisions.push({ ...base, verdict: 'mismatch', reason: mismatch })
+    if (running.has(pipeline)) {
+      const own = notes?.get(pipeline.id)
+      decisions.push({ ...base, verdict: 'ran', ...(own?.length ? { notes: own } : {}) })
+    } else if (mismatch) decisions.push({ ...base, verdict: 'mismatch', reason: mismatch })
     else {
       decisions.push({
         ...base,

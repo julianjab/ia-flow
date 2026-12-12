@@ -39,6 +39,9 @@ const VERDICT: Record<CanvasEvent['verdict'], string> = {
   mismatch: 'No corrió',
   lost_to_exclusive: 'No corrió: ganó otra',
 };
+/** «Corrió», o «Ignorado» si una salida decidió no hacer nada. */
+const verdictText = (event: CanvasEvent) =>
+  event.verdict === 'ran' && event.notes?.some((note) => note.kind === 'ignored') ? 'Ignorado' : VERDICT[event.verdict];
 const when = (iso: string) => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
@@ -66,10 +69,11 @@ const summary = (event: CanvasEvent) =>
         <span class="pe__glyph" :class="event.verdict === 'ran' ? 'pe__glyph--ok' : 'pe__glyph--no'" aria-hidden="true">{{ event.verdict === 'ran' ? '✓' : '✕' }}</span>
         <span class="pe__body">
           <span class="pe__line">
-            <span class="pe__verdict">{{ VERDICT[event.verdict] }}</span>
+            <span class="pe__verdict">{{ verdictText(event) }}</span>
             <span class="pe__when">{{ when(event.occurred_at) }}</span>
           </span>
           <span v-if="event.reason" class="pe__why">{{ event.reason }}</span>
+          <span v-for="(note, n) in event.notes ?? []" :key="n" class="pe__note" :data-test="`note-${event.id}-${n}`">{{ note.kind === 'log' ? `log: ${note.text}` : note.text }}</span>
           <span v-if="summary(event)" class="pe__what">{{ summary(event) }}</span>
           <button
             v-if="event.origin_id"
@@ -102,6 +106,7 @@ const summary = (event: CanvasEvent) =>
 .pe__body { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
 .pe__line { display: flex; flex-wrap: wrap; gap: 0 0.75rem; line-height: var(--row-h); font-size: var(--fs-body-sm); }
 .pe__verdict { font-weight: 600; }
+.pe__note { color: var(--fg); font-family: var(--font-mono); font-size: var(--fs-chrome); overflow-wrap: anywhere; }
 .pe__when { color: var(--fg-dim); font-size: var(--fs-chrome); }
 .pe__why { color: var(--fg-mute); font-family: var(--font-mono); font-size: var(--fs-chrome); overflow-wrap: anywhere; }
 .pe__chain {

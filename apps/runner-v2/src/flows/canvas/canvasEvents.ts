@@ -139,6 +139,7 @@ export function canvasEvents(
       ...(decision.reason
         ? { reason: namedReason(decision.reason, pipeline, conditions, context) }
         : {}),
+      ...(decision.notes?.length ? { notes: decision.notes } : {}),
       ...(entry.execution_id ? { execution_id: entry.execution_id } : {}),
       ...(entry.origin_id ? { origin_id: entry.origin_id } : {}),
       ...(entry.parent_id ? { parent_id: entry.parent_id } : {}),

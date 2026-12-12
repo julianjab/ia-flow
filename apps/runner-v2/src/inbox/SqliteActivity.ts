@@ -52,6 +52,7 @@ function toEntry(event: LoggedEvent): EventLogEntry {
       source_id: decision.sourceId,
       verdict: decision.verdict,
       ...(decision.reason ? { reason: decision.reason } : {}),
+      ...(decision.notes?.length ? { notes: decision.notes } : {}),
     })),
     ...(event.executionId ? { execution_id: event.executionId } : {}),
     ...(event.traceId ? { trace_id: event.traceId } : {}),

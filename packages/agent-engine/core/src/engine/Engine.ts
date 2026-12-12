@@ -8,6 +8,7 @@ import { CapabilityTextClassifier } from '../condition/CapabilityTextClassifier.
 import type { TextClassifier } from '../condition/TextClassifier.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type { EventBus, Unsubscribe } from '../events/EventBus.js'
+import type { StepNote } from '../pipeline/actions/NoteStep.js'
 import type { Pipeline } from '../pipeline/Pipeline.js'
 import { ConcurrencyLimits } from './ConcurrencyLimits.js'
 import {
@@ -141,6 +142,9 @@ export class Engine {
   /** Las `dedupeKey` que se están despachando ahora: dos reintentos casi juntos no esperan a que
    *  el primero quede anotado. */
   private readonly inFlight = new Set<string>()
+  /** Las notas (`ignore`, `log`) de las corridas de cada evento en despacho, por pipeline: van
+   *  en su decisión al anotarlo. */
+  private readonly notes = new Map<string, Map<string, StepNote[]>>()
   /** Las capacidades enchufadas: la app también las pide (ej. el asistente de la web). */
   readonly capabilities: CapabilityInvoker
 
@@ -174,6 +178,7 @@ export class Engine {
       ...(opts.selfOriginated ? { selfOriginated: opts.selfOriginated } : {}),
       ...(opts.interruptReason ? { interruptReason: opts.interruptReason } : {}),
       ...(opts.revalidate ? { revalidate: opts.revalidate } : {}),
+      onNote: (event, pipelineId, note) => this.addNote(event, pipelineId, note),
     })
     this.redelivery = new Redelivery({
       planner: this.planner,
@@ -233,11 +238,21 @@ export class Engine {
       if (this.inFlight.has(key) || this.alreadyDispatched(key)) return this.duplicate(event, key)
       this.inFlight.add(key)
     }
+    this.notes.set(event.id, new Map())
     try {
       return await this.dispatchOnce(event)
     } finally {
       if (key !== undefined) this.inFlight.delete(key)
+      this.notes.delete(event.id)
     }
+  }
+
+  /** Una nota de una corrida: la de un evento que ya terminó su despacho (una pausa que se
+   *  reanudó después) no tiene dónde ir. */
+  private addNote(event: DomainEvent<any>, pipelineId: string, note: StepNote): void {
+    const byPipeline = this.notes.get(event.id)
+    if (!byPipeline) return
+    byPipeline.set(pipelineId, [...(byPipeline.get(pipelineId) ?? []), note])
   }
 
   /** Si el journal ya tiene un despacho con esa clave. Un journal roto no corta el despacho. */
@@ -294,7 +309,7 @@ export class Engine {
             this.coordinator.currentId(event))
       this.journal({
         event,
-        decisions: dispatchDecisions(plan, event),
+        decisions: dispatchDecisions(plan, event, this.notes.get(event.id)),
         outcome,
         ...(executionId ? { executionId } : {}),
       })
@@ -302,7 +317,7 @@ export class Engine {
     } catch (err) {
       this.journal({
         event,
-        decisions: plan ? dispatchDecisions(plan, event) : [],
+        decisions: plan ? dispatchDecisions(plan, event, this.notes.get(event.id)) : [],
         outcome: 'error',
         error: errorMessage(err),
       })

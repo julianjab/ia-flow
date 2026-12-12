@@ -4,6 +4,7 @@ import type { CapabilityInvoker } from '../capability/Capabilities.js'
 import type { TextClassifier } from '../condition/TextClassifier.js'
 import { createEvent, type DomainEvent } from '../events/DomainEvent.js'
 import type { EventBus } from '../events/EventBus.js'
+import type { StepNote } from '../pipeline/actions/NoteStep.js'
 import type { Pipeline, Resumption } from '../pipeline/Pipeline.js'
 import type {
   ExecutionHandle,
@@ -82,6 +83,8 @@ export interface ExecutionCoordinatorOptions {
   interruptReason?: (event: DomainEvent<any>, pipeline: Pipeline) => string
   /** El evento con los hechos de AHORA, para una pipeline que esperó su turno (ver `EngineOptions`). */
   revalidate?: Revalidate
+  /** Una nota que dejó una corrida de `pipelineId` sobre `event` (`ctx.note`). */
+  onNote?: (event: DomainEvent<any>, pipelineId: string, note: StepNote) => void
 }
 
 function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): string {
@@ -111,6 +114,7 @@ export class ExecutionCoordinator {
   private readonly limits?: ConcurrencyLimits
   private readonly launcher: RunLauncher
   private readonly revalidate?: Revalidate
+  private readonly onNote?: ExecutionCoordinatorOptions['onNote']
   readonly executions?: ExecutionStore
   private readonly executionKey: (event: DomainEvent<any>) => string | undefined
   private readonly formatMessage: (event: DomainEvent<any>) => string
@@ -128,6 +132,7 @@ export class ExecutionCoordinator {
 
   constructor(opts: ExecutionCoordinatorOptions) {
     this.bus = opts.bus
+    this.onNote = opts.onNote
     this.planner = opts.planner
     this.launcher = opts.launcher
     this.executions = opts.executions
@@ -459,6 +464,7 @@ export class ExecutionCoordinator {
       ...(this.capabilities ? { capabilities: this.capabilities } : {}),
       ...(this.limits ? { limits: this.limits } : {}),
       ...(execution ? { execution } : {}),
+      ...(this.onNote ? { note: (note: StepNote) => this.onNote?.(event, pipeline.id, note) } : {}),
     }
   }
 }

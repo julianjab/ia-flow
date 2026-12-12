@@ -8,11 +8,16 @@ import type { TemplateField } from '@/ui/schemaForm';
 import MoreMenu, { type MenuItem } from '@/ui/MoreMenu.vue';
 import SchemaForm from '@/ui/SchemaForm.vue';
 
-// Los pasos, en orden: cada uno corre una acción del catálogo del runner (con su input armado de
-// su JSON Schema, y plantillas `{{campo}}` sobre el evento) o emite otro evento. Las acciones del
-// agente no se ofrecen; las que sirven con un crudo van arriba (`actionOptions`).
+// Los pasos de una salida, en orden: cada uno corre una acción del catálogo del runner (con su
+// input armado de su JSON Schema, y plantillas `{{campo}}` sobre el evento), emite otro evento,
+// anota una entrada en «Lo que llegó» o ignora el evento dejándolo dicho. Las acciones del agente
+// no se ofrecen; las que sirven con un crudo van arriba (`actionOptions`). `exit` es la salida:
+// «ok» (los pasos) o «error» (lo que corre si uno falla).
 
-const props = defineProps<{ steps: CanvasStep[]; actions: CatalogAction[]; fields: readonly TemplateField[]; types?: readonly ComboOption[] }>();
+const props = withDefaults(
+  defineProps<{ steps: CanvasStep[]; actions: CatalogAction[]; fields: readonly TemplateField[]; types?: readonly ComboOption[]; exit?: 'ok' | 'error' }>(),
+  { exit: 'ok', types: () => [] },
+);
 const emit = defineEmits<{ update: [steps: CanvasStep[]] }>();
 
 /** El payload de un `emit` se escribe como JSON; lo que no se lee queda acá con su error. */
@@ -31,12 +36,33 @@ function set(index: number, step: CanvasStep | null) {
   }
   emit('update', copy);
 }
+const KINDS: Record<CanvasStep['kind'], { chip: string; menu: string }> = {
+  action: { chip: 'acción', menu: 'Cambiar a una acción' },
+  emit: { chip: 'emitir', menu: 'Cambiar a emitir un evento' },
+  log: { chip: 'anotar', menu: 'Cambiar a anotar en el log' },
+  ignore: { chip: 'ignorar', menu: 'Cambiar a ignorar' },
+};
+function blank(kind: CanvasStep['kind']): CanvasStep {
+  if (kind === 'action') return { kind, action: firstAction(), with: {} };
+  if (kind === 'emit') return { kind, type: '' };
+  if (kind === 'log') return { kind, text: '' };
+  return { kind };
+}
 function setKind(index: number, kind: CanvasStep['kind']) {
-  if (props.steps[index]?.kind === kind) return;
-  set(index, kind === 'action' ? { kind: 'action', action: firstAction(), with: {} } : { kind: 'emit', type: '' });
+  if (props.steps[index]?.kind !== kind) set(index, blank(kind));
 }
 function add() {
-  emit('update', [...props.steps, { kind: 'action', action: firstAction(), with: {} }]);
+  emit('update', [...props.steps, blank(props.exit === 'error' ? 'log' : 'action')]);
+}
+/** Los ids y `data-test` de cada lista: la de «ok» y la de «error» conviven en el editor. */
+const pre = computed(() => (props.exit === 'ok' ? 'sl' : 'sl-error'));
+const dt = computed(() => (props.exit === 'ok' ? 'step-' : 'error-step-'));
+/** Lo que se lee en la cabecera del paso. */
+function title(step: CanvasStep): string {
+  if (step.kind === 'action') return step.action;
+  if (step.kind === 'emit') return step.type;
+  if (step.kind === 'log') return step.text;
+  return `ignorado por ${props.exit}`;
 }
 function payloadText(index: number, step: Extract<CanvasStep, { kind: 'emit' }>) {
   return payloadDraft.value[index]?.text ?? (step.payload ? JSON.stringify(step.payload, null, 2) : '');
@@ -64,13 +90,15 @@ function move(index: number, by: number) {
   emit('update', copy);
 }
 const menu = (index: number): MenuItem[] => [
-  props.steps[index]?.kind === 'action' ? { id: 'emit', label: 'Cambiar a emitir un evento' } : { id: 'action', label: 'Cambiar a una acción' },
+  ...(Object.keys(KINDS) as CanvasStep['kind'][])
+    .filter((kind) => kind !== props.steps[index]?.kind)
+    .map((kind) => ({ id: `kind:${kind}`, label: KINDS[kind].menu })),
   { id: 'up', label: 'Subir', disabled: index === 0 },
   { id: 'down', label: 'Bajar', disabled: index === props.steps.length - 1 },
   { id: 'remove', label: 'Quitar el paso', danger: true },
 ];
 function onMenu(index: number, id: string) {
-  if (id === 'emit' || id === 'action') setKind(index, id);
+  if (id.startsWith('kind:')) setKind(index, id.slice('kind:'.length) as CanvasStep['kind']);
   else if (id === 'up') move(index, -1);
   else if (id === 'down') move(index, 1);
   else if (id === 'remove') set(index, null);
@@ -80,34 +108,34 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
 
 <template>
   <ol class="sl">
-    <li v-for="(step, index) in steps" :key="index" class="sl__step" :data-test="`step-${index}`">
+    <li v-for="(step, index) in steps" :key="index" class="sl__step" :data-test="`${dt}${index}`">
       <span v-if="index > 0" class="sl__arrow" aria-hidden="true">↓</span>
       <div class="sl__node">
       <div class="sl__head">
-        <span class="iaf-chip" :class="step.kind === 'action' ? 'iaf-chip--accent' : 'iaf-chip--neutral'">{{ step.kind === 'action' ? 'acción' : 'emitir' }}</span>
-        <span class="sl__name">{{ (step.kind === 'action' ? step.action : step.type) || '—' }}</span>
-        <MoreMenu :label="`Más del paso ${index + 1}`" :items="menu(index)" :data-test="`step-${index}-more`" @pick="onMenu(index, $event)" />
+        <span class="iaf-chip" :class="step.kind === 'action' ? 'iaf-chip--accent' : 'iaf-chip--neutral'">{{ KINDS[step.kind].chip }}</span>
+        <span class="sl__name">{{ title(step) || '—' }}</span>
+        <MoreMenu :label="`Más del paso ${index + 1}`" :items="menu(index)" :data-test="`${dt}${index}-more`" @pick="onMenu(index, $event)" />
       </div>
 
       <template v-if="step.kind === 'action'">
         <div class="ff-row">
-          <label class="uc-label" :for="`sl-action-${index}`">Acción</label>
+          <label class="uc-label" :for="`${pre}-action-${index}`">Acción</label>
           <Combobox
-            :id="`sl-action-${index}`"
+            :id="`${pre}-action-${index}`"
             :options="options"
             :model-value="step.action"
             label="Acción"
             placeholder="Buscar: comentar, label, slack…"
             empty="— elegí una —"
             mono
-            :data-test="`step-${index}-action`"
+            :data-test="`${dt}${index}-action`"
             @update:model-value="set(index, { kind: 'action', action: $event, with: {} })"
           />
           <p v-if="actionOf(step.action)" class="ff-hint">{{ actionOf(step.action)?.description }}</p>
         </div>
         <SchemaForm
           v-if="actionOf(step.action)"
-          :id-prefix="`sl-${index}`"
+          :id-prefix="`${pre}-${index}`"
           :schema="actionOf(step.action)?.input ?? {}"
           :model-value="step.with ?? {}"
           :fields="fields"
@@ -115,11 +143,26 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
         />
       </template>
 
+      <div v-else-if="step.kind === 'log'" class="ff-row">
+        <label class="uc-label" :for="`${pre}-log-${index}`">Texto</label>
+        <input
+          :id="`${pre}-log-${index}`"
+          class="ff-field sl__input"
+          placeholder="pong para {{actor}}"
+          :value="step.text"
+          :data-test="`${dt}${index}-log`"
+          @change="set(index, { kind: 'log', text: value($event) })"
+        />
+        <p class="ff-hint">Queda en «Lo que llegó» junto al evento; acepta <code v-pre>{{campo}}</code>.</p>
+      </div>
+
+      <p v-else-if="step.kind === 'ignore'" class="ff-hint">No hace nada; en «Lo que llegó» queda «ignorado por {{ exit }}».</p>
+
       <template v-else>
         <div class="ff-row">
-          <label class="uc-label" :for="`sl-type-${index}`">Tipo del evento</label>
+          <label class="uc-label" :for="`${pre}-type-${index}`">Tipo del evento</label>
           <Combobox
-            :id="`sl-type-${index}`"
+            :id="`${pre}-type-${index}`"
             :options="types ?? []"
             :model-value="step.type"
             label="Tipo del evento"
@@ -131,9 +174,9 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
           />
         </div>
         <div class="ff-row">
-          <label class="uc-label" :for="`sl-payload-${index}`">Payload</label>
+          <label class="uc-label" :for="`${pre}-payload-${index}`">Payload</label>
           <textarea
-            :id="`sl-payload-${index}`"
+            :id="`${pre}-payload-${index}`"
             class="ff-field ff-textarea ff-mono sl__input"
             :class="{ 'ff-field--error': payloadDraft[index]?.error }"
             rows="3"
@@ -148,7 +191,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
       </div>
     </li>
     <li>
-      <button type="button" class="ff-add" data-test="add-step" @click="add">+ Paso</button>
+      <button type="button" class="ff-add" :data-test="exit === 'ok' ? 'add-step' : 'add-error-step'" @click="add">{{ exit === 'ok' ? '+ Paso' : '+ Qué hacer si falla' }}</button>
     </li>
   </ol>
 </template>

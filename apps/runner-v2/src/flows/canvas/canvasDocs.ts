@@ -1,7 +1,8 @@
 /**
  * Una pipeline del lienzo → el `PipelineDoc` que arma el engine. Puro: las condiciones que usa se
- * expanden antes de su `when` (`savedConditions.ts`), cada paso es una acción del catálogo o un
- * `emit`, y el id lleva el prefijo `canvas-` para no chocar con las de la config.
+ * expanden antes de su `when` (`savedConditions.ts`), cada paso es una acción del catálogo, un
+ * `emit`, un `log` o un `ignore`, su salida «error» es el `onError` de la pipeline, y el id lleva
+ * el prefijo `canvas-` para no chocar con las de la config.
  */
 import type { TypeEdge } from '@ia-flow/agent-engine'
 import type { LimitsNode, PipelineDoc } from '@ia-flow/agent-engine-definitions'
@@ -12,11 +13,22 @@ import { type ExpandContext, expandUses } from './savedConditions.js'
 export const CANVAS_SOURCE = 'canvas'
 export const CANVAS_ID_PREFIX = 'canvas-'
 
-function stepNode(step: CanvasStep): PipelineDoc['do'][number] {
-  if (step.kind === 'emit') {
-    return { emit: step.type, ...(step.payload ? { payload: step.payload } : {}) }
+/** Un paso del lienzo como lo lee el engine. `exit` es la salida en la que corre: un `ignore`
+ *  queda «ignorado por ok» o «por error». */
+function stepNode(step: CanvasStep, exit: 'ok' | 'error'): PipelineDoc['do'][number] {
+  switch (step.kind) {
+    case 'emit':
+      return { emit: step.type, ...(step.payload ? { payload: step.payload } : {}) }
+    case 'log':
+      return { log: step.text }
+    case 'ignore':
+      return { ignore: exit }
+    default:
+      return {
+        action: step.action,
+        ...(Object.keys(step.with).length > 0 ? { with: step.with } : {}),
+      }
   }
-  return { action: step.action, ...(Object.keys(step.with).length > 0 ? { with: step.with } : {}) }
 }
 
 /** Los topes del wire (snake_case) como los lee el engine; vacíos, nada. */
@@ -35,7 +47,7 @@ export function canvasEdges(pipelines: readonly CanvasPipeline[]): TypeEdge[] {
   return pipelines.map((pipeline) => ({
     pipelineId: pipeline.id,
     on: [pipeline.on],
-    emits: pipeline.steps.flatMap((step) =>
+    emits: [...pipeline.steps, ...pipeline.on_error].flatMap((step) =>
       step.kind === 'emit' && !step.type.includes('{{') ? [step.type] : [],
     ),
   }))
@@ -55,7 +67,10 @@ export function canvasPipelineDoc(
     enabled: pipeline.enabled,
     ...(when.length > 0 ? { when: when as PipelineDoc['when'] } : {}),
     ...(limits ? { limits } : {}),
-    do: pipeline.steps.map(stepNode),
+    do: pipeline.steps.map((step) => stepNode(step, 'ok')),
+    ...(pipeline.on_error.length > 0
+      ? { onError: { to: pipeline.on_error.map((step) => stepNode(step, 'error')) } }
+      : {}),
   }
 }
 

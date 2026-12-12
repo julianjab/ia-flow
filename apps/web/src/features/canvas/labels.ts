@@ -210,11 +210,21 @@ export function pipelineLimitsText(
 
 /** Qué hizo una pipeline con un evento de la cadena, en una línea («Responder: corrió»). */
 export function decisionText(
-  decision: { pipeline_id: string; verdict: string; reason?: string },
+  decision: {
+    pipeline_id: string
+    verdict: string
+    reason?: string
+    notes?: { kind: string; text: string }[]
+  },
   names: ReadonlyMap<string, string>,
 ): string {
   const name = names.get(decision.pipeline_id) ?? decision.pipeline_id
-  if (decision.verdict === 'ran') return `${name}: corrió`
+  if (decision.verdict === 'ran') {
+    const notes = (decision.notes ?? []).map((note) =>
+      note.kind === 'log' ? `log: ${note.text}` : note.text,
+    )
+    return notes.length ? `${name}: ${notes.join(' · ')}` : `${name}: corrió`
+  }
   if (decision.verdict === 'lost_to_exclusive') return `${name}: ganó otra`
   return `${name}: no corrió${decision.reason ? ` · ${decision.reason}` : ''}`
 }

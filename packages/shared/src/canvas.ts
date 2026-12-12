@@ -55,7 +55,8 @@ export type EventSampleInfo = z.infer<typeof EventSampleSchema>
 
 export const EventSamplesResponseSchema = z.object({ samples: z.array(EventSampleSchema) })
 
-/** Un paso de una pipeline del lienzo: una acción del catálogo con su input, o emitir un evento. */
+/** Un paso de una pipeline del lienzo: una acción del catálogo con su input, emitir un evento, o
+ *  una salida que sólo deja dicho algo (`log`, `ignore`). */
 export const CanvasStepSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('action'),
@@ -69,6 +70,10 @@ export const CanvasStepSchema = z.discriminatedUnion('kind', [
     type: z.string().min(1),
     payload: z.record(z.string(), z.unknown()).optional(),
   }),
+  /** Una entrada visible en «Lo que llegó»; el texto admite `{{campo}}`. */
+  z.object({ kind: z.literal('log'), text: z.string().min(1) }),
+  /** No hacer nada, pero que quede dicho: «ignorado por ok» (o «por error», en `on_error`). */
+  z.object({ kind: z.literal('ignore') }),
 ])
 export type CanvasStep = z.infer<typeof CanvasStepSchema>
 
@@ -97,6 +102,9 @@ export const CanvasPipelineInputSchema = z.object({
   uses: z.array(z.string().min(1)).default([]),
   when: z.array(CardConditionSchema).default([]),
   steps: z.array(CanvasStepSchema).min(1),
+  /** La salida «error»: lo que corre si un paso falla (un `log`, `ignore`, una acción). Vacío, el
+   *  error queda como error. */
+  on_error: z.array(CanvasStepSchema).default([]),
   /** Sus topes, en vez de los de la org: una clave ausente usa la de la org. */
   limits: CanvasLimitsSchema.optional(),
   /** Sólo las activas corren; una nueva arranca apagada. */
@@ -169,6 +177,8 @@ export const CanvasEventSchema = z.object({
   summary: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
   verdict: PipelineDecisionSchema.shape.verdict,
   reason: z.string().optional(),
+  /** Lo que dejó dicho su corrida (`log`, `ignore`). */
+  notes: PipelineDecisionSchema.shape.notes,
   execution_id: z.string().optional(),
   /** El linaje: el crudo que abrió su cadena, de qué evento derivó y a qué profundidad. */
   origin_id: z.string().optional(),

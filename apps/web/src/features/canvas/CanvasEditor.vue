@@ -248,6 +248,8 @@ function addCondition() {
       <section class="iaf-card ce__card" aria-labelledby="ce-steps">
         <h2 id="ce-steps" class="uc-label ce__h">Qué hace</h2>
         <StepList :steps="draft.steps" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.steps = $event" />
+        <h3 class="uc-label ce__h" data-test="on-error-title">Si un paso falla</h3>
+        <StepList exit="error" :steps="draft.on_error" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.on_error = $event" />
         <LimitsPicker v-model="draft.limits" :org="orgLimits" id-prefix="pipeline" />
       </section>
 
