@@ -6,6 +6,7 @@ import ConfigCanvasView from '@/views/config/ConfigCanvasView.vue'
 import ConfigFlowsView from '@/views/config/ConfigFlowsView.vue'
 import ConfigFlowView from '@/views/config/ConfigFlowView.vue'
 import ConfigHomeView from '@/views/config/ConfigHomeView.vue'
+import ConfigSourcesView from '@/views/config/ConfigSourcesView.vue'
 
 /**
  * Las rutas de la página de config de la GitHub App (el build de Pages, `VITE_CONFIG_APP=1`).
@@ -27,6 +28,12 @@ export function configRoutes(): RouteRecordRaw[] {
       path: '/o/:installation/eventos',
       name: 'canvas',
       component: ConfigCanvasListView,
+      props: true,
+    },
+    {
+      path: '/o/:installation/fuentes',
+      name: 'sources',
+      component: ConfigSourcesView,
       props: true,
     },
     {
