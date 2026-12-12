@@ -1,4 +1,9 @@
-import type { CanvasPipeline, CanvasPipelineInput, CanvasSettings } from '@ia-flow/shared'
+import type {
+  CanvasPipeline,
+  CanvasPipelineInput,
+  CanvasSettings,
+  SavedConditionInput,
+} from '@ia-flow/shared'
 
 /** Dónde se guardan las pipelines del lienzo (en el store del runner, decisión D1). */
 export interface CanvasStore {
@@ -12,6 +17,11 @@ export interface CanvasStore {
   /** Los ajustes de la org (sus topes); sin guardar, los vacíos: sin tope. */
   settings(): CanvasSettings
   saveSettings(settings: CanvasSettings): CanvasSettings
+  /** Las condiciones guardadas de la org, y lo editado de las sembradas (mismo id). */
+  conditions(): SavedConditionInput[]
+  saveCondition(input: SavedConditionInput): SavedConditionInput
+  /** `false` si no existía. */
+  removeCondition(id: string): boolean
   /** Cambia con cada escritura: la fuente del engine la mira para recargar en caliente. */
   version(): string
 }

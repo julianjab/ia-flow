@@ -26,7 +26,6 @@ import {
   type EventSchemaVersion,
   type EventTypesResponse,
   type SavedCondition,
-  type SavedConditionsResponse,
 } from '@ia-flow/shared'
 import { eventSchema, eventTypes } from '../../events/eventTypes.js'
 import type { HookSources } from '../../events/hooks/HookSources.js'
@@ -36,6 +35,7 @@ import type { GithubAppAccess } from '../GithubAppAccess.js'
 import type { CanvasStore } from './CanvasStore.js'
 import { canvasEvents } from './canvasEvents.js'
 import { canvasIssues } from './canvasIssues.js'
+import { registerConditionRoutes } from './conditionsApi.js'
 import { registerHookSourceRoutes } from './hookSourcesApi.js'
 
 const PUBLIC = { public: true }
@@ -53,7 +53,10 @@ export interface CanvasApiOptions {
   /** La última versión del esquema inferido de cada tipo. */
   schemas: { latest(type: string): EventSchemaVersion | undefined }
   actions: () => CatalogAction[]
+  /** Las condiciones guardadas de la org: las sembradas con lo editado, y las propias. */
   conditions: () => readonly SavedCondition[]
+  /** Las que trae el runner (`not-echo`): se editan, no se borran. */
+  seeded: readonly SavedCondition[]
   /** El login del runner (`{{runner.bot}}`), si lo sabe. */
   bot: () => string | undefined
   /** Las pipelines viven en una base `:memory:`: se pierden al relanzar (lo dice el log al
@@ -64,7 +67,9 @@ export interface CanvasApiOptions {
   /** La cadena de un origin (el crudo y lo derivado) y lo que lleva gastado. */
   chain: (originId: string) => CanvasChain
   /** Los problemas de armar la pipeline como lo haría el runner; vacío si carga. */
-  problems: (pipeline: CanvasPipeline) => string[]
+  /** Lo que impide que cargue, con las condiciones de la org o con `conditions` (las que quedarían
+   *  al guardar una condición). */
+  problems: (pipeline: CanvasPipeline, conditions?: readonly SavedCondition[]) => string[]
   /** Las fuentes de webhook genérico (`/hooks`), con el mismo control de admin. */
   hooks?: () => HookSources
   log: (line: string) => void
@@ -104,6 +109,16 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     if (problems.length) throw new HttpError(422, problems.join(' · '))
     return parsed.data
   }
+
+  // Antes que `/canvas/:id`: si no, `conditions` se leería como el id de una pipeline.
+  registerConditionRoutes(router, {
+    base,
+    admitted,
+    seeded: options.seeded,
+    store,
+    problems: options.problems,
+    bot: options.bot,
+  })
 
   router.get(
     `${base}/events/types`,
@@ -152,16 +167,6 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     async (req): Promise<CatalogActionsResponse> => {
       await admitted(req)
       return { actions: options.actions() }
-    },
-    PUBLIC,
-  )
-
-  router.get(
-    `${base}/canvas/conditions`,
-    async (req): Promise<SavedConditionsResponse> => {
-      await admitted(req)
-      const bot = options.bot()
-      return { conditions: [...options.conditions()], ...(bot ? { bot } : {}) }
     },
     PUBLIC,
   )

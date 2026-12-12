@@ -39,6 +39,9 @@ no puedan discrepar sobre la forma de los datos que cruzan la red.
   tanto `apps/runner-v2` como cualquier `packages/*` la pueden necesitar, y `packages/shared` es el
   único paquete fuente que todos ya importan — no porque encaje en "contract-only". No agregues
   más utilidades genéricas acá sin pensar si de verdad no encajan mejor en el paquete que las usa.
+- **Accessors puros de un tipo del contrato** (p. ej. `canvasUseId`, el id de un `CanvasUse` que
+  puede ser texto u objeto): una línea, sin I/O ni reglas de negocio, usada por los dos lados. Sí;
+  la lógica que decide algo con esos datos, no.
 
 ## Cache — `@memoize`
 

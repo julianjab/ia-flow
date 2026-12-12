@@ -53,7 +53,7 @@ import { trackWorking } from './engine/workingMarker.js'
 import type { CanvasStore } from './flows/canvas/CanvasStore.js'
 import { CANVAS_SOURCE, canvasLimits } from './flows/canvas/canvasDocs.js'
 import { canvasSource } from './flows/canvas/canvasSource.js'
-import { SEEDED_CONDITIONS } from './flows/canvas/savedConditions.js'
+import { orgConditions } from './flows/canvas/savedConditions.js'
 import { resolveGithubAuth, runnerLogin, verifyGithubAuth } from './github/githubAuth.js'
 import { deliveryObjects, RunnerWrites } from './github/runnerWrites.js'
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
@@ -254,20 +254,21 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     new YamlDefinitionSource({ id: GLOBAL_SOURCE, ...cfg.source }),
     catalogs,
   )
+  const canvasStore = opts.canvas
   const sources: MountedSource[] = [
     { id: GLOBAL_SOURCE, source: globalSource },
     ...cfg.projects.map((project) => ({
       id: project.id,
       source: new DefinitionPipelineSource(projectSource(project), catalogs),
     })),
-    ...(opts.canvas
+    ...(canvasStore
       ? [
           {
             id: CANVAS_SOURCE,
             source: new DefinitionPipelineSource(
               canvasSource({
-                store: opts.canvas,
-                conditions: () => SEEDED_CONDITIONS,
+                store: canvasStore,
+                conditions: () => orgConditions(canvasStore),
                 context: () => ({ runner: runnerBot ? { bot: runnerBot } : {} }),
                 warn: (line) => opts.log(`→ aviso: ${line}`),
               }),

@@ -125,12 +125,31 @@ export const CanvasSettingsSchema = z.object({
 })
 export type CanvasSettings = z.infer<typeof CanvasSettingsSchema>
 
+/** El valor de un parámetro de una condición guardada: un texto, un número o una lista de textos
+ *  («país ∈ [CO, MX]»). */
+export const ConditionParamValueSchema = z.union([z.string(), z.number(), z.array(z.string())])
+export type ConditionParamValue = z.infer<typeof ConditionParamValueSchema>
+
+/** Una condición guardada que usa una pipeline: por id (`not-echo`), o con los valores de sus
+ *  parámetros (`{ id: pais-en, with: { paises: [CO, MX] } }`). */
+export const CanvasUseSchema = z.union([
+  z.string().min(1),
+  z.object({
+    id: z.string().min(1),
+    with: z.record(z.string(), ConditionParamValueSchema).default({}),
+  }),
+])
+export type CanvasUse = z.infer<typeof CanvasUseSchema>
+
+/** El id de una condición usada, se haya escrito como texto o con parámetros. */
+export const canvasUseId = (use: CanvasUse): string => (typeof use === 'string' ? use : use.id)
+
 export const CanvasPipelineInputSchema = z.object({
   name: z.string().min(1),
   /** El tipo de evento que la dispara (`github.issue_comment`). */
   on: z.string().min(1),
-  /** Las condiciones guardadas que usa (`not-echo`), antes de su `when`. */
-  uses: z.array(z.string().min(1)).default([]),
+  /** Las condiciones guardadas que usa (`not-echo`, o con parámetros), antes de su `when`. */
+  uses: z.array(CanvasUseSchema).default([]),
   when: z.array(CardConditionSchema).default([]),
   steps: z.array(CanvasStepSchema).min(1),
   /** La salida «error»: lo que corre si un paso falla (un `log`, `ignore`, una acción). Vacío, el
@@ -170,19 +189,50 @@ export const CanvasPipelinesResponseSchema = z.object({
  * el engine no la conoce. Su `when` puede leer `{{runner.bot}}`; `proposed`, lo que todavía no
  * corre y la web muestra deshabilitado; `caveats`, sus límites conocidos.
  */
+export const CONDITION_PARAM_TYPES = ['text', 'number', 'list'] as const
+
+/** Un parámetro de una condición guardada: su `when` lo lee como `{{params.<name>}}`, y la web arma
+ *  su control con el tipo. Sin `default`, quien la usa tiene que darle un valor. */
+export const ConditionParamSchema = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9_]*$/, 'minúsculas, dígitos y _; empieza con una letra'),
+  label: z.string().min(1),
+  type: z.enum(CONDITION_PARAM_TYPES),
+  default: ConditionParamValueSchema.optional(),
+})
+export type ConditionParam = z.infer<typeof ConditionParamSchema>
+
+/** Lo que se edita de una condición guardada desde la web. */
+export const SavedConditionInputSchema = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9-]*$/, 'minúsculas, dígitos y guiones; empieza con una letra'),
+  name: z.string().min(1),
+  description: z.string().default(''),
+  when: z.array(CardConditionSchema).min(1),
+  params: z.array(ConditionParamSchema).default([]),
+})
+export type SavedConditionInput = z.infer<typeof SavedConditionInputSchema>
+
 export const SavedConditionSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string(),
   when: z.array(CardConditionSchema).min(1),
+  params: z.array(ConditionParamSchema).default([]),
   proposed: z.array(z.object({ label: z.string(), detail: z.string() })).default([]),
   /** Lo que la condición no alcanza a ver (un límite conocido): la web lo avisa al abrirla. */
   caveats: z.array(z.string()).default([]),
+  /** La trae el runner (`not-echo`): se edita, pero no se borra. */
+  seeded: z.boolean().default(false),
 })
 export type SavedCondition = z.infer<typeof SavedConditionSchema>
 
+/** Una condición guardada con las pipelines que la usan: «se usa en N» antes de guardar. */
+export const SavedConditionUsageSchema = SavedConditionSchema.extend({
+  used_by: z.array(z.object({ id: z.string(), name: z.string() })).default([]),
+})
+export type SavedConditionUsage = z.infer<typeof SavedConditionUsageSchema>
+
 export const SavedConditionsResponseSchema = z.object({
-  conditions: z.array(SavedConditionSchema),
+  conditions: z.array(SavedConditionUsageSchema),
   /** El login del runner en GitHub (`{{runner.bot}}`), si lo sabe: la prueba en seco lo usa. */
   bot: z.string().optional(),
 })

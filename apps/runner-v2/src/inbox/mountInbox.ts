@@ -10,6 +10,7 @@ import type {
   RunnerCapacity,
   RunnerResources,
   RunnerStreamEvent,
+  SavedCondition,
 } from '@ia-flow/shared'
 import { addLogSink } from '@ia-flow/telemetry'
 import { actionCatalog } from '../actions/actionCatalog.js'
@@ -23,7 +24,7 @@ import type { RunnerConfig } from '../config/RunnerConfig.js'
 import { githubAppAccessFromEnv } from '../flows/appCredentials.js'
 import { CANVAS_SOURCE } from '../flows/canvas/canvasDocs.js'
 import { canvasProblems } from '../flows/canvas/canvasProblems.js'
-import { SEEDED_CONDITIONS } from '../flows/canvas/savedConditions.js'
+import { orgConditions, SEEDED_CONDITIONS } from '../flows/canvas/savedConditions.js'
 import { githubConfigRepo } from '../flows/configRepo.js'
 import { buildFlowCatalog } from '../flows/flowCatalog.js'
 import { runnerFlowCatalogs, runnerFlowConfig } from '../flows/runnerDefinitions.js'
@@ -459,7 +460,8 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
                 (name) => mounted.instantiateAction(name, CANVAS_SOURCE, mounted.services),
                 BUILTIN_FAMILIES,
               ),
-            conditions: () => SEEDED_CONDITIONS,
+            conditions: () => orgConditions(store.canvas),
+            seeded: SEEDED_CONDITIONS,
             bot: () => mounted.runnerBot,
             events: (type: string, limit: number) =>
               store.activity.ingressEvents(type, limit).filter((event) => event.type === type),
@@ -468,10 +470,10 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
               events: store.activity.eventsForOrigin(originId),
               cost_usd: store.activity.originCost(originId),
             }),
-            problems: (pipeline: CanvasPipeline) =>
+            problems: (pipeline: CanvasPipeline, conditions?: readonly SavedCondition[]) =>
               canvasProblems(
                 pipeline,
-                SEEDED_CONDITIONS,
+                conditions ?? orgConditions(store.canvas),
                 context(),
                 mounted.catalogs,
                 store.canvas.list().filter((other) => other.enabled),

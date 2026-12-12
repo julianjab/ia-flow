@@ -3,6 +3,8 @@
  * pipeline del lienzo, con la pipeline entera como JSON. `canvas_rev` sube con cada escritura
  * (también al borrar): es la versión que mira el engine para recargar la fuente en caliente.
  * `canvas_settings` es una sola fila: los ajustes de la org, que el engine lee en cada despacho.
+ * `canvas_condition`, las condiciones guardadas de la org (y lo editado de las sembradas): se
+ * expanden al cargar, así que escribir una también sube `canvas_rev`.
  */
 import type { Database } from 'bun:sqlite'
 import {
@@ -11,6 +13,8 @@ import {
   CanvasPipelineInputSchema,
   type CanvasSettings,
   CanvasSettingsSchema,
+  type SavedConditionInput,
+  SavedConditionInputSchema,
 } from '@ia-flow/shared'
 import type { CanvasStore } from '../flows/canvas/CanvasStore.js'
 
@@ -25,6 +29,11 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS canvas_pipeline (
   CREATE TABLE IF NOT EXISTS canvas_settings (
     id        INTEGER PRIMARY KEY CHECK (id = 1),
     body_json TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS canvas_condition (
+    id         TEXT PRIMARY KEY,
+    updated_at TEXT NOT NULL,
+    body_json  TEXT NOT NULL
   )`
 
 interface Row {
@@ -106,6 +115,32 @@ export class SqliteCanvasStore implements CanvasStore {
       )
       .run(JSON.stringify(body))
     return body
+  }
+
+  conditions(): SavedConditionInput[] {
+    return this.database
+      .query<{ body_json: string }, []>('SELECT body_json FROM canvas_condition ORDER BY id')
+      .all()
+      .map((row) => SavedConditionInputSchema.parse(JSON.parse(row.body_json)))
+  }
+
+  saveCondition(input: SavedConditionInput): SavedConditionInput {
+    const body = SavedConditionInputSchema.parse(input)
+    this.database
+      .query(
+        `INSERT INTO canvas_condition (id, updated_at, body_json) VALUES (?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, body_json = excluded.body_json`,
+      )
+      .run(body.id, this.now().toISOString(), JSON.stringify(body))
+    this.bump()
+    return body
+  }
+
+  removeCondition(id: string): boolean {
+    const removed =
+      this.database.query('DELETE FROM canvas_condition WHERE id = ?').run(id).changes > 0
+    if (removed) this.bump()
+    return removed
   }
 
   version(): string {

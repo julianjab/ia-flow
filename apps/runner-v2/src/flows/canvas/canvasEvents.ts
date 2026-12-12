@@ -5,7 +5,13 @@
  * acá cada fila que salió de una condición guardada vuelve a decirse con su nombre
  * («no cumple: No es eco (actor vino "ia-flow[bot]")»). Puro.
  */
-import type { CanvasEvent, CanvasPipeline, EventLogEntry, SavedCondition } from '@ia-flow/shared'
+import {
+  type CanvasEvent,
+  type CanvasPipeline,
+  canvasUseId,
+  type EventLogEntry,
+  type SavedCondition,
+} from '@ia-flow/shared'
 import { CANVAS_ID_PREFIX } from './canvasDocs.js'
 import { type ExpandContext, expandUses } from './savedConditions.js'
 
@@ -36,12 +42,12 @@ function usedRows(
   conditions: readonly SavedCondition[],
   context: ExpandContext,
 ): { name: string; row: { field: string; signature: string } }[] {
-  return pipeline.uses.flatMap((id) => {
-    const condition = conditions.find((candidate) => candidate.id === id)
+  return pipeline.uses.flatMap((use) => {
+    const condition = conditions.find((candidate) => candidate.id === canvasUseId(use))
     if (!condition) return []
     let rows: unknown[]
     try {
-      rows = expandUses([id], conditions, context)
+      rows = expandUses([use], conditions, context)
     } catch {
       return []
     }
