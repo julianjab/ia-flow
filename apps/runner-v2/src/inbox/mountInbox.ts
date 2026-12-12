@@ -449,6 +449,7 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
             access,
             installation,
             store: store.canvas,
+            inMemory: store.inMemory,
             samples: store.samples,
             actions: () =>
               actionCatalog(

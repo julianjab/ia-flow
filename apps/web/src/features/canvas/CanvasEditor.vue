@@ -19,6 +19,7 @@ import DryRunList from '@/features/canvas/DryRunList.vue';
 import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
 import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
 import EventPicker from '@/features/canvas/EventPicker.vue';
+import MemoryNotice from '@/features/canvas/MemoryNotice.vue';
 import PipelineEvents from '@/features/canvas/PipelineEvents.vue';
 import { conditionFields, eventOptions, eventStatus, templateFields } from '@/features/canvas/labels';
 import StepList from '@/features/canvas/StepList.vue';
@@ -42,16 +43,20 @@ const draft = ref<CanvasDraft | null>(null);
 const saved = ref('');
 const loadError = ref<string | null>(null);
 const notFound = ref(false);
+/** El runner guarda el lienzo en memoria: se avisa antes de armar nada. */
+const inMemory = ref(false);
 
 async function load() {
   loadError.value = null;
   try {
-    const [t, c, a, pipelines] = await Promise.all([
+    const [t, c, a, canvas] = await Promise.all([
       getEventTypes(props.installation),
       getSavedConditions(props.installation),
       getCatalogActions(props.installation),
-      isNew.value ? Promise.resolve([] as CanvasPipeline[]) : getPipelines(props.installation),
+      getPipelines(props.installation),
     ]);
+    const pipelines: CanvasPipeline[] = isNew.value ? [] : canvas.pipelines;
+    inMemory.value = canvas.inMemory;
     types.value = t;
     conditions.value = c.conditions;
     runnerBot.value = c.bot ?? props.bot;
@@ -109,8 +114,9 @@ const saveError = ref<string | null>(null);
 const canSave = computed(() => !saving.value && !lacking.value.length && (dirty.value || isNew.value));
 const status = computed(() => {
   if (lacking.value.length) return `Falta: ${lacking.value.join(', ')}`;
+  if (isNew.value) return draft.value?.enabled ? 'Se crea activa' : 'Se crea apagada';
   if (dirty.value) return 'Cambios sin guardar';
-  return isNew.value ? '' : 'Todo guardado';
+  return 'Todo guardado';
 });
 
 async function save() {
@@ -129,6 +135,35 @@ async function save() {
     saveError.value = extractErrorMessage(err);
   } finally {
     saving.value = false;
+  }
+}
+
+/**
+ * El switch de una pipeline ya guardada guarda sólo «activa» sobre lo guardado: activarla no
+ * espera al «Guardar» (Julián la creyó activa y no lo estaba). Lo demás que se esté editando
+ * sigue sin guardar. En una nueva, la activa «Crear».
+ */
+const savedDraft = computed(() => (saved.value ? (JSON.parse(saved.value) as CanvasDraft) : null));
+const toggling = ref(false);
+async function setEnabled(on: boolean) {
+  if (!draft.value) return;
+  const base = savedDraft.value;
+  if (isNew.value || !base) {
+    draft.value.enabled = on;
+    return;
+  }
+  toggling.value = true;
+  saveError.value = null;
+  try {
+    const pipeline = await savePipeline(props.installation, props.id, toInput({ ...base, enabled: on }));
+    const fresh = toDraft(pipeline);
+    saved.value = JSON.stringify(fresh);
+    draft.value.enabled = fresh.enabled;
+    savedCount.value++;
+  } catch (err) {
+    saveError.value = extractErrorMessage(err);
+  } finally {
+    toggling.value = false;
   }
 }
 
@@ -168,12 +203,22 @@ function addCondition() {
     <p v-else-if="!draft" class="ce__note">Leyendo la pipeline…</p>
 
     <form v-if="draft" class="ce__form" @submit.prevent="save">
+      <MemoryNotice v-if="inMemory" />
       <section class="iaf-card ce__card">
         <div class="ce__field">
           <label class="uc-label" for="ce-name">Nombre</label>
           <input id="ce-name" v-model="draft.name" class="ff-field ce__input" maxlength="80" placeholder="Responder a un comentario" data-test="canvas-name" />
         </div>
-        <ActiveSwitch v-model="draft.enabled" :type="draft.on" :conditions="draft.when.length" :echo="draft.uses.includes('not-echo')" @add-condition="addCondition" />
+        <ActiveSwitch
+          :model-value="draft.enabled"
+          :type="(savedDraft ?? draft).on"
+          :conditions="(savedDraft ?? draft).when.length"
+          :echo="(savedDraft ?? draft).uses.includes('not-echo')"
+          :busy="toggling"
+          :saves="!isNew"
+          @update:model-value="setEnabled"
+          @add-condition="addCondition"
+        />
       </section>
 
       <section class="iaf-card ce__card" aria-labelledby="ce-when">

@@ -50,6 +50,9 @@ export interface ActivityStore {
   flowsIn(scope: string): FlowStore
   /** Búsquedas sobre las trazas de todas las ejecuciones, y cada agente de una por separado. */
   traceInsight: TraceInsight
+  /** La base es `:memory:` (sin `engine.executions` con `bun-sqlite`): lo que se guarda, como las
+   *  pipelines del lienzo, se pierde al relanzar. */
+  inMemory: boolean
   /** Las pipelines del lienzo (`/eventos` en la web): una fuente más del engine. */
   canvas: CanvasStore
   /** Las últimas muestras crudas de cada tipo de evento (`inbox.eventSamples` por tipo). */
@@ -118,6 +121,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     flows: new SqliteFlowStore(database),
     flowsIn: (scope) => new SqliteFlowStore(database).forScope(scope),
     traceInsight: new SqliteTraceInsight(database),
+    inMemory: path === ':memory:',
     canvas: new SqliteCanvasStore(database),
     samples: new SqliteEventSamples({ database, perType: cfg.inbox.eventSamples }),
     dispatchJournal: {

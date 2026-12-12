@@ -47,6 +47,9 @@ export interface CanvasApiOptions {
   conditions: () => readonly SavedCondition[]
   /** El login del runner (`{{runner.bot}}`), si lo sabe. */
   bot: () => string | undefined
+  /** Las pipelines viven en una base `:memory:`: se pierden al relanzar (lo dice el log al
+   *  arrancar y la web, como aviso). */
+  inMemory: boolean
   /** Lo último que llegó de un tipo de evento (`event_log`), del más nuevo. */
   events: (type: string, limit: number) => EventLogEntry[]
   /** Los problemas de armar la pipeline como lo haría el runner; vacío si carga. */
@@ -57,6 +60,11 @@ export interface CanvasApiOptions {
 export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOptions): void {
   const { store } = options
   const base = '/api/app/installations/:installation'
+  if (options.inMemory) {
+    options.log(
+      '→ aviso: el lienzo vive en memoria (sin engine.executions con bun-sqlite): sus pipelines se pierden al relanzar',
+    )
+  }
 
   /** Admin de la instalación de este runner, o nada. */
   const admitted = async (req: ApiRequest) => {
@@ -148,7 +156,7 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     `${base}/canvas`,
     async (req): Promise<CanvasPipelinesResponse> => {
       await admitted(req)
-      return { pipelines: store.list() }
+      return { pipelines: store.list(), in_memory: options.inMemory }
     },
     PUBLIC,
   )

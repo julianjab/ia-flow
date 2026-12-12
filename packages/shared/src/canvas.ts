@@ -92,7 +92,11 @@ export const CanvasPipelineSchema = CanvasPipelineInputSchema.extend({
 })
 export type CanvasPipeline = z.infer<typeof CanvasPipelineSchema>
 
-export const CanvasPipelinesResponseSchema = z.object({ pipelines: z.array(CanvasPipelineSchema) })
+export const CanvasPipelinesResponseSchema = z.object({
+  pipelines: z.array(CanvasPipelineSchema),
+  /** El runner las guarda en memoria: se pierden al relanzarlo. */
+  in_memory: z.boolean().default(false),
+})
 
 /**
  * Una condición con nombre que una pipeline usa por id («No es eco»): se expande al cargar, así

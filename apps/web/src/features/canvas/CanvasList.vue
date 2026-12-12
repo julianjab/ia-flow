@@ -4,18 +4,22 @@ import { onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import { getPipelines } from '@/features/canvas/api';
+import MemoryNotice from '@/features/canvas/MemoryNotice.vue';
 
 // Las pipelines del lienzo de una instalación: cada una con el evento que la dispara, cuántos
 // pasos tiene y si está activa. Abrir una lleva a su editor; «Nueva pipeline», al editor vacío.
 
 const props = defineProps<{ installation: string }>();
 const pipelines = ref<CanvasPipeline[] | null>(null);
+const inMemory = ref(false);
 const error = ref<string | null>(null);
 
 async function load() {
   error.value = null;
   try {
-    pipelines.value = await getPipelines(props.installation);
+    const canvas = await getPipelines(props.installation);
+    pipelines.value = canvas.pipelines;
+    inMemory.value = canvas.inMemory;
   } catch (err) {
     error.value = extractErrorMessage(err);
   }
@@ -34,6 +38,8 @@ const steps = (p: CanvasPipeline) => `${p.steps.length} ${p.steps.length === 1 ?
         + Nueva pipeline
       </RouterLink>
     </div>
+
+    <MemoryNotice v-if="inMemory" />
 
     <div v-if="error" class="cl__err" role="alert">
       <p class="cl__err-what">✕ {{ error }}</p>

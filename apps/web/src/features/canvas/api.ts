@@ -64,9 +64,13 @@ export async function getSavedConditions(
   return SavedConditionsResponseSchema.parse(data)
 }
 
-export async function getPipelines(installation: string): Promise<CanvasPipeline[]> {
+/** Las pipelines del lienzo, y si el runner las guarda en memoria (se pierden al relanzarlo). */
+export async function getPipelines(
+  installation: string,
+): Promise<{ pipelines: CanvasPipeline[]; inMemory: boolean }> {
   const { data } = await axios.get<unknown>(`${base(installation)}/canvas`)
-  return CanvasPipelinesResponseSchema.parse(data).pipelines
+  const parsed = CanvasPipelinesResponseSchema.parse(data)
+  return { pipelines: parsed.pipelines, inMemory: parsed.in_memory }
 }
 
 /** Crea (sin `id`) o guarda una pipeline entera. Un 422 trae en `error` qué falla, en castellano. */

@@ -2,19 +2,31 @@
 import { computed, ref } from 'vue';
 
 // Activa o apagada. Prender una pipeline sin condiciones pide confirmar: correría con cada evento
-// de su tipo (menos el eco, si usa «No es eco»). Ya activa así, el aviso queda a la vista.
+// de su tipo (menos el eco, si usa «No es eco»). Ya activa así, el aviso queda a la vista. Con
+// `saves`, cambiarlo se guarda en el acto (lo hace quien la usa) y la línea lo dice.
 
-const props = defineProps<{ modelValue: boolean; type: string; conditions: number; echo: boolean }>();
+const props = withDefaults(
+  defineProps<{ modelValue: boolean; type: string; conditions: number; echo: boolean; busy?: boolean; saves?: boolean }>(),
+  { busy: false, saves: false },
+);
 const emit = defineEmits<{ 'update:modelValue': [on: boolean]; 'add-condition': [] }>();
 
 const asking = ref(false);
+const hint = computed(() => {
+  if (props.busy) return props.modelValue ? 'apagando…' : 'activando…';
+  if (!props.saves) return props.modelValue ? 'se activa al crearla' : 'no corre todavía';
+  return props.modelValue ? 'corre con lo que pase · guardado' : 'no corre · guardado';
+});
 const bare = computed(() => props.conditions === 0);
 const every = computed(() => `cualquier ${props.type || 'evento'}${props.echo ? ' que no sea eco' : ''}`);
 
 function toggle(event: Event) {
-  const on = (event.target as HTMLInputElement).checked;
+  const input = event.target as HTMLInputElement;
+  const on = input.checked;
+  // Controlado: el switch muestra `modelValue`; cambia cuando quien lo usa lo confirma (o lo
+  // guarda), y si guardar falla vuelve solo a como estaba.
+  input.checked = props.modelValue;
   if (on && bare.value) {
-    (event.target as HTMLInputElement).checked = false;
     asking.value = true;
     return;
   }
@@ -34,9 +46,9 @@ function addCondition() {
 <template>
   <div class="as">
     <label class="as__row">
-      <input class="as__switch" type="checkbox" role="switch" :checked="modelValue" data-test="canvas-enabled" @change="toggle" />
+      <input class="as__switch" type="checkbox" role="switch" :checked="modelValue" :disabled="busy" data-test="canvas-enabled" @change="toggle" />
       <span class="as__label">{{ modelValue ? 'Activa' : 'Apagada' }}</span>
-      <span class="as__hint">{{ modelValue ? 'corre con lo que pase' : 'no corre todavía' }}</span>
+      <span class="as__hint" data-test="enabled-hint">{{ hint }}</span>
     </label>
     <div v-if="asking || (modelValue && bare)" class="iaf-notice iaf-notice--warn" role="alert" data-test="no-conditions">
       <div class="iaf-notice__text">
