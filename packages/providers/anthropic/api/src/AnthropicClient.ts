@@ -11,7 +11,7 @@ export { AnthropicStreamError } from './sse.js'
  * `ia-flow/packages/ai-providers/src/anthropic-api/auth.ts`.
  */
 
-export const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages'
+const ANTHROPIC_BASE_URL = 'https://api.anthropic.com'
 export const ANTHROPIC_VERSION = '2023-06-01'
 
 export interface AnthropicRetryInfo {
@@ -116,6 +116,9 @@ export interface AnthropicOutgoingRequest {
 export interface AnthropicClientOptions {
   apiKey?: string
   oauthToken?: string
+  /** El origen al que va `/v1/messages` (ej. un gateway propio, `http://127.0.0.1:4141`). Default:
+   *  la API de Anthropic. */
+  baseUrl?: string
   fetchImpl?: typeof fetch
   anthropicVersion?: string
   /** Betas fijas de este cliente — se suman a las `extraBetas` que cada `send` agrega. */
@@ -203,12 +206,21 @@ export function backoffMs(attempt: number, retryAfterHeader: string | null): num
   return base + Math.random() * base
 }
 
+/** `<baseUrl>/v1/messages`, con o sin `/` final en el origen. */
+function messagesUrl(baseUrl: string = ANTHROPIC_BASE_URL): string {
+  return `${baseUrl.replace(/\/+$/, '')}/v1/messages`
+}
+
 function sleep(ms: number): Promise<void> {
   return ms <= 0 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 export class AnthropicClient {
-  constructor(private readonly options: AnthropicClientOptions = {}) {}
+  private readonly url: string
+
+  constructor(private readonly options: AnthropicClientOptions = {}) {
+    this.url = messagesUrl(options.baseUrl)
+  }
 
   /** Resuelve qué credencial usar. Una credencial EXPLÍCITA (pasada en las opciones) siempre
    *  gana sobre el entorno, y sólo la del tipo explícito se considera — si pasás `apiKey` y el
@@ -303,7 +315,7 @@ export class AnthropicClient {
 
   private notifyRequest(headers: Record<string, string>, body: unknown): void {
     try {
-      this.options.onRequest?.({ url: ANTHROPIC_API_URL, headers, body })
+      this.options.onRequest?.({ url: this.url, headers, body })
     } catch {
       // un callback de depuración nunca debe tumbar el request
     }
@@ -320,7 +332,7 @@ export class AnthropicClient {
       let res: Response
       try {
         this.notifyRequest(headers, body)
-        res = await fetchImpl(ANTHROPIC_API_URL, {
+        res = await fetchImpl(this.url, {
           method: 'POST',
           headers,
           body: JSON.stringify(body),

@@ -266,7 +266,7 @@ todas, comentadas: copialo a `.env`. Las principales:
 | Variable | Para qué |
 | --- | --- |
 | `IA_FLOW_GITHUB_APP_PRIVATE_KEY_PATH` | pisa `github.privateKeyPath` de `runner.yaml` (ahí, relativa al archivo): el PEM de la GitHub App |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | el provider `anthropic-api` |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | el provider `anthropic-api` (con `providers.anthropic-api.baseUrl` en `runner.yaml`, va a ese origen —un gateway propio— en vez de la API de Anthropic; la key es la que pide ese gateway) |
 | `IA_FLOW_WEBHOOK_SECRET` | el HMAC de los webhooks (sin él, todo POST responde 503) |
 | `FIGMA_MCP_TOKEN` | el token del MCP de Figma (`runner.yaml` lo nombra como `${FIGMA_MCP_TOKEN}`) |
 | `RUNNER_CONFIG` | el `runner.yaml` a correr, o su carpeta (default: `.config`, local y no versionada; alias `RUNNER_CONFIG_DIR`) |

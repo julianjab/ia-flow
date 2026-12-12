@@ -98,12 +98,14 @@ export function validateProviderDefaults(providers: ProvidersConfig): void {
 }
 
 function registerAnthropic(config: Record<string, unknown>, log: (line: string) => void): Provider {
-  const { maxConcurrent, ...runConfig } = config
+  // `maxConcurrent` y `baseUrl` son del provider, no de cada agente: no van por su `providerConfig`.
+  const { maxConcurrent, baseUrl, ...runConfig } = config
   const { resumeMessages: _, ...defaults } = parseAnthropicAgentConfig(runConfig)
   return new AnthropicProvider({
     id: ANTHROPIC_PROVIDER,
     ...defaults,
     ...(typeof maxConcurrent === 'number' ? { maxConcurrent } : {}),
+    ...(typeof baseUrl === 'string' ? { baseUrl } : {}),
     model: process.env.ANTHROPIC_MODEL ?? defaults.model ?? 'claude-sonnet-5',
     onToolCall: (name, input) => log(`[tool] ${name} ${JSON.stringify(input).slice(0, 200)}`),
     onToolResult: (name, result) => log(`[tool:${name}] ${result.slice(0, 200)}`),
