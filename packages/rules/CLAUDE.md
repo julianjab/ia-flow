@@ -19,7 +19,7 @@ del engine (`templateRoot`): acá no entra.
 ```
 src/
 ├── Condition.ts   ops, `and`/`or` en cadena de izquierda a derecha, `matches` con regex compilada
-├── template.ts    render / renderText / hasTemplate / substituteVars
+├── template.ts    render / renderText / hasTemplate / substituteRefs (y su wrapper substituteVars)
 └── tests/         vitest
 ```
 

@@ -48,27 +48,28 @@ export function hasTemplate(value: unknown): boolean {
 }
 
 /**
- * `{{vars.x}}` sustituido en TODO el documento al cargarlo — también en un `when`, que no se
- * resuelve al correr. El resto de las plantillas queda para el paso que las corre. Una var que
- * no existe rompe la carga: un typo no llega a producción.
+ * Los `{{<prefix>.x}}` de TODO el documento sustituidos al cargarlo, con `x` leído de `values`
+ * (ruta punteada). El resto de las plantillas queda intacto, para el paso que las corre. Una
+ * plantilla entera conserva el tipo del valor (una lista sigue siendo lista); embebida, se vuelve
+ * texto. Si `x` no está en `values`, decide `onMissing`: tirar (rompe la carga) o dar un valor.
  */
-export function substituteVars<T>(doc: T, vars: Record<string, unknown>, where: string): T {
+export function substituteRefs<T>(
+  doc: T,
+  prefix: string,
+  values: Record<string, unknown>,
+  onMissing: (path: string) => unknown,
+): T {
+  const head = `${prefix}.`
   const lookup = (path: string) => {
-    const found = getPath(vars, path)
-    if (found === undefined) {
-      const available = Object.keys(vars)
-      throw new Error(
-        `${where}: no hay una var "${path}"${available.length > 0 ? ` — hay: ${available.join(', ')}` : ' (la fuente no declara ninguna)'}`,
-      )
-    }
-    return found
+    const found = getPath(values, path)
+    return found === undefined ? onMissing(path) : found
   }
   const walk = (value: unknown): unknown => {
     if (typeof value === 'string') {
       const whole = WHOLE.exec(value)
-      if (whole?.[1]?.startsWith('vars.')) return lookup(whole[1].slice('vars.'.length))
+      if (whole?.[1]?.startsWith(head)) return lookup(whole[1].slice(head.length))
       return value.replace(EMBEDDED, (match, path: string) =>
-        path.startsWith('vars.') ? asText(lookup(path.slice('vars.'.length))) : match,
+        path.startsWith(head) ? asText(lookup(path.slice(head.length))) : match,
       )
     }
     if (Array.isArray(value)) return value.map(walk)
@@ -78,6 +79,20 @@ export function substituteVars<T>(doc: T, vars: Record<string, unknown>, where: 
     return value
   }
   return walk(doc) as T
+}
+
+/**
+ * `{{vars.x}}` sustituido en TODO el documento al cargarlo — también en un `when`, que no se
+ * resuelve al correr. El resto de las plantillas queda para el paso que las corre. Una var que
+ * no existe rompe la carga: un typo no llega a producción.
+ */
+export function substituteVars<T>(doc: T, vars: Record<string, unknown>, where: string): T {
+  return substituteRefs(doc, 'vars', vars, (path) => {
+    const available = Object.keys(vars)
+    throw new Error(
+      `${where}: no hay una var "${path}"${available.length > 0 ? ` — hay: ${available.join(', ')}` : ' (la fuente no declara ninguna)'}`,
+    )
+  })
 }
 
 function asText(value: unknown): string {

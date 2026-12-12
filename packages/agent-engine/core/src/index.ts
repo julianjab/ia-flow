@@ -202,6 +202,7 @@ export {
   hasTemplate,
   render,
   renderText,
+  substituteRefs,
   substituteVars,
   templateRoot,
 } from './template/Template.js'
