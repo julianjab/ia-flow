@@ -120,6 +120,8 @@ describe('canvasApi', () => {
 
   it('guarda, lista, edita y borra una pipeline', async () => {
     const call = await start()
+    const fresh = (await (await call('/1/canvas')).json()) as { in_memory: boolean }
+    expect(fresh.in_memory).toBe(false)
     const created = (await (await call('/1/canvas', { method: 'POST', body: PING })).json()) as {
       id: string
       enabled: boolean
@@ -200,9 +202,5 @@ describe('canvasApi', () => {
     expect(lines.some((line) => line.includes('el lienzo vive en memoria'))).toBe(true)
     const listed = (await (await call('/1/canvas')).json()) as { in_memory: boolean }
     expect(listed.in_memory).toBe(true)
-    const onDisk = await start(1, false, [])
-    expect(((await (await onDisk('/1/canvas')).json()) as { in_memory: boolean }).in_memory).toBe(
-      false,
-    )
   })
 })
