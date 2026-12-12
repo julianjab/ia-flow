@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CanvasLimits, CanvasPipeline, CatalogAction, EventSampleInfo, EventSchema, EventTypeInfo, SavedCondition } from '@ia-flow/shared';
+import type { CanvasLimits, CanvasPipeline, CatalogAction, EventTypeInfo, SavedCondition } from '@ia-flow/shared';
 import { canvasUseId } from '@ia-flow/shared';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
@@ -7,9 +7,8 @@ import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import {
   deletePipeline,
   getCatalogActions,
-  getEventSamples,
-  getEventSchema,
   getEventTypes,
+  getHookSourceNames,
   getPipelines,
   getSavedConditions,
   getSettings,
@@ -18,6 +17,7 @@ import {
 import ActiveSwitch from '@/features/canvas/ActiveSwitch.vue';
 import CanvasFooter from '@/features/canvas/CanvasFooter.vue';
 import DryRunList from '@/features/canvas/DryRunList.vue';
+import EmitsPicker from '@/features/canvas/EmitsPicker.vue';
 import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
 import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
 import EventPicker from '@/features/canvas/EventPicker.vue';
@@ -27,6 +27,8 @@ import MemoryNotice from '@/features/canvas/MemoryNotice.vue';
 import PipelineEvents from '@/features/canvas/PipelineEvents.vue';
 import { conditionFields, eventOptions, eventStatus, templateFields } from '@/features/canvas/labels';
 import StepList from '@/features/canvas/StepList.vue';
+import { leafSteps } from '@/features/canvas/steps';
+import { useEventSchema } from '@/features/canvas/useEventSchema';
 import UsesPicker from '@/features/canvas/UsesPicker.vue';
 import ConditionRows from '@/ui/ConditionRows.vue';
 
@@ -43,6 +45,9 @@ const types = ref<EventTypeInfo[]>([]);
 const conditions = ref<SavedCondition[]>([]);
 const runnerBot = ref(props.bot);
 const actions = ref<CatalogAction[]>([]);
+/** Con qué puede correr un agente (el primero, el default) y con qué fuente firmar un request. */
+const providers = ref<string[]>([]);
+const sources = ref<string[]>([]);
 const draft = ref<CanvasDraft | null>(null);
 const saved = ref('');
 const loadError = ref<string | null>(null);
@@ -55,20 +60,24 @@ const orgLimits = ref<CanvasLimits>({});
 async function load() {
   loadError.value = null;
   try {
-    const [t, c, a, canvas, settings] = await Promise.all([
+    const [t, c, a, canvas, settings, hooks] = await Promise.all([
       getEventTypes(props.installation),
       getSavedConditions(props.installation),
       getCatalogActions(props.installation),
       getPipelines(props.installation),
       getSettings(props.installation),
+      // Sin fuentes (o sin permiso para leerlas) se edita igual: sólo no se ofrece firmar.
+      getHookSourceNames(props.installation).catch(() => [] as string[]),
     ]);
+    sources.value = hooks;
     orgLimits.value = settings.limits;
     const pipelines: CanvasPipeline[] = isNew.value ? [] : canvas.pipelines;
     inMemory.value = canvas.inMemory;
     types.value = t;
     conditions.value = c.conditions;
     runnerBot.value = c.bot ?? props.bot;
-    actions.value = a;
+    actions.value = a.actions;
+    providers.value = a.providers;
     const pipeline = pipelines.find((p) => p.id === props.id);
     notFound.value = !isNew.value && !pipeline;
     draft.value = pipeline ? toDraft(pipeline) : isNew.value ? newDraft(c.conditions) : null;
@@ -81,36 +90,22 @@ onMounted(load);
 watch(() => props.id, load);
 
 // El esquema y las muestras del evento elegido: de ahí salen los campos y la prueba en seco.
-const schema = ref<EventSchema | null>(null);
-const samples = ref<EventSampleInfo[]>([]);
-const typeLoading = ref(false);
-const typeError = ref<string | null>(null);
-let asked = 0;
-watch(
+const { schema, samples, loading: typeLoading, error: typeError } = useEventSchema(
+  () => props.installation,
   () => draft.value?.on,
-  async (type) => {
-    const ticket = ++asked;
-    schema.value = null;
-    samples.value = [];
-    typeError.value = null;
-    if (!type) return;
-    typeLoading.value = true;
-    try {
-      const [s, list] = await Promise.all([getEventSchema(props.installation, type), getEventSamples(props.installation, type)]);
-      if (ticket !== asked) return;
-      schema.value = s;
-      samples.value = list;
-    } catch (err) {
-      if (ticket === asked) typeError.value = extractErrorMessage(err);
-    } finally {
-      if (ticket === asked) typeLoading.value = false;
-    }
-  },
 );
 
 const fields = computed(() => conditionFields(schema.value?.fields ?? [], samples.value));
 const variables = computed(() => templateFields(schema.value?.fields ?? [], samples.value));
 const typeOptions = computed(() => eventOptions(types.value));
+/** Lo que comparten las listas de pasos: el catálogo, los campos del evento y con qué correr. */
+const stepProps = computed(() => ({
+  actions: actions.value,
+  fields: variables.value,
+  types: typeOptions.value,
+  providers: providers.value,
+  sources: sources.value,
+}));
 const result = computed(() => (draft.value?.on && schema.value ? dryRun(draft.value, conditions.value, samples.value, runnerBot.value) : null));
 
 const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value) !== saved.value);
@@ -246,9 +241,10 @@ function addCondition() {
 
       <section class="iaf-card ce__card" aria-labelledby="ce-steps">
         <h2 id="ce-steps" class="uc-label ce__h">Qué hace</h2>
-        <StepList :steps="draft.steps" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.steps = $event" />
+        <StepList v-bind="stepProps" :steps="draft.steps" @update="draft.steps = $event" />
         <h3 class="uc-label ce__h" data-test="on-error-title">Si un paso falla</h3>
-        <StepList exit="error" :steps="draft.on_error" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.on_error = $event" />
+        <StepList v-bind="stepProps" exit="error" leaf :steps="draft.on_error" @update="draft.on_error = leafSteps($event)" />
+        <EmitsPicker v-model="draft.emits" :steps="[...draft.steps, ...draft.on_error]" />
         <KeyPicker v-model="draft.key" v-model:max-runs="draft.max_runs" :fields="fields" />
         <LimitsPicker v-model="draft.limits" :org="orgLimits" id-prefix="pipeline" />
       </section>

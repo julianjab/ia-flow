@@ -17,6 +17,7 @@ import {
   EventSchemaSchema,
   type EventTypeInfo,
   EventTypesResponseSchema,
+  HookSourcesResponseSchema,
   type SavedCondition,
   type SavedConditionInput,
   SavedConditionInputSchema,
@@ -57,10 +58,22 @@ export async function getEventSamples(
   return EventSamplesResponseSchema.parse(data).samples
 }
 
-/** Las acciones que un paso puede correr, con su input como JSON Schema. */
-export async function getCatalogActions(installation: string): Promise<CatalogAction[]> {
+/** Las acciones que un paso puede correr (con su input como JSON Schema) y los providers con que
+ *  puede correr un agente (el primero es el default del runner). */
+export async function getCatalogActions(
+  installation: string,
+): Promise<{ actions: CatalogAction[]; providers: string[] }> {
   const { data } = await axios.get<unknown>(`${base(installation)}/catalog/actions`)
-  return CatalogActionsResponseSchema.parse(data).actions
+  const { actions, providers } = CatalogActionsResponseSchema.parse(data)
+  return { actions, providers }
+}
+
+/** Los nombres de las fuentes de webhook de la instalación: con cuál firmar un paso `http`. El
+ *  secreto no viaja; el runner lo pone al mandar el request. Es el mismo GET que
+ *  `features/sources/api.ts`: no se importa de ahí porque una feature no importa otra. */
+export async function getHookSourceNames(installation: string): Promise<string[]> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/hooks`)
+  return HookSourcesResponseSchema.parse(data).sources.map((source) => source.name)
 }
 
 /** Las condiciones guardadas que una pipeline puede usar por id («No es eco»), y el login del

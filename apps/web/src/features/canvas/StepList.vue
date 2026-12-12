@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import type { CanvasStep, CatalogAction } from '@ia-flow/shared';
 import { computed, nextTick, ref } from 'vue';
+import AgentStep from '@/features/canvas/AgentStep.vue';
+import HttpStep from '@/features/canvas/HttpStep.vue';
 import { actionOptions } from '@/features/canvas/labels';
+import { KINDS, type StepKind, blank, kindsFor, leafSteps, title } from '@/features/canvas/steps';
 import type { ComboOption } from '@/ui/combobox';
 import Combobox from '@/ui/Combobox.vue';
 import type { TemplateField } from '@/ui/schemaForm';
@@ -9,14 +12,26 @@ import MoreMenu, { type MenuItem } from '@/ui/MoreMenu.vue';
 import SchemaForm from '@/ui/SchemaForm.vue';
 
 // Los pasos de una salida, en orden: cada uno corre una acción del catálogo del runner (con su
-// input armado de su JSON Schema, y plantillas `{{campo}}` sobre el evento), emite otro evento,
-// anota una entrada en «Lo que llegó» o ignora el evento dejándolo dicho. Las acciones del agente
-// no se ofrecen; las que sirven con un crudo van arriba (`actionOptions`). `exit` es la salida:
-// «ok» (los pasos) o «error» (lo que corre si uno falla).
+// input armado de su JSON Schema, y plantillas `{{campo}}` sobre el evento), un agente con sus
+// salidas, un request HTTP, emite otro evento, anota una entrada en «Lo que llegó» o ignora el
+// evento dejándolo dicho. Las acciones del agente no se ofrecen; las que sirven con un crudo van
+// arriba (`actionOptions`). `exit` es la salida: «ok» (los pasos) o «error» (lo que corre si uno
+// falla). `leaf`: la lista de `on_error` o de una salida de un agente, donde no va otro agente.
+// `scope` distingue los ids de una lista anidada (los pasos de una salida).
 
 const props = withDefaults(
-  defineProps<{ steps: CanvasStep[]; actions: CatalogAction[]; fields: readonly TemplateField[]; types?: readonly ComboOption[]; exit?: 'ok' | 'error' }>(),
-  { exit: 'ok', types: () => [] },
+  defineProps<{
+    steps: CanvasStep[];
+    actions: CatalogAction[];
+    fields: readonly TemplateField[];
+    types?: readonly ComboOption[];
+    providers?: readonly string[];
+    sources?: readonly string[];
+    exit?: 'ok' | 'error';
+    leaf?: boolean;
+    scope?: string;
+  }>(),
+  { exit: 'ok', types: () => [], providers: () => [], sources: () => [], leaf: false, scope: undefined },
 );
 const emit = defineEmits<{ update: [steps: CanvasStep[]] }>();
 
@@ -35,30 +50,16 @@ function set(index: number, step: CanvasStep | null) {
   }
   emit('update', copy);
 }
-const KINDS: Record<CanvasStep['kind'], { chip: string; menu: string }> = {
-  action: { chip: 'acción', menu: 'Cambiar a una acción' },
-  emit: { chip: 'emitir', menu: 'Cambiar a emitir un evento' },
-  log: { chip: 'anotar', menu: 'Cambiar a anotar en el log' },
-  ignore: { chip: 'ignorar', menu: 'Cambiar a ignorar' },
-};
-/** Un paso nuevo nace vacío: la acción (o el tipo, o el texto) la elige quien lo agrega, nunca
- *  la primera de la lista. Hasta que la elija, el pie dice qué falta (`draft.missing`). */
-function blank(kind: CanvasStep['kind']): CanvasStep {
-  if (kind === 'action') return { kind, action: '', with: {} };
-  if (kind === 'emit') return { kind, type: '' };
-  if (kind === 'log') return { kind, text: '' };
-  return { kind };
-}
 const root = ref<HTMLElement | null>(null);
 /** Lo primero que hay que completar en el paso `index`: abre su combobox o enfoca su texto. */
 async function focusStep(index: number) {
   await nextTick();
   const node = root.value?.querySelector(`[data-test="${dt.value}${index}"]`);
-  const target = node?.querySelector<HTMLElement>('[aria-label="Acción"], [aria-label="Tipo del evento"], input');
+  const target = node?.querySelector<HTMLElement>('[aria-label="Acción"], [aria-label="Tipo del evento"], input, textarea');
   if (target?.tagName === 'BUTTON') target.click();
   else target?.focus();
 }
-function setKind(index: number, kind: CanvasStep['kind']) {
+function setKind(index: number, kind: StepKind) {
   if (props.steps[index]?.kind === kind) return;
   set(index, blank(kind));
   void focusStep(index);
@@ -67,16 +68,10 @@ function add() {
   emit('update', [...props.steps, blank(props.exit === 'error' ? 'log' : 'action')]);
   void focusStep(props.steps.length);
 }
-/** Los ids y `data-test` de cada lista: la de «ok» y la de «error» conviven en el editor. */
-const pre = computed(() => (props.exit === 'ok' ? 'sl' : 'sl-error'));
-const dt = computed(() => (props.exit === 'ok' ? 'step-' : 'error-step-'));
-/** Lo que se lee en la cabecera del paso. */
-function title(step: CanvasStep): string {
-  if (step.kind === 'action') return step.action;
-  if (step.kind === 'emit') return step.type;
-  if (step.kind === 'log') return step.text;
-  return `ignorado por ${props.exit}`;
-}
+/** Los ids y `data-test` de cada lista: la de «ok», la de «error» y las de cada salida conviven. */
+const pre = computed(() => (props.scope ? `sl-${props.scope}` : props.exit === 'ok' ? 'sl' : 'sl-error'));
+const dt = computed(() => (props.scope ? `${props.scope}-step-` : props.exit === 'ok' ? 'step-' : 'error-step-'));
+const addTest = computed(() => (props.scope ? `${props.scope}-add-step` : props.exit === 'ok' ? 'add-step' : 'add-error-step'));
 function payloadText(index: number, step: Extract<CanvasStep, { kind: 'emit' }>) {
   return payloadDraft.value[index]?.text ?? (step.payload ? JSON.stringify(step.payload, null, 2) : '');
 }
@@ -103,7 +98,7 @@ function move(index: number, by: number) {
   emit('update', copy);
 }
 const menu = (index: number): MenuItem[] => [
-  ...(Object.keys(KINDS) as CanvasStep['kind'][])
+  ...kindsFor(props.leaf)
     .filter((kind) => kind !== props.steps[index]?.kind)
     .map((kind) => ({ id: `kind:${kind}`, label: KINDS[kind].menu })),
   { id: 'up', label: 'Subir', disabled: index === 0 },
@@ -111,12 +106,14 @@ const menu = (index: number): MenuItem[] => [
   { id: 'remove', label: 'Quitar el paso', danger: true },
 ];
 function onMenu(index: number, id: string) {
-  if (id.startsWith('kind:')) setKind(index, id.slice('kind:'.length) as CanvasStep['kind']);
+  if (id.startsWith('kind:')) setKind(index, id.slice('kind:'.length) as StepKind);
   else if (id === 'up') move(index, -1);
   else if (id === 'down') move(index, 1);
   else if (id === 'remove') set(index, null);
 }
 const value = (event: Event) => (event.target as HTMLInputElement).value;
+/** Los pasos de la salida `e` del agente del paso `index`: otra lista, en modo hoja. */
+const exitScope = (index: number, e: number) => `${dt.value}${index}-exit-${e}`;
 </script>
 
 <template>
@@ -126,7 +123,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
       <div class="sl__node">
       <div class="sl__head">
         <span class="iaf-chip" :class="step.kind === 'action' ? 'iaf-chip--accent' : 'iaf-chip--neutral'">{{ KINDS[step.kind].chip }}</span>
-        <span class="sl__name">{{ title(step) || '—' }}</span>
+        <span class="sl__name">{{ title(step, exit) || '—' }}</span>
         <MoreMenu :label="`Más del paso ${index + 1}`" :items="menu(index)" :data-test="`${dt}${index}-more`" @pick="onMenu(index, $event)" />
       </div>
 
@@ -169,6 +166,38 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
         <p class="ff-hint">Queda en «Lo que llegó» junto al evento; acepta <code v-pre>{{campo}}</code>.</p>
       </div>
 
+      <HttpStep
+        v-else-if="step.kind === 'http'"
+        :step="step"
+        :fields="fields"
+        :sources="sources"
+        :id-prefix="`${pre}-http-${index}`"
+        :dt="`${dt}${index}`"
+        @update="set(index, $event)"
+      />
+
+      <AgentStep
+        v-else-if="step.kind === 'agent'"
+        :step="step"
+        :providers="providers"
+        :id-prefix="`${pre}-agent-${index}`"
+        :dt="`${dt}${index}`"
+        @update="set(index, $event)"
+      >
+        <template #exit="{ exit: out, index: e, update }">
+          <StepList
+            leaf
+            :scope="exitScope(index, e)"
+            :steps="out.steps"
+            :actions="actions"
+            :fields="fields"
+            :types="types"
+            :sources="sources"
+            @update="update(leafSteps($event))"
+          />
+        </template>
+      </AgentStep>
+
       <p v-else-if="step.kind === 'ignore'" class="ff-hint">No hace nada; en «Lo que llegó» queda «ignorado por {{ exit }}».</p>
 
       <template v-else>
@@ -204,7 +233,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
       </div>
     </li>
     <li>
-      <button type="button" class="ff-add" :data-test="exit === 'ok' ? 'add-step' : 'add-error-step'" @click="add">{{ exit === 'ok' ? '+ Paso' : '+ Qué hacer si falla' }}</button>
+      <button type="button" class="ff-add" :data-test="addTest" @click="add">{{ exit === 'ok' ? '+ Paso' : '+ Qué hacer si falla' }}</button>
     </li>
   </ol>
 </template>

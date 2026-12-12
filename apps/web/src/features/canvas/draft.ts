@@ -6,10 +6,21 @@ import type {
   CanvasStep,
   SavedCondition,
 } from '@ia-flow/shared'
+import { EXIT_NAME } from '@/features/canvas/steps'
 
 export type CanvasDraft = Pick<
   CanvasPipeline,
-  'name' | 'on' | 'uses' | 'when' | 'steps' | 'on_error' | 'enabled' | 'limits' | 'key' | 'max_runs'
+  | 'name'
+  | 'on'
+  | 'uses'
+  | 'when'
+  | 'steps'
+  | 'on_error'
+  | 'emits'
+  | 'enabled'
+  | 'limits'
+  | 'key'
+  | 'max_runs'
 >
 
 /** Una nueva: apagada, sin pasos y usando «No es eco» si el runner la ofrece. */
@@ -21,17 +32,31 @@ export function newDraft(conditions: readonly SavedCondition[]): CanvasDraft {
     when: [],
     steps: [],
     on_error: [],
+    emits: [],
     enabled: false,
   }
 }
 
 export function toDraft(pipeline: CanvasPipeline): CanvasDraft {
   const { name, on, uses, when, steps, enabled, limits, key, max_runs } = pipeline
-  // Un runner de antes de la salida «error» no la manda.
+  // Un runner de antes de la salida «error» (o de `emits`) no la manda.
   const on_error = pipeline.on_error ?? []
+  const emits = pipeline.emits ?? []
   // JSON y no structuredClone: lo que llega de un ref es un Proxy, que structuredClone rechaza.
   return JSON.parse(
-    JSON.stringify({ name, on, uses, when, steps, on_error, enabled, limits, key, max_runs }),
+    JSON.stringify({
+      name,
+      on,
+      uses,
+      when,
+      steps,
+      on_error,
+      emits,
+      enabled,
+      limits,
+      key,
+      max_runs,
+    }),
   ) as CanvasDraft
 }
 
@@ -46,15 +71,35 @@ export function missing(draft: CanvasDraft): string[] {
   out.push(
     ...draft.on_error.flatMap((step, index) => stepGap(step, `del paso ${index + 1} si falla`)),
   )
+  if (draft.emits.some((emit) => !emit.type.trim())) out.push('tipo de un evento que emite')
+  if (draft.emits.some((emit) => emit.fields.some((field) => !field.path.trim())))
+    out.push('ruta de un campo que emite')
   return out
 }
 
-/** Lo que le falta a un paso recién agregado (nace vacío, ver `StepList.blank`). */
+/** Lo que le falta a un paso recién agregado (nace vacío, ver `steps.blank`). */
 function stepGap(step: CanvasStep, where: string): string[] {
   if (step.kind === 'action' && !step.action) return [`acción ${where}`]
   if (step.kind === 'emit' && !step.type.trim()) return [`tipo ${where}`]
   if (step.kind === 'log' && !step.text.trim()) return [`texto ${where}`]
+  if (step.kind === 'http' && !step.url.trim()) return [`URL ${where}`]
+  if (step.kind === 'agent') return agentGap(step, where)
   return []
+}
+
+function agentGap(step: Extract<CanvasStep, { kind: 'agent' }>, where: string): string[] {
+  const out: string[] = []
+  if (!step.prompt.trim()) out.push(`prompt ${where}`)
+  if (!step.exits.length) out.push(`una salida ${where}`)
+  const names = new Set<string>()
+  step.exits.forEach((exit, n) => {
+    const label = `de la salida ${exit.name || n + 1} ${where}`
+    if (!exit.name) out.push(`nombre de la salida ${n + 1} ${where}`)
+    else if (!EXIT_NAME.test(exit.name) || names.has(exit.name)) out.push(`nombre válido ${label}`)
+    names.add(exit.name)
+    out.push(...exit.steps.flatMap((inner, i) => stepGap(inner, `del paso ${i + 1} ${label}`)))
+  })
+  return out
 }
 
 /** Una condición (o una de su grupo) sin campo: nace así hasta que se elige. */
