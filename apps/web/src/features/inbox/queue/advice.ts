@@ -5,11 +5,11 @@ import type { QueueEntry } from '@/features/inbox/queue/entries'
 import type { QueueType } from '@/features/inbox/queue/kinds'
 
 const NEXT_BY_TYPE: Partial<Record<QueueType, string>> = {
-  merge: 'Si el diff está bien, mergealo; si no, devolvelo a Build.',
+  merge: 'Si el diff está bien, mergéalo; si no, devuélvelo a Build.',
   prd: 'Aprobarlo lo pasa a Build: lo toma el implementer en el próximo lugar libre.',
   review: 'Re-review vuelve a correr el reviewer sobre el PR.',
   answer:
-    'Respondé abajo: se publica como comentario, se quita blocked y la tarea vuelve a su etapa.',
+    'Responde abajo: se publica como comentario, se quita blocked y la tarea vuelve a su etapa.',
   relaunch: 'Relanzar retoma la tarea desde donde quedó: no rehace el trabajo.',
 }
 
@@ -17,9 +17,9 @@ const NEXT_BY_TYPE: Partial<Record<QueueType, string>> = {
 export function nextOf(entry: Pick<QueueEntry, 'type' | 'item'>): string | undefined {
   if (entry.type === 'fail') {
     const by = entry.item.execution?.failure?.by
-    if (by === 'runtime') return 'Falló el runner, no el código: reintentá.'
-    if (by === 'agent') return 'Leé lo que dijo el agente antes de reintentar.'
-    return 'Mirá el detalle técnico y reintentá.'
+    if (by === 'runtime') return 'Falló el runner, no el código: reintenta.'
+    if (by === 'agent') return 'Lee lo que dijo el agente antes de reintentar.'
+    return 'Mira el detalle técnico y reintenta.'
   }
   return NEXT_BY_TYPE[entry.type]
 }
@@ -45,21 +45,21 @@ export function actionFailure(label: string, message: string): ActionFailure {
   if (NETWORK.test(message))
     return {
       what: `No se pudo ${verb}: el runner no respondió (${message}).`,
-      next: 'Revisá la conexión y reintentá.',
+      next: 'Revisa la conexión y reintenta.',
     }
   if (AUTH.test(message))
     return {
       what: `No se pudo ${verb}: GitHub no aceptó tu sesión (${message}).`,
-      next: 'Volvé a iniciar sesión con GitHub y reintentá.',
+      next: 'Vuelve a iniciar sesión con GitHub y reintenta.',
     }
   if (STALE.test(message))
     return {
       what: `No se pudo ${verb}: ${message}`,
-      next: 'La tarea cambió desde que cargaste la bandeja: tocá Actualizar y revisala.',
+      next: 'La tarea cambió desde que cargaste la bandeja: toca Actualizar y revísala.',
     }
   return {
     what: `No se pudo ${verb}: ${message}`,
-    next: 'Reintentá; si vuelve a fallar, abrila en el asistente.',
+    next: 'Reintenta; si vuelve a fallar, ábrela en el asistente.',
   }
 }
 
@@ -71,10 +71,10 @@ export function loadFailure(subject: string, message: string): ActionFailure {
   if (NETWORK.test(message))
     return {
       what: `No se pudo ${subject}: el runner no respondió (${message}).`,
-      next: 'Revisá la conexión y reintentá.',
+      next: 'Revisa la conexión y reintenta.',
     }
   return {
     what: `No se pudo ${subject}: ${message}`,
-    next: 'Reintentá; si persiste, revisá que el runner esté corriendo.',
+    next: 'Reintenta; si persiste, revisa que el runner esté corriendo.',
   }
 }

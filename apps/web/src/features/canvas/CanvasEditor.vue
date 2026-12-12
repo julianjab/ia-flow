@@ -260,7 +260,7 @@ function addCondition() {
       <div v-if="saveError" class="iaf-notice iaf-notice--bad" role="alert" data-test="save-error">
         <div class="iaf-notice__text">
           <p class="iaf-notice__title">No se guardó</p>
-          <p class="iaf-notice__body">{{ saveError }} → Corregí lo que dice y guardá de nuevo.</p>
+          <p class="iaf-notice__body">{{ saveError }} → Corrige lo que dice y guarda de nuevo.</p>
         </div>
       </div>
 

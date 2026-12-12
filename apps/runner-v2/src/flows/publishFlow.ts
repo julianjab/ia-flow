@@ -119,7 +119,7 @@ export async function publishFlow(
   const head = await repo.head(target.repo, target.base)
   if (head !== request.base_sha) {
     throw new PublishConflict(
-      `${target.base} cambió desde que viste el diff: volvé a mirarlo antes de publicar`,
+      `${target.base} cambió desde que viste el diff: vuelve a mirarlo antes de publicar`,
     )
   }
   const changes = await changesAt(repo, target, head, writes)

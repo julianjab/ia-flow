@@ -44,7 +44,7 @@ const done = computed(() => (outcome.value?.result?.ok ? outcome.value.result : 
 const signedIn = computed(() => Boolean(session.github));
 const label = computed(() => {
   if (pending.value) return '· agregando';
-  return signedIn.value ? 'Agregar' : 'Iniciá sesión para agregar';
+  return signedIn.value ? 'Agregar' : 'Inicia sesión para agregar';
 });
 
 async function submit(): Promise<void> {

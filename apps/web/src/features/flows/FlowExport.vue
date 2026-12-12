@@ -47,7 +47,7 @@ onBeforeUnmount(release);
     <div class="fx__head">
       <p class="fx__desc">
         Los agentes y pipelines que escribe este flujo<template v-if="result?.project"> en el proyecto <span class="mono">{{ result.project }}</span></template>.
-        <template v-if="dirty"> Sale lo guardado: guardá antes para incluir lo último.</template>
+        <template v-if="dirty"> Sale lo guardado: guarda antes para incluir lo último.</template>
       </p>
       <button type="button" class="btn" :disabled="loading" data-test="export-flow" @click="run">
         {{ loading ? 'Exportando…' : result ? 'Exportar de nuevo' : 'Exportar' }}

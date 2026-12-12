@@ -49,7 +49,7 @@ const steps = (p: CanvasPipeline) => `${p.steps.length} ${p.steps.length === 1 ?
     </div>
     <p v-else-if="!pipelines" class="cl__note">Leyendo las pipelines…</p>
     <template v-else>
-      <p v-if="!pipelines.length" class="cl__note">Todavía no hay pipelines. Creá la primera.</p>
+      <p v-if="!pipelines.length" class="cl__note">Todavía no hay pipelines. Crea la primera.</p>
       <ul class="cl__list">
         <li v-for="p in pipelines" :key="p.id">
           <RouterLink :to="{ name: 'canvas-pipeline', params: { installation, id: p.id } }" class="cl__row" :data-test="`canvas-${p.id}`">

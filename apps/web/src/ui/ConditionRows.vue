@@ -98,8 +98,8 @@ const text = (event: Event) => (event.target as HTMLInputElement).value;
           :model-value="condition.field"
           :disabled="readonly"
           label="Campo"
-          :placeholder="fields.length ? 'Buscar: body, login, label…' : 'Escribí la ruta, ej. comment.body'"
-          empty="— elegí el campo —"
+          :placeholder="fields.length ? 'Buscar: body, login, label…' : 'Escribe la ruta, ej. comment.body'"
+          empty="— elige el campo —"
           mono
           free
           @update:model-value="setLeaf(index, condition, { field: $event })"

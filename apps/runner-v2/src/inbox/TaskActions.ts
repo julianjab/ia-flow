@@ -59,7 +59,7 @@ const UNMERGEABLE: Record<string, string> = {
   dirty: 'tiene conflictos con la rama base',
   behind: 'está desactualizado respecto a la rama base',
   draft: 'es un borrador',
-  unknown: 'GitHub todavía está calculando su estado, reintentá en unos segundos',
+  unknown: 'GitHub todavía está calculando su estado, reintenta en unos segundos',
 }
 
 /**

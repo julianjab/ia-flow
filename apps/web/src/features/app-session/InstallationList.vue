@@ -39,7 +39,7 @@ const installUrl = `https://github.com/apps/${import.meta.env.VITE_APP_SLUG ?? '
         <li v-for="i in data.installations" :key="i.id">
           <RouterLink :to="{ name: 'installation', params: { installation: String(i.id) } }" class="il__row" :data-test="`installation-${i.id}`">
             <span class="il__account">{{ i.account }}</span>
-            <span class="il__meta">{{ i.account_type === 'Organization' ? 'Organización' : 'Cuenta' }} · {{ i.can_admin ? 'la administrás' : 'sólo lectura' }}</span>
+            <span class="il__meta">{{ i.account_type === 'Organization' ? 'Organización' : 'Cuenta' }} · {{ i.can_admin ? 'la administras' : 'sólo lectura' }}</span>
           </RouterLink>
         </li>
       </ul>

@@ -18,7 +18,7 @@ onMounted(() => void store.load());
     <header class="imp__head">
       <h2 id="imp-h" class="imp__title">Mejoras propuestas</h2>
       <span v-if="store.count" class="imp__n" data-test="count">{{ store.count }}</span>
-      <span class="imp__dim">las propuso un agente: vos decidís si se abren</span>
+      <span class="imp__dim">las propuso un agente: tú decides si se abren</span>
     </header>
     <nav class="imp__list" aria-label="Mejoras propuestas">
       <ImprovementRow v-for="p in store.items" :key="p.id" :proposal="p" :state="store.states[p.id]" />

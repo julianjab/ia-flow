@@ -259,7 +259,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
         return undefined
       }
       const token = req.header('x-github-token')
-      if (!token) return reject(401, `Iniciá sesión con GitHub para ${loginFirst}`)
+      if (!token) return reject(401, `Inicia sesión con GitHub para ${loginFirst}`)
       try {
         const body = parseBody(schema, await req.json())
         const login = await loginOf(token)
@@ -345,7 +345,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
       return undefined
     }
     const token = req.header('x-github-token')
-    if (!token) return reject(401, 'Iniciá sesión con GitHub para abrir el issue')
+    if (!token) return reject(401, 'Inicia sesión con GitHub para abrir el issue')
     try {
       const request = await withEntryLabel(parseBody(CreateIssueRequestSchema, await req.json()))
       const login = await loginOf(token)
@@ -405,7 +405,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
       return reject(404, `${decision} no es una decisión: open o dismiss`)
     }
     const token = req.header('x-github-token')
-    if (!token) return reject(401, 'Iniciá sesión con GitHub para decidir la mejora')
+    if (!token) return reject(401, 'Inicia sesión con GitHub para decidir la mejora')
     const store = improvementsStore()
     const proposal = store.get(req.params.id as string)
     if (!proposal) return reject(404, 'Esa mejora no existe')
@@ -531,7 +531,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
   /** El login de quien pide su historial: sin él no hay historial. */
   const historyOwner = async (header: string | undefined) => {
     if (!options.conversations) throw new HttpError(501, 'Este runner no guarda conversaciones')
-    if (!header) throw new HttpError(401, 'Iniciá sesión con GitHub para ver tus conversaciones')
+    if (!header) throw new HttpError(401, 'Inicia sesión con GitHub para ver tus conversaciones')
     return { store: options.conversations, login: await loginOf(header) }
   }
 

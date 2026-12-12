@@ -161,12 +161,12 @@ async function remove() {
 
       <div v-if="twice.length" class="fe__warn" role="status" data-test="flow-overlaps">
         <p v-for="line in twice" :key="line">⚠ {{ line }}</p>
-        <p class="fe__fix">→ Dejá una sola vía o separalas con condiciones.</p>
+        <p class="fe__fix">→ Deja una sola vía o sepáralas con condiciones.</p>
       </div>
 
       <div v-if="saveError" class="fe__err" role="alert">
         <p>✕ {{ saveError }}</p>
-        <p class="fe__fix">→ Corregí lo que dice y guardá de nuevo.</p>
+        <p class="fe__fix">→ Corrige lo que dice y guarda de nuevo.</p>
       </div>
 
       <p v-if="check" class="fe__note" data-test="flow-check">{{ check }}</p>

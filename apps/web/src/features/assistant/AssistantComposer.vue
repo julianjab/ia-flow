@@ -198,7 +198,7 @@ function onKeydown(e: KeyboardEvent) {
           data-test="mic"
           :aria-pressed="dictation.listening.value"
           :aria-label="dictation.listening.value ? 'Dejar de dictar' : 'Dictar la pregunta'"
-          :title="dictation.listening.value ? 'Dejar de dictar' : 'Dictar la pregunta (terminá con «enviar» o quedate callado 4 s)'"
+          :title="dictation.listening.value ? 'Dejar de dictar' : 'Dictar la pregunta (termina con «enviar» o quédate callado 4 s)'"
           @click="toggleDictation"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
@@ -212,7 +212,7 @@ function onKeydown(e: KeyboardEvent) {
       </div>
     </div>
     <p v-if="dictation.listening.value" class="co__listening" data-test="mic-hint">
-      <span class="co__rec" aria-hidden="true">●</span> Escuchando · decí «enviar» o hacé una pausa de 4 s
+      <span class="co__rec" aria-hidden="true">●</span> Escuchando · di «enviar» o haz una pausa de 4 s
     </p>
     <p v-else-if="dictation.error.value" class="co__err" role="alert" data-test="mic-error">✕ {{ dictation.error.value }}</p>
   </form>

@@ -33,5 +33,5 @@ export function noOpReason(event: StoredEvent, decisions: DispatchDecision[]): s
     .filter((decision) => decision.reason)
     .slice(0, 3)
     .map((decision) => `${decision.pipelineId}: ${decision.reason}`)
-  return `relanzar ${event.type} no abre ninguna pipeline${why.length > 0 ? ` (${why.join('; ')})` : ''} — re-ejecutá la etapa`
+  return `relanzar ${event.type} no abre ninguna pipeline${why.length > 0 ? ` (${why.join('; ')})` : ''} — re-ejecuta la etapa`
 }

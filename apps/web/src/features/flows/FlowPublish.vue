@@ -58,7 +58,7 @@ async function confirm() {
 
 <template>
   <div class="fp">
-    <p class="fp__desc">Proponé el flujo guardado como PR al repo de config. Primero ves qué cambia; la PR sale de una rama nueva.</p>
+    <p class="fp__desc">Propón el flujo guardado como PR al repo de config. Primero ves qué cambia; la PR sale de una rama nueva.</p>
     <div class="fp__target">
       <div class="fp__field">
         <label class="uc-label" for="fp-repo">Repo</label>
@@ -74,7 +74,7 @@ async function confirm() {
       </div>
     </div>
     <div class="fp__acts">
-      <span v-if="dirty" class="fp__note">Guardá el flujo antes: se propone lo guardado.</span>
+      <span v-if="dirty" class="fp__note">Guarda el flujo antes: se propone lo guardado.</span>
       <button type="button" class="btn" :disabled="!ready || dirty || busy !== null" data-test="publish-preview" @click="look">
         {{ busy === 'preview' ? 'Comparando…' : 'Ver cambios' }}
       </button>

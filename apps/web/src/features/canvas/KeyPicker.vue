@@ -61,7 +61,7 @@ function setMax(raw: string) {
           :options="options"
           :model-value="keyField(modelValue)"
           label="Clave"
-          :placeholder="fields.length ? 'Buscar: number, id, login…' : 'Escribí la ruta, ej. issue.number'"
+          :placeholder="fields.length ? 'Buscar: number, id, login…' : 'Escribe la ruta, ej. issue.number'"
           empty="Sin clave"
           mono
           free

@@ -13,9 +13,9 @@ const login = computed(() => (clientId ? loginUrl(clientId) : null));
 
 <template>
   <div class="ch">
-    <h1 class="ch__title">Configurá tus agentes</h1>
+    <h1 class="ch__title">Configura tus agentes</h1>
     <template v-if="!auth.session">
-      <p class="ch__lead">Elegí qué agente corre cuando un issue cambia de columna o un PR recibe actividad, en los repos donde instalaste ia-flow.</p>
+      <p class="ch__lead">Elige qué agente corre cuando un issue cambia de columna o un PR recibe actividad, en los repos donde instalaste ia-flow.</p>
       <a v-if="login" :href="login" class="btn btn--primary ch__cta" data-test="login">Entrar con GitHub</a>
       <p v-else class="ch__err" role="alert">✕ Falta VITE_APP_CLIENT_ID en el build: no se puede entrar.</p>
     </template>

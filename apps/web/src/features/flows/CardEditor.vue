@@ -35,7 +35,7 @@ const text = (event: Event) => (event.target as HTMLTextAreaElement).value;
     <header class="ce__id">
       <div>
         <h3 class="ce__name">{{ agentName(agent.id, catalog) }}</h3>
-        <p class="ce__does">{{ known?.does ?? 'Agente propio: sus instrucciones las escribís vos.' }}</p>
+        <p class="ce__does">{{ known?.does ?? 'Agente propio: sus instrucciones las escribes tú.' }}</p>
       </div>
       <span v-if="seeded" class="ce__tag">de la plantilla</span>
     </header>

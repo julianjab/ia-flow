@@ -24,10 +24,10 @@ export function whyContext(improvement: ImprovementProposal): string {
   const about = improvement.task_ref ? `sobre ${improvement.task_ref}` : 'sin una tarea de origen'
   const evidence = improvement.task_ref
     ? 'Para contestar, mira la ejecución del agente (get_task y get_trace) y apóyate en lo que muestra la traza.'
-    : 'No sale de una tarea: para contestar, apóyate en la config y en lo que sabés del runner.'
+    : 'No sale de una tarea: para contestar, apóyate en la config y en lo que sabes del runner.'
   return [
     `Pregunto por la mejora ${improvement.id}, que propuso el agente «${improvement.agent}» ${about}${origin ? ` (${origin})` : ''}. ` +
-      `Se abriría como issue en ${improvement.repo} (${improvement.target}). Si te pido ajustarla, usá ` +
+      `Se abriría como issue en ${improvement.repo} (${improvement.target}). Si te pido ajustarla, usa ` +
       `assistant_revise_improvement con id ${improvement.id}; si hace falta otra mejora, assistant_add_improvement ` +
       `basada en ${improvement.id}. No me pegues el issue en la respuesta: lo leo en la card.`,
     `Título: ${improvement.title}`,

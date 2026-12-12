@@ -25,7 +25,7 @@ const props = withDefaults(
     /** Lo que se ve cerrado cuando no hay nada elegido. */
     empty?: string;
   }>(),
-  { id: undefined, placeholder: 'Buscar…', free: false, searchable: true, disabled: false, mono: false, empty: '— elegí uno —' },
+  { id: undefined, placeholder: 'Buscar…', free: false, searchable: true, disabled: false, mono: false, empty: '— elige uno —' },
 );
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 

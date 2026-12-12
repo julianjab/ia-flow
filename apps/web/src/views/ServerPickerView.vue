@@ -93,7 +93,7 @@ onMounted(() => {
     <header class="picker__hd">
       <h1 class="picker__title">ia-flow</h1>
       <p class="picker__sub">
-        ¿Qué runner querés ver? {{ upCount }} de {{ store.servers.length }}
+        ¿Qué runner quieres ver? {{ upCount }} de {{ store.servers.length }}
         {{ store.servers.length === 1 ? 'responde' : 'responden' }}.
       </p>
     </header>
@@ -115,7 +115,7 @@ onMounted(() => {
 
     <p v-else-if="!store.loaded || store.scanning" class="empty">Cargando…</p>
     <p v-else class="empty">
-      Todavía no agregaste ninguno. Pegá abajo la URL de un runner.
+      Todavía no agregaste ninguno. Pega abajo la URL de un runner.
     </p>
 
     <ConfirmDialog

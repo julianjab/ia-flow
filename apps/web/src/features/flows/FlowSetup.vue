@@ -64,7 +64,7 @@ const removeRepo = (repo: string) => emit('update', { ...props.input, repos: pro
       </select>
       <p class="ff-hint">Las columnas salen de su campo Status.</p>
     </div>
-    <p v-if="sourceChanged" class="fs__moved" role="status">Cambiaste la fuente: los agentes que no tenían columna ahí se movieron a la que les toca. Revisalos en el board.</p>
+    <p v-if="sourceChanged" class="fs__moved" role="status">Cambiaste la fuente: los agentes que no tenían columna ahí se movieron a la que les toca. Revísalos en el board.</p>
 
     <div class="ff-row">
       <span id="fs-repos" class="uc-label">Repos</span>
@@ -85,7 +85,7 @@ const removeRepo = (repo: string) => emit('update', { ...props.input, repos: pro
     <div class="ff-row">
       <label class="uc-label" for="fs-provider">Dónde corren los agentes</label>
       <select id="fs-provider" class="ff-field fs__field" :value="input.provider ?? ''" data-test="flow-provider" @change="setProvider(($event.target as HTMLSelectElement).value)">
-        <option v-if="!input.provider" value="" disabled>— elegí uno —</option>
+        <option v-if="!input.provider" value="" disabled>— elige uno —</option>
         <option v-for="provider in catalog.providers" :key="provider" :value="provider">{{ provider }}</option>
       </select>
       <p class="ff-hint">Por defecto, para cada agente; una tarjeta puede elegir otro.</p>

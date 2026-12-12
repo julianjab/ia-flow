@@ -128,7 +128,7 @@ export class GithubAppAccess {
   /** La instalación, si la persona puede entrar; si no, 404 (no se dice que existe). */
   async installation(userToken: string, id: number): Promise<AppInstallation> {
     const found = (await this.installations(userToken)).installations.find((i) => i.id === id)
-    if (!found) throw new GithubAppError(404, 'Esa instalación no existe o no tenés acceso')
+    if (!found) throw new GithubAppError(404, 'Esa instalación no existe o no tienes acceso')
     return found
   }
 
@@ -204,7 +204,7 @@ export class GithubAppAccess {
       },
     })
     if (res.status === 401)
-      throw new GithubAppError(401, 'El login de GitHub venció: entrá de nuevo')
+      throw new GithubAppError(401, 'El login de GitHub venció: entra de nuevo')
     if (!res.ok) throw new GithubAppError(res.status, `GitHub respondió ${res.status} a ${path}`)
     return res.json()
   }

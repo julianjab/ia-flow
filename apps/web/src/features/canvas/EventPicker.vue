@@ -23,7 +23,7 @@ const options = computed(() => eventOptions(props.types));
       :model-value="modelValue"
       label="Evento"
       placeholder="Buscar: comentario, issue_comment, label…"
-      empty="— elegí el evento —"
+      empty="— elige el evento —"
       mono
       free
       @update:model-value="emit('update:modelValue', $event)"

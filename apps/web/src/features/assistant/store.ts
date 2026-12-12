@@ -76,7 +76,7 @@ export const SUGGESTIONS: Record<AssistantScope['kind'], string[]> = {
   project: [
     '¿Qué debería atender primero?',
     '¿Qué falló hoy y por qué?',
-    'Reintentá lo que falló por presupuesto',
+    'Reintenta lo que falló por presupuesto',
   ],
   task: ['¿Qué pasó con esta tarea?', '¿Por qué no corrió nada?', '¿Qué hago ahora?'],
 }
@@ -176,8 +176,8 @@ export const useAssistantChatStore = defineStore('assistant-chat', () => {
 
   const placeholder = computed(() => {
     const s = scope.value
-    if (s.kind === 'general') return 'Preguntá sobre todo el runner…'
-    return `Preguntá sobre ${s.kind === 'project' ? s.project_id : s.ref}…`
+    if (s.kind === 'general') return 'Pregunta sobre todo el runner…'
+    return `Pregunta sobre ${s.kind === 'project' ? s.project_id : s.ref}…`
   })
 
   async function loadProjects(): Promise<void> {

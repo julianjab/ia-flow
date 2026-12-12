@@ -30,7 +30,7 @@ const agents = (flow: Flow) => flow.board.agents.length;
 
     <template v-else-if="store.catalog">
       <FlowImport v-if="store.catalog.config_projects?.length" :projects="store.catalog.config_projects" />
-      <p v-if="!store.flows.length" class="fl__note">Todavía no hay flujos. Creá el primero con una plantilla.</p>
+      <p v-if="!store.flows.length" class="fl__note">Todavía no hay flujos. Crea el primero con una plantilla.</p>
       <ul class="fl__grid">
         <li v-for="flow in store.flows" :key="flow.id">
           <RouterLink :to="{ name: 'flow', params: { id: flow.id } }" class="fl__card" :data-test="`flow-${flow.id}`">
