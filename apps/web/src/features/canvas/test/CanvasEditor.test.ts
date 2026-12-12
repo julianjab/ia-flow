@@ -298,6 +298,23 @@ describe('CanvasEditor', () => {
     expect(w.get('[data-test="canvas-status"]').text()).toBe('Cambios sin guardar')
   })
 
+  it('un «anotar» vacío en «si falla» apaga Guardar, venga guardado o recién agregado', async () => {
+    api.getPipelines.mockResolvedValue({
+      pipelines: [{ ...PIPELINE, on_error: [{ kind: 'log', text: '' }] }],
+      inMemory: false,
+    })
+    const w = await render()
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Falta: texto del paso 1 si falla')
+    expect(w.get('[data-test="save-canvas"]').attributes('disabled')).toBeDefined()
+
+    api.getPipelines.mockResolvedValue({ pipelines: [PIPELINE], inMemory: false })
+    const fresh = await render()
+    await fresh.get('[data-test="add-error-step"]').trigger('click')
+    await flushPromises()
+    expect(fresh.get('[data-test="canvas-status"]').text()).toBe('Falta: texto del paso 1 si falla')
+    expect(fresh.get('[data-test="save-canvas"]').attributes('disabled')).toBeDefined()
+  })
+
   it('«+ Condición» nace sin campo, con la lista abierta, y Guardar dice qué falta', async () => {
     const w = await render()
     await w.get('[data-test="add-condition"]').trigger('click')
