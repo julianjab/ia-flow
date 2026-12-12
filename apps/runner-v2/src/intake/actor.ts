@@ -18,3 +18,19 @@ export function githubActor(payload: Record<string, unknown>): Record<string, un
   const sender = payload.sender as { login?: unknown } | undefined
   return withActor(payload, sender?.login)
 }
+
+/** El campo con los segundos desde la última escritura del runner sobre el objeto del evento
+ *  (`RunnerWrites`): «No es eco» lo lee. Ausente si el runner nunca escribió ahí. */
+export const RUNNER_WRITE_AGE = 'edad_escritura_runner'
+
+/** Los segundos desde la última escritura del runner sobre el objeto de un payload, si escribió. */
+export type WriteAge = (payload: Record<string, unknown>) => number | undefined
+
+/** El payload con `edad_escritura_runner`, si el runner escribió en su objeto. */
+export function withWriteAge(
+  payload: Record<string, unknown>,
+  age: number | undefined,
+): Record<string, unknown> {
+  if (age === undefined || RUNNER_WRITE_AGE in payload) return payload
+  return { ...payload, [RUNNER_WRITE_AGE]: age }
+}

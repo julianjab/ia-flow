@@ -7,7 +7,7 @@
 import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
 import type { RawDelivery } from '../board/Board.js'
 import type { MountedRunner } from '../boot.js'
-import { githubActor } from './actor.js'
+import { githubActor, type WriteAge, withWriteAge } from './actor.js'
 import { RAW_PREFIX } from './listening.js'
 
 /** Un delivery ya verificado, tal cual lo mandó GitHub. */
@@ -38,9 +38,14 @@ export function deliveryScope(delivery: Delivery): Record<string, string> {
 }
 
 /** El evento crudo de un delivery: `github.<evento>`, su scope y, si trae id, su `dedupeKey` —
- *  un reintento de GitHub (o un «Redeliver») trae el mismo y el engine lo anota duplicado. */
-export function deliveryEvent(delivery: Delivery): DomainEvent<Record<string, unknown>> {
-  return createEvent(`${RAW_PREFIX}${delivery.event}`, githubActor(delivery.payload), {
+ *  un reintento de GitHub (o un «Redeliver») trae el mismo y el engine lo anota duplicado. El
+ *  payload suma `actor` y, con `writeAge`, `edad_escritura_runner` (los lee «No es eco»). */
+export function deliveryEvent(
+  delivery: Delivery,
+  writeAge?: WriteAge,
+): DomainEvent<Record<string, unknown>> {
+  const payload = withWriteAge(githubActor(delivery.payload), writeAge?.(delivery.payload))
+  return createEvent(`${RAW_PREFIX}${delivery.event}`, payload, {
     scope: deliveryScope(delivery),
     ...(delivery.id ? { dedupeKey: `github:${delivery.id}` } : {}),
   })
@@ -52,7 +57,7 @@ export async function dispatchRaw(
   delivery: Delivery,
   log: (line: string) => void,
 ): Promise<void> {
-  const outcome = await mounted.engine.dispatch(deliveryEvent(delivery))
+  const outcome = await mounted.engine.dispatch(deliveryEvent(delivery, mounted.writeAge))
   log(`→ ${delivery.event}: ${outcome}`)
 }
 

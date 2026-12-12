@@ -55,7 +55,7 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
 
   const onDelivery = async (delivery: Delivery) => {
     const action = typeof delivery.payload.action === 'string' ? `.${delivery.payload.action}` : ''
-    const event = deliveryEvent(delivery)
+    const event = deliveryEvent(delivery, mounted.writeAge)
     const { type } = event
     // El eco de la marca Working del propio runner: ni la bandeja ni el intake leen GitHub por él.
     const echo = markerEcho(delivery, markerFields, mounted.ownSenders)

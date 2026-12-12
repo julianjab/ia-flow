@@ -120,7 +120,7 @@ export const CanvasPipelinesResponseSchema = z.object({
 /**
  * Una condición con nombre que una pipeline usa por id («No es eco»): se expande al cargar, así
  * el engine no la conoce. Su `when` puede leer `{{runner.bot}}`; `proposed`, lo que todavía no
- * corre y la web muestra deshabilitado.
+ * corre y la web muestra deshabilitado; `caveats`, sus límites conocidos.
  */
 export const SavedConditionSchema = z.object({
   id: z.string().min(1),
@@ -128,6 +128,8 @@ export const SavedConditionSchema = z.object({
   description: z.string(),
   when: z.array(CardConditionSchema).min(1),
   proposed: z.array(z.object({ label: z.string(), detail: z.string() })).default([]),
+  /** Lo que la condición no alcanza a ver (un límite conocido): la web lo avisa al abrirla. */
+  caveats: z.array(z.string()).default([]),
 })
 export type SavedCondition = z.infer<typeof SavedConditionSchema>
 

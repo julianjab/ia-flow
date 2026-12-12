@@ -4,8 +4,8 @@ import { ref } from 'vue';
 import { whenText } from '@/features/canvas/labels';
 
 // Las condiciones guardadas que la pipeline usa antes de su `when` («usa: No es eco ▸»): una fila
-// compacta que se prende y se despliega. Adentro, qué pide, con qué login se prueba y lo
-// propuesto (lo que todavía no corre), sin control.
+// compacta que se prende y se despliega. Adentro, qué pide, con qué login se prueba, sus límites
+// conocidos y lo propuesto (lo que todavía no corre), sin control.
 
 const props = defineProps<{ conditions: SavedCondition[]; modelValue: string[]; bot: string }>();
 const emit = defineEmits<{ 'update:modelValue': [uses: string[]] }>();
@@ -46,6 +46,10 @@ function toggle(id: string, on: boolean) {
         <p class="up__p">{{ condition.description }}</p>
         <p class="up__p up__mono">{{ whenText(condition.when) }}</p>
         <p class="up__p">Se prueba con el login <span class="up__mono">{{ bot }}</span>.</p>
+        <p v-for="caveat in condition.caveats" :key="caveat" class="up__p up__proposed" data-test="caveat">
+          <span class="iaf-tag">Límite</span>
+          <span>{{ caveat }}</span>
+        </p>
         <p v-for="branch in condition.proposed" :key="branch.label" class="up__p up__proposed" data-test="proposed">
           <span class="iaf-tag iaf-tag--propuesta">Propuesta</span>
           <span>{{ branch.label }} · {{ branch.detail }}</span>

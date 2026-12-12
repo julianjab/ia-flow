@@ -55,8 +55,10 @@ import { CANVAS_SOURCE, canvasLimits } from './flows/canvas/canvasDocs.js'
 import { canvasSource } from './flows/canvas/canvasSource.js'
 import { SEEDED_CONDITIONS } from './flows/canvas/savedConditions.js'
 import { resolveGithubAuth, runnerLogin, verifyGithubAuth } from './github/githubAuth.js'
+import { deliveryObjects, RunnerWrites } from './github/runnerWrites.js'
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
+import type { WriteAge } from './intake/actor.js'
 import { UserCommentLedger } from './intake/heldComments.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
@@ -112,6 +114,8 @@ export interface MountedRunner {
   github: GithubClient
   /** El login con el que el runner escribe en GitHub (`{{runner.bot}}`), si se pudo saber. */
   runnerBot?: string
+  /** Los segundos desde la última escritura del runner sobre el objeto de un payload de GitHub. */
+  writeAge: WriteAge
   /** El board de cada proyecto. */
   boards: Boards
   githubAuthMode: string
@@ -199,8 +203,11 @@ function projectSource(project: ProjectConfig): DefinitionSource {
 export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promise<MountedRunner> {
   const warnings: string[] = []
   const { auth, mode: githubAuthMode } = await githubIdentity(opts)
+  // Lo que el runner escribe en GitHub, para reconocer su eco (`edad_escritura_runner`).
+  const writes = new RunnerWrites()
   const github = new GithubClient({
     auth,
+    onWrite: writes.record,
     ...(opts.testing ? { fetchImpl: opts.testing.githubFetch } : {}),
   })
   const runnerBot = opts.testing
@@ -317,6 +324,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     ownSenders: new RegExp(cfg.engine.interrupt?.ownSenders ?? DEFAULT_OWN_SENDERS),
     github,
     ...(runnerBot ? { runnerBot } : {}),
+    writeAge: (payload) => writes.ageOf(deliveryObjects(payload)),
     boards,
     githubAuthMode,
     mcpServers: Object.keys(mcpServers),
