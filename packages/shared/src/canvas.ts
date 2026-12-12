@@ -88,6 +88,13 @@ export const CanvasLimitsSchema = z.object({
 })
 export type CanvasLimits = z.infer<typeof CanvasLimitsSchema>
 
+/** El tope de corridas de una pipeline por su clave (`max_runs` del engine). */
+export const CanvasMaxRunsSchema = z.object({
+  max: z.number().int().min(1),
+  on_exhausted: z.array(CanvasStepSchema).default([]),
+})
+export type CanvasMaxRuns = z.infer<typeof CanvasMaxRunsSchema>
+
 /** Los ajustes del lienzo de la org: hoy, sus topes. Los edita un admin en /eventos. */
 export const CanvasSettingsSchema = z.object({
   limits: CanvasLimitsSchema.default({}),
@@ -107,6 +114,15 @@ export const CanvasPipelineInputSchema = z.object({
   on_error: z.array(CanvasStepSchema).default([]),
   /** Sus topes, en vez de los de la org: una clave ausente usa la de la org. */
   limits: CanvasLimitsSchema.optional(),
+  /**
+   * Qué eventos son «la misma cosa» (`{{issue.number}}`, `{{lead_id}}`): una plantilla sobre el
+   * payload. Los de la misma clave corren de a uno, en orden, y cuentan juntos para `max_runs`.
+   * Sin ella, cada evento corre por su cuenta.
+   */
+  key: z.string().trim().min(1).optional(),
+  /** Cuántas veces corre por clave; pasado el tope corre `on_exhausted` (vacío: una nota en «Lo
+   *  que llegó»). Necesita `key`: sin ella no hay qué contar y no se guarda. */
+  max_runs: CanvasMaxRunsSchema.optional(),
   /** Sólo las activas corren; una nueva arranca apagada. */
   enabled: z.boolean().default(false),
 })

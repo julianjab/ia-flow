@@ -42,14 +42,23 @@ export function limitsNode(limits: CanvasLimits | undefined): LimitsNode | undef
   return Object.keys(node).length > 0 ? node : undefined
 }
 
+/** La nota de un tope de corridas sin `on_exhausted`: que se vea en «Lo que llegó» por qué no
+ *  corrió. */
+function exhaustedNote(max: number, key: string | undefined): string {
+  const times = max === 1 ? '1 vez' : `${max} veces`
+  return key ? `tope: ya corrió ${times} para ${key}` : `tope: ya corrió ${times} en esta task`
+}
+
 /** Cada pipeline en el grafo de tipos: lo que escucha y los `emit` de tipo fijo (sin `{{…}}`). */
 export function canvasEdges(pipelines: readonly CanvasPipeline[]): TypeEdge[] {
   return pipelines.map((pipeline) => ({
     pipelineId: pipeline.id,
     on: [pipeline.on],
-    emits: [...pipeline.steps, ...pipeline.on_error].flatMap((step) =>
-      step.kind === 'emit' && !step.type.includes('{{') ? [step.type] : [],
-    ),
+    emits: [
+      ...pipeline.steps,
+      ...pipeline.on_error,
+      ...(pipeline.max_runs?.on_exhausted ?? []),
+    ].flatMap((step) => (step.kind === 'emit' && !step.type.includes('{{') ? [step.type] : [])),
   }))
 }
 
@@ -60,6 +69,7 @@ export function canvasPipelineDoc(
 ): PipelineDoc {
   const when = [...expandUses(pipeline.uses, conditions, context), ...pipeline.when]
   const limits = limitsNode(pipeline.limits)
+  const maxRuns = pipeline.max_runs
   return {
     id: `${CANVAS_ID_PREFIX}${pipeline.id}`,
     name: pipeline.name,
@@ -67,6 +77,19 @@ export function canvasPipelineDoc(
     enabled: pipeline.enabled,
     ...(when.length > 0 ? { when: when as PipelineDoc['when'] } : {}),
     ...(limits ? { limits } : {}),
+    // Con clave, cada evento cuenta: `replace` juntaría dos que esperan en una sola corrida.
+    ...(pipeline.key ? { key: pipeline.key, ifQueued: 'keep' as const } : {}),
+    ...(maxRuns
+      ? {
+          maxRuns: {
+            max: maxRuns.max,
+            onExhausted:
+              maxRuns.on_exhausted.length > 0
+                ? maxRuns.on_exhausted.map((step) => stepNode(step, 'ok'))
+                : [{ log: exhaustedNote(maxRuns.max, pipeline.key) }],
+          },
+        }
+      : {}),
     do: pipeline.steps.map((step) => stepNode(step, 'ok')),
     ...(pipeline.on_error.length > 0
       ? { onError: { to: pipeline.on_error.map((step) => stepNode(step, 'error')) } }
