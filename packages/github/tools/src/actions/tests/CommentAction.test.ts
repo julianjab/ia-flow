@@ -68,6 +68,37 @@ describe('CommentAction', () => {
       new CommentAction({ client }).run(ctxFor({ repository: { full_name: 'acme/x' } }), {
         body: 'hola',
       }),
-    ).rejects.toThrow(/ni un issue o PR crudo/)
+    ).rejects.toThrow(/ni un issue en su scope/)
+  })
+
+  it('un evento derivado sin issue en el payload usa el issue de su scope', async () => {
+    const { client, calls } = fakeGithub()
+    const ctx: PipelineExecutionContext = {
+      event: createEvent(
+        'sandbox.ping',
+        {},
+        { scope: { issue: 'acme/sandbox#4', repo: 'acme/sandbox' } },
+      ),
+      steps: {},
+      bus: new EventBus(),
+      pipelineId: 'p',
+    }
+
+    await new CommentAction({ client }).run(ctx, { body: 'pong de b' })
+
+    expect(calls[0]?.url).toContain('/repos/acme/sandbox/issues/4/comments')
+  })
+
+  it('un issue de scope mal formado no se usa', async () => {
+    const { client } = fakeGithub()
+    const ctx: PipelineExecutionContext = {
+      event: createEvent('x', {}, { scope: { issue: '../../orgs/otra#1' } }),
+      steps: {},
+      bus: new EventBus(),
+      pipelineId: 'p',
+    }
+    await expect(new CommentAction({ client }).run(ctx, { body: 'x' })).rejects.toThrow(
+      /ni un issue en su scope/,
+    )
   })
 })
