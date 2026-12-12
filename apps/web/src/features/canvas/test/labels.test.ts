@@ -7,6 +7,9 @@ import {
   eventOptions,
   eventStatus,
   exampleAt,
+  keyField,
+  keyFromField,
+  keyText,
   limitsText,
   pipelineLimitsText,
   templateFields,
@@ -173,5 +176,23 @@ describe('topes', () => {
         names,
       ),
     ).toBe('«A»: log: hola · ignorado por ok')
+  })
+})
+
+describe('clave', () => {
+  it('un campo va y vuelve como {{campo}}; una plantilla compuesta, tal cual', () => {
+    expect(keyFromField('issue.number')).toBe('{{issue.number}}')
+    expect(keyField('{{issue.number}}')).toBe('issue.number')
+    expect(keyFromField('lead-{{id}}')).toBe('lead-{{id}}')
+    expect(keyField('lead-{{id}}')).toBe('lead-{{id}}')
+    expect(keyFromField('  ')).toBeUndefined()
+    expect(keyField(undefined)).toBe('')
+  })
+
+  it('plegada: el campo y cuántas veces', () => {
+    expect(keyText(undefined, undefined)).toBe('ninguna')
+    expect(keyText('{{lead_id}}', undefined)).toBe('lead_id · sin tope')
+    expect(keyText('{{lead_id}}', { max: 1, on_exhausted: [] })).toBe('lead_id · 1 vez')
+    expect(keyText('{{lead_id}}', { max: 3, on_exhausted: [] })).toBe('lead_id · 3 veces')
   })
 })

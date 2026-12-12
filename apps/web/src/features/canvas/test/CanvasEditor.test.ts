@@ -323,6 +323,24 @@ describe('CanvasEditor', () => {
     expect(api.savePipeline.mock.calls.at(-1)?.[2]).toMatchObject({ limits: { max_depth: 4 } })
   })
 
+  it('la clave y su tope se ven plegados y se conservan al guardar otra cosa', async () => {
+    const keyed = { ...PIPELINE, key: '{{issue.number}}', max_runs: { max: 1, on_exhausted: [] } }
+    api.getPipelines.mockResolvedValue({ pipelines: [keyed], inMemory: false })
+    api.savePipeline.mockImplementation(async (_i: string, _id: string, input: object) => ({
+      ...keyed,
+      ...input,
+    }))
+    const w = await render()
+    expect(w.get('[data-test="key-summary"]').text()).toBe('issue.number · 1 vez')
+    await w.get('[data-test="canvas-name"]').setValue('Una vez por issue')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.savePipeline.mock.calls.at(-1)?.[2]).toMatchObject({
+      key: '{{issue.number}}',
+      max_runs: { max: 1 },
+    })
+  })
+
   it('una corrida ignorada se lee «Ignorado», con sus entradas de log', async () => {
     const w = await render()
     const quiet = w.get('[data-test="event-quiet"]').text()
