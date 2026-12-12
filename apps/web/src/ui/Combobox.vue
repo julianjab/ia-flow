@@ -54,13 +54,18 @@ watch(query, () => {
   active.value = Math.max(0, rows.value.findIndex((row) => !row.disabled));
 });
 
+/** Al abrir, el campo (que tiene el foco) se cambia por el input: el navegador avisa que el foco
+ *  salió y eso no tiene que cerrarlo. */
+let swapping = false;
 async function show() {
   if (props.disabled || open.value) return;
+  swapping = true;
   open.value = true;
   query.value = '';
   active.value = Math.max(0, rows.value.findIndex((row) => row.value === props.modelValue));
   await nextTick();
   if (props.searchable) search.value?.focus();
+  swapping = false;
   root.value?.querySelector('.cb__opt.is-active')?.scrollIntoView?.({ block: 'nearest' });
 }
 async function hide(refocus = false) {
@@ -102,6 +107,7 @@ function onKey(event: KeyboardEvent) {
 }
 /** Se cierra cuando el foco sale del control entero (no al pasar del campo al buscador). */
 function onFocusOut(event: FocusEvent) {
+  if (swapping) return;
   const next = event.relatedTarget as Node | null;
   if (open.value && !(next && root.value?.contains(next))) hide();
 }
