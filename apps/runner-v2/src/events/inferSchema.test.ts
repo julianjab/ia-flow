@@ -68,4 +68,14 @@ describe('inferSchema', () => {
   it('sin muestras no hay campos', () => {
     expect(inferSchema([])).toEqual([])
   })
+
+  it('un campo que vino con tipos distintos es mixed y guarda sus valores', () => {
+    const fields = byPath(inferSchema([{ lead_id: 42 }, { lead_id: '42-b' }, { lead_id: null }]))
+    expect(fields.lead_id).toEqual({
+      path: 'lead_id',
+      type: 'mixed',
+      values: ['42', '42-b'],
+      optional: true,
+    })
+  })
 })

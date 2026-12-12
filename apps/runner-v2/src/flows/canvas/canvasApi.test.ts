@@ -5,9 +5,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { SqliteEventSamples } from '@ia-flow/agent-engine-datasource-sqlite'
 import type { AppInstallation, CanvasPipelineInput, EventLogEntry } from '@ia-flow/shared'
+import { inferSchema } from '../../events/inferSchema.js'
+import { observeSchema } from '../../events/schemaVersions.js'
 import { ApiRouter } from '../../http/ApiRouter.js'
 import { SqliteCanvasStore } from '../../storage/SqliteCanvasStore.js'
 import { SqliteHookSources } from '../../storage/SqliteHookSources.js'
+import { SqliteSchemaVersions } from '../../storage/SqliteSchemaVersions.js'
 import { aesGcmBox } from '../../storage/secretBox.js'
 import { GithubAppError } from '../GithubAppAccess.js'
 import { registerCanvasRoutes } from './canvasApi.js'
@@ -40,12 +43,19 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
   const database = new Database(':memory:')
   const samples = new SqliteEventSamples({ database })
   const hookSources = new SqliteHookSources(database, aesGcmBox(randomBytes(32)))
+  const schemas = new SqliteSchemaVersions(database)
   samples.record({
     type: 'github.issue_comment',
     eventId: 'e1',
     payload: { comment: { body: '/ping' }, issue: { number: 3 }, sender: { login: 'ana' } },
     recordedAt: '2026-12-11T00:00:00Z',
   })
+  observeSchema(
+    schemas,
+    'github.issue_comment',
+    inferSchema(samples.list('github.issue_comment').map((sample) => sample.payload)),
+    '2026-12-11T00:00:00Z',
+  )
   registerCanvasRoutes(router, {
     access: {
       installation: async (token, id) => {
@@ -58,6 +68,7 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
     installation,
     store: new SqliteCanvasStore(database),
     samples,
+    schemas,
     hooks: () => hookSources,
     actions: () => [
       {
@@ -126,6 +137,18 @@ describe('canvasApi', () => {
     expect(types['repository.full_name']).toBe('string')
     // Sólo en la muestra: lo inferido se suma.
     expect(types.sender).toBe('object')
+  })
+
+  it('el esquema trae la versión de lo inferido; un tipo sin muestras, ninguna', async () => {
+    const call = await start()
+    const schema = (await (
+      await call(`/1/events/types/${encodeURIComponent('github.issue_comment')}/schema`)
+    ).json()) as { version?: { version: number; since: string } }
+    expect(schema.version).toMatchObject({ version: 1, since: '2026-12-11T00:00:00Z' })
+    const none = (await (await call('/1/events/types/acme.nada/schema')).json()) as {
+      version?: unknown
+    }
+    expect(none.version).toBeUndefined()
   })
 
   it('guarda, lista, edita y borra una pipeline', async () => {

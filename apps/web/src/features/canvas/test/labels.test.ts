@@ -13,6 +13,7 @@ import {
   limitsText,
   pipelineLimitsText,
   templateFields,
+  versionText,
   whenText,
 } from '../labels'
 
@@ -115,6 +116,30 @@ describe('labels', () => {
     expect(eventStatus(type, { ...inferred, source: 'none', samples: 0 }, 0, false)).toBe(
       'Todavía no llegó: sin campos, la ruta se escribe',
     )
+    const v2 = { version: 2, since: 't', added: ['pais'], removed: [] }
+    expect(eventStatus(type, { ...inferred, version: v2 }, 3, false)).toBe(
+      'Campos de 3 muestras · v2 · +pais · prueba en seco con 3',
+    )
+  })
+
+  it('la versión del esquema: v1 sola, las tres primeras rutas y el resto contado', () => {
+    expect(versionText({ version: 1, since: 't', added: ['a', 'b'], removed: [] })).toBe('v1')
+    expect(versionText({ version: 3, since: 't', added: ['a', 'b'], removed: ['c', 'd'] })).toBe(
+      'v3 · +a +b −c y 1 más',
+    )
+  })
+
+  it('un campo dice si a veces no viene o si vino con tipos distintos', () => {
+    const fields = conditionFields([
+      { path: 'pais', type: 'string', optional: true },
+      { path: 'lead_id', type: 'mixed', optional: true },
+      { path: 'score', type: 'number' },
+    ])
+    expect(fields.map((f) => f.note)).toEqual([
+      ' — a veces no viene',
+      ' — a veces no viene, tipo mixto',
+      undefined,
+    ])
   })
 
   it('un when como se lee', () => {
