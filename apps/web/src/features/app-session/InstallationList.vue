@@ -17,7 +17,7 @@ async function load() {
     error.value = null;
   } catch (err) {
     error.value = extractErrorMessage(err);
-    if (/venció|Entrá con GitHub/.test(error.value)) emit('expired');
+    if (/venció|Entr[aá] con GitHub/.test(error.value)) emit('expired');
   }
 }
 onMounted(load);

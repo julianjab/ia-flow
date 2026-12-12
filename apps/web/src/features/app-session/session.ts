@@ -8,6 +8,7 @@ import axios from 'axios'
 
 const SESSION_KEY = 'ia-flow:app:session'
 const STATE_KEY = 'ia-flow:app:oauth-state'
+const RETURN_KEY = 'ia-flow:app:return-to'
 
 export interface AppSession {
   token: string
@@ -51,15 +52,25 @@ export function callbackUrl(): string {
   return new URL(`${import.meta.env.BASE_URL}auth/callback`, window.location.origin).toString()
 }
 
-/** La URL de GitHub para entrar, con un `state` guardado para comparar al volver. */
-export function loginUrl(clientId: string): string {
+/** La URL de GitHub para entrar, con un `state` guardado para comparar al volver. `returnTo` es la
+ *  ruta de esta página a la que se vuelve después (la que pidió el login). */
+export function loginUrl(clientId: string, returnTo?: string): string {
   const state = crypto.randomUUID()
   sessionStorage.setItem(STATE_KEY, state)
+  if (returnTo) sessionStorage.setItem(RETURN_KEY, returnTo)
+  else sessionStorage.removeItem(RETURN_KEY)
   const url = new URL('https://github.com/login/oauth/authorize')
   url.searchParams.set('client_id', clientId)
   url.searchParams.set('redirect_uri', callbackUrl())
   url.searchParams.set('state', state)
   return url.toString()
+}
+
+/** A qué ruta volver tras entrar, una sola vez. Sólo una ruta de esta página (`/…`, no `//host`). */
+export function takeReturnTo(): string | null {
+  const path = sessionStorage.getItem(RETURN_KEY)
+  sessionStorage.removeItem(RETURN_KEY)
+  return path?.startsWith('/') && !path.startsWith('//') ? path : null
 }
 
 /**

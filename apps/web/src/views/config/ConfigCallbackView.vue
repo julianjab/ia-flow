@@ -2,11 +2,12 @@
 import { onMounted, ref } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
-import { callbackIsOurs } from '@/features/app-session/session';
+import { callbackIsOurs, takeReturnTo } from '@/features/app-session/session';
 import { useAppSessionStore } from '@/features/app-session/store';
 
 // A dónde vuelve GitHub: al entrar, o al terminar de instalar la App (con `installation_id`). Se
-// cambia el `code` por la sesión y se sigue a la instalación o a la lista.
+// cambia el `code` por la sesión y se sigue a la instalación, a la página que pidió entrar o a la
+// lista.
 
 const auth = useAppSessionStore();
 const router = useRouter();
@@ -20,7 +21,8 @@ onMounted(async () => {
   try {
     await auth.finishLogin(code);
     const installation = query.get('installation_id');
-    await router.replace(installation ? { name: 'installation', params: { installation } } : { name: 'home' });
+    const back = takeReturnTo();
+    await router.replace(installation ? { name: 'installation', params: { installation } } : (back ?? { name: 'home' }));
   } catch (err) {
     error.value = extractErrorMessage(err);
   }

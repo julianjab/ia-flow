@@ -38,7 +38,7 @@ const PUBLIC = { public: true }
 
 export function userToken(req: ApiRequest): string {
   const token = req.header('x-github-token')
-  if (!token) throw new HttpError(401, 'Entrá con GitHub para ver tus instalaciones')
+  if (!token) throw new HttpError(401, 'Entra con GitHub para ver tus instalaciones')
   return token
 }
 

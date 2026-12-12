@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { flowsEnabled } from '@/composables/flags';
+import LoginGate from '@/features/app-session/LoginGate.vue';
 import { useAppSessionStore } from '@/features/app-session/store';
 
 // La página de config de la GitHub App (el build de Pages): la marca, quién entró y la pantalla.
@@ -37,7 +38,7 @@ function logout() {
         <button type="button" class="btn btn--ghost" @click="logout">Salir</button>
       </span>
     </header>
-    <nav v-if="installation && SECTIONS.length > 1" class="ca__nav" aria-label="Secciones">
+    <nav v-if="installation && auth.session && SECTIONS.length > 1" class="ca__nav" aria-label="Secciones">
       <div class="seg ca__seg">
         <RouterLink
           v-for="s in SECTIONS"
@@ -52,7 +53,10 @@ function logout() {
       </div>
     </nav>
     <main class="ca__main">
-      <RouterView />
+      <!-- Una página de una organización sin sesión: sólo el botón para entrar (no la página con
+           un 401 al pie). -->
+      <LoginGate v-if="installation && !auth.session" :return-to="route.fullPath" />
+      <RouterView v-else />
     </main>
   </div>
 </template>
