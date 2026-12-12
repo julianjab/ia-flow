@@ -219,6 +219,40 @@ describe('SqliteDispatchJournal + SqliteActivityReader: events', () => {
   })
 })
 
+describe('SqliteDispatchJournal: dedupeKey', () => {
+  const keyed = (key: string) => createEvent('github.issue_comment', {}, { dedupeKey: key })
+
+  it('knows a key once an event with it was dispatched, skipped or injected', () => {
+    const { events } = setup()
+    expect(events.dispatched('github:d-1')).toBe(false)
+    events.record({ event: keyed('github:d-1'), decisions: [], outcome: 'skipped' })
+    expect(events.dispatched('github:d-1')).toBe(true)
+    expect(events.dispatched('github:d-2')).toBe(false)
+  })
+
+  it('does not count a duplicate or an error: a retry of a failed one runs again', () => {
+    const { events } = setup()
+    events.record({ event: keyed('k1'), decisions: [], outcome: 'error', error: 'x' })
+    events.record({ event: keyed('k2'), decisions: [], outcome: 'duplicate' })
+    expect(events.dispatched('k1')).toBe(false)
+    expect(events.dispatched('k2')).toBe(false)
+  })
+
+  it('stores the key, and the duplicate reads back with its outcome', () => {
+    const { events, reader } = setup()
+    const first = createEvent('t', {}, { dedupeKey: 'k', scope: SCOPE })
+    const retry = createEvent('t', {}, { dedupeKey: 'k', scope: SCOPE })
+    events.record({ event: first, decisions: [], outcome: 'dispatched' })
+    events.record({ event: retry, decisions: [], outcome: 'duplicate' })
+    expect(
+      reader
+        .eventsForDelivery('d-1')
+        .map((event) => event.outcome)
+        .sort(),
+    ).toEqual(['dispatched', 'duplicate'])
+  })
+})
+
 describe('SqliteTraceJournal + SqliteActivityReader: traces', () => {
   it('writes each record at once, in order, and tells whoever listens', () => {
     const { traces, written, reader } = setup()

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { DomainEvent } from '@ia-flow/agent-engine'
 import type { MountedRunner } from '../boot.js'
-import { simulateIssue } from './dispatch.js'
+import { deliveryEvent, simulateIssue } from './dispatch.js'
 
 const target = { owner: 'la-haus', repo: 'subscriptions', number: 1625 }
 
@@ -81,5 +81,27 @@ describe('simulateIssue (--issue)', () => {
     })
     // El scope del delivery: el issue, para la traza.
     expect(runner.dispatched[0]?.scope).toMatchObject({ source: 'webhook' })
+  })
+})
+
+describe('deliveryEvent', () => {
+  it('el crudo de un delivery: github.<evento>, su scope y el delivery como dedupeKey', () => {
+    const event = deliveryEvent({
+      event: 'issue_comment',
+      id: 'd-9',
+      payload: { action: 'created', repository: { full_name: 'o/r' }, issue: { number: 2 } },
+    })
+    expect(event.type).toBe('github.issue_comment')
+    expect(event.scope).toEqual({
+      source: 'webhook',
+      deliveryId: 'd-9',
+      repo: 'o/r',
+      issue: 'o/r#2',
+    })
+    expect(event.dedupeKey).toBe('github:d-9')
+  })
+
+  it('sin id de delivery no hay dedupeKey', () => {
+    expect(deliveryEvent({ event: 'push', payload: {} }).dedupeKey).toBeUndefined()
   })
 })

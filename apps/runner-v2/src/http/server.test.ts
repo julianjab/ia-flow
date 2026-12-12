@@ -118,27 +118,13 @@ describe('webhook server', () => {
     expect(onDelivery).not.toHaveBeenCalled()
   })
 
-  it('drops a retried delivery id, but lets it through again if handling failed', async () => {
-    const onDelivery = vi.fn(async (_d: Delivery) => {})
-    // Rechaza al llamarse (en Bun, `mockRejectedValueOnce` crea la promesa rechazada al registrarla).
-    onDelivery.mockImplementationOnce(async () => {
-      throw new Error('board caído')
-    })
-    const { base } = await start(SECRET, onDelivery)
+  it('hands a retried delivery id over again: the engine dedupes it and logs it', async () => {
+    const { base, onDelivery } = await start(SECRET)
     const body = JSON.stringify({ action: 'created' })
-
     expect((await post(base, body, signed(body, 'issue_comment', 'd-9'))).status).toBe(202)
-    await waitFor(() => expect(onDelivery).toHaveBeenCalledTimes(1))
-    // Falló: el mismo id vuelve a entrar (un "Redeliver" desde GitHub).
-    await waitFor(async () => {
-      expect((await post(base, body, signed(body, 'issue_comment', 'd-9'))).status).toBe(202)
-    })
+    expect((await post(base, body, signed(body, 'issue_comment', 'd-9'))).status).toBe(202)
     await waitFor(() => expect(onDelivery).toHaveBeenCalledTimes(2))
-    // Salió bien: ahora sí es un duplicado.
-    const dup = await post(base, body, signed(body, 'issue_comment', 'd-9'))
-    expect(dup.status).toBe(200)
-    expect(await dup.json()).toMatchObject({ duplicate: true })
-    expect(onDelivery).toHaveBeenCalledTimes(2)
+    expect(onDelivery.mock.calls.map(([d]) => d.id)).toEqual(['d-9', 'd-9'])
   })
 
   it('rejects invalid JSON with 400', async () => {

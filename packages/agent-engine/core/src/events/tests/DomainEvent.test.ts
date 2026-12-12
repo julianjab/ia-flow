@@ -109,4 +109,10 @@ describe('lineage', () => {
     expect(event.originId).toBe('root')
     expect(event.lineage).toBeUndefined()
   })
+
+  it('a derived event does not inherit the dedupeKey: it is another event', () => {
+    const raw = createEvent('a', {}, { dedupeKey: 'github:d-1' })
+    expect(raw.dedupeKey).toBe('github:d-1')
+    expect(deriveEvent(raw, 'b', {}).dedupeKey).toBeUndefined()
+  })
 })

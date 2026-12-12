@@ -249,4 +249,141 @@ describe('Engine dispatch journal', () => {
     expect(ran).toEqual([])
     expect(journal.entries).toEqual([])
   })
+
+  describe('dedupeKey', () => {
+    /** Un journal que recuerda las claves de lo despachado, como el de SQLite: una fila por
+     *  evento, con lo último que se anotó. */
+    function deduping(): DispatchJournal & { entries: DispatchRecord[] } {
+      const entries: DispatchRecord[] = []
+      const last = new Map<string, DispatchRecord>()
+      return {
+        entries,
+        record: (entry) => {
+          entries.push(entry)
+          last.set(entry.event.id, entry)
+        },
+        dispatched: (key) =>
+          [...last.values()].some(
+            (entry) =>
+              entry.event.dedupeKey === key &&
+              entry.outcome !== 'duplicate' &&
+              entry.outcome !== 'error',
+          ),
+      }
+    }
+
+    function counting(journal: DispatchJournal, wait?: Promise<void>) {
+      const ran: string[] = []
+      const engine = new Engine({
+        bus: new EventBus(),
+        pipelines: new StaticPipelineSource([
+          new Pipeline({
+            id: 'a',
+            on: ['build'],
+            do: [
+              new FunctionAction({
+                fn: async () => {
+                  await wait
+                  ran.push('a')
+                },
+              }),
+            ],
+          }),
+          pipeline('other', { on: ['deploy'] }),
+        ]),
+        dispatchJournal: journal,
+      })
+      return { engine, ran }
+    }
+
+    it('records a retry with an already dispatched key as duplicate and runs nothing', async () => {
+      const journal = deduping()
+      const { engine, ran } = counting(journal)
+
+      expect(await engine.dispatch(createEvent('build', {}, { dedupeKey: 'github:d-1' }))).toBe(
+        'dispatched',
+      )
+      const retry = createEvent('build', {}, { dedupeKey: 'github:d-1' })
+      expect(await engine.dispatch(retry)).toBe('duplicate')
+
+      expect(ran).toEqual(['a'])
+      expect(journal.entries.at(-1)).toEqual({
+        event: retry,
+        outcome: 'duplicate',
+        // Sólo las que escuchan el tipo, como en un despacho normal.
+        decisions: [
+          {
+            pipelineId: 'a',
+            sourceId: '',
+            verdict: 'mismatch',
+            reason: 'duplicado: "github:d-1" ya se despachó',
+          },
+        ],
+      })
+    })
+
+    it('dispatches events without a key, or with another one, as always', async () => {
+      const journal = deduping()
+      const { engine, ran } = counting(journal)
+
+      await engine.dispatch(createEvent('build', {}))
+      await engine.dispatch(createEvent('build', {}))
+      await engine.dispatch(createEvent('build', {}, { dedupeKey: 'github:d-1' }))
+      await engine.dispatch(createEvent('build', {}, { dedupeKey: 'github:d-2' }))
+      expect(ran).toEqual(['a', 'a', 'a', 'a'])
+    })
+
+    it('a retry that arrives while the first is still running is a duplicate too', async () => {
+      let release = () => {}
+      const wait = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      // Sin `dispatched`: sólo cuenta lo que está en curso.
+      const { engine, ran } = counting(recording(), wait)
+
+      const first = engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))
+      expect(await engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))).toBe('duplicate')
+      release()
+      expect(await first).toBe('dispatched')
+      expect(ran).toEqual(['a'])
+    })
+
+    it('a retry of one that failed runs again', async () => {
+      const journal = deduping()
+      let fail = true
+      const engine = new Engine({
+        bus: new EventBus(),
+        pipelines: new StaticPipelineSource([
+          new Pipeline({
+            id: 'flaky',
+            on: ['build'],
+            do: [
+              new FunctionAction({
+                fn: () => {
+                  if (fail) throw new Error('kaput')
+                },
+              }),
+            ],
+          }),
+        ]),
+        dispatchJournal: journal,
+      })
+
+      await expect(engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))).rejects.toThrow()
+      fail = false
+      expect(await engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))).toBe('dispatched')
+    })
+
+    it('a journal that throws while checking does not stop the dispatch', async () => {
+      const journal: DispatchJournal = {
+        record: () => {},
+        dispatched: () => {
+          throw new Error('base caída')
+        },
+      }
+      const { engine, ran } = counting(journal)
+      expect(await engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))).toBe('dispatched')
+      expect(ran).toEqual(['a'])
+    })
+  })
 })
