@@ -451,6 +451,7 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
             store: store.canvas,
             inMemory: store.inMemory,
             samples: store.samples,
+            hooks: store.hooks,
             actions: () =>
               actionCatalog(
                 mounted.actions[GLOBAL_SOURCE] ?? [],

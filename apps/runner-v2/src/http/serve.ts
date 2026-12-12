@@ -34,6 +34,8 @@ export interface ServeOptions {
   metrics?: () => string
   /** La API de la web, en el mismo puerto que los webhooks. */
   api?: { handle: NonNullable<Parameters<typeof createWebhookServer>[0]['api']>['handle'] }
+  /** El webhook genérico (`/hooks/…`), en el mismo puerto. */
+  hooks?: { handle: NonNullable<Parameters<typeof createWebhookServer>[0]['hooks']>['handle'] }
   /** Cada delivery verificado, antes de despacharlo (la bandeja relee el board). */
   onDelivery?: (delivery: Delivery) => void
   /** Cada delivery que no es un eco, lo escuche alguien o no: su muestra (el lienzo infiere el
@@ -102,6 +104,7 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
       executions: mounted.executions?.stats,
     }),
     ...(opts.api ? { api: opts.api } : {}),
+    ...(opts.hooks ? { hooks: opts.hooks } : {}),
     ...(opts.metrics ? { metrics: opts.metrics } : {}),
     log,
   })

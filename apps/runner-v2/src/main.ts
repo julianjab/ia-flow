@@ -20,6 +20,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import type { DomainEvent } from '@ia-flow/agent-engine'
 import { createLogger, type TraceJournal } from '@ia-flow/telemetry'
 import { NodeShellRunner } from '@ia-flow/workspace'
 import { type MountedRunner, mountRunner } from './boot.js'
@@ -28,6 +29,7 @@ import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
 import { type GitConfigSource, openGitConfig, watchConfig } from './config/gitConfigSource.js'
 import { applyRunnerEnv, loadRunnerConfig, type RunnerConfig } from './config/RunnerConfig.js'
 import { defaultWorkspaceRoot, runnerHome } from './config/runnerHome.js'
+import { mountHooks } from './events/hooks/mountHooks.js'
 import { resolveGithubAuth } from './github/githubAuth.js'
 import { serve } from './http/serve.js'
 import { mountInbox } from './inbox/mountInbox.js'
@@ -159,14 +161,29 @@ async function startServing(
   const stopHeartbeat = startHeartbeat(
     () => mounted.engine.executions?.stats ?? { running: 0, waiting: 0, paused: 0 },
   )
+  const sample = (event: DomainEvent<any>) =>
+    store.samples.record({
+      type: event.type,
+      eventId: event.id,
+      payload: event.payload,
+      recordedAt: event.occurredAt,
+    })
+  const serveLog = (line: string) => {
+    console.log(line)
+    runnerLog.info(line)
+  }
+  const hooks = mountHooks({
+    installation: Number(process.env.IA_FLOW_GITHUB_APP_INSTALLATION_ID),
+    engine: mounted.engine,
+    sources: store.hooks,
+    sample,
+    log: serveLog,
+  })
   await serve(mounted, {
     // `applyRunnerEnv` ya volcó settings.port a este env var.
     port: positiveInt(process.env.IA_FLOW_SERVER_PORT, 3001),
     secret: process.env.IA_FLOW_WEBHOOK_SECRET,
-    log: (line) => {
-      console.log(line)
-      runnerLog.info(line)
-    },
+    log: serveLog,
     // Sin `SLACK_APP_TOKEN` no se levanta el ingreso de Slack.
     slack: {
       appToken: () => process.env.SLACK_APP_TOKEN,
@@ -184,13 +201,8 @@ async function startServing(
     metrics: () => metrics.render(),
     // Un webhook no frena a nadie: la bandeja se relee en segundo plano y avisa si cambió.
     onDelivery: (delivery) => inbox.delivered(delivery),
-    onSample: (event) =>
-      store.samples.record({
-        type: event.type,
-        eventId: event.id,
-        payload: event.payload,
-        recordedAt: event.occurredAt,
-      }),
+    ...(hooks ? { hooks } : {}),
+    onSample: sample,
     onIgnored: (event, reason) => store.ignored(event, reason),
   })
   // Lo que se retoma tras un reinicio queda vencido: que corra ya, con los providers registrados

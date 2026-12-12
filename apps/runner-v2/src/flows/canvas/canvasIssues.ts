@@ -15,6 +15,7 @@ interface Issue {
   received?: string
   input?: unknown
   keys?: string[]
+  message?: string
 }
 type Path = readonly PropertyKey[]
 
@@ -33,6 +34,9 @@ const FIELDS: Record<string, string> = {
   max_runs: 'el tope de corridas',
   max: 'el tope de corridas',
   on_exhausted: 'los pasos del tope',
+  event_field: 'el campo del evento',
+  actor_field: 'el campo del actor',
+  id_field: 'el campo del id',
 }
 
 const STEP_FIELDS: Record<string, string> = {
@@ -87,6 +91,10 @@ function sentence(issue: Issue): string {
     const missing =
       issue.received === 'undefined' || ('input' in issue && issue.input === undefined)
     return missing ? `falta ${what}` : `${what}: no es un valor válido`
+  }
+  // Un formato con mensaje propio en el schema (la regex del nombre de una fuente) lo dice mejor.
+  if ((issue.code === 'invalid_string' || issue.code === 'invalid_format') && issue.message) {
+    return `${what}: ${issue.message}`
   }
   if (issue.code === 'unrecognized_keys') {
     return `${what}: no admite ${(issue.keys ?? []).map((key) => `«${key}»`).join(', ')}`

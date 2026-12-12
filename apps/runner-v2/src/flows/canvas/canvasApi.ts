@@ -28,12 +28,14 @@ import {
   type SavedConditionsResponse,
 } from '@ia-flow/shared'
 import { eventSchema, eventTypes } from '../../events/eventTypes.js'
+import type { HookSources } from '../../events/hooks/HookSources.js'
 import { type ApiRequest, type ApiRouter, HttpError } from '../../http/ApiRouter.js'
 import { github, installationId, userToken } from '../appFlowsApi.js'
 import type { GithubAppAccess } from '../GithubAppAccess.js'
 import type { CanvasStore } from './CanvasStore.js'
 import { canvasEvents } from './canvasEvents.js'
 import { canvasIssues } from './canvasIssues.js'
+import { registerHookSourceRoutes } from './hookSourcesApi.js'
 
 const PUBLIC = { public: true }
 /** Cuántos eventos devuelve el explorador, y cuántos del tipo revisa para encontrarlos. */
@@ -60,6 +62,8 @@ export interface CanvasApiOptions {
   chain: (originId: string) => CanvasChain
   /** Los problemas de armar la pipeline como lo haría el runner; vacío si carga. */
   problems: (pipeline: CanvasPipeline) => string[]
+  /** Las fuentes de webhook genérico (`/hooks`), con el mismo control de admin. */
+  hooks?: () => HookSources
   log: (line: string) => void
 }
 
@@ -251,4 +255,14 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     },
     PUBLIC,
   )
+
+  if (options.hooks) {
+    registerHookSourceRoutes(router, {
+      base,
+      installation: options.installation,
+      admitted,
+      sources: options.hooks,
+      log: options.log,
+    })
+  }
 }

@@ -6,6 +6,7 @@
  *                               en background. Sin secreto configurado responde 503: la ruta está
  *                               pensada para quedar expuesta a internet y dispara agentes, así
  *                               que falla CERRADA, nunca abierta.
+ *   POST /hooks/:inst/:fuente   el webhook genérico (`hooks`, inyectado): firma propia por fuente.
  *   GET  /api/webhooks/status   qué escucha el runner — sólo lectura, sin datos sensibles.
  *   GET  /health                el proceso contesta: la probe de k8s y el healthcheck del
  *                               balanceador. No mira GitHub ni la base — un 200 es "sigo vivo".
@@ -42,6 +43,8 @@ export interface WebhookServerOptions {
   metrics?: () => string
   /** La API de la web (`http/ApiRouter.ts`): si atiende la ruta, el webhook no la ve. */
   api?: { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> }
+  /** El webhook genérico (`/hooks/…`): si atiende la ruta, nadie más la ve. */
+  hooks?: { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> }
   log: (line: string) => void
 }
 
@@ -142,6 +145,7 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
     const handle = async () => {
       if (req.method === 'POST' && path === GITHUB_WEBHOOK_PATH) return github(req, res)
       if (req.method === 'GET' && probe(path, res)) return
+      if (await opts.hooks?.handle(req, res)) return
       if (await opts.api?.handle(req, res)) return
       if (req.method === 'GET' && path === STATUS_PATH) {
         return send(res, 200, {
