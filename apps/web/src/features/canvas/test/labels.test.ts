@@ -52,17 +52,19 @@ describe('labels', () => {
     expect(options[4]?.group).toBe('Después de resolve_task')
   })
 
-  it('los eventos: lo que llegó primero, con su nombre y sus muestras abajo', () => {
+  it('los eventos: los crudos que llegaron, después los declarados y al final los de una task', () => {
     const options = eventOptions([
+      { type: 'check_suite', label: 'Termina el CI', origins: ['declared'], samples: 0 },
       { type: 'github.issues', origins: ['known'], samples: 0 },
       { type: 'github.issue_comment', label: 'Comentario', origins: ['seen', 'known'], samples: 3 },
     ])
-    expect(options.map((o) => o.value)).toEqual(['github.issue_comment', 'github.issues'])
-    expect(options[0]).toMatchObject({
-      keep: 'Comentario',
-      rest: 'llegó · conocido · 3 muestras',
-      group: 'Llegaron a este runner',
-    })
+    expect(options.map((o) => [o.value, o.group])).toEqual([
+      ['github.issue_comment', 'Llegaron a este runner'],
+      ['github.issues', 'GitHub y Slack'],
+      ['check_suite', 'De una task: requieren resolve_task y un board'],
+    ])
+    expect(options[0]).toMatchObject({ keep: 'Comentario', rest: 'llegó · declarado · 3 muestras' })
+    expect(options[2]?.rest).toBe('de una task · sin muestras')
   })
 
   it('un campo dice sus valores o un ejemplo de las muestras', () => {

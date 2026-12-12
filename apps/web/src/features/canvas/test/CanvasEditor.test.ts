@@ -198,8 +198,14 @@ describe('CanvasEditor', () => {
     expect(w.get('[data-test="canvas-status"]').text()).toBe('Todo guardado')
   })
 
-  it('en una nueva, el switch no guarda: «Se crea activa», y avisa sin condiciones', async () => {
+  it('en una nueva, el switch no guarda: «Se crea activa», y avisa sin condiciones sólo con evento', async () => {
     const w = await render('nueva')
+    await w.get('[data-test="canvas-enabled"]').setValue(true)
+    expect(w.find('[data-test="no-conditions"]').exists()).toBe(false)
+    await w.get('[data-test="canvas-enabled"]').setValue(false)
+    await w.get('[data-test="event-picker"] [data-test="combobox"]').trigger('click')
+    await w.get('[data-test="option-github.issue_comment"]').trigger('click')
+    await flushPromises()
     await w.get('[data-test="canvas-enabled"]').setValue(true)
     expect(w.find('[data-test="no-conditions"]').exists()).toBe(true)
     await w.get('[data-test="add-first-condition"]').trigger('click')
