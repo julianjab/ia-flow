@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   getPipelines: vi.fn(),
   getEventSchema: vi.fn(),
   getEventSamples: vi.fn(),
+  getPipelineEvents: vi.fn(),
   savePipeline: vi.fn(),
   deletePipeline: vi.fn(),
 }))
@@ -90,6 +91,23 @@ describe('CanvasEditor', () => {
       },
     ])
     api.getPipelines.mockResolvedValue([PIPELINE])
+    api.getPipelineEvents.mockResolvedValue([
+      {
+        id: 'pong',
+        type: 'github.issue_comment',
+        occurred_at: '2026-12-11T10:00:00Z',
+        summary: { actor: 'ia-flow[bot]' },
+        verdict: 'mismatch',
+        reason: 'no cumple: No es eco (actor vino "ia-flow[bot]")',
+      },
+      {
+        id: 'ping',
+        type: 'github.issue_comment',
+        occurred_at: '2026-12-11T09:59:00Z',
+        summary: { actor: 'ana' },
+        verdict: 'ran',
+      },
+    ])
     api.getEventSchema.mockResolvedValue({
       type: 'github.issue_comment',
       source: 'inferred',
@@ -210,5 +228,15 @@ describe('CanvasEditor', () => {
     expect(options.map((o) => o.attributes('data-test'))).toEqual(['option-comment'])
     expect(options[0]?.text()).toContain('escribe')
     expect(options[0]?.text()).toContain('requiere un issue o PR')
+  })
+
+  it('«Lo que llegó» dice si corrió o por qué no, y una nueva no lo muestra', async () => {
+    const w = await render()
+    expect(w.get('[data-test="events-summary"]').text()).toBe('Los últimos 2')
+    expect(w.get('[data-test="event-pong"]').text()).toContain('No corrió')
+    expect(w.get('[data-test="event-pong"]').text()).toContain('no cumple: No es eco')
+    expect(w.get('[data-test="event-ping"]').text()).toContain('Corrió')
+    const fresh = await render('nueva')
+    expect(fresh.find('[data-test="pipeline-events"]').exists()).toBe(false)
   })
 })

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { SqliteEventSamples } from '@ia-flow/agent-engine-datasource-sqlite'
-import type { AppInstallation, CanvasPipelineInput } from '@ia-flow/shared'
+import type { AppInstallation, CanvasPipelineInput, EventLogEntry } from '@ia-flow/shared'
 import { ApiRouter } from '../../http/ApiRouter.js'
 import { SqliteCanvasStore } from '../../storage/SqliteCanvasStore.js'
 import { GithubAppError } from '../GithubAppAccess.js'
@@ -15,6 +15,9 @@ afterEach(() => {
   server?.close()
   server = undefined
 })
+
+/** Lo que devuelve el `event_log` del fixture; cada test pone lo suyo. */
+let logged: EventLogEntry[] = []
 
 const installs: AppInstallation[] = [
   { id: 1, account: 'acme', account_type: 'Organization', can_admin: true },
@@ -63,6 +66,7 @@ async function start(installation = 1) {
     ],
     conditions: () => SEEDED_CONDITIONS,
     bot: () => 'ia-flow[bot]',
+    events: (type, limit) => logged.filter((entry) => entry.type === type).slice(0, limit),
     problems: (pipeline) =>
       pipeline.steps.some((step) => step.kind === 'action' && step.action !== 'comment')
         ? ['la action "nope" no está']
@@ -148,5 +152,44 @@ describe('canvasApi', () => {
     expect((await (await start())('/1/canvas', { token: 'otro' })).status).toBe(401)
     expect((await (await start(2))('/2/canvas')).status).toBe(403)
     expect((await (await start())('/2/canvas')).status).toBe(404)
+  })
+
+  it('el explorador: los eventos en que el engine decidió sobre ella, con «No es eco» por su nombre', async () => {
+    const call = await start()
+    const created = (await (await call('/1/canvas', { method: 'POST', body: PING })).json()) as {
+      id: string
+    }
+    const entry = (id: string, decisions: EventLogEntry['decisions']): EventLogEntry => ({
+      id,
+      type: 'github.issue_comment',
+      occurred_at: '2026-12-11T00:00:00Z',
+      depth: 0,
+      summary: { actor: 'x' },
+      outcome: 'ignored',
+      decisions,
+    })
+    const mine = `canvas-${created.id}`
+    logged = [
+      entry('pong', [
+        {
+          pipeline_id: mine,
+          source_id: 'canvas',
+          verdict: 'mismatch',
+          reason: 'no cumple: actor neq "ia-flow[bot]" (vino "ia-flow[bot]")',
+        },
+      ]),
+      entry('otra', [{ pipeline_id: 'canvas-otra', source_id: 'canvas', verdict: 'ran' }]),
+      entry('ping', [{ pipeline_id: mine, source_id: 'canvas', verdict: 'ran' }]),
+    ]
+    const { events } = (await (await call(`/1/canvas/${created.id}/events`)).json()) as {
+      events: { id: string; verdict: string; reason?: string }[]
+    }
+    logged = []
+    expect(events.map((e) => [e.id, e.verdict])).toEqual([
+      ['pong', 'mismatch'],
+      ['ping', 'ran'],
+    ])
+    expect(events[0]?.reason).toBe('no cumple: No es eco (actor vino "ia-flow[bot]")')
+    expect((await call('/1/canvas/nada/events')).status).toBe(404)
   })
 })
