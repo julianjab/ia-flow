@@ -17,8 +17,9 @@ const hint = computed(() => {
   if (!props.saves) return props.modelValue ? 'se activa al crearla' : 'no corre todavía';
   return props.modelValue ? 'corre con lo que pase · guardado' : 'no corre · guardado';
 });
-const bare = computed(() => props.conditions === 0);
-const every = computed(() => `cualquier ${props.type || 'evento'}${props.echo ? ' que no sea eco' : ''}`);
+// Sin evento todavía no hay a qué avisarle: lo que falta lo dice el pie.
+const bare = computed(() => props.type !== '' && props.conditions === 0);
+const every = computed(() => `cualquier ${props.type}${props.echo ? ' que no sea eco' : ''}`);
 
 function toggle(event: Event) {
   const input = event.target as HTMLInputElement;

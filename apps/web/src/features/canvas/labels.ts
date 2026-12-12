@@ -14,8 +14,8 @@ import type { TemplateField } from '@/ui/schemaForm'
 
 const ORIGIN: Record<EventTypeInfo['origins'][number], string> = {
   seen: 'llegó',
-  declared: 'declarado',
-  known: 'conocido',
+  declared: 'de una task',
+  known: 'declarado',
 }
 
 /** `llegó · declarado · 12 muestras`, o `conocido · sin muestras`. */
@@ -83,30 +83,28 @@ export function templateFields(
     })
 }
 
-const ORIGIN_GROUP: Record<EventTypeInfo['origins'][number], string> = {
-  seen: 'Llegaron a este runner',
-  declared: 'De una task (declarados)',
-  known: 'Conocidos, todavía no llegaron',
-}
+/** Un evento de task (`TASK_EVENTS`: `issue_comment`, `item.status_changed`…) sale de
+ *  `resolve_task`, no de un webhook: sobre un crudo no llega. */
+const isTask = (type: EventTypeInfo) => type.origins.includes('declared')
 
-/** Los tipos de evento para el combobox: agrupados por de dónde salen (lo que llegó primero) y
- *  con su nombre y sus muestras abajo. */
+const EVENT_GROUPS = [
+  'Llegaron a este runner',
+  'GitHub y Slack',
+  'De una task: requieren resolve_task y un board',
+] as const
+
+/** Los tipos de evento para el combobox: primero los crudos que llegaron, después los crudos
+ *  declarados (`github.*`, `slack.*`) y al final los de una task; abajo, su nombre, de dónde sale
+ *  y sus muestras. */
 export function eventOptions(types: readonly EventTypeInfo[]): ComboOption[] {
-  const rank = (type: EventTypeInfo) =>
-    type.origins.includes('seen') ? 0 : type.origins.includes('declared') ? 1 : 2
+  const group = (type: EventTypeInfo) => (isTask(type) ? 2 : type.origins.includes('seen') ? 0 : 1)
   return [...types]
-    .sort((a, b) => rank(a) - rank(b))
-    .map((type) => ({
+    .map((type, index) => ({ type, index, group: group(type) }))
+    .sort((a, b) => a.group - b.group || a.index - b.index)
+    .map(({ type, group: at }) => ({
       value: type.type,
       title: type.type,
-      group:
-        ORIGIN_GROUP[
-          type.origins.includes('seen')
-            ? 'seen'
-            : type.origins.includes('declared')
-              ? 'declared'
-              : 'known'
-        ],
+      group: EVENT_GROUPS[at],
       ...(type.label ? { keep: type.label } : {}),
       rest: originText(type),
     }))

@@ -3,8 +3,9 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { type ComboOption, filterOptions, groupOptions, highlight } from '@/ui/combobox';
 
 // Un selector que se filtra al escribir, en vez del select nativo: cerrado muestra lo elegido
-// (título y su línea de abajo); abierto, el menú va DEBAJO y en el flujo (R6: con el teclado
-// virtual arriba, un popover quedaría tapado), con un buscador y filas de dos líneas agrupadas.
+// (título y su línea de abajo); abierto, ese mismo campo es el buscador y el menú va DEBAJO y en
+// el flujo (R6: con el teclado virtual arriba, un popover quedaría tapado), con filas de dos
+// líneas agrupadas.
 // `free`: lo escrito también vale aunque no esté en la lista («Usar "x"»).
 
 const props = withDefaults(
@@ -62,10 +63,12 @@ async function show() {
   if (props.searchable) search.value?.focus();
   root.value?.querySelector('.cb__opt.is-active')?.scrollIntoView?.({ block: 'nearest' });
 }
-function hide(refocus = false) {
+async function hide(refocus = false) {
   open.value = false;
   query.value = '';
-  if (refocus) box.value?.focus();
+  if (!refocus) return;
+  await nextTick();
+  box.value?.focus();
 }
 function pick(option: ComboOption) {
   if (option.disabled) return;
@@ -106,11 +109,36 @@ function onFocusOut(event: FocusEvent) {
 
 <template>
   <div ref="root" class="cb" :class="{ 'cb--open': open }" @keydown="onKey" @focusout="onFocusOut">
+    <!-- Abierto y con búsqueda, el propio campo es el input (un solo control, como el combobox
+         del DS); cerrado, muestra lo elegido en dos líneas. -->
+    <input
+      v-if="open && searchable"
+      :id="id"
+      ref="search"
+      v-model="query"
+      class="cb__box cb__input"
+      :class="{ cb__mono: mono }"
+      type="text"
+      role="combobox"
+      aria-autocomplete="list"
+      :aria-label="label"
+      :aria-controls="listId"
+      aria-expanded="true"
+      :aria-activedescendant="rows[active] ? `${listId}-${active}` : undefined"
+      :placeholder="chosen?.title ?? placeholder"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      enterkeyhint="done"
+      data-test="combobox-search"
+    />
     <button
+      v-else
       :id="id"
       ref="box"
       type="button"
       class="cb__box"
+      :class="{ 'cb__box--two': chosen && (chosen.keep || chosen.rest || chosen.chip) }"
       :aria-label="label"
       aria-haspopup="listbox"
       :aria-expanded="open"
@@ -119,30 +147,18 @@ function onFocusOut(event: FocusEvent) {
       data-test="combobox"
       @click="open ? hide() : show()"
     >
-      <span class="cb__value" :class="{ 'cb__mono': mono, 'cb__value--empty': !modelValue }">{{ chosen?.title ?? (modelValue || empty) }}</span>
-      <span v-if="chosen?.keep || chosen?.chip" class="cb__meta">{{ chosen.keep ?? chosen.chip }}</span>
+      <span class="cb__body">
+        <span class="cb__value" :class="{ cb__mono: mono, 'cb__value--empty': !modelValue }">{{ chosen?.title ?? (modelValue || empty) }}</span>
+        <span v-if="chosen && (chosen.keep || chosen.rest || chosen.chip)" class="cb__sub">
+          <span v-if="chosen.chip" class="cb__chip">{{ chosen.chip }}</span>
+          <span v-if="chosen.keep" class="cb__keep">{{ chosen.keep }}</span>
+          <span v-if="chosen.rest" class="cb__rest">{{ chosen.rest }}</span>
+        </span>
+      </span>
       <span class="cb__caret" aria-hidden="true">▾</span>
     </button>
 
     <div v-if="open" class="cb__menu">
-      <input
-        v-if="searchable"
-        ref="search"
-        v-model="query"
-        class="cb__search"
-        type="text"
-        role="combobox"
-        aria-autocomplete="list"
-        :aria-label="`Buscar ${label.toLowerCase()}`"
-        :aria-controls="listId"
-        aria-expanded="true"
-        :aria-activedescendant="rows[active] ? `${listId}-${active}` : undefined"
-        :placeholder="placeholder"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        data-test="combobox-search"
-      />
       <ul :id="listId" class="cb__list" role="listbox" :aria-label="label">
         <li v-if="!rows.length" class="cb__none" role="none">{{ query ? 'Nada coincide.' : 'No hay opciones.' }}</li>
         <template v-for="group in groups" :key="group.name ?? ''">
@@ -211,18 +227,15 @@ function onFocusOut(event: FocusEvent) {
 .cb__box:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .cb__box:disabled { color: var(--fg-dim); cursor: not-allowed; }
 .cb--open .cb__box { border-color: var(--primary); }
-.cb__value { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cb__box--two { min-height: calc(var(--tap-h) + 1rem); padding-top: 0.3rem; padding-bottom: 0.3rem; }
+.cb__input { cursor: text; border-color: var(--primary); outline: none; }
+.cb__input::placeholder { color: var(--fg-dim); }
+.cb__value { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cb__value--empty { color: var(--fg-dim); }
-.cb__meta { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; color: var(--fg-dim); font-size: var(--fs-micro); }
 .cb__caret { flex: none; margin-left: auto; color: var(--fg-dim); }
-.cb__meta + .cb__caret { margin-left: 0; }
 
+.cb__box > .cb__body { flex: 1 1 auto; }
 .cb__menu { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-alt); overflow: hidden; }
-.cb__search {
-  width: 100%; height: var(--tap-h); padding: 0 0.75ch; border: 0; border-bottom: 1px solid var(--border);
-  background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-input); outline: none;
-}
-.cb__search:focus { box-shadow: inset 0 -2px 0 var(--primary); }
 .cb__list { display: flex; flex-direction: column; gap: 2px; max-height: 20rem; margin: 0; padding: 0.25rem; overflow-y: auto; list-style: none; }
 .cb__group { position: sticky; top: -0.25rem; z-index: 1; margin: 0 -0.25rem; padding: 0.5rem calc(0.75ch + 0.25rem) 0.2rem; background: var(--panel-alt); color: var(--fg-dim); font-size: var(--fs-micro); }
 .cb__opt {
