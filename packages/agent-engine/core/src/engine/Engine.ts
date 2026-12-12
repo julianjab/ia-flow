@@ -145,7 +145,7 @@ export class Engine {
   private readonly inFlight = new Set<string>()
   /** Las notas (`ignore`, `log`) de las corridas de cada evento en despacho, por pipeline: van
    *  en su decisión al anotarlo. */
-  private readonly notes = new Map<string, Map<string, StepNote[]>>()
+  private readonly notes = new Map<string, Map<string, { by: NoteAuthor; notes: StepNote[] }>>()
   /** Las capacidades enchufadas: la app también las pide (ej. el asistente de la web). */
   readonly capabilities: CapabilityInvoker
 
@@ -254,7 +254,8 @@ export class Engine {
   private addNote(event: DomainEvent<any>, by: NoteAuthor, note: StepNote): void {
     const byPipeline = this.notes.get(event.id)
     if (byPipeline) {
-      byPipeline.set(by.pipelineId, [...(byPipeline.get(by.pipelineId) ?? []), note])
+      const notes = [...(byPipeline.get(by.pipelineId)?.notes ?? []), note]
+      byPipeline.set(by.pipelineId, { by, notes })
       return
     }
     try {

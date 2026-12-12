@@ -54,14 +54,19 @@ export interface DispatchJournal {
   dispatched?(dedupeKey: string): boolean
 }
 
+/** Las notas de las corridas de un evento, por id de pipeline. */
+export type RunNotes = ReadonlyMap<string, { by: NoteAuthor; notes: StepNote[] }>
+
 /**
  * Las decisiones de un plan, sólo de las pipelines que escuchan el tipo del evento — las que
- * escuchan otros tipos serían ruido (el mismo criterio que el span event `pipeline.match`).
+ * escuchan otros tipos serían ruido (el mismo criterio que el span event `pipeline.match`). La
+ * excepción: una pipeline que no lo escucha pero dejó notas al correr por él (una pausa que el
+ * evento reanudó) va como `ran`, para que sus notas no se pierdan.
  */
 export function dispatchDecisions(
   plan: DispatchPlan,
   event: DomainEvent<any>,
-  notes?: ReadonlyMap<string, StepNote[]>,
+  notes?: RunNotes,
 ): DispatchDecision[] {
   const running = new Set(plan.toRun.map(({ pipeline }) => pipeline))
   const decisions: DispatchDecision[] = []
@@ -69,7 +74,7 @@ export function dispatchDecisions(
     if (!pipeline.on.includes(event.type)) continue
     const base = { pipelineId: pipeline.id, sourceId: source.id ?? '' }
     if (running.has(pipeline)) {
-      const own = notes?.get(pipeline.id)
+      const own = notes?.get(pipeline.id)?.notes
       decisions.push({ ...base, verdict: 'ran', ...(own?.length ? { notes: own } : {}) })
     } else if (mismatch) decisions.push({ ...base, verdict: 'mismatch', reason: mismatch })
     else {
@@ -79,6 +84,10 @@ export function dispatchDecisions(
         reason: `la tapa la exclusive "${plan.winningExclusive?.id}"`,
       })
     }
+  }
+  for (const [pipelineId, { by, notes: own }] of notes ?? []) {
+    if (!decisions.some((decision) => decision.pipelineId === pipelineId))
+      decisions.push({ ...by, verdict: 'ran', notes: own })
   }
   return decisions
 }
