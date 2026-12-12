@@ -71,6 +71,7 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
     samples,
     schemas,
     hooks: () => hookSources,
+    providers: () => ['mac'],
     actions: () => [
       {
         id: 'comment',
@@ -133,6 +134,38 @@ describe('canvasApi', () => {
       samples: 1,
     })
     expect(types.some((t) => t.origins.includes('declared'))).toBe(true)
+  })
+
+  it('los providers del agente van con el catálogo de acciones; el primero, el default', async () => {
+    const call = await start()
+    const body = (await (await call('/1/catalog/actions')).json()) as { providers: string[] }
+    expect(body.providers).toEqual(['mac'])
+  })
+
+  it('un tipo que declara una pipeline en emits entra al catálogo con su esquema', async () => {
+    const call = await start()
+    const saved = await call('/1/canvas', {
+      method: 'POST',
+      body: {
+        ...PING,
+        steps: [{ kind: 'emit', type: 'acme.lead.qualified' }],
+        emits: [{ type: 'acme.lead.qualified', fields: [{ path: 'id', type: 'number' }] }],
+      },
+    })
+    expect(saved.status).toBe(200)
+    const { types } = (await (await call('/1/events/types')).json()) as {
+      types: { type: string; origins: string[]; label?: string }[]
+    }
+    expect(types.find((t) => t.type === 'acme.lead.qualified')).toMatchObject({
+      origins: ['declared'],
+      label: 'lo emite «ping»',
+    })
+    const schema = (await (await call('/1/events/types/acme.lead.qualified/schema')).json()) as {
+      source: string
+      fields: { path: string }[]
+    }
+    expect(schema.source).toBe('declared')
+    expect(schema.fields.map((field) => field.path)).toEqual(['id'])
   })
 
   it('el esquema de un crudo conocido es el declarado, más lo que traen sus muestras', async () => {

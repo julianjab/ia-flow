@@ -58,3 +58,53 @@ describe('http without connection', () => {
     expect(requested).toEqual(['https://api.test/', 'https://api.test/'])
   })
 })
+
+describe('http with sign', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const signed = (
+    signer: ((name: string) => ((body: string) => Record<string, string>) | undefined) | undefined,
+  ) =>
+    new DefinitionPipelineSource(
+      new MemorySource({
+        id: 's',
+        agents: [],
+        pipelines: [
+          pipelineDoc({
+            id: 'p',
+            on: ['e'],
+            do: [
+              { http: 'https://api.test/hook', method: 'POST', body: { n: '{{n}}' }, sign: 'acme' },
+            ],
+          }),
+        ],
+      }),
+      signer ? { signer } : {},
+    )
+
+  it('adds the signer headers, computed over the body as it is sent', async () => {
+    const sent: { body: unknown; headers: Record<string, string> }[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      sent.push({ body: init?.body, headers: init?.headers as Record<string, string> })
+      return new Response('{}', { headers: { 'content-type': 'application/json' } })
+    })
+    const [pipeline] = signed((name) =>
+      name === 'acme' ? (body) => ({ 'x-sig': `${name}:${body}` }) : undefined,
+    ).list()
+    await pipeline?.execute({
+      event: createEvent('e', { n: 3 }),
+      steps: {},
+      bus: new EventBus(),
+      pipelineId: 'p',
+    })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.body).toBe('{"n":3}')
+    expect(sent[0]?.headers['x-sig']).toBe('acme:{"n":3}')
+    expect(sent[0]?.headers['content-type']).toBe('application/json')
+  })
+
+  it('does not load without a signer of that name', () => {
+    expect(() => signed(undefined).list()).toThrow(/no hay con qué firmar "acme"/)
+    expect(() => signed(() => undefined).list()).toThrow(/no hay con qué firmar "acme"/)
+  })
+})

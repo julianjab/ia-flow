@@ -11,6 +11,7 @@ const PIPELINE: CanvasPipeline = {
   when: [{ field: 'comment.body', op: 'contains', value: '/ping' }],
   steps: [{ kind: 'action', action: 'comment', with: { body: 'pong' } }],
   on_error: [],
+  emits: [],
   enabled: true,
   created_at: '',
   updated_at: '',

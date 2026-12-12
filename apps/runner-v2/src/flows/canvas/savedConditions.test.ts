@@ -147,6 +147,7 @@ describe('canvasPipelineDoc', () => {
           { kind: 'emit', type: 'acme.pinged' },
         ],
         on_error: [],
+        emits: [],
         enabled: true,
         created_at: '',
         updated_at: '',

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 import type { CanvasPipeline } from '@ia-flow/shared'
-import { canvasEdges, canvasLimits, canvasPipelineDoc, limitsNode } from './canvasDocs.js'
+import {
+  canvasAgentDocs,
+  canvasEdges,
+  canvasLimits,
+  canvasPipelineDoc,
+  limitsNode,
+} from './canvasDocs.js'
 
 const pipeline = (over: Partial<CanvasPipeline> = {}): CanvasPipeline => ({
   id: 'p1',
@@ -10,6 +16,7 @@ const pipeline = (over: Partial<CanvasPipeline> = {}): CanvasPipeline => ({
   when: [],
   steps: [{ kind: 'action', action: 'comment', with: { body: 'x' } }],
   on_error: [],
+  emits: [],
   enabled: true,
   created_at: '',
   updated_at: '',
@@ -136,5 +143,73 @@ describe('canvasPipelineDoc: clave y tope de corridas', () => {
         pipeline({ max_runs: { max: 1, on_exhausted: [{ kind: 'emit', type: 'x.tope' }] } }),
       ])[0]?.emits,
     ).toEqual(['x.tope'])
+  })
+})
+
+const CLASSIFY = pipeline({
+  steps: [
+    {
+      kind: 'agent',
+      prompt: 'Clasificá el lead {{lead_id}}',
+      exits: [
+        {
+          name: 'calificado',
+          when: 'tiene presupuesto',
+          steps: [{ kind: 'emit', type: 'acme.lead.qualified', payload: { id: '{{lead_id}}' } }],
+        },
+        { name: 'descartado', when: '', steps: [{ kind: 'ignore' }] },
+        { name: 'dudoso', when: 'no alcanza', steps: [] },
+      ],
+    },
+    {
+      kind: 'http',
+      url: 'https://eco.test/hooks/1/acme-eco',
+      method: 'POST',
+      body: { id: '{{lead_id}}' },
+      sign: { source: 'acme-eco' },
+    },
+  ],
+})
+
+describe('pasos agente y http', () => {
+  it('el agente es un paso por id, y el http lleva con qué firmar', () => {
+    expect(canvasPipelineDoc(CLASSIFY, [], { runner: {} }).do).toEqual([
+      { agent: 'canvas-p1-1' },
+      {
+        http: 'https://eco.test/hooks/1/acme-eco',
+        method: 'POST',
+        body: { id: '{{lead_id}}' },
+        sign: 'acme-eco',
+      },
+    ])
+  })
+
+  it('el agente: su prompt, el provider del runner y una ruta por salida', () => {
+    expect(canvasAgentDocs(CLASSIFY, 'mac')).toEqual([
+      {
+        id: 'canvas-p1-1',
+        provider: 'mac',
+        prompt: 'Clasificá el lead {{lead_id}}',
+        routes: {
+          calificado: {
+            when: 'tiene presupuesto',
+            to: [{ emit: 'acme.lead.qualified', payload: { id: '{{lead_id}}' } }],
+          },
+          descartado: { to: [{ ignore: 'descartado' }] },
+          dudoso: { when: 'no alcanza', to: 'end' },
+        },
+      },
+    ])
+  })
+
+  it('el provider del paso gana; sin ninguno no se arma', () => {
+    const [step] = CLASSIFY.steps
+    const own = pipeline({ steps: [{ ...(step as object), provider: 'otro' } as never] })
+    expect(canvasAgentDocs(own, 'mac')[0]?.provider).toBe('otro')
+    expect(() => canvasAgentDocs(CLASSIFY, undefined)).toThrow(/necesita un provider/)
+  })
+
+  it('los emit de las salidas del agente cuentan para el grafo de tipos', () => {
+    expect(canvasEdges([CLASSIFY])[0]?.emits).toEqual(['acme.lead.qualified'])
   })
 })

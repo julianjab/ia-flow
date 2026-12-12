@@ -7,6 +7,7 @@ import {
   Engine,
   EventBus,
   InMemoryExecutionStore,
+  ProviderRegistry,
 } from '@ia-flow/agent-engine'
 import { DefinitionPipelineSource } from '@ia-flow/agent-engine-definitions'
 import type { CanvasPipelineInput } from '@ia-flow/shared'
@@ -54,6 +55,7 @@ function setup(bot: string | null = 'ia-flow[bot]') {
       store,
       conditions: () => SEEDED_CONDITIONS,
       context: () => ({ runner: bot ? { bot } : {} }),
+      provider: () => undefined,
       warn: (line) => warnings.push(line),
     }),
     { actions: { comment: action } },
@@ -191,6 +193,7 @@ describe('canvasSource: las salidas ignorar y log', () => {
         store,
         conditions: () => SEEDED_CONDITIONS,
         context: () => ({ runner: { bot: 'ia-flow[bot]' } }),
+        provider: () => undefined,
         warn: () => {},
       }),
       { actions: { comment: new FakeComment(), broken: new Broken() } },
@@ -253,6 +256,7 @@ describe('canvasSource: clave y tope de corridas («Una vez por issue»)', () =>
         store,
         conditions: () => SEEDED_CONDITIONS,
         context: () => ({ runner: { bot: 'ia-flow[bot]' } }),
+        provider: () => undefined,
         warn: () => {},
       }),
       { actions: { comment: action } },
@@ -302,5 +306,72 @@ describe('canvasSource: clave y tope de corridas («Una vez por issue»)', () =>
     await lead(2)
     await lead(2)
     expect(action.posted).toEqual(['lead 2', 'lead 2'])
+  })
+})
+
+describe('canvasSource: el agente escrito en la pipeline', () => {
+  /** El provider falso elige `exit` (lo que haría el modelo) y guarda el prompt que leyó. */
+  function withAgent(exit: string) {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    const prompts: string[] = []
+    const providers = new ProviderRegistry().register({
+      id: 'mac',
+      run: async (ctx) => {
+        prompts.push(ctx.prompt)
+        await ctx.tools.find((tool) => tool.name === `submit_${exit}`)?.handler({})
+        return { outcome: 'success' }
+      },
+    })
+    const bus = new EventBus()
+    const emitted: string[] = []
+    bus.subscribe('*', async (event) => {
+      emitted.push(event.type)
+    })
+    const source = new DefinitionPipelineSource(
+      canvasSource({
+        store,
+        conditions: () => SEEDED_CONDITIONS,
+        context: () => ({ runner: {} }),
+        provider: () => 'mac',
+        warn: () => {},
+      }),
+      { actions: { comment: new FakeComment() }, providers },
+    )
+    const engine = new Engine({ bus, pipelines: source })
+    store.create({
+      name: 'clasificar-lead',
+      on: 'acme.lead_created',
+      steps: [
+        {
+          kind: 'agent',
+          prompt: 'Clasificá el lead {{lead_id}} de {{pais}}',
+          exits: [
+            {
+              name: 'calificado',
+              when: 'tiene presupuesto',
+              steps: [
+                { kind: 'emit', type: 'acme.lead.qualified', payload: { id: '{{lead_id}}' } },
+              ],
+            },
+            { name: 'descartado', steps: [] },
+          ],
+        },
+      ],
+      enabled: true,
+    })
+    return { engine, prompts, emitted }
+  }
+
+  it('corre con el provider del runner, lee el evento y su salida emite', async () => {
+    const { engine, prompts, emitted } = withAgent('calificado')
+    await engine.dispatch(createEvent('acme.lead_created', { lead_id: 7, pais: 'CO' }))
+    expect(prompts).toEqual(['Clasificá el lead 7 de CO'])
+    expect(emitted).toContain('acme.lead.qualified')
+  })
+
+  it('otra salida, otros pasos: «descartado» termina sin emitir', async () => {
+    const { engine, emitted } = withAgent('descartado')
+    await engine.dispatch(createEvent('acme.lead_created', { lead_id: 8, pais: 'MX' }))
+    expect(emitted).not.toContain('acme.lead.qualified')
   })
 })

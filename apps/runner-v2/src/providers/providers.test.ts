@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 import { providerRegistry } from '@ia-flow/agent-engine'
 import { ClaudeCliProvider } from '@ia-flow/provider-anthropic-cli'
-import { agentConfigValidator, registerProviders, validateProviderDefaults } from './providers.js'
+import {
+  agentConfigValidator,
+  canvasAgentProviders,
+  registerProviders,
+  validateProviderDefaults,
+} from './providers.js'
 
 const PROVIDERS = {
   'anthropic-api': { maxTokens: 1000, maxConcurrent: 2 },
@@ -33,5 +38,16 @@ describe('providers', () => {
 
   it('a remote:* agent providerConfig is validated by the host, not here', () => {
     expect(agentConfigValidator(PROVIDERS)('remote:laptop')).toBeUndefined()
+  })
+})
+
+describe('canvasAgentProviders', () => {
+  it('la CLI primero; anthropic-api sólo si runner.yaml la declara', () => {
+    expect(canvasAgentProviders({})).toEqual([])
+    expect(canvasAgentProviders({ mac: { type: 'claude-cli' } })).toEqual(['mac'])
+    expect(canvasAgentProviders({ 'anthropic-api': {}, mac: { type: 'claude-cli' } })).toEqual([
+      'mac',
+      'anthropic-api',
+    ])
   })
 })
