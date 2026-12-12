@@ -102,3 +102,39 @@ describe('canvasPipelineDoc: las salidas', () => {
     ).toEqual(['x.failed'])
   })
 })
+
+describe('canvasPipelineDoc: clave y tope de corridas', () => {
+  it('la clave pasa con ifQueued keep: cada evento de la misma clave cuenta', () => {
+    expect(
+      canvasPipelineDoc(pipeline({ key: '{{issue.number}}' }), [], { runner: {} }),
+    ).toMatchObject({ key: '{{issue.number}}', ifQueued: 'keep' })
+    const plain = canvasPipelineDoc(pipeline(), [], { runner: {} })
+    expect(plain).not.toHaveProperty('key')
+    expect(plain).not.toHaveProperty('ifQueued')
+  })
+
+  it('max_runs sin on_exhausted deja una nota con la clave; con pasos, esos pasos', () => {
+    expect(
+      canvasPipelineDoc(
+        pipeline({ key: '{{issue.number}}', max_runs: { max: 1, on_exhausted: [] } }),
+        [],
+        { runner: {} },
+      ).maxRuns,
+    ).toEqual({ max: 1, onExhausted: [{ log: 'tope: ya corrió 1 vez para {{issue.number}}' }] })
+    expect(
+      canvasPipelineDoc(
+        pipeline({ max_runs: { max: 2, on_exhausted: [{ kind: 'ignore' }] } }),
+        [],
+        { runner: {} },
+      ).maxRuns,
+    ).toEqual({ max: 2, onExhausted: [{ ignore: 'ok' }] })
+  })
+
+  it('el grafo de tipos ve los emit de on_exhausted', () => {
+    expect(
+      canvasEdges([
+        pipeline({ max_runs: { max: 1, on_exhausted: [{ kind: 'emit', type: 'x.tope' }] } }),
+      ])[0]?.emits,
+    ).toEqual(['x.tope'])
+  })
+})

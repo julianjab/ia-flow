@@ -1,6 +1,13 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
-import { Action, createEvent, type DispatchRecord, Engine, EventBus } from '@ia-flow/agent-engine'
+import {
+  Action,
+  createEvent,
+  type DispatchRecord,
+  Engine,
+  EventBus,
+  InMemoryExecutionStore,
+} from '@ia-flow/agent-engine'
 import { DefinitionPipelineSource } from '@ia-flow/agent-engine-definitions'
 import type { CanvasPipelineInput } from '@ia-flow/shared'
 import { z } from 'zod'
@@ -233,5 +240,63 @@ describe('canvasSource: las salidas ignorar y log', () => {
 
     await expect(engine.dispatch(comment('/ping', 'ana'))).rejects.toThrow()
     expect(records.at(-1)?.outcome).toBe('error')
+  })
+})
+
+describe('canvasSource: clave y tope de corridas («Una vez por issue»)', () => {
+  function onceByIssue(key: string | undefined) {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    const records: DispatchRecord[] = []
+    const action = new FakeComment()
+    const source = new DefinitionPipelineSource(
+      canvasSource({
+        store,
+        conditions: () => SEEDED_CONDITIONS,
+        context: () => ({ runner: { bot: 'ia-flow[bot]' } }),
+        warn: () => {},
+      }),
+      { actions: { comment: action } },
+    )
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: source,
+      executions: new InMemoryExecutionStore(),
+      dispatchJournal: { record: (entry) => records.push(entry) },
+    })
+    store.create({
+      ...PING,
+      name: 'Una vez por issue',
+      when: [{ field: 'comment.body', op: 'eq', value: '/lead' }],
+      steps: [{ kind: 'action', action: 'comment', with: { body: 'lead {{issue.number}}' } }],
+      ...(key ? { key, max_runs: { max: 1, on_exhausted: [] } } : {}),
+    })
+    const lead = (issue: number) =>
+      engine.dispatch(
+        createEvent('github.issue_comment', {
+          comment: { body: '/lead' },
+          actor: 'julianjab',
+          issue: { number: issue },
+        }),
+      )
+    const notes = () => records.at(-1)?.decisions[0]?.notes
+    return { action, lead, notes }
+  }
+
+  it('dos /lead en #2 dan una corrida y un tope; uno en #3 corre', async () => {
+    const { action, lead, notes } = onceByIssue('{{issue.number}}')
+
+    await lead(2)
+    await lead(2)
+    expect(notes()).toEqual([{ kind: 'log', text: 'tope: ya corrió 1 vez para 2' }])
+    await lead(3)
+    expect(action.posted).toEqual(['lead 2', 'lead 3'])
+  })
+
+  it('sin clave (ni tope), cada evento corre por su cuenta', async () => {
+    const { action, lead } = onceByIssue(undefined)
+
+    await lead(2)
+    await lead(2)
+    expect(action.posted).toEqual(['lead 2', 'lead 2'])
   })
 })

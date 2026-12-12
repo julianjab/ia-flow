@@ -72,4 +72,12 @@ describe('canvasProblems', () => {
     const others = [pipeline('q', 'y', ['z'])]
     expect(canvasProblems(pipeline('p', 'x', ['y']), [], CTX, catalogs, others)).toEqual([])
   })
+
+  it('a run cap needs a key; with one, it loads', () => {
+    const capped = { ...pipeline('p', 'a'), max_runs: { max: 1, on_exhausted: [] } }
+    expect(canvasProblems(capped, [], CTX, catalogs)).toEqual([
+      'el tope de corridas necesita una clave',
+    ])
+    expect(canvasProblems({ ...capped, key: '{{issue.number}}' }, [], CTX, catalogs)).toEqual([])
+  })
 })

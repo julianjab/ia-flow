@@ -156,6 +156,14 @@ describe('canvasApi', () => {
     expect(((await res.json()) as { error: string }).error).toContain('nope')
   })
 
+  it('la clave (sin espacios en los bordes) y el tope de corridas se guardan', async () => {
+    const call = await start()
+    const max_runs = { max: 1, on_exhausted: [] }
+    const body = { ...PING, key: ' {{issue.number}} ', max_runs }
+    const created = await (await call('/1/canvas', { method: 'POST', body })).json()
+    expect(created).toMatchObject({ key: '{{issue.number}}', max_runs })
+  })
+
   it('sólo el admin de la instalación del runner, con su login', async () => {
     expect((await (await start())('/1/canvas', { token: 'otro' })).status).toBe(401)
     expect((await (await start(2))('/2/canvas')).status).toBe(403)
