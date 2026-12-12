@@ -33,6 +33,7 @@ import { github, installationId, userToken } from '../appFlowsApi.js'
 import type { GithubAppAccess } from '../GithubAppAccess.js'
 import type { CanvasStore } from './CanvasStore.js'
 import { canvasEvents } from './canvasEvents.js'
+import { canvasIssues } from './canvasIssues.js'
 
 const PUBLIC = { public: true }
 /** Cuántos eventos devuelve el explorador, y cuántos del tipo revisa para encontrarlos. */
@@ -85,7 +86,7 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
 
   const checked = async (req: ApiRequest, id?: string): Promise<CanvasPipelineInput> => {
     const parsed = CanvasPipelineInputSchema.safeParse(await req.json())
-    if (!parsed.success) throw new HttpError(400, `body inválido: ${String(parsed.error)}`)
+    if (!parsed.success) throw new HttpError(400, canvasIssues(parsed.error))
     const draft: CanvasPipeline = {
       ...parsed.data,
       id: id ?? 'nueva',
@@ -172,7 +173,7 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     async (req): Promise<CanvasSettings> => {
       await admitted(req)
       const parsed = CanvasSettingsSchema.safeParse(await req.json())
-      if (!parsed.success) throw new HttpError(400, `body inválido: ${String(parsed.error)}`)
+      if (!parsed.success) throw new HttpError(400, canvasIssues(parsed.error))
       const saved = store.saveSettings(parsed.data)
       options.log(`lienzo: topes de la org ${JSON.stringify(saved.limits)}`)
       return saved
