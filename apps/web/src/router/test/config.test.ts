@@ -40,6 +40,17 @@ describe('rutas de la web de config', () => {
     })
   })
 
+  it('el editor de una condición guardada', async () => {
+    expect(await go('/o/42/condiciones/nueva')).toEqual({
+      path: '/o/42/condiciones/nueva',
+      name: 'canvas-condition',
+    })
+    expect(await go('/o/42/condiciones/pais-en')).toEqual({
+      path: '/o/42/condiciones/pais-en',
+      name: 'canvas-condition',
+    })
+  })
+
   it('con VITE_FLOWS=1, la organización abre en los flujos', async () => {
     vi.stubEnv('VITE_FLOWS', '1')
     expect(await go('/o/42')).toEqual({ path: '/o/42/flujos', name: 'flows' })

@@ -8,6 +8,9 @@ const NOT_ECHO: SavedCondition = {
   description: 'El evento no lo causó el propio runner.',
   when: [{ field: 'actor', op: 'neq', value: '{{runner.bot}}' }],
   proposed: [],
+  params: [],
+  caveats: [],
+  seeded: true,
 }
 
 const sample = (eventId: string, payload: Record<string, unknown>): EventSampleInfo => ({
@@ -76,5 +79,35 @@ describe('dryRun', () => {
     expect(
       dryRun({ uses: [], when: [{ field: 'x', op: 'matches', value: '(' }] }, [], []).error,
     ).toContain('regex inválida')
+  })
+
+  describe('condiciones con parámetros', () => {
+    const PAIS: SavedCondition = {
+      id: 'pais-en',
+      name: 'País en la lista',
+      description: '',
+      when: [{ field: 'pais', op: 'in', value: '{{params.paises}}' }],
+      params: [{ name: 'paises', label: 'Países', type: 'list', default: ['CO'] }],
+      proposed: [],
+      caveats: [],
+      seeded: false,
+    }
+    const run = (uses: Parameters<typeof dryRun>[0]['uses']) =>
+      dryRun({ uses, when: [] }, [PAIS], [sample('a', { pais: 'MX' }), sample('b', { pais: 'CO' })])
+
+    it('lo de la pipeline manda sobre el default', () => {
+      const result = run([{ id: 'pais-en', with: { paises: ['MX'] } }])
+      expect(result.verdicts.map((v) => v.passes)).toEqual([true, false])
+    })
+
+    it('sin valor en la pipeline, rige el default', () => {
+      expect(run(['pais-en']).verdicts.map((v) => v.passes)).toEqual([false, true])
+    })
+
+    it('un parámetro sin valor ni default es un error con su etiqueta', () => {
+      const bare = { ...PAIS, params: [{ name: 'paises', label: 'Países', type: 'list' as const }] }
+      const result = dryRun({ uses: ['pais-en'], when: [] }, [bare], [sample('a', { pais: 'MX' })])
+      expect(result.error).toBe('"País en la lista" necesita un valor para "Países"')
+    })
   })
 })
