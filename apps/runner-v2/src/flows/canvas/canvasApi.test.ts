@@ -32,7 +32,7 @@ const PING: CanvasPipelineInput = {
   steps: [{ kind: 'action', action: 'comment', with: { body: 'pong' } }],
 }
 
-async function start(installation = 1) {
+async function start(installation = 1, inMemory = false, lines: string[] = []) {
   const router = new ApiRouter({ token: 'runner-token', log: () => {} })
   const database = new Database(':memory:')
   const samples = new SqliteEventSamples({ database })
@@ -66,12 +66,13 @@ async function start(installation = 1) {
     ],
     conditions: () => SEEDED_CONDITIONS,
     bot: () => 'ia-flow[bot]',
+    inMemory,
     events: (type, limit) => logged.filter((entry) => entry.type === type).slice(0, limit),
     problems: (pipeline) =>
       pipeline.steps.some((step) => step.kind === 'action' && step.action !== 'comment')
         ? ['la action "nope" no está']
         : [],
-    log: () => {},
+    log: (line) => lines.push(line),
   })
   server = createServer((req, res) => void router.handle(req, res))
   await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve))
@@ -191,5 +192,17 @@ describe('canvasApi', () => {
     ])
     expect(events[0]?.reason).toBe('no cumple: No es eco (actor vino "ia-flow[bot]")')
     expect((await call('/1/canvas/nada/events')).status).toBe(404)
+  })
+
+  it('en memoria: lo dice al arrancar y en la lista', async () => {
+    const lines: string[] = []
+    const call = await start(1, true, lines)
+    expect(lines.some((line) => line.includes('el lienzo vive en memoria'))).toBe(true)
+    const listed = (await (await call('/1/canvas')).json()) as { in_memory: boolean }
+    expect(listed.in_memory).toBe(true)
+    const onDisk = await start(1, false, [])
+    expect(((await (await onDisk('/1/canvas')).json()) as { in_memory: boolean }).in_memory).toBe(
+      false,
+    )
   })
 })

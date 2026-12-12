@@ -57,6 +57,7 @@ async function render(id = 'p1') {
 
 describe('CanvasEditor', () => {
   beforeEach(() => {
+    vi.resetAllMocks()
     api.getEventTypes.mockResolvedValue([
       { type: 'github.issue_comment', origins: ['seen'], samples: 2 },
     ])
@@ -90,7 +91,7 @@ describe('CanvasEditor', () => {
         needs: ['el worktree de una task'],
       },
     ])
-    api.getPipelines.mockResolvedValue([PIPELINE])
+    api.getPipelines.mockResolvedValue({ pipelines: [PIPELINE], inMemory: false })
     api.getPipelineEvents.mockResolvedValue([
       {
         id: 'pong',
@@ -150,9 +151,15 @@ describe('CanvasEditor', () => {
     )
   })
 
-  it('activar sin condiciones pide confirmar; «Activar igual» la prende', async () => {
+  it('activar una guardada sin condiciones pide confirmar; «Activar igual» guarda sólo «activa»', async () => {
+    const bare = { ...PIPELINE, when: [] }
+    api.getPipelines.mockResolvedValue({ pipelines: [bare], inMemory: false })
+    api.savePipeline.mockImplementation(async (_i: string, _id: string, input: object) => ({
+      ...bare,
+      ...input,
+    }))
     const w = await render()
-    await w.get('.cc__leaf .ff-drop').trigger('click')
+    await w.get('[data-test="canvas-name"]').setValue('Deploy editado')
     const toggle = w.get('[data-test="canvas-enabled"]')
     await toggle.setValue(true)
     expect((toggle.element as HTMLInputElement).checked).toBe(false)
@@ -160,20 +167,52 @@ describe('CanvasEditor', () => {
       'Sin condiciones: corre con cualquier github.issue_comment que no sea eco',
     )
     await w.get('[data-test="enable-anyway"]').trigger('click')
+    await flushPromises()
+    // Guarda lo guardado con «activa», no el nombre que se está editando.
+    expect(api.savePipeline).toHaveBeenCalledWith(
+      '7',
+      'p1',
+      expect.objectContaining({ name: 'Deploy', enabled: true }),
+    )
     expect((w.get('[data-test="canvas-enabled"]').element as HTMLInputElement).checked).toBe(true)
-    expect(w.find('[data-test="enable-anyway"]').exists()).toBe(false)
+    expect(w.get('[data-test="enabled-hint"]').text()).toContain('guardado')
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Cambios sin guardar')
     expect(w.find('[data-test="no-conditions"]').exists()).toBe(true)
   })
 
-  it('«+ Condición» del aviso agrega una fila y con una condición se activa sin preguntar', async () => {
+  it('con condiciones guardadas, el switch guarda «activa» sin preguntar; si falla, vuelve', async () => {
+    api.savePipeline.mockRejectedValueOnce(unprocessable('no carga'))
     const w = await render()
-    await w.get('.cc__leaf .ff-drop').trigger('click')
     await w.get('[data-test="canvas-enabled"]').setValue(true)
+    await flushPromises()
+    expect(w.find('[data-test="no-conditions"]').exists()).toBe(false)
+    expect((w.get('[data-test="canvas-enabled"]').element as HTMLInputElement).checked).toBe(false)
+    expect(w.get('[data-test="save-error"]').text()).toContain('no carga')
+    api.savePipeline.mockImplementation(async (_i: string, _id: string, input: object) => ({
+      ...PIPELINE,
+      ...input,
+    }))
+    await w.get('[data-test="canvas-enabled"]').setValue(true)
+    await flushPromises()
+    expect((w.get('[data-test="canvas-enabled"]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.get('[data-test="canvas-status"]').text()).toBe('Todo guardado')
+  })
+
+  it('en una nueva, el switch no guarda: «Se crea activa», y avisa sin condiciones', async () => {
+    const w = await render('nueva')
+    await w.get('[data-test="canvas-enabled"]').setValue(true)
+    expect(w.find('[data-test="no-conditions"]').exists()).toBe(true)
     await w.get('[data-test="add-first-condition"]').trigger('click')
     expect(w.findAll('.cc__leaf')).toHaveLength(1)
     await w.get('[data-test="canvas-enabled"]').setValue(true)
-    expect((w.get('[data-test="canvas-enabled"]').element as HTMLInputElement).checked).toBe(true)
-    expect(w.find('[data-test="no-conditions"]').exists()).toBe(false)
+    expect(api.savePipeline).not.toHaveBeenCalled()
+    expect(w.get('[data-test="enabled-hint"]').text()).toBe('se activa al crearla')
+  })
+
+  it('si el runner guarda el lienzo en memoria, lo avisa', async () => {
+    api.getPipelines.mockResolvedValue({ pipelines: [PIPELINE], inMemory: true })
+    const w = await render()
+    expect(w.get('[data-test="memory-notice"]').text()).toContain('en memoria')
   })
 
   it('el pie es una línea: Eliminar va en «…» y la confirmación la reemplaza', async () => {
