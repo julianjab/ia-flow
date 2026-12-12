@@ -17,15 +17,15 @@ async function start(lines: string[]) {
   })
   router.post(
     '/api/app/installations/:installation/canvas',
-    () => {
+    async () => {
       throw new HttpError(422, 'la acción «x» no existe')
     },
     { public: true },
   )
-  router.get('/api/app/ok', () => ({ ok: true }), { public: true })
+  router.get('/api/app/ok', async () => ({ ok: true }), { public: true })
   router.get(
     '/api/otro',
-    () => {
+    async () => {
       throw new HttpError(404, 'no está')
     },
     { public: true },
