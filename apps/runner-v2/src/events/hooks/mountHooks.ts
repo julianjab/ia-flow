@@ -1,7 +1,8 @@
 /**
  * El webhook genérico (`/hooks/:installation/:fuente`) armado sobre el engine: cada fuente recibe
- * hasta 60 por minuto (ráfagas de 30), y lo que llega se guarda como muestra y se despacha como
- * cualquier crudo (el engine deduplica por su id). Sin instalación de la App no hay fuentes.
+ * hasta 60 por minuto (ráfagas de 30), y lo que llega se despacha como cualquier crudo (el engine
+ * deduplica por su id) y se guarda como muestra, salvo un reenvío: un «duplicate» no es una muestra
+ * nueva. Sin instalación de la App no hay fuentes.
  */
 import type { DomainEvent, Engine } from '@ia-flow/agent-engine'
 import { describeError } from '@ia-flow/telemetry'
@@ -29,13 +30,22 @@ export function mountHooks(options: MountHooksOptions) {
     },
     bucket: new TokenBucket({ capacity: 30, perSecond: 1 }),
     deliver: (event) => {
-      sample(event)
       engine
         .dispatch(event)
-        .then((outcome) => log(`hook ${event.type}: ${outcome}`))
-        .catch((err: unknown) =>
-          log(`hook ${event.type}: el despacho falló: ${describeError(err)}`),
+        .then(
+          (outcome) => {
+            log(`hook ${event.type}: ${outcome}`)
+            return outcome
+          },
+          (err: unknown) => {
+            log(`hook ${event.type}: el despacho falló: ${describeError(err)}`)
+            return undefined
+          },
         )
+        .then((outcome) => {
+          if (outcome !== 'duplicate') sample(event)
+        })
+        .catch((err: unknown) => log(`hook ${event.type}: la muestra falló: ${describeError(err)}`))
     },
     log,
   })
