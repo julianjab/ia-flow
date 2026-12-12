@@ -99,6 +99,9 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
 - **`maxRuns`** en una pipeline: `{ max, counter?, counts?: [{ on, when }], resetOn?: [{ on, when }],
   window?: 24h, onExhausted: [pasos] }`. Los filtros se arman como `interruptOn`; `onExhausted`, como
   cualquier paso (acciones: un agente no carga). Ver `maxRuns` en el CLAUDE.md del core.
+- **`key`** en una pipeline: su clave de concurrencia, una plantilla sobre el payload
+  (`key: '{{lead_id}}'`), resuelta AL CORRER. Sin ella, la del engine. Ver «“Task” es la clave de concurrencia» en
+  el CLAUDE.md del core.
 - **`whenText`** (pipeline, paso, agente): un modelo decide si el evento cumple un criterio,
   después del `when`. `whenText: <texto>` o `{ text, systemPrompts }`; cada system prompt
   por id (uno del `source.yaml` con ese `id`, o de `catalogs.systemPrompts`) o inline

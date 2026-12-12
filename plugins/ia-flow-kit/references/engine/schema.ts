@@ -262,6 +262,9 @@ export const PipelineDoc = z.strictObject({
   enabled: z.boolean().optional(),
   position: z.number().optional(),
   exclusive: z.boolean().optional(),
+  /** Su clave de concurrencia, una plantilla sobre el payload (`{{lead_id}}`): ver `Pipeline.key`.
+   *  Sin ella, la del engine (la task). */
+  key: z.string().min(1).optional(),
   /** Los pasos son alternativas: corre sólo el primero cuyo `when` pasa (ver `Pipeline`). */
   firstMatch: z.boolean().optional(),
   ifRunning: z.enum(['wait', 'skip', 'interrupt']).optional(),
