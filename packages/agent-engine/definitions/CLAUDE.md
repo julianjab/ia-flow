@@ -77,6 +77,9 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   de él (una antes no carga), cada valor se inserta con `encodeURIComponent` y el origin se verifica
   al correr — un valor del evento no puede mandar los `headers` a otro host. `graphql` hace el POST y lee `data`
   (con `errors`, falla); `select` es el dot path de lo que queda como output.
+  `sign: <nombre>` firma cada request con `catalogs.signer(<nombre>)`: cabeceras calculadas sobre el
+  body tal cual sale (un HMAC con un secreto que la definición nunca ve). Sin firmante con ese
+  nombre, no carga; se pide de nuevo en cada request (el secreto puede rotar).
 - **Una acción con `with` en plantilla** (`{ action: x, with: { n: '{{issue.number}}' } }`) se
   resuelve en cada corrida y la acción la valida como cualquier input (`ActionStep`); un `with`
   fijo sigue siendo `Action.bind`, validado al cargar.

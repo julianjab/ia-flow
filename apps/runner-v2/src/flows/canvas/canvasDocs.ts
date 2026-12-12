@@ -1,22 +1,41 @@
 /**
- * Una pipeline del lienzo → el `PipelineDoc` que arma el engine. Puro: las condiciones que usa se
- * expanden antes de su `when` (`savedConditions.ts`), cada paso es una acción del catálogo, un
- * `emit`, un `log` o un `ignore`, su salida «error» es el `onError` de la pipeline, y el id lleva
- * el prefijo `canvas-` para no chocar con las de la config.
+ * Una pipeline del lienzo → el `PipelineDoc` (y los `AgentDoc` de sus agentes) que arma el engine.
+ * Puro: las condiciones que usa se expanden antes de su `when` (`savedConditions.ts`), cada paso
+ * es una acción del catálogo, un `emit`, un `http`, un `log`, un `ignore` o un agente escrito en
+ * la pipeline (con sus salidas), su salida «error» es el `onError` de la pipeline, y los ids
+ * llevan el prefijo `canvas-` para no chocar con los de la config.
  */
 import type { TypeEdge } from '@ia-flow/agent-engine'
-import type { LimitsNode, PipelineDoc } from '@ia-flow/agent-engine-definitions'
-import type { CanvasLimits, CanvasPipeline, CanvasStep, SavedCondition } from '@ia-flow/shared'
+import type { AgentDoc, LimitsNode, PipelineDoc } from '@ia-flow/agent-engine-definitions'
+import type {
+  CanvasLeafStep,
+  CanvasLimits,
+  CanvasPipeline,
+  CanvasStep,
+  SavedCondition,
+} from '@ia-flow/shared'
 import type { CanvasStore } from './CanvasStore.js'
 import { type ExpandContext, expandUses } from './savedConditions.js'
 
 export const CANVAS_SOURCE = 'canvas'
 export const CANVAS_ID_PREFIX = 'canvas-'
 
+/** El id del agente que escribe el paso `index` de una pipeline del lienzo. */
+export const canvasAgentId = (pipelineId: string, index: number): string =>
+  `${CANVAS_ID_PREFIX}${pipelineId}-${index + 1}`
+
 /** Un paso del lienzo como lo lee el engine. `exit` es la salida en la que corre: un `ignore`
- *  queda «ignorado por ok» o «por error». */
-function stepNode(step: CanvasStep, exit: 'ok' | 'error'): PipelineDoc['do'][number] {
+ *  queda «ignorado por ok», «por error» o por la salida del agente. */
+function leafNode(step: CanvasLeafStep, exit: string): PipelineDoc['do'][number] {
   switch (step.kind) {
+    case 'http':
+      return {
+        http: step.url,
+        method: step.method,
+        ...(step.headers ? { headers: step.headers } : {}),
+        ...(step.body ? { body: step.body } : {}),
+        ...(step.sign ? { sign: step.sign.source } : {}),
+      }
     case 'emit':
       return { emit: step.type, ...(step.payload ? { payload: step.payload } : {}) }
     case 'log':
@@ -29,6 +48,40 @@ function stepNode(step: CanvasStep, exit: 'ok' | 'error'): PipelineDoc['do'][num
         ...(Object.keys(step.with).length > 0 ? { with: step.with } : {}),
       }
   }
+}
+
+function stepNode(pipelineId: string, step: CanvasStep, index: number): PipelineDoc['do'][number] {
+  return step.kind === 'agent' ? { agent: canvasAgentId(pipelineId, index) } : leafNode(step, 'ok')
+}
+
+/**
+ * Los agentes que escriben los pasos de la pipeline: su prompt, el provider (el del paso o el del
+ * runner) y una ruta por salida, con su «cuándo» como texto para el agente y sus pasos (o `end`).
+ */
+export function canvasAgentDocs(
+  pipeline: CanvasPipeline,
+  provider: string | undefined,
+): AgentDoc[] {
+  return pipeline.steps.flatMap((step, index) => {
+    if (step.kind !== 'agent') return []
+    const chosen = step.provider ?? provider
+    if (!chosen) throw new Error('el agente necesita un provider y el runner no tiene ninguno')
+    const routes = Object.fromEntries(
+      step.exits.map((exit) => [
+        exit.name,
+        {
+          ...(exit.when.trim() ? { when: exit.when } : {}),
+          to:
+            exit.steps.length > 0
+              ? exit.steps.map((leaf) => leafNode(leaf, exit.name))
+              : ('end' as const),
+        },
+      ]),
+    )
+    return [
+      { id: canvasAgentId(pipeline.id, index), provider: chosen, prompt: step.prompt, routes },
+    ]
+  })
 }
 
 /** Los topes del wire (snake_case) como los lee el engine; vacíos, nada. */
@@ -54,7 +107,9 @@ export function canvasEdges(pipelines: readonly CanvasPipeline[]): TypeEdge[] {
     pipelineId: pipeline.id,
     on: [pipeline.on],
     emits: [
-      ...pipeline.steps,
+      ...pipeline.steps.flatMap((step) =>
+        step.kind === 'agent' ? step.exits.flatMap((exit) => exit.steps) : [step],
+      ),
       ...pipeline.on_error,
       ...(pipeline.max_runs?.on_exhausted ?? []),
     ].flatMap((step) => (step.kind === 'emit' && !step.type.includes('{{') ? [step.type] : [])),
@@ -84,14 +139,14 @@ export function canvasPipelineDoc(
             max: maxRuns.max,
             onExhausted:
               maxRuns.on_exhausted.length > 0
-                ? maxRuns.on_exhausted.map((step) => stepNode(step, 'ok'))
+                ? maxRuns.on_exhausted.map((step) => leafNode(step, 'ok'))
                 : [{ log: exhaustedNote(pipeline.key) }],
           },
         }
       : {}),
-    do: pipeline.steps.map((step) => stepNode(step, 'ok')),
+    do: pipeline.steps.map((step, index) => stepNode(pipeline.id, step, index)),
     ...(pipeline.on_error.length > 0
-      ? { onError: { to: pipeline.on_error.map((step) => stepNode(step, 'error')) } }
+      ? { onError: { to: pipeline.on_error.map((step) => leafNode(step, 'error')) } }
       : {}),
   }
 }

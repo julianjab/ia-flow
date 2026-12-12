@@ -27,7 +27,7 @@ import {
   type EventTypesResponse,
   type SavedCondition,
 } from '@ia-flow/shared'
-import { eventSchema, eventTypes } from '../../events/eventTypes.js'
+import { type EmittedType, eventSchema, eventTypes } from '../../events/eventTypes.js'
 import type { HookSources } from '../../events/hooks/HookSources.js'
 import { type ApiRequest, type ApiRouter, HttpError } from '../../http/ApiRouter.js'
 import { github, installationId, userToken } from '../appFlowsApi.js'
@@ -53,6 +53,8 @@ export interface CanvasApiOptions {
   /** La última versión del esquema inferido de cada tipo. */
   schemas: { latest(type: string): EventSchemaVersion | undefined }
   actions: () => CatalogAction[]
+  /** Con qué puede correr un agente del lienzo; el primero es el default. */
+  providers?: () => string[]
   /** Las condiciones guardadas de la org: las sembradas con lo editado, y las propias. */
   conditions: () => readonly SavedCondition[]
   /** Las que trae el runner (`not-echo`): se editan, no se borran. */
@@ -73,6 +75,13 @@ export interface CanvasApiOptions {
   /** Las fuentes de webhook genérico (`/hooks`), con el mismo control de admin. */
   hooks?: () => HookSources
   log: (line: string) => void
+}
+
+/** Los tipos que declaran las pipelines en `emits`, activas o no: se ven antes de emitirse. */
+function emittedTypes(pipelines: readonly CanvasPipeline[]): EmittedType[] {
+  return pipelines.flatMap((pipeline) =>
+    pipeline.emits.map((emit) => ({ type: emit.type, by: pipeline.name, fields: emit.fields })),
+  )
 }
 
 export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOptions): void {
@@ -127,7 +136,7 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
       const counts = new Map(
         options.samples.types().map((type) => [type, options.samples.list(type).length]),
       )
-      return { types: eventTypes(counts) }
+      return { types: eventTypes(counts, emittedTypes(store.list())) }
     },
     PUBLIC,
   )
@@ -141,6 +150,7 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
         type,
         options.samples.list(type).map((sample) => sample.payload),
         options.schemas.latest(type),
+        emittedTypes(store.list()),
       )
     },
     PUBLIC,
@@ -166,7 +176,7 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     `${base}/catalog/actions`,
     async (req): Promise<CatalogActionsResponse> => {
       await admitted(req)
-      return { actions: options.actions() }
+      return { actions: options.actions(), providers: options.providers?.() ?? [] }
     },
     PUBLIC,
   )

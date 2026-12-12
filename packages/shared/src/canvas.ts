@@ -79,25 +79,87 @@ export type EventSampleInfo = z.infer<typeof EventSampleSchema>
 
 export const EventSamplesResponseSchema = z.object({ samples: z.array(EventSampleSchema) })
 
-/** Un paso de una pipeline del lienzo: una acción del catálogo con su input, emitir un evento, o
- *  una salida que sólo deja dicho algo (`log`, `ignore`). */
+const ActionStep = z.object({
+  kind: z.literal('action'),
+  /** El id de la acción en el catálogo del runner (`GET /api/catalog/actions`). */
+  action: z.string().min(1),
+  /** Su input: valores fijos o plantillas `{{campo}}` sobre el payload del evento. */
+  with: z.record(z.string(), z.unknown()).default({}),
+})
+
+const EmitStep = z.object({
+  kind: z.literal('emit'),
+  type: z.string().min(1),
+  payload: z.record(z.string(), z.unknown()).optional(),
+})
+
+/** Una entrada visible en «Lo que llegó»; el texto admite `{{campo}}`. */
+const LogStep = z.object({ kind: z.literal('log'), text: z.string().min(1) })
+
+/** No hacer nada, pero que quede dicho: «ignorado por ok» (o «por error», en `on_error`). */
+const IgnoreStep = z.object({ kind: z.literal('ignore') })
+
+export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
+
+/**
+ * Un request. La URL lleva el host escrito y `{{campo}}` sólo después. Con `sign`, va firmado con
+ * el secreto de esa fuente de webhook del runner (la misma firma que verifica `/hooks`): el
+ * secreto nunca aparece en la pipeline.
+ */
+const HttpStep = z.object({
+  kind: z.literal('http'),
+  url: z.string().min(1),
+  method: z.enum(HTTP_METHODS).default('POST'),
+  headers: z.record(z.string(), z.string()).optional(),
+  /** Un objeto con `{{campo}}` en sus valores. */
+  body: z.record(z.string(), z.unknown()).optional(),
+  sign: z.object({ source: z.string().min(1) }).optional(),
+})
+
+/** Lo que corre una salida de un agente, `on_error` o `on_exhausted`: todo paso menos un agente. */
+export const CanvasLeafStepSchema = z.discriminatedUnion('kind', [
+  ActionStep,
+  EmitStep,
+  LogStep,
+  IgnoreStep,
+  HttpStep,
+])
+export type CanvasLeafStep = z.infer<typeof CanvasLeafStepSchema>
+
+/** Una salida de un agente del lienzo: el agente la elige (`submit_<name>`) leyendo `when`, y
+ *  corren sus pasos. Sin pasos, termina ahí. */
+export const CanvasAgentExitSchema = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9_]*$/, 'minúsculas, dígitos y _; empieza con una letra'),
+  /** Cuándo la elige, dicho para el agente. */
+  when: z.string().default(''),
+  steps: z.array(CanvasLeafStepSchema).default([]),
+})
+export type CanvasAgentExit = z.infer<typeof CanvasAgentExitSchema>
+
+/** Un agente escrito en la pipeline: su prompt lee el evento con `{{campo}}`, y termina eligiendo
+ *  una de sus salidas. Sin `provider`, el del runner. */
+const AgentStep = z.object({
+  kind: z.literal('agent'),
+  prompt: z.string().trim().min(1),
+  provider: z.string().min(1).optional(),
+  exits: z
+    .array(CanvasAgentExitSchema)
+    .min(1)
+    .refine(
+      (exits) => new Set(exits.map((exit) => exit.name)).size === exits.length,
+      'dos salidas con el mismo nombre',
+    ),
+})
+
+/** Un paso de una pipeline del lienzo: una acción del catálogo con su input, emitir un evento, un
+ *  request, un agente con sus salidas, o una salida que sólo deja dicho algo (`log`, `ignore`). */
 export const CanvasStepSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('action'),
-    /** El id de la acción en el catálogo del runner (`GET /api/catalog/actions`). */
-    action: z.string().min(1),
-    /** Su input: valores fijos o plantillas `{{campo}}` sobre el payload del evento. */
-    with: z.record(z.string(), z.unknown()).default({}),
-  }),
-  z.object({
-    kind: z.literal('emit'),
-    type: z.string().min(1),
-    payload: z.record(z.string(), z.unknown()).optional(),
-  }),
-  /** Una entrada visible en «Lo que llegó»; el texto admite `{{campo}}`. */
-  z.object({ kind: z.literal('log'), text: z.string().min(1) }),
-  /** No hacer nada, pero que quede dicho: «ignorado por ok» (o «por error», en `on_error`). */
-  z.object({ kind: z.literal('ignore') }),
+  ActionStep,
+  EmitStep,
+  LogStep,
+  IgnoreStep,
+  HttpStep,
+  AgentStep,
 ])
 export type CanvasStep = z.infer<typeof CanvasStepSchema>
 
@@ -115,7 +177,7 @@ export type CanvasLimits = z.infer<typeof CanvasLimitsSchema>
 /** El tope de corridas de una pipeline por su clave (`max_runs` del engine). */
 export const CanvasMaxRunsSchema = z.object({
   max: z.number().int().min(1),
-  on_exhausted: z.array(CanvasStepSchema).default([]),
+  on_exhausted: z.array(CanvasLeafStepSchema).default([]),
 })
 export type CanvasMaxRuns = z.infer<typeof CanvasMaxRunsSchema>
 
@@ -144,6 +206,13 @@ export type CanvasUse = z.infer<typeof CanvasUseSchema>
 /** El id de una condición usada, se haya escrito como texto o con parámetros. */
 export const canvasUseId = (use: CanvasUse): string => (typeof use === 'string' ? use : use.id)
 
+/** Un tipo que una pipeline declara que emite (`acme.lead.qualified`) y sus campos. */
+export const CanvasEmitSchema = z.object({
+  type: z.string().min(1),
+  fields: z.array(SchemaFieldSchema).default([]),
+})
+export type CanvasEmit = z.infer<typeof CanvasEmitSchema>
+
 export const CanvasPipelineInputSchema = z.object({
   name: z.string().min(1),
   /** El tipo de evento que la dispara (`github.issue_comment`). */
@@ -154,7 +223,10 @@ export const CanvasPipelineInputSchema = z.object({
   steps: z.array(CanvasStepSchema).min(1),
   /** La salida «error»: lo que corre si un paso falla (un `log`, `ignore`, una acción). Vacío, el
    *  error queda como error. */
-  on_error: z.array(CanvasStepSchema).default([]),
+  on_error: z.array(CanvasLeafStepSchema).default([]),
+  /** Los tipos que emite, con sus campos: entran al catálogo de eventos antes de su primera
+   *  muestra, y su esquema es el declarado. */
+  emits: z.array(CanvasEmitSchema).default([]),
   /** Sus topes, en vez de los de la org: una clave ausente usa la de la org. */
   limits: CanvasLimitsSchema.optional(),
   /**
@@ -256,7 +328,11 @@ export const CatalogActionSchema = z.object({
 })
 export type CatalogAction = z.infer<typeof CatalogActionSchema>
 
-export const CatalogActionsResponseSchema = z.object({ actions: z.array(CatalogActionSchema) })
+export const CatalogActionsResponseSchema = z.object({
+  actions: z.array(CatalogActionSchema),
+  /** Los providers con que puede correr un agente del lienzo; el primero es el default. */
+  providers: z.array(z.string()).default([]),
+})
 
 /** Un evento en el que el engine decidió sobre una pipeline del lienzo: si corrió o por qué no
  *  (con las condiciones guardadas dichas por su nombre: «no cumple: No es eco (…)»). */

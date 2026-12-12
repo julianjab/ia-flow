@@ -29,6 +29,7 @@ import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
 import { type GitConfigSource, openGitConfig, watchConfig } from './config/gitConfigSource.js'
 import { applyRunnerEnv, loadRunnerConfig, type RunnerConfig } from './config/RunnerConfig.js'
 import { defaultWorkspaceRoot, runnerHome } from './config/runnerHome.js'
+import { hookSigner } from './events/hooks/hookSigner.js'
 import { mountHooks } from './events/hooks/mountHooks.js'
 import { recordSample, versionText } from './events/schemaVersions.js'
 import { resolveGithubAuth } from './github/githubAuth.js'
@@ -56,6 +57,7 @@ import { startHeartbeat } from './telemetry/heartbeat.js'
 import { RunnerMetrics } from './telemetry/metrics.js'
 import { machineResources } from './telemetry/resources.js'
 import { startTelemetry, type Telemetry, TraceRoute } from './telemetry/telemetry.js'
+import { agentDirFor, scratchRoot } from './workspace/agentDir.js'
 import {
   CLOSED_PR_SWEEP_INTERVAL_MS,
   ClosedPrWorktrees,
@@ -129,7 +131,10 @@ async function startServing(
   mcpHost: McpHost | undefined,
   log: (line: string) => void,
 ): Promise<void> {
-  registerProviders(cfg.providers, { cwd: (ctx) => mounted.services.session.dirFor(ctx), log })
+  registerProviders(cfg.providers, {
+    cwd: agentDirFor(mounted.services.session, scratchRoot(process.env.WORKSPACE_DIR)),
+    log,
+  })
   // `GET /metrics`: de lo mismo que se anota en la base, lo del runner y lo de sus hosts.
   const prices = pricingTable(cfg.pricing)
   const metrics = new RunnerMetrics(
@@ -294,7 +299,10 @@ async function dispatchOne(
   telemetry: Telemetry,
   log: (line: string) => void,
 ): Promise<void> {
-  registerProviders(cfg.providers, { cwd: (ctx) => mounted.services.session.dirFor(ctx), log })
+  registerProviders(cfg.providers, {
+    cwd: agentDirFor(mounted.services.session, scratchRoot(process.env.WORKSPACE_DIR)),
+    log,
+  })
   // Un agente con `remote:*` necesita que sus hosts lo alcancen también en un evento suelto.
   const hosts = process.env.IA_FLOW_HOST_TOKEN?.trim()
     ? mountRemoteHosts(hostIngest(route))
@@ -418,6 +426,7 @@ async function main(): Promise<'serving' | 'done'> {
     log,
     dispatchJournal: store.dispatchJournal,
     canvas: store.canvas,
+    signer: hookSigner(store.hooks),
     originCost: (originId) => store.activity.originCost(originId),
     ...(mcpHost ? { mcpHost } : {}),
   })

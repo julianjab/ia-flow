@@ -6,16 +6,23 @@
  * el arranque.
  */
 import { typeCycles } from '@ia-flow/agent-engine'
-import type { DefinitionSource, Located, PipelineDoc } from '@ia-flow/agent-engine-definitions'
+import type {
+  AgentDoc,
+  DefinitionSource,
+  Located,
+  PipelineDoc,
+} from '@ia-flow/agent-engine-definitions'
 import type { SavedCondition } from '@ia-flow/shared'
 import type { CanvasStore } from './CanvasStore.js'
-import { CANVAS_SOURCE, canvasEdges, canvasPipelineDoc } from './canvasDocs.js'
+import { CANVAS_SOURCE, canvasAgentDocs, canvasEdges, canvasPipelineDoc } from './canvasDocs.js'
 import type { ExpandContext } from './savedConditions.js'
 
 export interface CanvasSourceOptions {
   store: CanvasStore
   conditions: () => readonly SavedCondition[]
   context: () => ExpandContext
+  /** Con qué corre un agente del lienzo que no elige provider. */
+  provider: () => string | undefined
   warn: (line: string) => void
 }
 
@@ -24,6 +31,7 @@ export function canvasSource(options: CanvasSourceOptions): DefinitionSource {
     version: () => options.store.version(),
     read: () => {
       const pipelines: Located<PipelineDoc>[] = []
+      const agents: Located<AgentDoc>[] = []
       const enabled = options.store.list().filter((pipeline) => pipeline.enabled)
       const cycles = typeCycles(canvasEdges(enabled))
       for (const pipeline of enabled) {
@@ -33,10 +41,11 @@ export function canvasSource(options: CanvasSourceOptions): DefinitionSource {
           continue
         }
         try {
-          pipelines.push({
-            path: `lienzo «${pipeline.name}»`,
-            doc: canvasPipelineDoc(pipeline, options.conditions(), options.context()),
-          })
+          const path = `lienzo «${pipeline.name}»`
+          const doc = canvasPipelineDoc(pipeline, options.conditions(), options.context())
+          const own = canvasAgentDocs(pipeline, options.provider())
+          pipelines.push({ path, doc })
+          agents.push(...own.map((agent) => ({ path, doc: agent })))
         } catch (err) {
           options.warn(`lienzo «${pipeline.name}»: ${(err as Error).message}`)
         }
@@ -44,7 +53,7 @@ export function canvasSource(options: CanvasSourceOptions): DefinitionSource {
       return {
         id: CANVAS_SOURCE,
         source: { path: 'lienzo', doc: {} },
-        agents: [],
+        agents,
         pipelines,
       }
     },

@@ -3,6 +3,8 @@ export type {
   ActionRequest,
   Catalogs,
   HttpConnection,
+  HttpSigner,
+  HttpSignerLookup,
   ToolLookup,
 } from './Catalogs.js'
 export type { DefinitionSource } from './DefinitionSource.js'

@@ -8,7 +8,7 @@ import {
   templateRoot,
 } from '@ia-flow/agent-engine'
 import { z } from 'zod'
-import { type HttpConnection, lookup } from '../Catalogs.js'
+import { type HttpConnection, type HttpSigner, type HttpSignerLookup, lookup } from '../Catalogs.js'
 import type { StepBuildContext, StepFactory } from '../StepFactory.js'
 import { CommonStepShape } from '../schema.js'
 
@@ -30,6 +30,8 @@ const Node = z.strictObject({
   /** Qué parte de la respuesta es el output del paso (dot path). */
   select: z.string().min(1).optional(),
   timeoutMs: z.number().int().positive().optional(),
+  /** Un firmante del catálogo (`signer`): sus cabeceras van en cada request, sobre el body. */
+  sign: z.string().min(1).optional(),
   ...CommonStepShape,
 })
 type Node = z.infer<typeof Node>
@@ -78,7 +80,7 @@ export class HttpStepFactory implements StepFactory<Node> {
           ? { body: (ctx: PipelineExecutionContext) => render(node.body, templateRoot(ctx)) }
           : {}),
       ...(node.timeoutMs ? { timeoutMs: node.timeoutMs } : {}),
-      ...(connection?.fetch ? { fetch: connection.fetch } : {}),
+      ...fetchFor(connection?.fetch, node.sign, context.catalogs.signer),
       graphql: node.graphql !== undefined,
       ...(node.select ? { select: node.select } : {}),
       id: node.id,
@@ -87,6 +89,33 @@ export class HttpStepFactory implements StepFactory<Node> {
       continueOnError: node.continueOnError,
     })
   }
+}
+
+/** El `fetch` del paso: el de la conexión, firmado si dice `sign` (que tiene que existir ya). */
+function fetchFor(
+  base: typeof fetch | undefined,
+  sign: string | undefined,
+  signer: HttpSignerLookup | undefined,
+): { fetch?: typeof fetch } {
+  if (!sign) return base ? { fetch: base } : {}
+  signerFor(signer, sign)
+  return { fetch: signedFetch(() => signerFor(signer, sign), base) }
+}
+
+function signerFor(signer: HttpSignerLookup | undefined, name: string): HttpSigner {
+  const found = signer?.(name)
+  if (!found) throw new Error(`http: no hay con qué firmar "${name}"`)
+  return found
+}
+
+/** El `fetch` de un paso firmado: firma el body tal cual sale (string) y suma sus cabeceras. */
+function signedFetch(signer: () => HttpSigner, base: typeof fetch | undefined): typeof fetch {
+  const signed = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const body = typeof init?.body === 'string' ? init.body : ''
+    const headers = { ...(init?.headers as Record<string, string> | undefined), ...signer()(body) }
+    return (base ?? fetch)(input, { ...init, headers })
+  }
+  return signed as typeof fetch
 }
 
 function url(node: Node, connection: HttpConnection | undefined, ctx: PipelineExecutionContext) {

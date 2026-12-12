@@ -477,7 +477,9 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
                 context(),
                 mounted.catalogs,
                 store.canvas.list().filter((other) => other.enabled),
+                mounted.agentProviders[0],
               ),
+            providers: () => mounted.agentProviders,
           },
         }
       : {}

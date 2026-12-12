@@ -35,6 +35,13 @@ export interface HttpConnection {
   fetch?: typeof fetch
 }
 
+/** Las cabeceras que firman un request a partir de su body ya serializado (un HMAC). La app lo
+ *  arma con un secreto que la definición nunca ve: el paso sólo nombra con qué firmar. */
+export type HttpSigner = (body: string) => Record<string, string>
+
+/** El firmante de un nombre, o `undefined` si no hay ninguno con ese nombre. */
+export type HttpSignerLookup = (name: string) => HttpSigner | undefined
+
 /** Un registry de tools por nombre (ej. un `ToolRegistry` de `@ia-flow/github-tools`). */
 export interface ToolLookup {
   get(name: string): Tool
@@ -66,6 +73,9 @@ export interface Catalogs {
   /** Las conexiones que nombra un paso `http` (`connection: github`): a qué host va y con qué
    *  credencial. El secreto vive acá, en código; la definición sólo pone el path. */
   connections?: Record<string, HttpConnection>
+  /** Con qué firma un paso `http` que dice `sign: <nombre>`; se pide en cada request (el secreto
+   *  puede rotar). `undefined`: no hay un firmante con ese nombre. */
+  signer?: HttpSignerLookup
   /** Tipos de paso propios, además de los incluidos (`agent`, `action`, `emit`, `http`, `pause`,
    *  `function`). */
   steps?: StepFactory[]

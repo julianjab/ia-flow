@@ -5,9 +5,14 @@
  * clave. Vacío si carga.
  */
 import { typeCycles } from '@ia-flow/agent-engine'
-import { type Catalogs, PipelineDoc, SourceBuilder } from '@ia-flow/agent-engine-definitions'
+import {
+  AgentDoc,
+  type Catalogs,
+  PipelineDoc,
+  SourceBuilder,
+} from '@ia-flow/agent-engine-definitions'
 import type { CanvasPipeline, SavedCondition } from '@ia-flow/shared'
-import { CANVAS_SOURCE, canvasEdges, canvasPipelineDoc } from './canvasDocs.js'
+import { CANVAS_SOURCE, canvasAgentDocs, canvasEdges, canvasPipelineDoc } from './canvasDocs.js'
 import type { ExpandContext } from './savedConditions.js'
 
 export function canvasProblems(
@@ -16,6 +21,7 @@ export function canvasProblems(
   context: ExpandContext,
   catalogs: Catalogs,
   others: readonly CanvasPipeline[] = [],
+  provider?: string,
 ): string[] {
   const cycle = typeCycles(
     canvasEdges([pipeline, ...others.filter((other) => other.id !== pipeline.id)]),
@@ -25,11 +31,16 @@ export function canvasProblems(
   if (pipeline.max_runs && !pipeline.key) return ['el tope de corridas necesita una clave']
   try {
     const doc = PipelineDoc.parse(canvasPipelineDoc(pipeline, conditions, context))
+    const path = `«${pipeline.name}»`
+    const agents = canvasAgentDocs(pipeline, provider).map((agent) => ({
+      path,
+      doc: AgentDoc.parse(agent),
+    }))
     new SourceBuilder(catalogs).build({
       id: CANVAS_SOURCE,
       source: { path: 'lienzo', doc: {} },
-      agents: [],
-      pipelines: [{ path: `«${pipeline.name}»`, doc }],
+      agents,
+      pipelines: [{ path, doc }],
     })
     return []
   } catch (err) {

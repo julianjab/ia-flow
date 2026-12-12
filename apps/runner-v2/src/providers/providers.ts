@@ -54,6 +54,13 @@ export function providerIds(providers: ProvidersConfig): string[] {
   ]
 }
 
+/** Con qué corre un agente del lienzo: los `claude-cli` primero (la CLI de la máquina, con su
+ *  sesión: sin API key), y `anthropic-api` sólo si `runner.yaml` lo declara. */
+export function canvasAgentProviders(providers: ProvidersConfig): string[] {
+  const cli = providerIds(providers).filter((id) => id !== ANTHROPIC_PROVIDER)
+  return providers[ANTHROPIC_PROVIDER] ? [...cli, ANTHROPIC_PROVIDER] : cli
+}
+
 /** Un provider de `providers:`, armado como lo arma el runner — lo usa el host para correr el
  *  suyo. */
 export function createProvider(

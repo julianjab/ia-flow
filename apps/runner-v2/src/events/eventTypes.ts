@@ -8,6 +8,7 @@ import {
   type EventSchema,
   type EventSchemaVersion,
   type EventTypeInfo,
+  type SchemaField,
   TASK_EVENTS,
   TASK_FIELDS,
 } from '@ia-flow/shared'
@@ -29,7 +30,17 @@ export const KNOWN_RAW_TYPES: readonly string[] = [
   'slack.message',
 ]
 
-export function eventTypes(sampled: ReadonlyMap<string, number>): EventTypeInfo[] {
+/** Un tipo que declara una pipeline del lienzo en `emits`, con quién lo emite. */
+export interface EmittedType {
+  type: string
+  by: string
+  fields: readonly SchemaField[]
+}
+
+export function eventTypes(
+  sampled: ReadonlyMap<string, number>,
+  emitted: readonly EmittedType[] = [],
+): EventTypeInfo[] {
   const byType = new Map<string, EventTypeInfo>()
   const add = (type: string, origin: EventTypeInfo['origins'][number], label?: string) => {
     const entry = byType.get(type) ?? { type, origins: [], samples: sampled.get(type) ?? 0 }
@@ -40,6 +51,7 @@ export function eventTypes(sampled: ReadonlyMap<string, number>): EventTypeInfo[
   for (const type of sampled.keys()) add(type, 'seen')
   for (const event of TASK_EVENTS) add(event.type, 'declared', event.label)
   for (const type of KNOWN_RAW_TYPES) add(type, 'known')
+  for (const emit of emitted) add(emit.type, 'declared', `lo emite «${emit.by}»`)
   return [...byType.values()].sort((a, b) => a.type.localeCompare(b.type))
 }
 
@@ -50,6 +62,7 @@ export function eventSchema(
   type: string,
   samples: readonly Record<string, unknown>[],
   version?: EventSchemaVersion,
+  emitted: readonly EmittedType[] = [],
 ): EventSchema {
   const declared = TASK_EVENTS.find((event) => event.type === type)
   if (declared) {
@@ -66,7 +79,9 @@ export function eventSchema(
       })),
     }
   }
-  const raw = RAW_SCHEMAS[type]
+  // Lo que declara una pipeline que lo emite cuenta como el esquema de un crudo conocido.
+  const declaredBy = emitted.find((emit) => emit.type === type && emit.fields.length > 0)
+  const raw = RAW_SCHEMAS[type] ?? (declaredBy ? [...declaredBy.fields] : undefined)
   const inferred = samples.length > 0 ? inferSchema(samples) : []
   const versioned = version
     ? {

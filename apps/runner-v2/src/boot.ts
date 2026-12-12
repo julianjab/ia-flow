@@ -33,6 +33,7 @@ import {
   type Catalogs,
   DefinitionPipelineSource,
   type DefinitionSource,
+  type HttpSignerLookup,
 } from '@ia-flow/agent-engine-definitions'
 import { GithubClient } from '@ia-flow/github-api'
 import type { GithubAuth } from '@ia-flow/github-auth'
@@ -62,7 +63,11 @@ import type { WriteAge } from './intake/actor.js'
 import { UserCommentLedger } from './intake/heldComments.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
-import { agentConfigValidator, validateProviderDefaults } from './providers/providers.js'
+import {
+  agentConfigValidator,
+  canvasAgentProviders,
+  validateProviderDefaults,
+} from './providers/providers.js'
 import { bunSqliteStoreDriver } from './storage/bunSqliteStoreDriver.js'
 import { mountWorkspace } from './workspace/mountWorkspace.js'
 
@@ -76,6 +81,8 @@ export interface MountOptions {
   /** Las pipelines del lienzo: con esto se montan las activas como la fuente `canvas`, y sus
    *  ajustes son los topes de la org sobre la cadena de cada evento. */
   canvas?: CanvasStore
+  /** Con qué firma un paso `http` con `sign: <fuente>` (las fuentes de `/hooks`). */
+  signer?: HttpSignerLookup
   /** Lo gastado (USD estimados) por la cadena de un origin, para el tope de costo. */
   originCost?: (originId: string) => number
   /** Los MCP que levantó este runner (`mcpHost:`): los `mcp` con `hosted` se prueban contra ellos. */
@@ -125,6 +132,8 @@ export interface MountedRunner {
   /** Con qué se arman las definiciones (acciones, providers, MCP, system prompts): para ver si
    *  una config cargaría sin montarla. */
   catalogs: Catalogs
+  /** Con qué puede correr un agente del lienzo; el primero es el default. */
+  agentProviders: string[]
   /** Los de un proyecto que la config no trae (uno armado con la fuente de un flujo): su board
    *  se arma pero no se usa, porque cargar no corre nada. */
   catalogsFor(project: ProjectConfig): Catalogs
@@ -248,7 +257,9 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     providers: providerRegistry,
     mcpServers,
     systemPrompts: cfg.systemPrompts,
+    ...(opts.signer ? { signer: opts.signer } : {}),
   }
+  const agentProviders = canvasAgentProviders(cfg.providers)
 
   const globalSource = new DefinitionPipelineSource(
     new YamlDefinitionSource({ id: GLOBAL_SOURCE, ...cfg.source }),
@@ -270,6 +281,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
                 store: canvasStore,
                 conditions: () => orgConditions(canvasStore),
                 context: () => ({ runner: runnerBot ? { bot: runnerBot } : {} }),
+                provider: () => agentProviders[0],
                 warn: (line) => opts.log(`→ aviso: ${line}`),
               }),
               catalogs,
@@ -331,6 +343,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     mcpServers: Object.keys(mcpServers),
     actions: actions.registered,
     catalogs,
+    agentProviders,
     catalogsFor: (project) => ({
       ...catalogs,
       ...actions.catalogsFor(project, { ...services, boards: createBoards([project], github) }),
