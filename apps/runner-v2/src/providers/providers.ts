@@ -105,11 +105,23 @@ function registerAnthropic(config: Record<string, unknown>, log: (line: string) 
     id: ANTHROPIC_PROVIDER,
     ...defaults,
     ...(typeof maxConcurrent === 'number' ? { maxConcurrent } : {}),
-    ...(typeof baseUrl === 'string' ? { baseUrl } : {}),
+    ...(baseUrl === undefined ? {} : { baseUrl: httpUrl(baseUrl) }),
     model: process.env.ANTHROPIC_MODEL ?? defaults.model ?? 'claude-sonnet-5',
     onToolCall: (name, input) => log(`[tool] ${name} ${JSON.stringify(input).slice(0, 200)}`),
     onToolResult: (name, result) => log(`[tool:${name}] ${result.slice(0, 200)}`),
   })
+}
+
+/** `providers.anthropic-api.baseUrl`: un origen http(s). Uno inválido rompe el arranque en vez de
+ *  ignorarse, así la key nunca sale hacia otro lado que el que dice la config. */
+function httpUrl(value: unknown): string {
+  const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : undefined
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+    throw new Error(
+      `providers.anthropic-api.baseUrl: tiene que ser una URL http(s), no ${JSON.stringify(value)}`,
+    )
+  }
+  return value as string
 }
 
 function claudeCli(

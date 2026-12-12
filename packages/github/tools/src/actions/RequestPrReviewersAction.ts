@@ -8,7 +8,9 @@ import type { GithubClient } from '@ia-flow/github-api'
 import { z } from 'zod'
 import { prFrom } from './pr-ref.js'
 
-/** GitHub no deja pedirle review al autor del PR. No es un error del runner. */
+/** GitHub no deja pedirle review al autor del PR, y si uno de los logins lo es rechaza el pedido
+ *  ENTERO (los demás tampoco quedan pedidos): no es un error del runner, pero la config no debería
+ *  nombrar al autor. */
 const AUTHOR = /422[\s\S]*review cannot be requested from pull request author/i
 
 export const RequestPrReviewersInput = z.strictObject({
