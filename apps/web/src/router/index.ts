@@ -1,8 +1,11 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { flowsEnabled } from '@/composables/flags'
 import { historySettled } from '@/composables/useBackClose'
 import { hasChosenServer } from '@/features/servers/selection'
 import AppShell from '@/views/AppShell.vue'
 import ConfigView from '@/views/ConfigView.vue'
+import FlowsView from '@/views/FlowsView.vue'
+import FlowView from '@/views/FlowView.vue'
 import GithubSearchView from '@/views/GithubSearchView.vue'
 import ImprovementsView from '@/views/ImprovementsView.vue'
 import ImprovementView from '@/views/ImprovementView.vue'
@@ -31,6 +34,14 @@ const routes: RouteRecordRaw[] = [
       { path: 'buscar', name: 'github-search', component: GithubSearchView },
       { path: 'mejoras', name: 'improvements', component: ImprovementsView },
       { path: 'mejoras/:id', name: 'improvement', component: ImprovementView, props: true },
+      // Los flujos: qué agente corre en cada columna, editable sin YAML (`nuevo` crea uno). Detrás
+      // de `VITE_FLOWS=1`: sin la bandera, `/flujos` cae en la bandeja.
+      ...(flowsEnabled()
+        ? [
+            { path: 'flujos', name: 'flows', component: FlowsView },
+            { path: 'flujos/:id', name: 'flow', component: FlowView, props: true },
+          ]
+        : []),
       { path: 'config', name: 'config', component: ConfigView },
       { path: 'webhooks', name: 'webhooks', component: WebhooksView },
       { path: 'estado', name: 'health', component: RunnerHealthView },

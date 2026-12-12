@@ -8,6 +8,7 @@ import { CapabilityTextClassifier } from '../condition/CapabilityTextClassifier.
 import type { TextClassifier } from '../condition/TextClassifier.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type { EventBus, Unsubscribe } from '../events/EventBus.js'
+import type { StepNote } from '../pipeline/actions/NoteStep.js'
 import type { Pipeline } from '../pipeline/Pipeline.js'
 import { ConcurrencyLimits } from './ConcurrencyLimits.js'
 import {
@@ -15,18 +16,20 @@ import {
   type DispatchJournal,
   type DispatchRecord,
   dispatchDecisions,
+  type NoteAuthor,
 } from './DispatchJournal.js'
 import { type DispatchPlan, DispatchPlanner } from './DispatchPlanner.js'
 import { ExecutionCoordinator } from './ExecutionCoordinator.js'
 import type { ExecutionStore } from './ExecutionStore.js'
+import type { OriginLimits } from './Limits.js'
 import type { PipelineSource } from './PipelineSource.js'
 import { Redelivery } from './Redelivery.js'
 import { type DispatchOutcome, RunLauncher } from './RunLauncher.js'
 import { TransientRetries } from './TransientRetries.js'
 import { dispatchTrace } from './tracing.js'
 
-/** Tope de la cadena de derivación de eventos (EmitAction, Agent.emitOn). Sin esto un
- *  Pipeline que se re-emite a sí mismo —directo o vía un ciclo de N pipelines— no tiene fondo. */
+/** La red del engine sobre la cadena de derivación (EmitAction, Agent.emitOn), aparte de los
+ *  topes de producto (`originLimits`, `Limits.ts`): corta aunque nadie haya fijado ninguno. */
 export const DEFAULT_MAX_EVENT_DEPTH = 10
 
 export interface EngineOptions {
@@ -87,6 +90,14 @@ export interface EngineOptions {
   interruptReason?: (event: DomainEvent<any>, pipeline: Pipeline) => string
   /** Dónde anotar cada evento despachado y qué se decidió con él (ver `DispatchJournal`). */
   dispatchJournal?: DispatchJournal
+  /**
+   * Los topes de la org sobre la cadena de un evento (profundidad, costo por origin), leídos en
+   * cada despacho: se editan en caliente. Una pipeline los reemplaza con su `limits`. Sin esto,
+   * sin tope (más allá de `maxEventDepth`, la red del engine). Ver `Limits.ts`.
+   */
+  originLimits?: () => OriginLimits | undefined
+  /** Lo gastado (USD estimados) por la cadena de un origin: sin esto, el tope de costo no aplica. */
+  originCost?: (originId: string) => number
 }
 
 /** La task de un evento: su `scope` con las claves ordenadas — dos eventos de la misma task
@@ -129,6 +140,12 @@ export class Engine {
   private readonly redelivery: Redelivery
   private readonly retries: TransientRetries
   private readonly dispatchJournal?: DispatchJournal
+  /** Las `dedupeKey` que se están despachando ahora: dos reintentos casi juntos no esperan a que
+   *  el primero quede anotado. */
+  private readonly inFlight = new Set<string>()
+  /** Las notas (`ignore`, `log`) de las corridas de cada evento en despacho, por pipeline: van
+   *  en su decisión al anotarlo. */
+  private readonly notes = new Map<string, Map<string, { by: NoteAuthor; notes: StepNote[] }>>()
   /** Las capacidades enchufadas: la app también las pide (ej. el asistente de la web). */
   readonly capabilities: CapabilityInvoker
 
@@ -139,7 +156,11 @@ export class Engine {
     const capabilities = new Capabilities(opts.capabilities ?? {}, opts.bus)
     this.capabilities = capabilities
     const classifier = opts.textClassifier ?? new CapabilityTextClassifier(capabilities)
-    this.planner = new DispatchPlanner([opts.pipelines].flat(), classifier)
+    const { originLimits, originCost } = opts
+    this.planner = new DispatchPlanner([opts.pipelines].flat(), classifier, () => ({
+      ...(originLimits ? { org: originLimits() } : {}),
+      ...(originCost ? { originCost } : {}),
+    }))
     // Una corrida que falló por infraestructura se reintenta más tarde (ver `TransientRetries`).
     this.launcher = new RunLauncher((event, pipelineId, error) =>
       this.retries.record(event, pipelineId, error),
@@ -158,6 +179,7 @@ export class Engine {
       ...(opts.selfOriginated ? { selfOriginated: opts.selfOriginated } : {}),
       ...(opts.interruptReason ? { interruptReason: opts.interruptReason } : {}),
       ...(opts.revalidate ? { revalidate: opts.revalidate } : {}),
+      onNote: (event, by, note) => this.addNote(event, by, note),
     })
     this.redelivery = new Redelivery({
       planner: this.planner,
@@ -212,7 +234,55 @@ export class Engine {
       this.journal({ event, decisions: [], outcome: 'skipped' })
       return 'skipped'
     }
+    const key = event.dedupeKey
+    if (key !== undefined) {
+      if (this.inFlight.has(key) || this.alreadyDispatched(key)) return this.duplicate(event, key)
+      this.inFlight.add(key)
+    }
+    this.notes.set(event.id, new Map())
+    try {
+      return await this.dispatchOnce(event)
+    } finally {
+      if (key !== undefined) this.inFlight.delete(key)
+      this.notes.delete(event.id)
+    }
+  }
 
+  /** Una nota de una corrida: con el despacho de su evento en curso, va en la decisión al
+   *  anotarlo; si ya terminó (una pausa que se reanudó, una corrida desacoplada), directo al
+   *  journal. */
+  private addNote(event: DomainEvent<any>, by: NoteAuthor, note: StepNote): void {
+    const byPipeline = this.notes.get(event.id)
+    if (byPipeline) {
+      const notes = [...(byPipeline.get(by.pipelineId)?.notes ?? []), note]
+      byPipeline.set(by.pipelineId, { by, notes })
+      return
+    }
+    try {
+      this.dispatchJournal?.note?.(event, by, note)
+    } catch (err) {
+      this.log.warn(`no se pudo anotar una nota de "${by.pipelineId}": ${errorMessage(err)}`)
+    }
+  }
+
+  /** Si el journal ya tiene un despacho con esa clave. Un journal roto no corta el despacho. */
+  private alreadyDispatched(key: string): boolean {
+    try {
+      return this.dispatchJournal?.dispatched?.(key) ?? false
+    } catch (err) {
+      this.log.warn(`no se pudo mirar si "${key}" ya se despachó: ${errorMessage(err)}`)
+      return false
+    }
+  }
+
+  /** Un reintento de algo ya despachado: queda anotado y no corre nada. */
+  private async duplicate(event: DomainEvent<any>, key: string): Promise<DispatchOutcome> {
+    const plan = await this.planner.refuse(`duplicado: "${key}" ya se despachó`)
+    this.journal({ event, decisions: dispatchDecisions(plan, event), outcome: 'duplicate' })
+    return 'duplicate'
+  }
+
+  private async dispatchOnce(event: DomainEvent<any>): Promise<DispatchOutcome> {
     let plan: DispatchPlan | undefined
     try {
       // Primero la ejecución de su task. Si corre y su paso activo acepta el evento, ya lo
@@ -249,7 +319,7 @@ export class Engine {
             this.coordinator.currentId(event))
       this.journal({
         event,
-        decisions: dispatchDecisions(plan, event),
+        decisions: dispatchDecisions(plan, event, this.notes.get(event.id)),
         outcome,
         ...(executionId ? { executionId } : {}),
       })
@@ -257,7 +327,7 @@ export class Engine {
     } catch (err) {
       this.journal({
         event,
-        decisions: plan ? dispatchDecisions(plan, event) : [],
+        decisions: plan ? dispatchDecisions(plan, event, this.notes.get(event.id)) : [],
         outcome: 'error',
         error: errorMessage(err),
       })

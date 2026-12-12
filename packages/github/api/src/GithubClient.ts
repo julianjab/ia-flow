@@ -30,6 +30,16 @@ export interface GithubClientOptions {
   clock?: GateClock
   /** El jitter de los backoffs, en [0, 1). */
   random?: () => number
+  /** Cada escritura que GitHub aceptó (2xx): el runner lleva con esto el registro de lo que él
+   *  mismo escribió, para reconocer el eco. Uno que tira no corta el request. */
+  onWrite?: (write: GithubWrite) => void
+}
+
+/** Una escritura aceptada: el método, el path y, en una mutation de GraphQL, sus variables. */
+export interface GithubWrite {
+  method: string
+  path: string
+  variables?: Record<string, unknown>
 }
 
 const DEFAULT_MAX_RETRIES = 3
@@ -117,13 +127,15 @@ export class GithubClient {
    * paralelo); una mutation, una escritura (en serie).
    */
   async graphql<T = unknown>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+    const mutation = MUTATION.test(query)
     const body = await this.sendJson<{
       data?: T
       errors?: Array<{ message: string; type?: string }>
     }>(
       '/graphql',
       { method: 'POST', body: JSON.stringify({ query, variables }) },
-      MUTATION.test(query) ? 'write' : 'read',
+      mutation ? 'write' : 'read',
+      mutation ? variables : undefined,
     )
     if (body.errors && body.errors.length > 0) {
       const message = `GithubClient: GraphQL → ${body.errors.map((error) => error.message).join('; ')}`
@@ -135,8 +147,13 @@ export class GithubClient {
     return body.data
   }
 
-  private async sendJson<T>(path: string, init: RequestInit, kind: RequestKind): Promise<T> {
-    const res = await this.send(path, init, kind)
+  private async sendJson<T>(
+    path: string,
+    init: RequestInit,
+    kind: RequestKind,
+    variables?: Record<string, unknown>,
+  ): Promise<T> {
+    const res = await this.send(path, init, kind, variables)
     if (!res.ok) {
       const body = await res.text()
       const transient = isRateLimited({ status: res.status, headers: res.headers, body })
@@ -153,7 +170,12 @@ export class GithubClient {
     return (await res.json()) as T
   }
 
-  private async send(path: string, init: RequestInit, kind: RequestKind): Promise<Response> {
+  private async send(
+    path: string,
+    init: RequestInit,
+    kind: RequestKind,
+    variables?: Record<string, unknown>,
+  ): Promise<Response> {
     const url = this.urlOf(path)
     const maxRetries = this.options.retry?.maxRetries ?? DEFAULT_MAX_RETRIES
     const maxWaitMs = this.options.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS
@@ -161,7 +183,10 @@ export class GithubClient {
     for (let attempt = 1; ; attempt++) {
       const res = await this.gate.run(kind === 'write', () => this.fetchOnce(url, init, kind))
       const waitMs = await this.retryWait(res, kind, attempt, random)
-      if (waitMs === undefined) return res
+      if (waitMs === undefined) {
+        if (kind === 'write' && res.ok) this.wrote(url.pathname, init, variables)
+        return res
+      }
       // Aunque este request no espere más, los demás de la identidad sí: hasta `maxWaitMs`, así
       // un request no queda colgado detrás de una cuota que vuelve en 40 min.
       this.gate.pause(Math.min(waitMs, maxWaitMs))
@@ -212,6 +237,18 @@ export class GithubClient {
   }
 
   /** La URL de `path`, que tiene que caer en la API de GitHub ANTES de adjuntar el token. */
+  private wrote(path: string, init: RequestInit, variables?: Record<string, unknown>): void {
+    try {
+      this.options.onWrite?.({
+        method: (init.method ?? 'GET').toUpperCase(),
+        path,
+        ...(variables ? { variables } : {}),
+      })
+    } catch {
+      // El registro es una ayuda contra el eco: que falle no deshace la escritura.
+    }
+  }
+
   private urlOf(path: string): URL {
     const url = new URL(path, GITHUB_API_URL)
     if (url.origin !== GITHUB_API_URL) {

@@ -62,7 +62,12 @@ export type {
 export { defineCapability } from './capability/Capability.js'
 export { RESULT_KEY, runForResult } from './capability/runForResult.js'
 export { CapabilityTextClassifier, WHEN_TEXT } from './condition/CapabilityTextClassifier.js'
-export type { ConditionOp, ConditionRow } from './condition/Condition.js'
+export type {
+  ConditionGroup,
+  ConditionLeaf,
+  ConditionOp,
+  ConditionRow,
+} from './condition/Condition.js'
 export { Condition } from './condition/Condition.js'
 export type { ConditionalProps } from './condition/Conditional.js'
 export { Conditional } from './condition/Conditional.js'
@@ -75,6 +80,7 @@ export type {
   DispatchDecision,
   DispatchJournal,
   DispatchRecord,
+  NoteAuthor,
 } from './engine/DispatchJournal.js'
 export { dispatchDecisions } from './engine/DispatchJournal.js'
 export type { Candidate, DispatchPlan } from './engine/DispatchPlanner.js'
@@ -105,6 +111,8 @@ export { InMemoryExecutionRepository } from './engine/InMemoryExecutionRepositor
 export type { InMemoryExecutionStoreOptions } from './engine/InMemoryExecutionStore.js'
 export { InMemoryExecutionStore } from './engine/InMemoryExecutionStore.js'
 export { InMemoryRunCounter } from './engine/InMemoryRunCounter.js'
+export type { LimitContext, OriginLimits, TypeEdge } from './engine/Limits.js'
+export { limitMismatch, typeCycles } from './engine/Limits.js'
 export type { PipelineSource, StaticPipelineSourceOptions } from './engine/PipelineSource.js'
 export { StaticPipelineSource } from './engine/PipelineSource.js'
 export type { ResumeLimits } from './engine/ResumeLimits.js'
@@ -113,7 +121,7 @@ export type { RunCount, RunCounter } from './engine/RunCounter.js'
 export type { DispatchOutcome } from './engine/RunLauncher.js'
 export { TRANSIENT_RETRY_BASE_MS, TRANSIENT_RETRY_MAX_MS } from './engine/TransientRetries.js'
 export type { CreateEventOptions, DomainEvent } from './events/DomainEvent.js'
-export { createEvent, deriveEvent } from './events/DomainEvent.js'
+export { createEvent, deriveEvent, originOf } from './events/DomainEvent.js'
 export type { EventHandler, Unsubscribe } from './events/EventBus.js'
 export { EventBus } from './events/EventBus.js'
 export type { ActionProps, SideEffects } from './pipeline/actions/Action.js'
@@ -130,10 +138,13 @@ export type { HttpActionProps } from './pipeline/actions/HttpAction.js'
 export { HttpAction } from './pipeline/actions/HttpAction.js'
 export type { HttpStepProps } from './pipeline/actions/HttpStep.js'
 export { HttpStep } from './pipeline/actions/HttpStep.js'
+export type { NoteStepProps, StepNote } from './pipeline/actions/NoteStep.js'
+export { NoteStep } from './pipeline/actions/NoteStep.js'
 export type { PauseJSON } from './pipeline/actions/Pause.js'
 export { Pause, TIMEOUT_BRANCH } from './pipeline/actions/Pause.js'
 export type { PauseActionProps, PauseBranchProps } from './pipeline/actions/PauseAction.js'
 export { PauseAction } from './pipeline/actions/PauseAction.js'
+export { canonicalKeyTemplate, concurrencyKey } from './pipeline/ConcurrencyKey.js'
 export type { MaxRunsProps } from './pipeline/MaxRuns.js'
 export { MaxRuns } from './pipeline/MaxRuns.js'
 export type {

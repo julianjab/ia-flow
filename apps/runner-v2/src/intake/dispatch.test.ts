@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { DomainEvent } from '@ia-flow/agent-engine'
 import type { MountedRunner } from '../boot.js'
-import { simulateIssue } from './dispatch.js'
+import { deliveryEvent, simulateIssue } from './dispatch.js'
 
 const target = { owner: 'la-haus', repo: 'subscriptions', number: 1625 }
 
@@ -76,8 +76,45 @@ describe('simulateIssue (--issue)', () => {
       issue: { number: 1625, title: 'el issue' },
       repository: { name: 'subscriptions' },
       sender: { login: 'julian' },
+      // Quién lo causó, como en todo crudo (`intake/actor.ts`).
+      actor: 'julian',
     })
     // El scope del delivery: el issue, para la traza.
     expect(runner.dispatched[0]?.scope).toMatchObject({ source: 'webhook' })
+  })
+})
+
+describe('deliveryEvent', () => {
+  it('el crudo de un delivery: github.<evento>, su scope y el delivery como dedupeKey', () => {
+    const event = deliveryEvent({
+      event: 'issue_comment',
+      id: 'd-9',
+      payload: { action: 'created', repository: { full_name: 'o/r' }, issue: { number: 2 } },
+    })
+    expect(event.type).toBe('github.issue_comment')
+    expect(event.scope).toEqual({
+      source: 'webhook',
+      deliveryId: 'd-9',
+      repo: 'o/r',
+      issue: 'o/r#2',
+    })
+    expect(event.dedupeKey).toBe('github:d-9')
+  })
+
+  it('sin id de delivery no hay dedupeKey', () => {
+    expect(deliveryEvent({ event: 'push', payload: {} }).dedupeKey).toBeUndefined()
+  })
+
+  it('con writeAge, suma edad_escritura_runner al payload; sin escritura, no la suma', () => {
+    const delivery = {
+      event: 'issue_comment',
+      id: 'd-1',
+      payload: { sender: { login: 'ia-flow[bot]' }, issue: { number: 2 } },
+    }
+    const aged = deliveryEvent(delivery, () => 4).payload
+    expect(aged).toMatchObject({ actor: 'ia-flow[bot]', edad_escritura_runner: 4 })
+    expect(deliveryEvent(delivery, () => undefined).payload).not.toHaveProperty(
+      'edad_escritura_runner',
+    )
   })
 })

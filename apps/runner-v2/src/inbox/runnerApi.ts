@@ -41,6 +41,9 @@ import { z } from 'zod'
 import type { Assistant } from '../assistant/Assistant.js'
 import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
+import { type AppFlowsApiOptions, registerAppFlowRoutes } from '../flows/appFlowsApi.js'
+import { type CanvasApiOptions, registerCanvasRoutes } from '../flows/canvas/canvasApi.js'
+import { type FlowsApiOptions, registerFlowRoutes } from '../flows/flowsApi.js'
 import { type DeviceFlow, githubLogin, RefreshRejectedError } from '../github/deviceFlow.js'
 import { type ApiRequest, ApiRouter, HttpError, sendJson } from '../http/ApiRouter.js'
 import { openSse, type SseHub, writeSse } from '../http/sse.js'
@@ -81,6 +84,12 @@ export interface RunnerApiOptions {
   /** Sin `github.clientId` no hay login desde la web. */
   deviceFlow?: DeviceFlow
   config: () => ConfigSummary
+  /** Los flujos que se editan desde la web (`/api/flows`). Sin esto, 404. */
+  flows?: Omit<FlowsApiOptions, 'log'>
+  /** La página de config de la GitHub App (`/api/app/*`). Sin las credenciales de la App, 404. */
+  appFlows?: Omit<AppFlowsApiOptions, 'log'>
+  /** El lienzo de eventos, desde la página de config de la App (`flows/canvas/canvasApi.ts`). */
+  canvas?: Omit<CanvasApiOptions, 'log'>
   hub: SseHub<RunnerStreamEvent>
   log: (line: string) => void
   fetchImpl?: typeof fetch
@@ -169,7 +178,13 @@ function openedResult(
 
 export function runnerApi(options: RunnerApiOptions): ApiRouter {
   const { inbox, hub } = options
-  const router = new ApiRouter({ token: options.token, log: options.log })
+  const router = new ApiRouter({
+    token: options.token,
+    log: options.log,
+    // La página de config de la App (Pages): sus 4xx (login vencido, sin acceso a la instalación,
+    // una pipeline que no carga) quedan en el log para poder ver qué le pasó a quien la usa.
+    logRejected: (path) => path.startsWith('/api/app/'),
+  })
   /** El login de cada token de GitHub ya visto, por un rato: no preguntarle a GitHub en cada
    *  acción, pero que un token revocado deje de servir sin reiniciar el runner. */
   const logins = new Map<string, { login: Promise<string>; at: number }>()
@@ -244,7 +259,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
         return undefined
       }
       const token = req.header('x-github-token')
-      if (!token) return reject(401, `Iniciá sesión con GitHub para ${loginFirst}`)
+      if (!token) return reject(401, `Inicia sesión con GitHub para ${loginFirst}`)
       try {
         const body = parseBody(schema, await req.json())
         const login = await loginOf(token)
@@ -330,7 +345,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
       return undefined
     }
     const token = req.header('x-github-token')
-    if (!token) return reject(401, 'Iniciá sesión con GitHub para abrir el issue')
+    if (!token) return reject(401, 'Inicia sesión con GitHub para abrir el issue')
     try {
       const request = await withEntryLabel(parseBody(CreateIssueRequestSchema, await req.json()))
       const login = await loginOf(token)
@@ -390,7 +405,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
       return reject(404, `${decision} no es una decisión: open o dismiss`)
     }
     const token = req.header('x-github-token')
-    if (!token) return reject(401, 'Iniciá sesión con GitHub para decidir la mejora')
+    if (!token) return reject(401, 'Inicia sesión con GitHub para decidir la mejora')
     const store = improvementsStore()
     const proposal = store.get(req.params.id as string)
     if (!proposal) return reject(404, 'Esa mejora no existe')
@@ -516,7 +531,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
   /** El login de quien pide su historial: sin él no hay historial. */
   const historyOwner = async (header: string | undefined) => {
     if (!options.conversations) throw new HttpError(501, 'Este runner no guarda conversaciones')
-    if (!header) throw new HttpError(401, 'Iniciá sesión con GitHub para ver tus conversaciones')
+    if (!header) throw new HttpError(401, 'Inicia sesión con GitHub para ver tus conversaciones')
     return { store: options.conversations, login: await loginOf(header) }
   }
 
@@ -593,6 +608,10 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
       throw err
     }
   })
+
+  if (options.flows) registerFlowRoutes(router, { ...options.flows, log: options.log })
+  if (options.appFlows) registerAppFlowRoutes(router, { ...options.appFlows, log: options.log })
+  if (options.canvas) registerCanvasRoutes(router, { ...options.canvas, log: options.log })
 
   return router
 }

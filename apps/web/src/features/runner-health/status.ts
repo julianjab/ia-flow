@@ -169,12 +169,12 @@ function staleNotes(h: HealthSnapshot): Issue[] {
   if (h.resources === null)
     list.push({
       tone: 'info',
-      text: 'Este runner no expone /api/resources: actualizalo para ver memoria, disco y worktrees.',
+      text: 'Este runner no expone /api/resources: actualízalo para ver memoria, disco y worktrees.',
     })
   if (h.problems === null)
     list.push({
       tone: 'info',
-      text: 'Este runner no expone /api/logs: actualizalo para ver sus errores.',
+      text: 'Este runner no expone /api/logs: actualízalo para ver sus errores.',
     })
   return list
 }

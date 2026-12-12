@@ -91,6 +91,7 @@ describe('serve — ecos de la marca Working', () => {
     const dispatched: string[] = []
     const delivered: string[] = []
     const ignored: string[] = []
+    const samples: { type: string; actor: unknown }[] = []
     const mounted = {
       projects: [{ id: 'p1', workingMarker: { field: 'Working', on: 'Yes' } }],
       ownSenders: /\[bot\]$/,
@@ -107,6 +108,7 @@ describe('serve — ecos de la marca Working', () => {
       secret: 's3cret',
       log: () => {},
       onDelivery: (delivery) => delivered.push(delivery.event),
+      onSample: (event) => samples.push({ type: event.type, actor: event.payload.actor }),
       onIgnored: (_event, reason) => ignored.push(reason),
     })
     const { port } = server.address() as AddressInfo
@@ -128,7 +130,7 @@ describe('serve — ecos de la marca Working', () => {
     })
     expect(res.status).toBe(202)
     await new Promise((resolve) => setTimeout(resolve, 20))
-    return { dispatched, delivered, ignored }
+    return { dispatched, delivered, ignored, samples }
   }
 
   it('drops the runner’s own Working edit before the inbox or the intake see it', async () => {
@@ -136,6 +138,16 @@ describe('serve — ecos de la marca Working', () => {
     expect(dispatched).toEqual([])
     expect(delivered).toEqual([])
     expect(ignored).toEqual(['eco de la marca Working (ai-lh-developer[bot])'])
+  })
+
+  it('an echo leaves no sample', async () => {
+    const { samples } = await deliver('ai-lh-developer[bot]')
+    expect(samples).toEqual([])
+  })
+
+  it('a delivery leaves its sample, with the sender as actor', async () => {
+    const { samples } = await deliver('julianjab')
+    expect(samples).toEqual([{ type: 'github.projects_v2_item', actor: 'julianjab' }])
   })
 
   it('a person’s Working edit still goes through', async () => {

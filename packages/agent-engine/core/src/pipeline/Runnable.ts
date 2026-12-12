@@ -7,6 +7,7 @@ import type { ConcurrencyLimits } from '../engine/ConcurrencyLimits.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type { EventBus } from '../events/EventBus.js'
 import type { ErrorRoute, ExitDefaults, ExitRoutes, ResolvedRoutes } from '../routing/ExitRoutes.js'
+import type { StepNote } from './actions/NoteStep.js'
 import type { Pause } from './actions/Pause.js'
 import type { Checkpoint } from './Pipeline.js'
 
@@ -57,6 +58,9 @@ export interface PipelineExecutionContext {
    *  miembros comparten el evento, así que una app que prepara terreno por evento (un worktree)
    *  lo usa para no darles el mismo. Ausente fuera de un grupo. */
   lane?: string
+  /** Deja una nota sobre el evento (`ignore`, `log`): el engine la pega a la decisión de esta
+   *  pipeline en el log de eventos. Lo pone el `Engine`; sin esto, la nota no va a ningún lado. */
+  note?: (note: StepNote) => void
 }
 
 /** Un paso que se retoma donde quedó: su `id`, por qué rama y con qué evento despertó, y lo que

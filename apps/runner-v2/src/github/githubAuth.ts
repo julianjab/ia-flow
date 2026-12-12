@@ -71,6 +71,24 @@ export async function resolveGithubAuth(env = process.env): Promise<ResolvedGith
   }
 }
 
+/**
+ * El login con el que el runner escribe en GitHub (`{{runner.bot}}`): con la App, `<slug>[bot]`;
+ * con un token, el usuario dueño (`GET /user`). Sin poder saberlo, `undefined`: lo que lo necesita
+ * («No es eco») avisa al cargar.
+ */
+export async function runnerLogin(
+  auth: GithubAuth,
+  whoami: () => Promise<{ login?: unknown }>,
+): Promise<string | undefined> {
+  try {
+    if (auth instanceof GithubAppAuth) return `${await auth.appSlug()}[bot]`
+    const { login } = await whoami()
+    return typeof login === 'string' ? login : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Pide un token para confirmar la identidad; si falla, explica qué mirar. */
 export async function verifyGithubAuth(resolved: ResolvedGithubAuth): Promise<void> {
   try {

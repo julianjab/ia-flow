@@ -41,12 +41,12 @@ src/
 ├── router/             Vue Router (SPA)
 ├── views/              Páginas del router. SOLO composición — sin fetch ni lógica de negocio.
 │
-├── features/<dominio>/ La unidad real de la app. Hoy: inbox (la bandeja), assistant, config, ingress (las entradas del runner: webhook de GitHub, Slack), github-login, github-search, servers
+├── features/<dominio>/ La unidad real de la app. Hoy: inbox (la bandeja), assistant, canvas (el lienzo de eventos, en la web de config), config, ingress (las entradas del runner: webhook de GitHub, Slack), github-login, github-search, servers
 │   ├── api.ts            Llamadas HTTP del dominio + `.parse()` de la respuesta
 │   ├── store.ts          Pinia composition store (sólo si el estado se comparte/sobrevive nav)
 │   └── *.vue             Componentes del dominio (+ subcarpetas: tabs/, sources/, providerForms/)
 │
-├── ui/                 Primitivas sin dominio (AutocompleteSelect, ConfirmDialog, Toast…)
+├── ui/                 Primitivas sin dominio (Combobox, ConditionRows, SchemaForm, ConfirmDialog…)
 ├── components/         Widgets compartidos por 2+ features (si sólo lo usa una, va en su feature)
 ├── composables/        Lógica reactiva transversal (useServerEvents, useKeyboardNav)
 ├── stores/             Sólo estado global de app (toast). El estado de dominio va en su feature.

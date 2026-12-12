@@ -18,6 +18,7 @@ confirmá en el archivo antes de nombrar uno. Las actions propias de un deploy v
 | `check_pr_mergeable` | `packages/github/tools/src/actions/MergePullRequestActions.ts` |
 | `cleanup_workspace` | `apps/runner-v2/src/actions/builtin/workspace.ts` |
 | `cleanup_workspace` | `packages/local/workspace/src/actions/CleanupWorkspaceAction.ts` |
+| `comment` | `packages/github/tools/src/actions/CommentAction.ts` |
 | `create_github_issue` | `apps/runner-v2/src/actions/builtin/github.ts` |
 | `create_github_issue` | `packages/github/tools/src/actions/CreateGithubIssueAction.ts` |
 | `dismiss_pull_request_approval` | `packages/github/tools/src/actions/ApprovePullRequestActions.ts` |

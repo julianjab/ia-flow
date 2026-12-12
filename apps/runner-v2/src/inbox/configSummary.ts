@@ -5,6 +5,7 @@
  */
 import {
   type Agent,
+  type Condition,
   END,
   isAgent,
   type Pipeline,
@@ -31,10 +32,15 @@ export const PROMPT_PREVIEW_CHARS = 1_500
 const stepId = (step: { id?: string; constructor: { name: string } }) =>
   step.id ?? step.constructor.name
 
-/** Una condición como se escribe en el YAML: `item.status eq "Refine"`. */
-function conditionText(condition: { field: string; op: string; value?: unknown; logic: string }) {
+/** Una condición como se escribe en el YAML: `item.status eq "Refine"`; un grupo, `all(…; …)`. */
+function conditionText(condition: Condition): string {
+  const prefix = condition.logic === 'or' ? 'o ' : ''
+  if (condition.group) {
+    const inner = condition.group.conditions.map(conditionText).join('; ')
+    return `${prefix}${condition.group.mode}(${inner})`
+  }
   const value = condition.value === undefined ? '' : ` ${JSON.stringify(condition.value)}`
-  return `${condition.logic === 'or' ? 'o ' : ''}${condition.field} ${condition.op}${value}`
+  return `${prefix}${condition.field} ${condition.op}${value}`
 }
 
 function routeText(routes: ResolvedRoutes): Record<string, string> {

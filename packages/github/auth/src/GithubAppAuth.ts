@@ -86,4 +86,23 @@ export class GithubAppAuth implements GithubAuth {
   invalidate(): void {
     this.cached = undefined
   }
+
+  /** El slug de la App (`GET /app`, con el JWT): su login en GitHub es `<slug>[bot]`. */
+  async appSlug(now: number = Date.now()): Promise<string> {
+    const jwt = buildAppJwt(this.options.appId, this.options.privateKey, now)
+    const fetchImpl = this.options.fetchImpl ?? fetch
+    const res = await fetchImpl(`${GITHUB_API_URL}/app`, {
+      headers: {
+        Authorization: `Bearer ${jwt}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': GITHUB_API_VERSION,
+      },
+    })
+    if (!res.ok) {
+      throw new Error(`GithubAppAuth: GitHub API → ${res.status}: ${await res.text()}`)
+    }
+    const data = (await res.json()) as { slug?: unknown }
+    if (typeof data.slug !== 'string') throw new Error('GithubAppAuth: GET /app no trajo slug')
+    return data.slug
+  }
 }

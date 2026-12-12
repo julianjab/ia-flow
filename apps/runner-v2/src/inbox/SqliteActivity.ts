@@ -37,6 +37,7 @@ function toEntry(event: LoggedEvent): EventLogEntry {
   return {
     id: event.id,
     ...(event.parentId ? { parent_id: event.parentId } : {}),
+    ...(event.originId ? { origin_id: event.originId } : {}),
     ...(event.deliveryId ? { delivery_id: event.deliveryId } : {}),
     type: event.type,
     occurred_at: event.occurredAt,
@@ -51,6 +52,7 @@ function toEntry(event: LoggedEvent): EventLogEntry {
       source_id: decision.sourceId,
       verdict: decision.verdict,
       ...(decision.reason ? { reason: decision.reason } : {}),
+      ...(decision.notes?.length ? { notes: decision.notes } : {}),
     })),
     ...(event.executionId ? { execution_id: event.executionId } : {}),
     ...(event.traceId ? { trace_id: event.traceId } : {}),
@@ -188,6 +190,22 @@ export class SqliteActivity implements ActivityPort {
 
   lastEventAt(taskRef: string): string | undefined {
     return this.reader.eventsForTask(taskRef, 1).at(0)?.occurredAt
+  }
+
+  /** La cadena de un origin: el crudo y lo que derivó de él, en orden. */
+  eventsForOrigin(originId: string): EventLogEntry[] {
+    return this.reader.eventsForOrigin(originId).map(toEntry)
+  }
+
+  /** Lo que lleva gastado (USD estimados) la cadena de un origin: el tope de costo lo mira. Una
+   *  ejecución de suscripción o sin precio no suma. */
+  originCost(originId: string): number {
+    return this.reader
+      .executionsForOrigin(originId)
+      .reduce(
+        (total, id) => total + (estimateCost(this.pricing, this.reader.usageByModel(id))?.usd ?? 0),
+        0,
+      )
   }
 
   eventsForTask(taskRef: string, limit: number): EventLogEntry[] {

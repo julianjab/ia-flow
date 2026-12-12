@@ -283,12 +283,18 @@ export const InboxSchema = z.object({
 })
 export type Inbox = z.infer<typeof InboxSchema>
 
-/** Qué hizo una pipeline con un evento. */
+/** Qué hizo una pipeline con un evento. `exhausted`: agotó su tope de corridas y corrió lo de
+ *  «si se agota» — `reason` dice el tope. */
 export const PipelineDecisionSchema = z.object({
   pipeline_id: z.string(),
   source_id: z.string(),
-  verdict: z.enum(['ran', 'mismatch', 'lost_to_exclusive']),
+  verdict: z.enum(['ran', 'mismatch', 'lost_to_exclusive', 'exhausted']),
   reason: z.string().optional(),
+  /** Lo que dejó dicho su corrida: `ignored` («ignorado por <salida>») o una entrada `log`.
+   *  `exhausted` lo deja el engine y el journal lo vuelve el veredicto: no debería llegar acá. */
+  notes: z
+    .array(z.object({ kind: z.enum(['ignored', 'log', 'exhausted']), text: z.string() }))
+    .optional(),
 })
 export type PipelineDecision = z.infer<typeof PipelineDecisionSchema>
 
@@ -297,6 +303,7 @@ export const EventOutcomeSchema = z.enum([
   'injected',
   'resumed',
   'skipped',
+  'duplicate',
   'ignored',
   'error',
 ])
@@ -306,6 +313,8 @@ export type EventOutcome = z.infer<typeof EventOutcomeSchema>
 export const EventLogEntrySchema = z.object({
   id: z.string(),
   parent_id: z.string().optional(),
+  /** El crudo que abrió su cadena (el suyo propio en un crudo). */
+  origin_id: z.string().optional(),
   delivery_id: z.string().optional(),
   type: z.string(),
   occurred_at: z.string(),

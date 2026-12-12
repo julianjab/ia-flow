@@ -219,6 +219,108 @@ describe('SqliteDispatchJournal + SqliteActivityReader: events', () => {
   })
 })
 
+describe('SqliteDispatchJournal: dedupeKey', () => {
+  const keyed = (key: string) => createEvent('github.issue_comment', {}, { dedupeKey: key })
+
+  it('knows a key once an event with it was dispatched, skipped or injected', () => {
+    const { events } = setup()
+    expect(events.dispatched('github:d-1')).toBe(false)
+    events.record({ event: keyed('github:d-1'), decisions: [], outcome: 'skipped' })
+    expect(events.dispatched('github:d-1')).toBe(true)
+    expect(events.dispatched('github:d-2')).toBe(false)
+  })
+
+  it('does not count a duplicate or an error: a retry of a failed one runs again', () => {
+    const { events } = setup()
+    events.record({ event: keyed('k1'), decisions: [], outcome: 'error', error: 'x' })
+    events.record({ event: keyed('k2'), decisions: [], outcome: 'duplicate' })
+    expect(events.dispatched('k1')).toBe(false)
+    expect(events.dispatched('k2')).toBe(false)
+  })
+
+  it('stores the key, and the duplicate reads back with its outcome', () => {
+    const { events, reader } = setup()
+    const first = createEvent('t', {}, { dedupeKey: 'k', scope: SCOPE })
+    const retry = createEvent('t', {}, { dedupeKey: 'k', scope: SCOPE })
+    events.record({ event: first, decisions: [], outcome: 'dispatched' })
+    events.record({ event: retry, decisions: [], outcome: 'duplicate' })
+    expect(
+      reader
+        .eventsForDelivery('d-1')
+        .map((event) => event.outcome)
+        .sort(),
+    ).toEqual(['dispatched', 'duplicate'])
+  })
+})
+
+describe('SqliteDispatchJournal: notes that arrive after the dispatch', () => {
+  const by = { pipelineId: 'waiter', sourceId: 'p1' }
+
+  it('adds the note to the decision of its pipeline, which becomes ran', () => {
+    const { events, reader } = setup()
+    const event = createEvent('check_suite', {}, { scope: SCOPE })
+    events.record({
+      event,
+      outcome: 'resumed',
+      decisions: [
+        { ...by, verdict: 'mismatch', reason: 'no escucha' },
+        { pipelineId: 'other', sourceId: 'p1', verdict: 'ran' },
+      ],
+    })
+    events.note(event, by, { kind: 'log', text: 'uno' })
+    events.note(event, by, { kind: 'log', text: 'dos' })
+
+    expect(reader.event(event.id)?.decisions).toEqual([
+      {
+        ...by,
+        verdict: 'ran',
+        notes: [
+          { kind: 'log', text: 'uno' },
+          { kind: 'log', text: 'dos' },
+        ],
+      },
+      { pipelineId: 'other', sourceId: 'p1', verdict: 'ran' },
+    ])
+  })
+
+  it('appends a decision for a pipeline the entry did not have', () => {
+    const { events, reader } = setup()
+    const event = createEvent('check_suite', {}, { scope: SCOPE })
+    events.record({ event, outcome: 'dispatched', decisions: [] })
+    events.note(event, by, { kind: 'ignored', text: 'ignorado por ok' })
+    expect(reader.event(event.id)?.decisions).toEqual([
+      { ...by, verdict: 'ran', notes: [{ kind: 'ignored', text: 'ignorado por ok' }] },
+    ])
+  })
+
+  it('a late exhausted note becomes the verdict, and later notes keep it', () => {
+    const { events, reader } = setup()
+    const event = createEvent('check_suite', {}, { scope: SCOPE })
+    events.record({ event, outcome: 'dispatched', decisions: [{ ...by, verdict: 'ran' }] })
+    events.note(event, by, { kind: 'exhausted', text: 'agotó su tope de 1 corrida' })
+    events.note(event, by, { kind: 'log', text: 'para la clave 2' })
+    expect(reader.event(event.id)?.decisions).toEqual([
+      {
+        ...by,
+        verdict: 'exhausted',
+        reason: 'agotó su tope de 1 corrida',
+        notes: [{ kind: 'log', text: 'para la clave 2' }],
+      },
+    ])
+  })
+
+  it('creates the entry as resumed for an event that never went through dispatch', () => {
+    const { events, reader } = setup()
+    const expired = createEvent('execution.expired', {}, { scope: SCOPE })
+    events.note(expired, by, { kind: 'log', text: 'venció' })
+    expect(reader.event(expired.id)).toMatchObject({
+      type: 'execution.expired',
+      outcome: 'resumed',
+      decisions: [{ ...by, verdict: 'ran', notes: [{ kind: 'log', text: 'venció' }] }],
+    })
+  })
+})
+
 describe('SqliteTraceJournal + SqliteActivityReader: traces', () => {
   it('writes each record at once, in order, and tells whoever listens', () => {
     const { traces, written, reader } = setup()
@@ -504,5 +606,55 @@ describe('with the engine and a real store', () => {
       projectId: 'p1',
     })
     expect(reader.event(event.id)?.executionId).toBe(run?.id)
+  })
+})
+
+describe('SqliteDispatchJournal + SqliteActivityReader: lineage', () => {
+  function chain() {
+    const ctx = setup()
+    const root = createEvent('github.issues', {}, { scope: SCOPE })
+    const child = deriveEvent(root, 'build.requested', {})
+    const grandchild = deriveEvent(child, 'build.done', {})
+    const other = createEvent('github.issues', {}, { scope: SCOPE })
+    ctx.events.record({ event: root, decisions: [], outcome: 'dispatched', executionId: 'e1' })
+    ctx.events.record({ event: child, decisions: [], outcome: 'dispatched', executionId: 'e2' })
+    ctx.events.record({ event: grandchild, decisions: [], outcome: 'skipped' })
+    ctx.events.record({ event: other, decisions: [], outcome: 'dispatched', executionId: 'e3' })
+    return { ...ctx, root, child, grandchild, other }
+  }
+
+  it('stores the origin of every event, its own id in a raw one', () => {
+    const { reader, root, child } = chain()
+    expect(reader.event(root.id)).toMatchObject({ originId: root.id })
+    expect(reader.event(child.id)).toMatchObject({ originId: root.id })
+  })
+
+  it('reads the whole chain of an origin in depth order, without other chains', () => {
+    const { reader, root, child, grandchild } = chain()
+    expect(reader.eventsForOrigin(root.id).map((entry) => entry.id)).toEqual([
+      root.id,
+      child.id,
+      grandchild.id,
+    ])
+  })
+
+  it('returns nothing for an unknown origin', () => {
+    const { reader } = chain()
+    expect(reader.eventsForOrigin('nope')).toEqual([])
+    expect(reader.executionsForOrigin('nope')).toEqual([])
+  })
+
+  it('lists the distinct executions of a chain, skipping events without one', () => {
+    const { reader, root, other } = chain()
+    expect(reader.executionsForOrigin(root.id).sort()).toEqual(['e1', 'e2'])
+    expect(reader.executionsForOrigin(other.id)).toEqual(['e3'])
+  })
+
+  it('leaves originId out of rows written before the migration', () => {
+    const { db, reader } = chain()
+    db.prepare('UPDATE event_log SET origin_id = NULL').run()
+    expect(reader.recentEvents({ limit: 10 }).every((entry) => entry.originId === undefined)).toBe(
+      true,
+    )
   })
 })

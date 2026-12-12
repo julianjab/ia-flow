@@ -396,6 +396,11 @@ export class ExecutionStore {
     this.admit(execution, release)
   }
 
+  /** Las claves con una ejecución viva (corriendo o pausada). */
+  keys(): string[] {
+    return [...this.byKey.keys()]
+  }
+
   /** Las pausadas — para ver cuáles vencieron. */
   paused(): Execution[] {
     return [...this.byKey.values()].filter((execution) => execution.status === 'paused')

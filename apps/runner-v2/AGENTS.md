@@ -12,6 +12,7 @@ no código de acá. El modelo completo (pipelines, intake, providers, MCP) está
 | `config/` | `runner.yaml` → `RunnerConfig` (con su catálogo de `systemPrompts`), `IA_FLOW_HOME` | agregás o cambiás una clave de la config |
 | `http/` | servidor, router, SSE — el borde, sin lógica | cambia cómo se recibe un request |
 | `intake/` | webhook o Slack → evento de task (`item.*`, `task.*`) | cambia qué ven las pipelines de un evento |
+| `events/` | los tipos de evento y su esquema (inferido de las muestras, con versiones: `schemaVersions.ts`); el webhook genérico `/hooks/:installation/:fuente` (`events/hooks/`: firma, límite de tasa, evento) | cambia qué eventos conoce el lienzo o cómo entra uno que no es de GitHub ni Slack |
 | `actions/` | contrato, loader y catálogo built-in (`builtin/`) | registrás una acción estándar del runner |
 | `engine/` | montar el engine, scope por proyecto, marca Working | cambia cómo corre el engine en el runner |
 | `providers/` | providers, hosts remotos y su telemetría | un provider nuevo o un cambio de hosts |
@@ -19,6 +20,7 @@ no código de acá. El modelo completo (pipelines, intake, providers, MCP) está
 | `github/` | la identidad de GitHub del runner y el login de la web (device flow) | cambia cómo se autentica el runner o una persona |
 | `board/` | el `Board` de cada proyecto: Project v2 o issues con labels, y su registro (`Boards`) | cambia dónde vive el estado de una task o cómo se traducen sus webhooks (`project.yaml` → `board:`) |
 | `inbox/` | la bandeja de la web, su API, tareas, ingresos | la web necesita ver o hacer algo |
+| `flows/` | los flujos que se editan desde la web (`/api/flows`): su catálogo (plantillas, agentes, modelos, columnas) y su validación | cambia qué se puede configurar desde la web sin YAML |
 | `assistant/` | el asistente de la web | cambia el asistente |
 | `storage/` | SQLite: actividad, conversaciones, ejecuciones | cambia qué se persiste |
 | `telemetry/` | OTLP, heartbeat | trazas, logs, métricas |

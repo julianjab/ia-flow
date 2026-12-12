@@ -38,6 +38,9 @@ export const InboxSection = z.strictObject({
   retentionDays: z.number().int().positive().default(14),
   /** Cuántos días sin tocar se guarda una conversación del asistente. */
   conversationRetentionDays: z.number().int().positive().default(90),
+  /** Cuántos payloads crudos se guardan por tipo de evento (los más nuevos; rotan): de ahí salen
+   *  el esquema inferido y la prueba en seco del lienzo. `0` no guarda ninguno. */
+  eventSamples: z.number().int().min(0).default(20),
   /** Cuánto de un comentario queda en el resumen de un evento. */
   commentExcerpt: z.number().int().min(0).default(140),
   /** Cómo se mergea un PR desde la bandeja. */

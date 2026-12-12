@@ -2,6 +2,8 @@
 
 **Rule zero:** antes de crear un componente nuevo o cambiar la UI de uno existente, **lee este archivo y `apps/web/src/styles/theme.css`**.
 
+**El DS ia-flow en /eventos (T32).** La web de config pasa al DS ia-flow (jabsolutions: lima sobre casi negro, Montserrat y JetBrains Mono) empezando por el lienzo de eventos: `src/styles/iaf.css` define sus tokens bajo la clase `.iaf` y remapea los de v5 (`--panel`, `--fg`, `--primary`…) a ellos, así `.btn`, `form-fields.css`, `ui/Combobox.vue` y `ui/MoreMenu.vue` lo toman sin duplicarse. `ConfigApp.vue` pone `.iaf` sólo en las rutas `canvas*`. Ahí también valen sus clases `.iaf-card`, `.iaf-chip`, `.iaf-tag` e `.iaf-notice`. El resto de la app sigue en v5.
+
 **Rule zero-bis — mobile first, sin dejar de lado el desktop.** El CSS base describe el teléfono y `@media (min-width: …)` **agrega** densidad para pantallas grandes. Un `max-width` es un parche, y por eso siempre falta uno. Los tres únicos anchos son `768` / `640` / `1100` (ver «Breakpoints»), y todo control presionable mide `--tap-h` en **cualquier** ancho, no sólo bajo un breakpoint. Las doce reglas transversales (R1–R12) están al final de este archivo y aplican a **toda** pantalla, incluida la que estés escribiendo ahora. `theme.css` es la fuente única: si algo de acá contradice al CSS, gana el CSS y este archivo está desactualizado — arréglalo en el mismo cambio.
 
 v5 es la UI unificada con el menú de Mac (`docs/design/ui-unificada/`: `mockup.html` aprobado y `SPEC.md`): mismas vistas, nombres y acciones que `apps/menubar`. Los tokens cascadean solos; si encontrás un componente con el verde como foco o selección, IBM Plex escrito a mano, `border-radius: 0` o hex sueltos, está atrasado: la referencia es este archivo y la maqueta.
@@ -147,7 +149,7 @@ Los que ya los usan: `.ec-btn` (`EditableCard`), `.ff-add` / `.ff-drop` / `.ff-f
 (`form-fields.css`), `.cs-header` (el header de sección plegable; el componente
 `CollapsibleSection` que lo usaba ya no está en `src/` —el plegable vivo es `Disclosure`, ver
 «Primitivas»—), `.dz__sum` (`Disclosure`), `.select-row` (`theme.css`, y con él
-`ComboBox` y todo popover). **Un control nuevo arranca en `--tap-h`; si querés menos, justificá
+`Combobox` y todo popover). **Un control nuevo arranca en `--tap-h`; si querés menos, justificá
 por qué no se toca.**
 
 Un ✕ dentro de una fila no crece a 44px de caja —agregaría una fila entera a la lista—: mide
@@ -210,10 +212,16 @@ Antes de escribir CSS nuevo, buscá acá — todas viven en `theme.css` y son gl
   el ámbito de una regla y los settings de provider; los forms de source todavía tienen su propia
   copia con otro prefijo (deuda, ver abajo). **Un formulario nuevo lo importa en vez de reinventar
   el input.**
-- `ui/ConditionRowsEditor.vue` — la fila `campo · operador · valor`, con badge AND/OR opcional
-  (`logic`), catálogo de valores por fila (`valueOptions`) y ops unarios (`opTakesValue`). Es la
-  única: el `when` de un agente, el de una regla y las reglas de admisión de un agent-host la
-  comparten. El conector vive **dentro** de la fila, no en un array paralelo.
+- `ui/ConditionRows.vue` (+ `ui/conditionRows.ts`) — la fila `campo · operador · valor` de una
+  condición, y los grupos «todas / alguna» anidados (la forma de `ConditionRow` de `@ia-flow/rules`,
+  la del `when` del engine). Los campos llegan por prop (`ConditionField`: el tipo elige los
+  operadores, `values` vuelve el valor una lista, `off` + `offHint` lo apagan con su motivo). Lo
+  usan las tarjetas de flujo (campos de `TASK_EVENTS`, vía `conditionFields` de
+  `features/flows/fields.ts`) y el lienzo de eventos (campos del esquema del tipo elegido).
+- `ui/SchemaForm.vue` (+ `ui/schemaForm.ts`) — **un formulario armado de un JSON Schema de
+  objeto**: texto, número, sí/no, `enum` y lista de textos, con el kit de `form-fields.css`. Los
+  textos son `ui/TemplateInput.vue`: aceptan `{{campo}}` y, al escribir `{{`, ofrecen debajo (en el
+  flujo, R6) los campos que llegan por `paths`.
 - `.mono` — opt-in de la familia mono en un nodo suelto.
 - `.kbd` / `.kbd--primary` — pill de tecla para la barra de hints.
 - `.hairline` — separador de 1px.
@@ -317,17 +325,14 @@ Antes de escribir CSS nuevo, buscá acá — todas viven en `theme.css` y son gl
   abortar. Lo comparten Ejecuciones y Qué sigue.
 - `composables/useIsMobile.ts` — `useIsMobile()` (bajo `--bp-shell`) y `useIsSplit()` (sobre
   `--bp-split`). Un listener por query para toda la app.
-- `composables/useDragReorder.ts` — **el gesto de reordenar**, con Pointer Events. Se arrastra
-  desde el handle: es inmediato (a diferencia de un long-press), no compite con el scroll
-  (`touch-action: none` va sólo en el handle) y la afordancia ya existía. La API de drag de HTML5
-  **no dispara en táctil**, por eso no se usa.
-- `.drag-handle` — **el control de reordenar una lista**, y el único. Es un `button` con el glifo
-  `⠿`: se arrastra con el mouse y se mueve con `ArrowUp`/`ArrowDown` cuando tiene el foco.
-  **No hay botones `↑`/`↓`** — eran dos blancos más en una fila que ya tiene cuatro controles,
-  haciendo el trabajo que el handle ya hace, y el que sobra es el que se toca por error. Que sea
-  un `button` no es cosmético: arrastrar no existe sin mouse, y el orden de estas listas decide
-  qué regla gana y qué provider corre. Lo comparten `RulesSection`, `ActionsEditor` y
-  `ProviderChoicesEditor`, que lo tenían copiado con tres prefijos y tres alturas distintas.
+- **Reordenar** — el handle `⠿` es un `button` al costado de la fila (`features/flows/BoardCard.vue`,
+  el orden de las tarjetas de una columna): se arrastra con Pointer Events desde el handle
+  (`touch-action: none` sólo ahí, así no compite con el scroll; la API de drag de HTML5 **no
+  dispara en táctil**) y se mueve con **Alt+↑/↓** cuando tiene el foco — ↑/↓ solas quedan para
+  moverse entre filas. **No hay botones `↑`/`↓`**: serían dos blancos más haciendo el trabajo del
+  handle. Que sea un `button` no es cosmético: arrastrar no existe sin mouse, y el orden decide
+  qué corre primero. (`composables/useDragReorder.ts` y la clase `.drag-handle` salieron en #256;
+  la próxima lista que se reordene extrae el gesto de `FlowBoard.vue` a `composables/`.)
 - `.live-dot` — 7px con blink, para un run en vuelo. `.cursor-block` para el cursor de terminal.
 - `[data-kbd-item]` — marcá la fila navegable y el foco lo pinta `theme.css`; no escribas tu propio `:focus-visible`.
 
@@ -549,8 +554,8 @@ exactamente así.
 **El procedimiento, en tres pasos:**
 
 1. **Buscá si ya existe con otro nombre.** Es el caso más frecuente. `.btn` y sus variantes,
-   `.select-row`, `.drag-handle`, `EditableCard`, `ScopeGroup`, `Disclosure` (el plegable),
-   `ConditionRowsEditor`, `ComboBox`, `BottomSheet`, `form-fields.css`. Si estás por escribir un
+   `.select-row`, el handle `⠿` de reordenar, `EditableCard`, `ScopeGroup`, `Disclosure` (el
+   plegable), `ConditionRows`, `Combobox` (en vez del select nativo: filtra al escribir, filas de dos líneas), `BottomSheet`, `form-fields.css`. Si estás por escribir un
    `border: 1px solid var(--border-hi)` sobre un `height`, casi seguro estás reescribiendo uno.
 2. **Si no existe, pedilo — y decí dónde MÁS sirve.** Un control que sólo sirve en una pantalla
    es una decisión local; uno que aparece en tres es una pieza del sistema, y la diferencia
@@ -575,7 +580,7 @@ en» con dos o más entradas es del sistema, no de la pantalla que lo pidió.
 
 | Control | Qué decide | También sirve en | Estado |
 | --- | --- | --- | --- |
-| ~~Reordenar táctil~~ | — | — | **Hecho** — `composables/useDragReorder.ts`: se arrastra desde el handle con Pointer Events (mouse, dedo y lápiz por el mismo camino) |
+| ~~Reordenar táctil~~ | — | — | **Hecho** — el handle de `features/flows/BoardCard.vue`: se arrastra con Pointer Events (mouse, dedo y lápiz por el mismo camino) y Alt+↑/↓ |
 | ~~`StickyActionBar`~~ | — | — | **Hecho** — `ui/StickyActionBar.vue` |
 | ~~`FullScreen`~~ | — | — | **Hecho** — `ui/FullScreen.vue` |
 | ~~`LogLine` + `FollowTail`~~ | — | — | **Hechos y cableados** — `ui/`; en uso en los logs del daemon |
@@ -702,7 +707,7 @@ forma corta con la que se revisa un PR.
       son dos filas de `--tap-h`.
 - [ ] Un resumen nombra excepciones y no dibuja los ceros (R10).
 - [ ] Una lista de más de 8 ítems arranca en lectura y el `+ <ítem>` es su última fila (R11).
-- [ ] Si la lista se reordena, usa `.drag-handle` — no escribí `↑`/`↓` ni un `⠿` decorativo.
+- [ ] Si la lista se reordena, usa el handle `⠿` (arrastre + Alt+↑/↓) — no escribí `↑`/`↓` ni un `⠿` decorativo.
 - [ ] Si me faltó un control, lo pedí (ver «Cuando falta un control») en vez de inventarlo en el
       componente, y degradé a una primitiva existente mientras tanto.
 - [ ] No redeclaré `.settings-section` / `.section-header` / `.section-desc` en el componente.

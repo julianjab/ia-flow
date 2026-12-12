@@ -88,6 +88,8 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    // La ruta base del build: `/` servido por el runner o el instalador; `/ia-flow/` en GitHub Pages.
+    base: env.IA_FLOW_WEB_BASE || '/',
     plugins: [vue()],
     resolve: {
       alias: {

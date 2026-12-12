@@ -1,0 +1,125 @@
+import {
+  type CanvasChain,
+  CanvasChainSchema,
+  type CanvasEvent,
+  CanvasEventsResponseSchema,
+  type CanvasPipeline,
+  type CanvasPipelineInput,
+  CanvasPipelineSchema,
+  CanvasPipelinesResponseSchema,
+  type CanvasSettings,
+  CanvasSettingsSchema,
+  type CatalogAction,
+  CatalogActionsResponseSchema,
+  type EventSampleInfo,
+  EventSamplesResponseSchema,
+  type EventSchema,
+  EventSchemaSchema,
+  type EventTypeInfo,
+  EventTypesResponseSchema,
+  type SavedCondition,
+  SavedConditionsResponseSchema,
+} from '@ia-flow/shared'
+import axios from 'axios'
+
+/**
+ * El lienzo de eventos de una instalación de la GitHub App. Todo cuelga de
+ * `/api/app/installations/:installation/`; el login de GitHub viaja en `x-github-token`, que le
+ * pone el interceptor de la página de config (`features/app-session/session.ts`).
+ */
+const base = (installation: string) => `/api/app/installations/${encodeURIComponent(installation)}`
+
+const typePath = (installation: string, type: string) =>
+  `${base(installation)}/events/types/${encodeURIComponent(type)}`
+
+/** Los tipos de evento que conoce el runner, con su origen y cuántas muestras tiene. */
+export async function getEventTypes(installation: string): Promise<EventTypeInfo[]> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/events/types`)
+  return EventTypesResponseSchema.parse(data).types
+}
+
+/** Los campos de un tipo: declarados o inferidos de sus muestras. */
+export async function getEventSchema(installation: string, type: string): Promise<EventSchema> {
+  const { data } = await axios.get<unknown>(`${typePath(installation, type)}/schema`)
+  return EventSchemaSchema.parse(data)
+}
+
+/** Las últimas muestras de un tipo, para la prueba en seco. */
+export async function getEventSamples(
+  installation: string,
+  type: string,
+): Promise<EventSampleInfo[]> {
+  const { data } = await axios.get<unknown>(`${typePath(installation, type)}/samples`)
+  return EventSamplesResponseSchema.parse(data).samples
+}
+
+/** Las acciones que un paso puede correr, con su input como JSON Schema. */
+export async function getCatalogActions(installation: string): Promise<CatalogAction[]> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/catalog/actions`)
+  return CatalogActionsResponseSchema.parse(data).actions
+}
+
+/** Las condiciones guardadas que una pipeline puede usar por id («No es eco»), y el login del
+ *  runner (`{{runner.bot}}`) con que se expanden, si el runner lo sabe. */
+export async function getSavedConditions(
+  installation: string,
+): Promise<{ conditions: SavedCondition[]; bot?: string }> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/canvas/conditions`)
+  return SavedConditionsResponseSchema.parse(data)
+}
+
+/** Las pipelines del lienzo, y si el runner las guarda en memoria (se pierden al relanzarlo). */
+export async function getPipelines(
+  installation: string,
+): Promise<{ pipelines: CanvasPipeline[]; inMemory: boolean }> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/canvas`)
+  const parsed = CanvasPipelinesResponseSchema.parse(data)
+  return { pipelines: parsed.pipelines, inMemory: parsed.in_memory }
+}
+
+/** Crea (sin `id`) o guarda una pipeline entera. Un 422 trae en `error` qué falla, en castellano. */
+export async function savePipeline(
+  installation: string,
+  id: string | null,
+  input: CanvasPipelineInput,
+): Promise<CanvasPipeline> {
+  const url = id
+    ? `${base(installation)}/canvas/${encodeURIComponent(id)}`
+    : `${base(installation)}/canvas`
+  const { data } = await axios.post<unknown>(url, input)
+  return CanvasPipelineSchema.parse(data)
+}
+
+export async function deletePipeline(installation: string, id: string): Promise<void> {
+  await axios.delete(`${base(installation)}/canvas/${encodeURIComponent(id)}`)
+}
+
+/** Lo que llegó para una pipeline: los eventos de su tipo y si corrió o por qué no. */
+export async function getPipelineEvents(installation: string, id: string): Promise<CanvasEvent[]> {
+  const { data } = await axios.get<unknown>(
+    `${base(installation)}/canvas/${encodeURIComponent(id)}/events`,
+  )
+  return CanvasEventsResponseSchema.parse(data).events
+}
+
+/** Los ajustes del lienzo de la org: sus topes (vacío = sin tope). */
+export async function getSettings(installation: string): Promise<CanvasSettings> {
+  const { data } = await axios.get<unknown>(`${base(installation)}/canvas/settings`)
+  return CanvasSettingsSchema.parse(data)
+}
+
+export async function saveSettings(
+  installation: string,
+  settings: CanvasSettings,
+): Promise<CanvasSettings> {
+  const { data } = await axios.post<unknown>(`${base(installation)}/canvas/settings`, settings)
+  return CanvasSettingsSchema.parse(data)
+}
+
+/** La cadena de un origin: el evento que llegó, lo que derivó de él y lo que lleva gastado. */
+export async function getChain(installation: string, origin: string): Promise<CanvasChain> {
+  const { data } = await axios.get<unknown>(
+    `${base(installation)}/canvas/chains/${encodeURIComponent(origin)}`,
+  )
+  return CanvasChainSchema.parse(data)
+}

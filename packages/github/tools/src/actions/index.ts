@@ -13,6 +13,8 @@ export {
 } from './ApprovePullRequestActions.js'
 export type { CheckSectionItemsActionOptions } from './CheckSectionItemsAction.js'
 export { CheckSectionItemsAction, CheckSectionItemsInput } from './CheckSectionItemsAction.js'
+export type { CommentActionOptions } from './CommentAction.js'
+export { COMMENT_MARKER, CommentAction, CommentInput } from './CommentAction.js'
 export { CreateGithubIssueAction } from './CreateGithubIssueAction.js'
 export type { EnsurePullRequestActionOptions } from './EnsurePullRequestAction.js'
 export {

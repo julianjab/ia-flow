@@ -29,7 +29,11 @@ import {
   withMembers,
 } from '@ia-flow/agent-engine'
 import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
-import { DefinitionPipelineSource, type DefinitionSource } from '@ia-flow/agent-engine-definitions'
+import {
+  type Catalogs,
+  DefinitionPipelineSource,
+  type DefinitionSource,
+} from '@ia-flow/agent-engine-definitions'
 import { GithubClient } from '@ia-flow/github-api'
 import type { GithubAuth } from '@ia-flow/github-auth'
 import { SlackClient } from '@ia-flow/slack-api'
@@ -46,9 +50,15 @@ import { revalidateTask } from './engine/revalidateTask.js'
 import { withRepoPrompts } from './engine/withRepoPrompts.js'
 import { withScope } from './engine/withScope.js'
 import { trackWorking } from './engine/workingMarker.js'
-import { resolveGithubAuth, verifyGithubAuth } from './github/githubAuth.js'
+import type { CanvasStore } from './flows/canvas/CanvasStore.js'
+import { CANVAS_SOURCE, canvasLimits } from './flows/canvas/canvasDocs.js'
+import { canvasSource } from './flows/canvas/canvasSource.js'
+import { SEEDED_CONDITIONS } from './flows/canvas/savedConditions.js'
+import { resolveGithubAuth, runnerLogin, verifyGithubAuth } from './github/githubAuth.js'
+import { deliveryObjects, RunnerWrites } from './github/runnerWrites.js'
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
+import type { WriteAge } from './intake/actor.js'
 import { UserCommentLedger } from './intake/heldComments.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
@@ -63,11 +73,16 @@ export interface MountOptions {
   textClassifier?: TextClassifier
   /** Dónde queda cada evento despachado (`storage/activityStore.ts`). */
   dispatchJournal?: DispatchJournal
+  /** Las pipelines del lienzo: con esto se montan las activas como la fuente `canvas`, y sus
+   *  ajustes son los topes de la org sobre la cadena de cada evento. */
+  canvas?: CanvasStore
+  /** Lo gastado (USD estimados) por la cadena de un origin, para el tope de costo. */
+  originCost?: (originId: string) => number
   /** Los MCP que levantó este runner (`mcpHost:`): los `mcp` con `hosted` se prueban contra ellos. */
   mcpHost?: McpHost
   /** Sólo tests: la API de GitHub la contesta `githubFetch` (con un token de prueba), no se
    *  resuelven los MCP y las ejecuciones van a `storeDriver` en vez del driver de runner.yaml. */
-  testing?: { githubFetch: typeof fetch; storeDriver: StoreDriver }
+  testing?: { githubFetch: typeof fetch; storeDriver: StoreDriver; runnerBot?: string }
 }
 
 /** Una fuente montada: la global (`runner`) o la de un proyecto. */
@@ -97,12 +112,22 @@ export interface MountedRunner {
   ownSenders: RegExp
   /** GitHub con la identidad del runner. */
   github: GithubClient
+  /** El login con el que el runner escribe en GitHub (`{{runner.bot}}`), si se pudo saber. */
+  runnerBot?: string
+  /** Los segundos desde la última escritura del runner sobre el objeto de un payload de GitHub. */
+  writeAge: WriteAge
   /** El board de cada proyecto. */
   boards: Boards
   githubAuthMode: string
   mcpServers: string[]
   /** Qué actions registró cada scope. */
   actions: Record<string, string[]>
+  /** Con qué se arman las definiciones (acciones, providers, MCP, system prompts): para ver si
+   *  una config cargaría sin montarla. */
+  catalogs: Catalogs
+  /** Los de un proyecto que la config no trae (uno armado con la fuente de un flujo): su board
+   *  se arma pero no se usa, porque cargar no corre nada. */
+  catalogsFor(project: ProjectConfig): Catalogs
   /** Una action de un proyecto armada con otros servicios (la identidad de una persona). */
   instantiateAction: LoadedActions['instantiate']
   warnings: string[]
@@ -178,10 +203,17 @@ function projectSource(project: ProjectConfig): DefinitionSource {
 export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promise<MountedRunner> {
   const warnings: string[] = []
   const { auth, mode: githubAuthMode } = await githubIdentity(opts)
+  // Lo que el runner escribe en GitHub, para reconocer su eco (`edad_escritura_runner`).
+  const writes = new RunnerWrites()
   const github = new GithubClient({
     auth,
+    onWrite: writes.record,
     ...(opts.testing ? { fetchImpl: opts.testing.githubFetch } : {}),
   })
+  const runnerBot = opts.testing
+    ? opts.testing.runnerBot
+    : await runnerLogin(auth, () => github.requestJson('/user'))
+  if (!runnerBot) warnings.push('no se pudo saber el login del runner en GitHub ({{runner.bot}})')
   const mcpServers: Record<string, McpServerRef> = opts.testing
     ? {}
     : await resolveMcpCatalog(cfg.mcp, auth, warnings, (id) => opts.mcpHost?.upstreamOf(id))
@@ -228,6 +260,22 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
       id: project.id,
       source: new DefinitionPipelineSource(projectSource(project), catalogs),
     })),
+    ...(opts.canvas
+      ? [
+          {
+            id: CANVAS_SOURCE,
+            source: new DefinitionPipelineSource(
+              canvasSource({
+                store: opts.canvas,
+                conditions: () => SEEDED_CONDITIONS,
+                context: () => ({ runner: runnerBot ? { bot: runnerBot } : {} }),
+                warn: (line) => opts.log(`→ aviso: ${line}`),
+              }),
+              catalogs,
+            ),
+          },
+        ]
+      : []),
   ]
 
   const mounted = mountEngine(cfg.engine, {
@@ -241,6 +289,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     ...(opts.dispatchJournal ? { dispatchJournal: opts.dispatchJournal } : {}),
     // Una pipeline que esperó detrás de otra ejecución vuelve a mirar la card antes de correr.
     revalidate: revalidateTask(boards),
+    ...(opts.canvas ? { originLimits: canvasLimits(opts.canvas) } : {}),
+    ...(opts.originCost ? { originCost: opts.originCost } : {}),
   })
   services.localClaims.connect(mounted.executions)
   // `Working = Yes` en la card mientras su ejecución corre (ver `project.yaml` → workingMarker).
@@ -273,10 +323,17 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     projects: cfg.projects,
     ownSenders: new RegExp(cfg.engine.interrupt?.ownSenders ?? DEFAULT_OWN_SENDERS),
     github,
+    ...(runnerBot ? { runnerBot } : {}),
+    writeAge: (payload) => writes.ageOf(deliveryObjects(payload)),
     boards,
     githubAuthMode,
     mcpServers: Object.keys(mcpServers),
     actions: actions.registered,
+    catalogs,
+    catalogsFor: (project) => ({
+      ...catalogs,
+      ...actions.catalogsFor(project, { ...services, boards: createBoards([project], github) }),
+    }),
     instantiateAction: actions.instantiate,
     warnings,
     services,

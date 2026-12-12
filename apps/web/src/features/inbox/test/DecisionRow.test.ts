@@ -120,7 +120,7 @@ describe('DecisionRow', () => {
     expect(w.find('[data-test="inline-confirm"]').exists()).toBe(false)
     const alert = w.get('[role="alert"]')
     expect(alert.text()).toContain('✕ No se pudo relanzar: el runner no respondió (Network Error).')
-    expect(alert.text()).toContain('→ Revisá la conexión y reintentá.')
+    expect(alert.text()).toContain('→ Revisa la conexión y reintenta.')
     // Pegado: va justo después de la cabecera con el botón, no al final de la card.
     expect(alert.element.previousElementSibling?.classList.contains('dr__head')).toBe(true)
 

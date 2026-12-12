@@ -20,13 +20,18 @@
  */
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import type { DomainEvent } from '@ia-flow/agent-engine'
 import { createLogger, type TraceJournal } from '@ia-flow/telemetry'
 import { NodeShellRunner } from '@ia-flow/workspace'
 import { type MountedRunner, mountRunner } from './boot.js'
 import { registerVirtualModules } from './bundle/register.js'
 import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
+import { type GitConfigSource, openGitConfig, watchConfig } from './config/gitConfigSource.js'
 import { applyRunnerEnv, loadRunnerConfig, type RunnerConfig } from './config/RunnerConfig.js'
 import { defaultWorkspaceRoot, runnerHome } from './config/runnerHome.js'
+import { mountHooks } from './events/hooks/mountHooks.js'
+import { recordSample, versionText } from './events/schemaVersions.js'
+import { resolveGithubAuth } from './github/githubAuth.js'
 import { serve } from './http/serve.js'
 import { mountInbox } from './inbox/mountInbox.js'
 import { listPriceUsd, pricingTable } from './inbox/pricing.js'
@@ -71,7 +76,9 @@ function reportBoot(mounted: MountedRunner, env: ReturnType<typeof applyRunnerEn
   if (env.overriddenByEnv.length > 0) {
     console.log(`→ env: el ambiente pisa ${env.overriddenByEnv.join(', ')}`)
   }
-  console.log(`→ github: ${mounted.githubAuthMode}`)
+  console.log(
+    `→ github: ${mounted.githubAuthMode}${mounted.runnerBot ? ` como ${mounted.runnerBot}` : ''}`,
+  )
   console.log(`→ mcp: ${mounted.mcpServers.join(', ') || '(ninguno conectado)'}`)
   for (const project of mounted.projects) {
     console.log(
@@ -155,14 +162,28 @@ async function startServing(
   const stopHeartbeat = startHeartbeat(
     () => mounted.engine.executions?.stats ?? { running: 0, waiting: 0, paused: 0 },
   )
+  // Cada muestra puede abrir una versión del esquema de su tipo: un campo que aparece o que ya no
+  // viene en ninguna de las últimas. Al log van las rutas, nunca el payload.
+  const sample = (event: DomainEvent<any>) => {
+    const next = recordSample(store.samples, store.schemas, event)
+    if (next) runnerLog.info(`esquema de ${event.type}: ${versionText(next)}`)
+  }
+  const serveLog = (line: string) => {
+    console.log(line)
+    runnerLog.info(line)
+  }
+  const hooks = mountHooks({
+    installation: Number(process.env.IA_FLOW_GITHUB_APP_INSTALLATION_ID),
+    engine: mounted.engine,
+    sources: store.hooks,
+    sample,
+    log: serveLog,
+  })
   await serve(mounted, {
     // `applyRunnerEnv` ya volcó settings.port a este env var.
     port: positiveInt(process.env.IA_FLOW_SERVER_PORT, 3001),
     secret: process.env.IA_FLOW_WEBHOOK_SECRET,
-    log: (line) => {
-      console.log(line)
-      runnerLog.info(line)
-    },
+    log: serveLog,
     // Sin `SLACK_APP_TOKEN` no se levanta el ingreso de Slack.
     slack: {
       appToken: () => process.env.SLACK_APP_TOKEN,
@@ -180,6 +201,8 @@ async function startServing(
     metrics: () => metrics.render(),
     // Un webhook no frena a nadie: la bandeja se relee en segundo plano y avisa si cambió.
     onDelivery: (delivery) => inbox.delivered(delivery),
+    ...(hooks ? { hooks } : {}),
+    onSample: sample,
     onIgnored: (event, reason) => store.ignored(event, reason),
   })
   // Lo que se retoma tras un reinicio queda vencido: que corra ya, con los providers registrados
@@ -320,15 +343,37 @@ function hostIngest(journal: TraceJournal) {
   })
 }
 
+/** Un token de la identidad de GitHub del ambiente, si hay. */
+async function githubToken(): Promise<string | undefined> {
+  try {
+    return await (await resolveGithubAuth(process.env)).auth.getToken()
+  } catch {
+    return undefined
+  }
+}
+
+/** De dónde sale la config: `--config`, un repo (`IA_FLOW_CONFIG_REPO`) o `RUNNER_CONFIG`. */
+async function resolveConfig(
+  args: RunnerArgs,
+): Promise<{ configPath: string; gitSource: GitConfigSource | undefined }> {
+  // El clon usa la identidad de GitHub del ambiente (la de `runner.yaml` todavía no se leyó).
+  const gitSource = args.config
+    ? undefined
+    : await openGitConfig(process.env, runnerHome(), githubToken)
+  if (gitSource) return { configPath: gitSource.configPath(), gitSource }
+  const path =
+    args.config ?? process.env.RUNNER_CONFIG ?? process.env.RUNNER_CONFIG_DIR ?? DEFAULT_CONFIG_DIR
+  return { configPath: expandHome(path), gitSource }
+}
+
 async function main(): Promise<'serving' | 'done'> {
   // Antes de cargar la config: sus actions resuelven `@ia-flow/*` y `zod` por acá, vivan donde vivan.
   registerVirtualModules()
   const args = parseArgs(process.argv.slice(2))
   // El runner.yaml a correr, o su carpeta. RUNNER_CONFIG_DIR queda como alias (el Dockerfile de un
   // deploy lo fija a la carpeta que hornea).
-  const configPath = expandHome(
-    args.config ?? process.env.RUNNER_CONFIG ?? process.env.RUNNER_CONFIG_DIR ?? DEFAULT_CONFIG_DIR,
-  )
+  // O de un repo (`IA_FLOW_CONFIG_REPO`): se clona antes de cargarla y se vigila al servir.
+  const { configPath, gitSource } = await resolveConfig(args)
   const cfg = loadRunnerConfig(configPath)
   const envReport = applyRunnerEnv(cfg)
   // Después de la config: `telemetry:` de runner.yaml ya está en las `OTEL_*`. Un host le manda
@@ -372,12 +417,15 @@ async function main(): Promise<'serving' | 'done'> {
     workspaceDir: process.env.WORKSPACE_DIR,
     log,
     dispatchJournal: store.dispatchJournal,
+    canvas: store.canvas,
+    originCost: (originId) => store.activity.originCost(originId),
     ...(mcpHost ? { mcpHost } : {}),
   })
   reportBoot(mounted, envReport)
 
   if (args.serve) {
     await startServing(mounted, cfg, started, store, mcpHost, log)
+    if (gitSource) watchConfig(gitSource, process.env, log)
     return 'serving'
   }
   try {

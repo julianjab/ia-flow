@@ -113,7 +113,7 @@ export class BoardMoves {
       throw new TaskActionError(`¿poner o sacar ${both.join(', ')}? No las dos`, 400)
     }
     if (add.length + remove.length === 0) {
-      throw new TaskActionError('decí qué labels poner o sacar', 400)
+      throw new TaskActionError('di qué labels poner o sacar', 400)
     }
     const card = await this.options.inbox.card(ref)
     if (!card) throw new TaskActionError(`${ref} no está en ningún board de este runner`, 404)
@@ -151,7 +151,7 @@ export class BoardMoves {
 
   private assertIdle(ref: string): void {
     if (this.options.isLive(ref)) {
-      throw new TaskActionError(`${ref} tiene un agente corriendo: detenelo antes de moverla`, 409)
+      throw new TaskActionError(`${ref} tiene un agente corriendo: detenlo antes de moverla`, 409)
     }
   }
 
@@ -168,7 +168,7 @@ export class BoardMoves {
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err)
       throw new TaskActionError(
-        `${done}no pude ponerle la columna ${status}: ${reason}. Movela desde el board`,
+        `${done}no pude ponerle la columna ${status}: ${reason}. Muévela desde el board`,
         502,
       )
     }
@@ -200,7 +200,7 @@ export class BoardMoves {
     const board = this.options.board(projectId)
     if (!board.holds(issue)) {
       throw new TaskActionError(
-        `${issue.owner}/${issue.repo} no es parte de ${board.describe()}: agregá el repo al proyecto`,
+        `${issue.owner}/${issue.repo} no es parte de ${board.describe()}: agrega el repo al proyecto`,
         409,
       )
     }
@@ -229,7 +229,7 @@ export class BoardMoves {
     const existing = await this.options.inbox.card(ref)
     if (existing) {
       throw new TaskActionError(
-        `${ref} ya está en el board${existing.status ? ` (${existing.status})` : ''}: movela`,
+        `${ref} ya está en el board${existing.status ? ` (${existing.status})` : ''}: muévela`,
         409,
       )
     }

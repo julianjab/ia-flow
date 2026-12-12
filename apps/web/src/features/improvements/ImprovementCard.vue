@@ -91,7 +91,7 @@ const column = ref(columns.value.find(isTodo) ?? columns.value[0]);
       </button>
     </div>
     <p v-if="!session.github && !done" class="ic__hint">
-      → Para decidirla tenés que iniciar sesión: queda firmada con tu usuario de GitHub.
+      → Para decidirla tienes que iniciar sesión: queda firmada con tu usuario de GitHub.
     </p>
 
     <p v-if="done" class="ic__done" role="status">

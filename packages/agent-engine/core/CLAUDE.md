@@ -59,6 +59,7 @@ src/
 │   ├── Runnable.ts          base de todo lo que vive en Pipeline.do[] (+ StepOutcome, Resumable)
 │   ├── ParallelGroup.ts     varios pasos a la vez + veredicto combinado (`passed`/`failed`)
 │   ├── MaxRuns.ts           el tope de corridas por task (`counts`, `resetOn`, `onExhausted`)
+│   ├── ConcurrencyKey.ts    la clave de `Pipeline.key`: `key:<plantilla>=<valor>` y `keyMatches`
 │   ├── tracing.ts           qué deja la Pipeline en la traza (opciones de @traced)
 │   ├── tests/
 │   └── actions/
@@ -344,6 +345,25 @@ ejecuciones en paralelo. Un evento para una task con una ejecución en curso sig
    cierra `superseded` con el motivo. `undefined` o un error: corre con el evento original. Sin
    `revalidate`, corre con lo que se decidió cuando llegó el evento.
 
+**«Task» es la clave de concurrencia.** Donde esta sección dice «task» se lee «clave»: la del
+engine (`executionKey`, default el `scope`) o la de la pipeline (`Pipeline.key`, una plantilla
+sobre el payload como `{{lead_id}}`). La API conserva los nombres (`maxRuns` «por task», `busy(key)`).
+Reglas de la clave por pipeline:
+
+- **Sin `key`, nada cambia**: la del engine, idéntica a la de siempre.
+- **Con `key`, la pipeline corre como ejecución aunque no tenga agentes**: declararla es pedir cola,
+  `ifRunning`/`ifQueued`/`interruptOn` y `maxRuns` por esa clave.
+- **La clave lleva su plantilla** (`key:{{issue.number}}=2`, `pipeline/ConcurrencyKey.ts`): sólo
+  comparten cola y cuenta las pipelines con la MISMA plantilla (las del board, con `{{card.id}}`).
+  `{{issue.number}}` y `{{lead_id}}` que den 2 son claves distintas. La plantilla se normaliza
+  (`{{ card.id }}` = `{{card.id}}`). Una plantilla que no resuelve da `event:<id>`: el evento corre
+  solo.
+- **Una pausa sólo la despierta (o la alimenta un `injects`) un evento que da la MISMA clave.**
+  `currentFor` prueba la clave del engine y, por cada ejecución viva con clave `key:…`, la que da
+  el evento con la plantilla de esa clave (`keyMatches`). Sin estado: tras un reinicio la encuentra
+  igual, antes de leer las pipelines. Una pausa de la clave X que espera un evento de la clave Y no
+  despierta nunca.
+
 Reglas que no son obvias al leer el código:
 
 - **Cada comportamiento vive en quien lo tiene.** Qué eventos acepta un paso lo declara el paso
@@ -555,6 +575,9 @@ Reglas que no son obvias al leer el código:
     antes de lanzar: un comentario resetea el loop aunque su pipeline no corra por él, y la
     corrida que ese mismo evento dispara ya cuenta desde cero.
   - **`windowMs`**: una cuenta cuya última corrida es más vieja arranca de cero.
+  - **En el journal, una corrida de `onExhausted` es `exhausted`, no `ran`.** El coordinador deja
+    una nota `exhausted` («agotó su tope de 1 corrida») y `dispatchDecisions` (o `note` del journal,
+    si llega tarde) la vuelve el veredicto con ese `reason`; las notas de `onExhausted` siguen.
   - **`RunCounter` es un puerto síncrono** (`InMemoryRunCounter` por default;
     `SqliteRunCounter` en el datasource, que sobrevive al reinicio). `resetRuns(key)` lo expone el
     store para una app (la acción `reset_runs` del runner, al destrabar una task).

@@ -3,19 +3,39 @@
  * actividad y GitHub, los conecta al stream de cambios y devuelve la API para el mismo puerto de
  * los webhooks. Composición: la lógica vive en cada pieza.
  */
+import { dirname } from 'node:path'
 import { createEvent } from '@ia-flow/agent-engine'
-import type { RunnerCapacity, RunnerResources, RunnerStreamEvent } from '@ia-flow/shared'
+import type {
+  CanvasPipeline,
+  RunnerCapacity,
+  RunnerResources,
+  RunnerStreamEvent,
+} from '@ia-flow/shared'
 import { addLogSink } from '@ia-flow/telemetry'
+import { actionCatalog } from '../actions/actionCatalog.js'
+import { BUILTIN_FAMILIES } from '../actions/builtin/index.js'
+import { GLOBAL_SOURCE } from '../actions/loader.js'
 import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
 import type { MountedRunner } from '../boot.js'
+import { gitConfigFromEnv } from '../config/gitConfigSource.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
+import { githubAppAccessFromEnv } from '../flows/appCredentials.js'
+import { CANVAS_SOURCE } from '../flows/canvas/canvasDocs.js'
+import { canvasProblems } from '../flows/canvas/canvasProblems.js'
+import { SEEDED_CONDITIONS } from '../flows/canvas/savedConditions.js'
+import { githubConfigRepo } from '../flows/configRepo.js'
+import { buildFlowCatalog } from '../flows/flowCatalog.js'
+import { runnerFlowCatalogs, runnerFlowConfig } from '../flows/runnerDefinitions.js'
+import { runnerIssueBoards, runnerProjects } from '../flows/runnerProjects.js'
+import { runnerSignals } from '../flows/runnerSignals.js'
 import { DeviceFlow } from '../github/deviceFlow.js'
 import type { ApiRouter } from '../http/ApiRouter.js'
 import { GITHUB_WEBHOOK_PATH } from '../http/server.js'
 import { SseHub } from '../http/sse.js'
 import type { Delivery } from '../intake/dispatch.js'
 import { dispatchRaw } from '../intake/dispatch.js'
+import { providerIds } from '../providers/providers.js'
 import type { ActivityStore } from '../storage/activityStore.js'
 import { taskOfKey } from './ActivityPort.js'
 import { actingAs } from './actingAs.js'
@@ -80,6 +100,12 @@ export function mountInbox(
     resources?: () => RunnerResources
   },
 ): MountedInbox {
+  // La config que lee el runner, si viene de un repo de GitHub: ahí se proponen los flujos.
+  const fromGit = gitConfigFromEnv(process.env, '')
+  const publishTarget =
+    fromGit && /^[\w.-]+\/[\w.-]+$/.test(fromGit.repo)
+      ? { repo: fromGit.repo, path: fromGit.path, base: fromGit.ref }
+      : undefined
   const specs: BoardSpec[] = cfg.projects.map((project) => ({
     projectId: project.id,
     board: project.board,
@@ -367,6 +393,25 @@ export function mountInbox(
         }
       : {}),
     config,
+    flows: {
+      store: store.flows,
+      catalog: async () =>
+        buildFlowCatalog({
+          repos: specs.flatMap((spec) => spec.repos ?? []),
+          projects: await runnerProjects(specs.map((spec) => boards.of(spec.projectId))),
+          issueBoards: runnerIssueBoards(cfg.projects),
+          providers: providerIds(cfg.providers),
+          signals: runnerSignals(cfg),
+          configProjects: cfg.projects.map((project) => project.id),
+          ...(publishTarget ? { publishTarget } : {}),
+        }),
+      runner: {
+        config: runnerFlowConfig(cfg.projects),
+        catalogs: runnerFlowCatalogs(cfg.projects, mounted),
+      },
+      publish: { root: dirname(cfg.runnerPath), repo: githubConfigRepo(mounted.github) },
+    },
+    ...appFlows(store, mounted),
     hub,
     log: options.log,
   })
@@ -388,4 +433,51 @@ export function mountInbox(
       hub.close()
     },
   }
+}
+
+/** La página de config de la GitHub App, si el ambiente trae sus credenciales. */
+function appFlows(store: ActivityStore, mounted: MountedRunner) {
+  const access = githubAppAccessFromEnv()
+  if (!access) return {}
+  // El lienzo es de la instalación con la que corre el runner (`IA_FLOW_GITHUB_APP_INSTALLATION_ID`).
+  const installation = Number(process.env.IA_FLOW_GITHUB_APP_INSTALLATION_ID)
+  const context = () => ({ runner: mounted.runnerBot ? { bot: mounted.runnerBot } : {} })
+  const canvas =
+    Number.isInteger(installation) && installation > 0
+      ? {
+          canvas: {
+            access,
+            installation,
+            store: store.canvas,
+            inMemory: store.inMemory,
+            samples: store.samples,
+            schemas: store.schemas,
+            hooks: store.hooks,
+            actions: () =>
+              actionCatalog(
+                mounted.actions[GLOBAL_SOURCE] ?? [],
+                (name) => mounted.instantiateAction(name, CANVAS_SOURCE, mounted.services),
+                BUILTIN_FAMILIES,
+              ),
+            conditions: () => SEEDED_CONDITIONS,
+            bot: () => mounted.runnerBot,
+            events: (type: string, limit: number) =>
+              store.activity.ingressEvents(type, limit).filter((event) => event.type === type),
+            chain: (originId: string) => ({
+              origin_id: originId,
+              events: store.activity.eventsForOrigin(originId),
+              cost_usd: store.activity.originCost(originId),
+            }),
+            problems: (pipeline: CanvasPipeline) =>
+              canvasProblems(
+                pipeline,
+                SEEDED_CONDITIONS,
+                context(),
+                mounted.catalogs,
+                store.canvas.list().filter((other) => other.enabled),
+              ),
+          },
+        }
+      : {}
+  return { appFlows: { access, flowsIn: store.flowsIn }, ...canvas }
 }

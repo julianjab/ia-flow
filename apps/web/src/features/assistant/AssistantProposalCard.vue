@@ -174,7 +174,7 @@ const session = useGithubSessionStore();
       </button>
     </div>
     <p v-if="!session.github && status === 'open'" class="pc__hint">
-      → Para ejecutarla tenés que iniciar sesión: queda firmada con tu usuario de GitHub.
+      → Para ejecutarla tienes que iniciar sesión: queda firmada con tu usuario de GitHub.
     </p>
 
     <p v-if="status === 'done' && board && boardStatus" class="pc__done" role="status" data-test="done">
@@ -188,7 +188,7 @@ const session = useGithubSessionStore();
       </p>
       <!-- Abierto pero fuera del board: sin «Reintentar», que abriría otro issue igual. -->
       <p v-if="boardError" class="pc__warn" role="alert" data-test="board-error">
-        ⚠ No quedó en el board: {{ boardError }}. Sumalo desde GitHub; no lo vuelvas a crear.
+        ⚠ No quedó en el board: {{ boardError }}. Súmalo desde GitHub; no lo vuelvas a crear.
       </p>
     </template>
     <p v-else-if="status === 'done' && issue" class="pc__done" role="status">
@@ -197,7 +197,7 @@ const session = useGithubSessionStore();
     <p v-else-if="status === 'done'" class="pc__done" role="status">✓ {{ copy.done }}<template v-if="message"> · {{ message }}</template></p>
     <p v-else-if="status === 'dismissed'" class="pc__dim">Descartada.</p>
     <!-- De una conversación retomada: la tarea pudo cambiar desde entonces. Se actúa desde la bandeja. -->
-    <p v-else-if="status === 'past'" class="pc__dim">De una conversación anterior: si todavía aplica, hacelo desde la bandeja.</p>
+    <p v-else-if="status === 'past'" class="pc__dim">De una conversación anterior: si todavía aplica, hazlo desde la bandeja.</p>
     <p v-if="error" class="pc__err" role="alert">✕ {{ error }}</p>
   </div>
 </template>

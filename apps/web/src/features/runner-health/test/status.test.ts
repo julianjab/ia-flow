@@ -185,8 +185,8 @@ describe('issuesOf / verdictOf', () => {
     const old = healthy({ problems: null, resources: null })
     expect(toLook(issuesOf(old, occupancy, NOW))).toEqual([])
     expect(issuesOf(old, occupancy, NOW).map((i) => i.text)).toEqual([
-      'Este runner no expone /api/resources: actualizalo para ver memoria, disco y worktrees.',
-      'Este runner no expone /api/logs: actualizalo para ver sus errores.',
+      'Este runner no expone /api/resources: actualízalo para ver memoria, disco y worktrees.',
+      'Este runner no expone /api/logs: actualízalo para ver sus errores.',
     ])
   })
 })

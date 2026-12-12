@@ -83,7 +83,7 @@ const text = computed(() => copyText(lines.value));
     </nav>
 
     <div v-if="unsupported" class="rl__note" role="status" data-test="unsupported">
-      Este runner todavía no expone <span class="mono">/api/logs</span>: actualizalo para ver su log.
+      Este runner todavía no expone <span class="mono">/api/logs</span>: actualízalo para ver su log.
     </div>
     <div v-else-if="error" class="rl__err" role="alert">
       <p>✕ No se pudo leer el log: {{ error }}</p>

@@ -95,9 +95,9 @@ onBeforeUnmount(() => abort?.abort());
         <!-- El orden importa (primero se abre GitHub, después se escribe el código): acá el número es información. -->
         <ol class="gl__steps">
           <li class="gl__step">
-            Abrí <span class="mono gl__uri">{{ code.verification_uri.replace(/^https?:\/\//, '') }}</span>
+            Abre <span class="mono gl__uri">{{ code.verification_uri.replace(/^https?:\/\//, '') }}</span>
           </li>
-          <li class="gl__step">Escribí este código</li>
+          <li class="gl__step">Escribe este código</li>
         </ol>
         <output class="gl__usercode" data-test="user-code">{{ code.user_code }}</output>
         <div class="gl__acts">

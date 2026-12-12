@@ -7,6 +7,17 @@
 - `src/inbox.ts` — el contrato entre `apps/runner-v2` y `apps/web`: la bandeja, el detalle de una
   tarea, las acciones, el device flow, el asistente y sus conversaciones, el stream. Cada Zod
   schema junto a su tipo (`z.infer`, el nombre sin sufijo `Schema`).
+- `src/flows.ts` — los flujos que se configuran desde la web (`/api/flows`): repos, de dónde sale
+  el estado (Status del issue o un Project), qué agente corre en cada columna, y el catálogo con
+  que se arman. Además, el contrato de la **tarjeta de agente** (`ReadCardsSchema`, `AgentCard`,
+  `CardAgent`, `CardCondition`…): lo que el runner lee de una config y la web edita. Su test de
+  contrato es `apps/runner-v2/src/flows/cards/contract.test.ts`.
+- `src/events.ts` — los eventos de una task que una tarjeta puede escuchar y sus campos (`TASK_EVENTS`,
+  `TASK_FIELDS`), con los valores que fija el payload y la señal del intake que los prende. Lo amarra
+  al payload real `apps/runner-v2/src/intake/eventCatalog.test.ts`.
+- `src/canvas.ts` — el lienzo de eventos (`/api/events/*`, `/api/canvas/*`): los tipos que conoce
+  el runner, el esquema de cada uno (declarado o inferido de sus muestras) y las pipelines que se
+  arman sobre ellos desde la web.
 - `src/improvements.ts` — las mejoras que propone un agente fuera de una conversación (la
   retrospectiva) y esperan en la bandeja: `GET /api/improvements`, abrirlas o descartarlas.
 - `src/cache.ts` — decorator `@memoize` (cache genérico por método/instancia). Ver más abajo.

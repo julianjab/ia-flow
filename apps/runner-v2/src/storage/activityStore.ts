@@ -16,6 +16,7 @@ import {
   migrate,
   SqliteActivityReader,
   SqliteDispatchJournal,
+  SqliteEventSamples,
   SqliteTraceJournal,
 } from '@ia-flow/agent-engine-datasource-sqlite'
 import type { TraceRecord } from '@ia-flow/telemetry'
@@ -24,12 +25,20 @@ import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
 import type { TraceInsight } from '../assistant/TraceInsight.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
+import type { HookSources } from '../events/hooks/HookSources.js'
+import type { CanvasStore } from '../flows/canvas/CanvasStore.js'
+import type { FlowStore } from '../flows/FlowStore.js'
 import { summarizeEvent } from '../inbox/eventSummary.js'
 import { pricingTable } from '../inbox/pricing.js'
 import { SqliteActivity } from '../inbox/SqliteActivity.js'
+import { SqliteCanvasStore } from './SqliteCanvasStore.js'
 import { SqliteConversationStore } from './SqliteConversationStore.js'
+import { SqliteFlowStore } from './SqliteFlowStore.js'
+import { SqliteHookSources } from './SqliteHookSources.js'
 import { SqliteImprovementStore } from './SqliteImprovementStore.js'
+import { SqliteSchemaVersions } from './SqliteSchemaVersions.js'
 import { SqliteTraceInsight } from './SqliteTraceInsight.js'
+import { secretBoxFor } from './secretBox.js'
 
 const DAY_MS = 86_400_000
 
@@ -39,8 +48,24 @@ export interface ActivityStore {
   conversations: ConversationStore
   /** Las mejoras que propuso un agente, esperando a una persona. */
   improvements: ImprovementStore
+  /** Los flujos que se editan desde la web. */
+  flows: FlowStore
+  /** Los flujos de otro ámbito (`installation:<id>`, los de la GitHub App). */
+  flowsIn(scope: string): FlowStore
   /** Búsquedas sobre las trazas de todas las ejecuciones, y cada agente de una por separado. */
   traceInsight: TraceInsight
+  /** La base es `:memory:` (sin `engine.executions` con `bun-sqlite`): lo que se guarda, como las
+   *  pipelines del lienzo, se pierde al relanzar. */
+  inMemory: boolean
+  /** Las pipelines del lienzo (`/eventos` en la web): una fuente más del engine. */
+  canvas: CanvasStore
+  /** Las últimas muestras crudas de cada tipo de evento (`inbox.eventSamples` por tipo). */
+  samples: SqliteEventSamples
+  /** Las versiones del esquema inferido de cada tipo (la unión de sus últimas muestras). */
+  schemas: SqliteSchemaVersions
+  /** Las fuentes de webhook genérico. Perezoso: la clave que cifra sus secretos (`hooks.key`,
+   *  junto a la base) se crea la primera vez que se piden. */
+  hooks(): HookSources
   /** El journal del engine: anota y avisa. */
   dispatchJournal: DispatchJournal
   /** Anota un span o log de una ejecución, y avisa. */
@@ -91,6 +116,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     onWrite: (record) => notify(traceListeners, record),
   })
 
+  let hookSources: SqliteHookSources | undefined
   const conversations = new SqliteConversationStore(database)
   const improvements = new SqliteImprovementStore(database)
 
@@ -102,12 +128,24 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     ),
     conversations,
     improvements,
+    flows: new SqliteFlowStore(database),
+    flowsIn: (scope) => new SqliteFlowStore(database).forScope(scope),
     traceInsight: new SqliteTraceInsight(database),
+    inMemory: path === ':memory:',
+    canvas: new SqliteCanvasStore(database),
+    samples: new SqliteEventSamples({ database, perType: cfg.inbox.eventSamples }),
+    schemas: new SqliteSchemaVersions(database),
+    hooks: () => {
+      hookSources ??= new SqliteHookSources(database, secretBoxFor(path))
+      return hookSources
+    },
     dispatchJournal: {
       record: (entry) => {
         events.record(entry)
         notify(dispatchListeners, entry)
       },
+      dispatched: (dedupeKey) => events.dispatched(dedupeKey),
+      note: (event, by, note) => events.note(event, by, note),
     },
     writeTrace: (record) => traces.write(record),
     ignored: (event, reason) => events.append({ event, reason }),

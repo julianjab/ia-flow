@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Agent } from '../../agent/Agent.js'
 import { ProviderRegistry, type ProviderRunContext } from '../../agent/Provider.js'
 import { Condition } from '../../condition/Condition.js'
 import { createEvent } from '../../events/DomainEvent.js'
 import { EventBus } from '../../events/EventBus.js'
 import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
+import { NoteStep, type StepNote } from '../../pipeline/actions/NoteStep.js'
+import { PauseAction } from '../../pipeline/actions/PauseAction.js'
 import { Pipeline } from '../../pipeline/Pipeline.js'
-import type { DispatchJournal, DispatchRecord } from '../DispatchJournal.js'
+import type { DispatchJournal, DispatchRecord, NoteAuthor } from '../DispatchJournal.js'
 import { Engine } from '../Engine.js'
 import { InMemoryExecutionStore } from '../InMemoryExecutionStore.js'
 import { StaticPipelineSource } from '../PipelineSource.js'
@@ -248,5 +250,288 @@ describe('Engine dispatch journal', () => {
     ])
     expect(ran).toEqual([])
     expect(journal.entries).toEqual([])
+  })
+
+  describe('dedupeKey', () => {
+    /** Un journal que recuerda las claves de lo despachado, como el de SQLite: una fila por
+     *  evento, con lo último que se anotó. */
+    function deduping(): DispatchJournal & { entries: DispatchRecord[] } {
+      const entries: DispatchRecord[] = []
+      const last = new Map<string, DispatchRecord>()
+      return {
+        entries,
+        record: (entry) => {
+          entries.push(entry)
+          last.set(entry.event.id, entry)
+        },
+        dispatched: (key) =>
+          [...last.values()].some(
+            (entry) =>
+              entry.event.dedupeKey === key &&
+              entry.outcome !== 'duplicate' &&
+              entry.outcome !== 'error',
+          ),
+      }
+    }
+
+    function counting(journal: DispatchJournal, wait?: Promise<void>) {
+      const ran: string[] = []
+      const engine = new Engine({
+        bus: new EventBus(),
+        pipelines: new StaticPipelineSource([
+          new Pipeline({
+            id: 'a',
+            on: ['build'],
+            do: [
+              new FunctionAction({
+                fn: async () => {
+                  await wait
+                  ran.push('a')
+                },
+              }),
+            ],
+          }),
+          pipeline('other', { on: ['deploy'] }),
+        ]),
+        dispatchJournal: journal,
+      })
+      return { engine, ran }
+    }
+
+    it('records a retry with an already dispatched key as duplicate and runs nothing', async () => {
+      const journal = deduping()
+      const { engine, ran } = counting(journal)
+
+      expect(await engine.dispatch(createEvent('build', {}, { dedupeKey: 'github:d-1' }))).toBe(
+        'dispatched',
+      )
+      const retry = createEvent('build', {}, { dedupeKey: 'github:d-1' })
+      expect(await engine.dispatch(retry)).toBe('duplicate')
+
+      expect(ran).toEqual(['a'])
+      expect(journal.entries.at(-1)).toEqual({
+        event: retry,
+        outcome: 'duplicate',
+        // Sólo las que escuchan el tipo, como en un despacho normal.
+        decisions: [
+          {
+            pipelineId: 'a',
+            sourceId: '',
+            verdict: 'mismatch',
+            reason: 'duplicado: "github:d-1" ya se despachó',
+          },
+        ],
+      })
+    })
+
+    it('dispatches events without a key, or with another one, as always', async () => {
+      const journal = deduping()
+      const { engine, ran } = counting(journal)
+
+      await engine.dispatch(createEvent('build', {}))
+      await engine.dispatch(createEvent('build', {}))
+      await engine.dispatch(createEvent('build', {}, { dedupeKey: 'github:d-1' }))
+      await engine.dispatch(createEvent('build', {}, { dedupeKey: 'github:d-2' }))
+      expect(ran).toEqual(['a', 'a', 'a', 'a'])
+    })
+
+    it('a retry that arrives while the first is still running is a duplicate too', async () => {
+      let release = () => {}
+      const wait = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      // Sin `dispatched`: sólo cuenta lo que está en curso.
+      const { engine, ran } = counting(recording(), wait)
+
+      const first = engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))
+      expect(await engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))).toBe('duplicate')
+      release()
+      expect(await first).toBe('dispatched')
+      expect(ran).toEqual(['a'])
+    })
+
+    it('a retry of one that failed runs again', async () => {
+      const journal = deduping()
+      let fail = true
+      const engine = new Engine({
+        bus: new EventBus(),
+        pipelines: new StaticPipelineSource([
+          new Pipeline({
+            id: 'flaky',
+            on: ['build'],
+            do: [
+              new FunctionAction({
+                fn: () => {
+                  if (fail) throw new Error('kaput')
+                },
+              }),
+            ],
+          }),
+        ]),
+        dispatchJournal: journal,
+      })
+
+      await expect(engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))).rejects.toThrow()
+      fail = false
+      expect(await engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))).toBe('dispatched')
+    })
+
+    it('a journal that throws while checking does not stop the dispatch', async () => {
+      const journal: DispatchJournal = {
+        record: () => {},
+        dispatched: () => {
+          throw new Error('base caída')
+        },
+      }
+      const { engine, ran } = counting(journal)
+      expect(await engine.dispatch(createEvent('build', {}, { dedupeKey: 'k' }))).toBe('dispatched')
+      expect(ran).toEqual(['a'])
+    })
+  })
+
+  it('a run that exhausted its maxRuns is recorded as exhausted, with the cap as the reason', async () => {
+    const journal = recording()
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: new StaticPipelineSource(
+        [
+          new Pipeline({
+            id: 'once',
+            on: ['build'],
+            key: '{{lead}}',
+            do: [noop()],
+            maxRuns: {
+              max: 1,
+              onExhausted: [new NoteStep({ kind: 'log', text: 'lead {{lead}}' })],
+            },
+          }),
+        ],
+        { id: 'p' },
+      ),
+      executions: new InMemoryExecutionStore(),
+      dispatchJournal: journal,
+    })
+
+    await engine.dispatch(createEvent('build', { lead: 7 }))
+    expect(journal.entries.at(-1)?.decisions).toEqual([
+      { pipelineId: 'once', sourceId: 'p', verdict: 'ran' },
+    ])
+    await engine.dispatch(createEvent('build', { lead: 7 }))
+    expect(journal.entries.at(-1)?.decisions).toEqual([
+      {
+        pipelineId: 'once',
+        sourceId: 'p',
+        verdict: 'exhausted',
+        reason: 'agotó su tope de 1 corrida',
+        notes: [{ kind: 'log', text: 'lead 7' }],
+      },
+    ])
+  })
+
+  it('pins the notes a run left (log, ignore) to the decision of its pipeline', async () => {
+    const journal = recording()
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: new StaticPipelineSource([
+        new Pipeline({
+          id: 'noted',
+          on: ['build'],
+          do: [
+            new NoteStep({ kind: 'log', text: 'hola {{who}}' }),
+            new NoteStep({ kind: 'ignored', text: 'aprobado' }),
+          ],
+        }),
+        pipeline('quiet'),
+      ]),
+      dispatchJournal: journal,
+    })
+
+    await engine.dispatch(createEvent('build', { who: 'ana' }))
+    expect(journal.entries.at(-1)?.decisions).toEqual([
+      {
+        pipelineId: 'noted',
+        sourceId: '',
+        verdict: 'ran',
+        notes: [
+          { kind: 'log', text: 'hola ana' },
+          { kind: 'ignored', text: 'ignorado por aprobado' },
+        ],
+      },
+      { pipelineId: 'quiet', sourceId: '', verdict: 'ran' },
+    ])
+    // Las del despacho anterior no se cuelan en el siguiente.
+    await engine.dispatch(createEvent('build', { who: 'luis' }))
+    expect(journal.entries.at(-1)?.decisions[0]?.notes?.[0]).toEqual({
+      kind: 'log',
+      text: 'hola luis',
+    })
+  })
+
+  describe('notes of a run that resumes after the dispatch', () => {
+    /** Una pausa sin agentes: `go` la despierta y anota; si vence, anota otra cosa. */
+    function paused() {
+      const late: { event: string; by: NoteAuthor; note: StepNote }[] = []
+      const journal: DispatchJournal & { entries: DispatchRecord[] } = {
+        ...recording(),
+        note: (event, by, note) => late.push({ event: event.type, by, note }),
+      }
+      const engine = new Engine({
+        bus: new EventBus(),
+        pipelines: new StaticPipelineSource(
+          [
+            new Pipeline({
+              id: 'waiter',
+              on: ['build'],
+              do: [
+                new PauseAction({
+                  id: 'wait',
+                  branches: {
+                    go: { on: ['go'], to: new NoteStep({ kind: 'log', text: 'siguió' }) },
+                  },
+                  timeout: { afterMs: 1_000, to: new NoteStep({ kind: 'log', text: 'venció' }) },
+                }),
+              ],
+            }),
+          ],
+          { id: 'src' },
+        ),
+        executions: new InMemoryExecutionStore(),
+        dispatchJournal: journal,
+      })
+      return { engine, journal, late }
+    }
+    const scope = { issue: 'o/r#1' }
+
+    it('the event that wakes the pause carries its note, though its pipeline does not listen to it', async () => {
+      const { engine, journal, late } = paused()
+      await engine.dispatch(createEvent('build', {}, { scope }))
+      expect(await engine.dispatch(createEvent('go', {}, { scope }))).toBe('resumed')
+
+      expect(journal.entries.at(-1)?.decisions).toEqual([
+        {
+          pipelineId: 'waiter',
+          sourceId: 'src',
+          verdict: 'ran',
+          notes: [{ kind: 'log', text: 'siguió' }],
+        },
+      ])
+      expect(late).toEqual([])
+    })
+
+    it('a pause that expires on a tick sends its note to the journal', async () => {
+      const { engine, late } = paused()
+      await engine.dispatch(createEvent('build', {}, { scope }))
+      engine.tick(Date.now() + 2_000)
+
+      await vi.waitFor(() =>
+        expect(late).toEqual([
+          {
+            event: 'execution.expired',
+            by: { pipelineId: 'waiter', sourceId: 'src' },
+            note: { kind: 'log', text: 'venció' },
+          },
+        ]),
+      )
+    })
   })
 })

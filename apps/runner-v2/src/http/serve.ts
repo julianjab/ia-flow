@@ -13,11 +13,11 @@
  * pipelines de entrada del proyecto (`resolve_task`).
  */
 import type { Server } from 'node:http'
-import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
+import type { DomainEvent } from '@ia-flow/agent-engine'
 import { createLogger, describeError, errorAttributes } from '@ia-flow/telemetry'
 import type { MountedRunner } from '../boot.js'
-import { type Delivery, deliveryScope } from '../intake/dispatch.js'
-import { listenedTypes, RAW_PREFIX } from '../intake/listening.js'
+import { type Delivery, deliveryEvent } from '../intake/dispatch.js'
+import { listenedTypes } from '../intake/listening.js'
 import { markerEcho } from '../intake/ownEchoes.js'
 import { type SlackIngressOptions, startSlackIngress } from '../intake/slackIngress.js'
 import { createWebhookServer, GITHUB_WEBHOOK_PATH } from './server.js'
@@ -34,8 +34,13 @@ export interface ServeOptions {
   metrics?: () => string
   /** La API de la web, en el mismo puerto que los webhooks. */
   api?: { handle: NonNullable<Parameters<typeof createWebhookServer>[0]['api']>['handle'] }
+  /** El webhook genérico (`/hooks/…`), en el mismo puerto. */
+  hooks?: { handle: NonNullable<Parameters<typeof createWebhookServer>[0]['hooks']>['handle'] }
   /** Cada delivery verificado, antes de despacharlo (la bandeja relee el board). */
   onDelivery?: (delivery: Delivery) => void
+  /** Cada delivery que no es un eco, lo escuche alguien o no: su muestra (el lienzo infiere el
+   *  esquema de un tipo y prueba un `when` en seco antes de que exista una pipeline para él). */
+  onSample?: (event: DomainEvent<any>) => void
   /** Un delivery que no llega al engine: queda anotado igual, con por qué. */
   onIgnored?: (event: DomainEvent<any>, reason: string) => void
 }
@@ -51,9 +56,9 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
   )
 
   const onDelivery = async (delivery: Delivery) => {
-    const type = `${RAW_PREFIX}${delivery.event}`
     const action = typeof delivery.payload.action === 'string' ? `.${delivery.payload.action}` : ''
-    const event = createEvent(type, delivery.payload, { scope: deliveryScope(delivery) })
+    const event = deliveryEvent(delivery, mounted.writeAge)
+    const { type } = event
     // El eco de la marca Working del propio runner: ni la bandeja ni el intake leen GitHub por él.
     const echo = markerEcho(delivery, markerFields, mounted.ownSenders)
     if (echo) {
@@ -61,6 +66,7 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
       return
     }
     opts.onDelivery?.(delivery)
+    opts.onSample?.(event)
     // Sin pipeline de entrada para el evento no hay nada que despachar.
     if (!listened().has(type)) {
       log(`· ${delivery.event}${action} (${delivery.id ?? 'sin id'}): ningún intake lo escucha`)
@@ -72,6 +78,7 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
       .dispatch(event)
       .then((outcome) => {
         if (outcome === 'skipped') log(`· ${tag}: filtrado por el intake`)
+        if (outcome === 'duplicate') log(`· ${tag}: duplicado, ya se despachó`)
       })
       .catch((err: unknown) => {
         // Un `AggregateError` trae la causa de cada pipeline en `errors`: a la consola, todas en
@@ -97,6 +104,7 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
       executions: mounted.executions?.stats,
     }),
     ...(opts.api ? { api: opts.api } : {}),
+    ...(opts.hooks ? { hooks: opts.hooks } : {}),
     ...(opts.metrics ? { metrics: opts.metrics } : {}),
     log,
   })

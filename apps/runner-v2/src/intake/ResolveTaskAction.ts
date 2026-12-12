@@ -27,8 +27,8 @@ import { heldComments, isHumanComment } from './heldComments.js'
 import { eventMessage } from './message.js'
 import {
   type ChildLocation,
+  closedToParent,
   labelToParent,
-  notifyParent,
   type ParentPort,
   type Resolved,
   statusToParent,
@@ -159,7 +159,6 @@ interface TaskRef {
 /** Un comentario humano que el `when` del intake descartó (la task trabada): queda en el journal de
  *  la task con el motivo, y se vuelve a publicar al destrabarla (ver `replayHeld`). */
 const COMMENT_HELD = 'issue_comment.held'
-const CHILD_CLOSED = 'issue.child_closed'
 
 /** Por qué `payload` no cumple `when` (las filas que dan false, con lo que vino), o `undefined`. */
 function unmet(when: Condition[], payload: unknown): string | undefined {
@@ -742,10 +741,7 @@ class ProjectResolver {
   ): Promise<Resolved> {
     const closed = closedIssue(raw)
     if ('skip' in closed) return { skipped: closed.skip }
-    return notifyParent(this.parentPort(when), ctx, closed, CHILD_CLOSED, async () => ({
-      stateReason: closed.stateReason,
-      builtDependents: await this.builtDependents(closed),
-    }))
+    return closedToParent(this.parentPort(when), ctx, closed, () => this.builtDependents(closed))
   }
 
   /**

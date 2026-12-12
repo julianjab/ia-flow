@@ -173,7 +173,7 @@ export class SourceBuilder {
             mcpServers: this.mcpServers(doc.mcpServers, where('mcpServers')),
             ...this.unavailableMcpServers(doc.mcpServers),
             continueOnError: doc.continueOnError,
-            when: [...Condition.fromRows(doc.when), ...(variant.when ?? [])],
+            when: Condition.and(Condition.fromRows(doc.when), variant.when ?? []),
             ...(variant.whenText
               ? { whenText: variant.whenText }
               : located(where('whenText'), () => this.whenText(doc.whenText))),
@@ -217,6 +217,7 @@ export class SourceBuilder {
           enabled: doc.enabled,
           position: doc.position,
           exclusive: doc.exclusive,
+          ...(doc.key ? { key: doc.key } : {}),
           firstMatch: doc.firstMatch,
           ifRunning: doc.ifRunning,
           ...(doc.interruptOn
@@ -231,6 +232,7 @@ export class SourceBuilder {
           ifQueued: doc.ifQueued,
           ...(doc.supersedes ? { supersedes: doc.supersedes } : {}),
           ...(doc.maxRuns ? { maxRuns: this.maxRuns(doc.maxRuns, context, path) } : {}),
+          ...(doc.limits ? { limits: doc.limits } : {}),
           when: Condition.fromRows(doc.when),
           ...located(`${path}: whenText`, () => this.whenText(doc.whenText)),
           do: steps,

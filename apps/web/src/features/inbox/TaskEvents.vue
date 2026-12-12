@@ -122,4 +122,5 @@ async function why() {
 .ev__verdict--ran { color: var(--accent); }
 .ev__verdict--mismatch { color: var(--fg-dim); }
 .ev__verdict--lost_to_exclusive { color: var(--warn); }
+.ev__verdict--exhausted { color: var(--warn); }
 </style>

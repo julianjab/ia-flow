@@ -1,0 +1,37 @@
+import { Database } from 'bun:sqlite'
+import { describe, expect, it } from 'bun:test'
+import { SqliteCanvasStore } from './SqliteCanvasStore.js'
+
+describe('SqliteCanvasStore settings', () => {
+  it('starts with empty settings: no limits', () => {
+    expect(new SqliteCanvasStore(new Database(':memory:')).settings()).toEqual({ limits: {} })
+  })
+
+  it('saves and reads the settings back, replacing the previous ones', () => {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    store.saveSettings({ limits: { max_depth: 2, max_cost_per_origin: 5 } })
+    store.saveSettings({ limits: { max_depth: 0 } })
+    expect(store.settings()).toEqual({ limits: { max_depth: 0 } })
+  })
+
+  it('survives reopening the same database', () => {
+    const database = new Database(':memory:')
+    new SqliteCanvasStore(database).saveSettings({ limits: { max_cost_per_origin: 1 } })
+    expect(new SqliteCanvasStore(database).settings()).toEqual({
+      limits: { max_cost_per_origin: 1 },
+    })
+  })
+
+  it('rejects invalid settings without storing them', () => {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    expect(() => store.saveSettings({ limits: { max_depth: -1 } })).toThrow()
+    expect(store.settings()).toEqual({ limits: {} })
+  })
+
+  it('does not bump the pipelines version: settings are read live, not reloaded', () => {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    const before = store.version()
+    store.saveSettings({ limits: { max_depth: 1 } })
+    expect(store.version()).toBe(before)
+  })
+})

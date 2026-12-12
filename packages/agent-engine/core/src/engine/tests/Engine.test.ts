@@ -7,6 +7,7 @@ import { EventBus } from '../../events/EventBus.js'
 import { EmitAction } from '../../pipeline/actions/EmitAction.js'
 import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
 import { Pipeline } from '../../pipeline/Pipeline.js'
+import type { DispatchRecord } from '../DispatchJournal.js'
 import { DEFAULT_MAX_EVENT_DEPTH, Engine } from '../Engine.js'
 import { StaticPipelineSource } from '../PipelineSource.js'
 
@@ -234,24 +235,49 @@ describe('Engine.dispatch', () => {
     expect(ran).toBe(true)
   })
 
-  it('stops a self-emitting pipeline once maxEventDepth is hit', async () => {
+  it('stops a chain of distinct types once maxEventDepth is hit', async () => {
+    const bus = new EventBus()
+    const seen: string[] = []
+    bus.subscribe('*', (event) => {
+      seen.push(event.type)
+    })
+
+    // Una cadena sin tipos repetidos (t0 → t1 → … → t5) no la corta el tipo repetido: la corta
+    // la red del engine, aunque nadie haya fijado topes de producto.
+    const pipelines = [0, 1, 2, 3, 4].map(
+      (i) =>
+        new Pipeline({ id: `p${i}`, on: [`t${i}`], do: [new EmitAction({ type: `t${i + 1}` })] }),
+    )
+    const engine = new Engine({
+      bus,
+      pipelines: new StaticPipelineSource(pipelines),
+      maxEventDepth: 3,
+    })
+    const stop = engine.start()
+
+    await bus.publish(createEvent('t0', {}))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    stop()
+
+    // depth 0 (inicial) + 3 derivados (depth 1,2,3) llegan a publish; el dispatch en
+    // depth 3 ve `depth >= maxEventDepth` y no deriva un cuarto — la cadena no es infinita.
+    expect(seen).toEqual(['t0', 't1', 't2', 't3'])
+  })
+
+  it('cuts a self-emitting pipeline at the first repeated type, before maxEventDepth', async () => {
     const bus = new EventBus()
     let pingCount = 0
     bus.subscribe('ping', () => {
       pingCount++
     })
-
-    // Un pipeline que se re-emite a sí mismo (EmitAction 'ping' sobre on: ['ping']) es
-    // exactamente el ciclo sin fondo que maxEventDepth existe para cortar.
-    const pipeline = new Pipeline({
-      id: 'loop',
-      on: ['ping'],
-      do: [new EmitAction({ type: 'ping' })],
-    })
+    const records: DispatchRecord[] = []
     const engine = new Engine({
       bus,
-      pipelines: new StaticPipelineSource([pipeline]),
-      maxEventDepth: 3,
+      pipelines: new StaticPipelineSource([
+        new Pipeline({ id: 'loop', on: ['ping'], do: [new EmitAction({ type: 'ping' })] }),
+      ]),
+      maxEventDepth: 10,
+      dispatchJournal: { record: (entry) => records.push(entry) },
     })
     const stop = engine.start()
 
@@ -259,9 +285,13 @@ describe('Engine.dispatch', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     stop()
 
-    // depth 0 (inicial) + 3 derivados (depth 1,2,3) llegan a publish; el dispatch en
-    // depth 3 ve `depth >= maxEventDepth` y no deriva un cuarto — la cadena no es infinita.
-    expect(pingCount).toBe(4)
+    // El crudo corre y emite un ping; ése repite el tipo de su cadena y no corre.
+    expect(pingCount).toBe(2)
+    const derived = records.filter((record) => record.event.depth === 1).at(-1)
+    expect(derived?.decisions[0]).toMatchObject({
+      verdict: 'mismatch',
+      reason: 'tipo repetido en la cadena: ping → ping',
+    })
   })
 
   it('start() returns the dispatch promise to the bus, so a pipeline error surfaces via publish() instead of an unhandled rejection', async () => {

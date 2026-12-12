@@ -24,7 +24,7 @@ const voice = useVoiceStore();
       <label v-if="voice.talkSupported" class="vs__row">
         <span class="vs__txt">
           <span class="vs__name">Charla</span>
-          <span class="vs__hint">Después de leer, vuelve a escuchar: hablás sin tocar nada.</span>
+          <span class="vs__hint">Después de leer, vuelve a escuchar: hablas sin tocar nada.</span>
         </span>
         <input type="checkbox" class="vs__switch" data-test="talk" :checked="voice.talk" @change="voice.toggleTalk()" />
       </label>

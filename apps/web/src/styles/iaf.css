@@ -1,0 +1,247 @@
+/*
+ * El DS ia-flow (jabsolutions: lima sobre casi negro, Montserrat y JetBrains Mono), acotado a
+ * `.iaf`: lo usa la web de config en /eventos (ConfigApp le pone la clase en esas rutas). Fuente:
+ * el artifact del DS «ia-flow» (tokens.json → tokens.css y components/bundle.css, T27).
+ *
+ * Dos capas: los tokens del DS con sus nombres (`--surface`, `--ink`, `--line`…) y los de v5
+ * (`--panel`, `--fg`, `--border`…) remapeados a ellos, así los primitivos de la app (`.btn`,
+ * `ui/form-fields.css`, `ui/Combobox.vue`) toman el DS sin duplicarse. Las clases `.iaf-*` son las
+ * del bundle que usa el lienzo.
+ */
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap");
+
+.iaf {
+  /* DS ia-flow */
+  --surface: #171a20;
+  --surface-2: #1f232b;
+  --line: #2a2f39;
+  --line-strong: #5b6270;
+  --ink: #e7e9ee;
+  --ink-2: #c9cdd6;
+  --muted: #8b93a3;
+  --accent-hover: #dcff8a;
+  --on-accent: #0b0b0f;
+  --accent-soft: #c6ff3d24;
+  --ok: #3ccf7a;
+  --ok-soft: #3ccf7a29;
+  --warn-soft: #f5a6232e;
+  --bad: #ff5d5d;
+  --bad-text: #ff8a8a;
+  --bad-soft: #ff5d5d1f;
+  --focus: #c6ff3d;
+  --font-sans: "Montserrat", "Helvetica Neue", Arial, sans-serif;
+  --radius-chip: 6px;
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-option: 8px;
+  --control: 40px;
+  --touch-min: 44px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --shadow-float: 0 4px 16px #00000066;
+
+  /* v5 → DS */
+  --bg: #0e1014;
+  --panel: var(--surface);
+  --panel-alt: var(--surface);
+  --panel-hi: var(--surface-2);
+  --panel-top: var(--line-strong);
+  --border: var(--line);
+  --border-hi: var(--line-strong);
+  --border-mute: var(--line);
+  --fg: var(--ink);
+  --fg-mute: var(--ink-2);
+  --fg-dim: var(--muted);
+  --fg-dimmer: var(--muted);
+  --accent: #c6ff3d;
+  --primary: var(--accent);
+  --primary-hi: var(--accent-hover);
+  --on-primary: var(--on-accent);
+  --danger: var(--bad-text);
+  --warn: #f5a623;
+  --info: var(--ink-2);
+  --font-display: var(--font-sans);
+  --font-body: var(--font-sans);
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --fs-body: 15px;
+  --fs-body-sm: 13px;
+  --fs-chrome: 12px;
+  --fs-micro: 12px;
+  --radius: var(--radius-control);
+  --radius-sm: var(--radius-option);
+  --radius-lg: var(--radius-card);
+  --tap-h: var(--control);
+  --tap-h-lg: var(--touch-min);
+
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  color-scheme: dark;
+}
+/* En un teléfono todo lo que se toca mide 44 (el `--touch-min` del DS). */
+@media (max-width: 767px) {
+  .iaf {
+    --tap-h: var(--touch-min);
+  }
+}
+
+/* Etiqueta: mono, caja alta, espaciada (la `.label` del DS). */
+.iaf .uc-label,
+.iaf .iaf-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.iaf .btn {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+.iaf .btn:hover {
+  background: var(--surface-2);
+}
+.iaf .btn--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.iaf .btn--primary:hover {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+.iaf .btn--primary:disabled {
+  border-color: var(--surface-2);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.iaf .btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+}
+.iaf .btn--ghost:hover {
+  background: var(--accent-soft);
+}
+.iaf .link {
+  color: var(--accent);
+}
+.iaf :focus-visible {
+  outline-color: var(--focus);
+}
+
+/* Tarjeta */
+.iaf-card {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+/* Chip */
+.iaf-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-chip);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.iaf-chip--accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.iaf-chip--ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.iaf-chip--warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.iaf-chip--bad {
+  background: var(--bad-soft);
+  color: var(--bad-text);
+}
+.iaf-chip--neutral {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+/* Etiqueta de respaldo («Propuesta») */
+.iaf-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-chip);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.iaf-tag--propuesta {
+  border: 1px dashed var(--line-strong);
+  color: var(--muted);
+}
+
+/* Aviso */
+.iaf-notice {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+}
+.iaf-notice__text {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.iaf-notice__title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.iaf-notice__body {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+.iaf-notice--warn {
+  background: var(--warn-soft);
+}
+.iaf-notice--warn .iaf-notice__title {
+  color: var(--warn);
+}
+.iaf-notice--bad {
+  background: var(--bad-soft);
+}
+.iaf-notice--bad .iaf-notice__title {
+  color: var(--bad-text);
+}
+.iaf-notice--info {
+  background: var(--surface-2);
+}

@@ -3,6 +3,7 @@ import type { Agent } from '../agent/Agent.js'
 import type { ConditionalProps } from '../condition/Conditional.js'
 import { EventFilter, type EventFilterProps } from '../condition/EventFilter.js'
 import type { TextClassifier, WhenText } from '../condition/TextClassifier.js'
+import type { OriginLimits } from '../engine/Limits.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type {
   ExitDefaults,
@@ -12,6 +13,7 @@ import type {
 } from '../routing/ExitRoutes.js'
 import type { Pause } from './actions/Pause.js'
 import { Checkpoints } from './Checkpoints.js'
+import { canonicalKeyTemplate, concurrencyKey } from './ConcurrencyKey.js'
 import { MaxRuns, type MaxRunsProps } from './MaxRuns.js'
 import { PipelineGraph } from './PipelineGraph.js'
 import { PipelineTrigger } from './PipelineTrigger.js'
@@ -108,6 +110,15 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
   position?: number
   /** Si matchea, impide que corran los pipelines de menor prioridad para este evento. */
   exclusive?: boolean
+  /**
+   * Su clave de concurrencia: qué eventos son «la misma cosa» (ver `executionKey`). Una plantilla
+   * sobre el payload, en la raíz como un `when` (`{{lead_id}}`, `{{card.id}}`). Dos eventos con el
+   * mismo valor comparten cola, `ifRunning`/`ifQueued`/`interruptOn` y la cuenta de `maxRuns` —
+   * también entre pipelines distintas con la misma plantilla (canónica: `{{ x }}` = `{{x}}`). Sin ella, la del `Engine`
+   * (`EngineOptions.executionKey`, la task); declararla hace que la pipeline corra como ejecución
+   * aunque no tenga agentes, para que esos topes cuenten.
+   */
+  key?: string
   /** Los pasos de `do` son ALTERNATIVAS: corre sólo el primero cuyo `when`/`whenText` pasa, y al
    *  reanudar una pausa de ese paso no sigue con los demás. Para una pipeline que elige un agente
    *  por paso (uno por columna, tipo o repo) sin que dos corran para el mismo evento. */
@@ -173,6 +184,8 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    * eventos, y ningún grafo lo puede acotar.
    */
   maxRuns?: MaxRunsProps
+  /** Sus topes de la cadena de eventos: reemplazan a los de la org (ver `OriginLimits`). */
+  limits?: OriginLimits
 }
 
 /**
@@ -194,6 +207,7 @@ export class Pipeline {
   readonly trigger: PipelineTrigger
   readonly position: number
   readonly exclusive: boolean
+  readonly key?: string
   readonly firstMatch: boolean
   readonly ifRunning: IfRunning
   private readonly interruptFilters?: EventFilter[]
@@ -203,6 +217,7 @@ export class Pipeline {
   readonly do: Runnable[]
   readonly defaults: ExitDefaults
   readonly maxRuns?: MaxRuns
+  readonly limits?: OriginLimits
   private readonly graph: PipelineGraph
   private readonly runner: StepRunner
   private readonly checkpoints: Checkpoints
@@ -218,6 +233,7 @@ export class Pipeline {
     })
     this.position = props.position ?? 0
     this.exclusive = props.exclusive ?? false
+    if (props.key?.trim()) this.key = canonicalKeyTemplate(props.key)
     this.firstMatch = props.firstMatch ?? false
     this.ifRunning = props.ifRunning ?? 'wait'
     this.interruptFilters = props.interruptOn?.map((filter) => new EventFilter(filter))
@@ -238,6 +254,7 @@ export class Pipeline {
     })
     this.runner = new StepRunner(this.id, this.graph, this.defaults)
     if (props.maxRuns) this.maxRuns = new MaxRuns(this.id, props.maxRuns)
+    if (props.limits) this.limits = props.limits
     this.checkpoints = new Checkpoints(this.id, this.do, this.graph)
   }
 
@@ -269,7 +286,7 @@ export class Pipeline {
     const reasons: string[] = []
     for (const step of this.do) {
       if (this.graph.routed.has(step)) continue
-      if (step.when.some(readsSteps)) return undefined
+      if (step.when.some((condition) => condition.leaves().some(readsSteps))) return undefined
       const reason =
         step.explainConditions(subject) ?? (await step.explainText(payload, classifier, event))
       if (!reason) return undefined
@@ -306,6 +323,16 @@ export class Pipeline {
    *  sólo existe dentro de una ejecución). */
   get needsExecution(): boolean {
     return this.graph.needsExecution
+  }
+
+  /**
+   * La clave de concurrencia de `event` según esta pipeline (`key`), o `undefined` si no declara
+   * una (vale la del `Engine`). Lleva la plantilla (`key:{{lead_id}}=7`, ver `concurrencyKey`):
+   * sólo la comparten pipelines con la misma plantilla. Una que no resuelve da una clave propia
+   * del evento: corre solo, en vez de juntarse con todos los que tampoco traen el campo.
+   */
+  executionKey(event: DomainEvent<any>): string | undefined {
+    return this.key ? concurrencyKey(this.key, event) : undefined
   }
 
   /** Las rutas efectivas de un agente en esta pipeline, con el origen de cada una. Con

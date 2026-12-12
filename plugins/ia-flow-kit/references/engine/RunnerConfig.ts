@@ -24,7 +24,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import type { ConditionRow, SystemPromptCatalog } from '@ia-flow/agent-engine'
+import { Condition, type ConditionRow, type SystemPromptCatalog } from '@ia-flow/agent-engine'
 import { expandPath, type YamlSourceSpec } from '@ia-flow/agent-engine-datasource-yaml'
 import { ConditionRows } from '@ia-flow/agent-engine-definitions'
 import { AcceptRow, HostName } from '@ia-flow/provider-remote'
@@ -115,7 +115,7 @@ export const ProjectFileSchema = z.strictObject({
    *  decide su propio `with.when` (`resolve_task`). Sin esto, todas las cards del board. */
   when: ConditionRows.refine(
     (rows) =>
-      rows.every(
+      Condition.leafRows(rows).every(
         (row) =>
           row.field.startsWith('item.') &&
           (row.valueFrom === undefined || row.valueFrom.startsWith('item.')),

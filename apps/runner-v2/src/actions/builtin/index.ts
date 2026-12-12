@@ -17,6 +17,22 @@ import slack from './slack.js'
 import tasks from './tasks.js'
 import workspace from './workspace.js'
 
+/** De qué módulo sale cada action del runner: con eso el catálogo del lienzo dice dónde sirve y
+ *  qué necesita (`actionCatalog`). Las de una config no tienen familia. */
+export type ActionFamily = 'github' | 'slack' | 'workspace' | 'intake' | 'assistant' | 'tasks'
+
+const idsOf = (family: ActionFamily, definitions: Definition | Definition[]) =>
+  [definitions].flat().map((definition) => [definition.id, family] as const)
+
+export const BUILTIN_FAMILIES: Readonly<Record<string, ActionFamily>> = Object.fromEntries([
+  ...idsOf('github', github),
+  ...idsOf('slack', slack),
+  ...idsOf('workspace', workspace),
+  ...idsOf('intake', resolveTask),
+  ...idsOf('assistant', assistant),
+  ...idsOf('tasks', tasks),
+])
+
 export const BUILTIN_ACTIONS: Definition[] = [
   ...github,
   ...slack,

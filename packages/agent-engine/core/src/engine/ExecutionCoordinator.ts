@@ -4,6 +4,8 @@ import type { CapabilityInvoker } from '../capability/Capabilities.js'
 import type { TextClassifier } from '../condition/TextClassifier.js'
 import { createEvent, type DomainEvent } from '../events/DomainEvent.js'
 import type { EventBus } from '../events/EventBus.js'
+import type { StepNote } from '../pipeline/actions/NoteStep.js'
+import { keyMatches } from '../pipeline/ConcurrencyKey.js'
 import type { Pipeline, Resumption } from '../pipeline/Pipeline.js'
 import type {
   ExecutionHandle,
@@ -11,6 +13,7 @@ import type {
   PipelineExecutionContext,
 } from '../pipeline/Runnable.js'
 import type { ConcurrencyLimits } from './ConcurrencyLimits.js'
+import type { NoteAuthor } from './DispatchJournal.js'
 import type { Candidate, DispatchPlanner } from './DispatchPlanner.js'
 import type { Execution, Wake } from './Execution.js'
 import type { ExecutionStore } from './ExecutionStore.js'
@@ -82,6 +85,8 @@ export interface ExecutionCoordinatorOptions {
   interruptReason?: (event: DomainEvent<any>, pipeline: Pipeline) => string
   /** El evento con los hechos de AHORA, para una pipeline que esperó su turno (ver `EngineOptions`). */
   revalidate?: Revalidate
+  /** Una nota que dejó una corrida de una pipeline sobre `event` (`ctx.note`). */
+  onNote?: (event: DomainEvent<any>, by: NoteAuthor, note: StepNote) => void
 }
 
 function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): string {
@@ -111,6 +116,7 @@ export class ExecutionCoordinator {
   private readonly limits?: ConcurrencyLimits
   private readonly launcher: RunLauncher
   private readonly revalidate?: Revalidate
+  private readonly onNote?: ExecutionCoordinatorOptions['onNote']
   readonly executions?: ExecutionStore
   private readonly executionKey: (event: DomainEvent<any>) => string | undefined
   private readonly formatMessage: (event: DomainEvent<any>) => string
@@ -128,6 +134,7 @@ export class ExecutionCoordinator {
 
   constructor(opts: ExecutionCoordinatorOptions) {
     this.bus = opts.bus
+    this.onNote = opts.onNote
     this.planner = opts.planner
     this.launcher = opts.launcher
     this.executions = opts.executions
@@ -192,8 +199,12 @@ export class ExecutionCoordinator {
 
   /** La ejecución (corriendo o pausada) de la task de `event`, si hay. */
   currentId(event: DomainEvent<any>): string | undefined {
-    const key = this.executions ? this.executionKey(event) : undefined
-    return key === undefined ? undefined : this.executions?.current(key)?.id
+    return this.currentFor(event)?.id
+  }
+
+  /** La clave de `event` para `pipeline`: la suya (`Pipeline.key`) o la del engine. */
+  private keyFor(pipeline: Pipeline, event: DomainEvent<any>): string | undefined {
+    return pipeline.executionKey(event) ?? this.executionKey(event)
   }
 
   /**
@@ -209,7 +220,10 @@ export class ExecutionCoordinator {
   resolveRunning(candidate: Candidate, event: DomainEvent<any>, offer?: Offer): Resolution {
     const { pipeline } = candidate
     const executions = this.executions
-    const key = executions && pipeline.needsExecution ? this.executionKey(event) : undefined
+    const key =
+      executions && (pipeline.needsExecution || pipeline.key)
+        ? this.keyFor(pipeline, event)
+        : undefined
     const direct = () => this.runPipeline(candidate, event)
     if (!executions || key === undefined) return { decision: 'direct', run: direct }
 
@@ -255,7 +269,7 @@ export class ExecutionCoordinator {
       }
       // El tope se cuenta recién acá, con el turno tomado: lo anterior de la task ya terminó, y
       // una corrida reemplazada o salteada no cuenta.
-      if (this.exhausted(pipeline, key, now.event, executions)) {
+      if (this.exhausted(candidate, key, now.event, executions, event)) {
         return this.runAsExecution(execution, () =>
           this.runExhausted(candidate, now.event, execution),
         )
@@ -272,12 +286,14 @@ export class ExecutionCoordinator {
   }
 
   /** Si `pipeline` ya agotó su `maxRuns` para la task (y, si no, cuenta esta corrida). Sólo cuentan
-   *  los disparos que pasan su `counts`. */
+   *  los disparos que pasan su `counts`. Agotada, deja la nota `exhausted` en la decisión de
+   *  `event` (el que llegó, no el revalidado): el journal la anota con veredicto propio. */
   private exhausted(
-    pipeline: Pipeline,
+    { pipeline, source }: Candidate,
     key: string,
     event: DomainEvent<any>,
     executions: ExecutionStore,
+    arrived: DomainEvent<any>,
   ): boolean {
     const budget = pipeline.maxRuns
     if (!budget?.counts(event)) return false
@@ -291,6 +307,12 @@ export class ExecutionCoordinator {
         'ia.pipeline.max_runs': budget.max,
       },
     )
+    const times = budget.max === 1 ? '1 corrida' : `${budget.max} corridas`
+    this.onNote?.(
+      arrived,
+      { pipelineId: pipeline.id, sourceId: source.id ?? '' },
+      { kind: 'exhausted', text: `agotó su tope de ${times}` },
+    )
     return true
   }
 
@@ -300,11 +322,12 @@ export class ExecutionCoordinator {
    * resetea el contador del loop aunque su pipeline no corra por ese evento.
    */
   resetRuns(event: DomainEvent<any>, pipelines: Pipeline[]): void {
-    const key = this.executions ? this.executionKey(event) : undefined
-    if (key === undefined) return
+    if (!this.executions) return
     for (const pipeline of pipelines) {
       const budget = pipeline.maxRuns
       if (!budget?.resets(event)) continue
+      const key = this.keyFor(pipeline, event)
+      if (key === undefined) continue
       this.executions?.resetRuns(key, budget.counter)
       this.log.info(`${pipeline.id}: "${event.type}" pone en cero el contador "${budget.counter}"`)
     }
@@ -360,11 +383,23 @@ export class ExecutionCoordinator {
     return 'resumed'
   }
 
-  /** La ejecución de la task de `event`, salvo que el evento haya nacido en ella. */
+  /**
+   * La ejecución de `event`, salvo que el evento haya nacido en ella: la de su task (la clave del
+   * engine) o, si no hay, una viva cuya clave de pipeline (`key:<plantilla>=<valor>`) es la que
+   * da este evento con esa plantilla (`keyMatches`). Por eso una pausa sólo la despierta un evento
+   * que da la MISMA clave, y se la encuentra también tras un reinicio: la plantilla viaja en la
+   * clave, no hace falta haber leído las pipelines.
+   */
   private currentFor(event: DomainEvent<any>): Execution | undefined {
-    const key = this.executions ? this.executionKey(event) : undefined
-    const current = key === undefined ? undefined : this.executions?.current(key)
-    return current && !current.owns(event) ? current : undefined
+    const executions = this.executions
+    if (!executions) return undefined
+    const own = this.executionKey(event)
+    const keys = executions.keys().filter((key) => key !== own && keyMatches(key, event))
+    for (const key of own === undefined ? keys : [own, ...keys]) {
+      const current = executions.current(key)
+      if (current && !current.owns(event)) return current
+    }
+    return undefined
   }
 
   /**
@@ -459,6 +494,12 @@ export class ExecutionCoordinator {
       ...(this.capabilities ? { capabilities: this.capabilities } : {}),
       ...(this.limits ? { limits: this.limits } : {}),
       ...(execution ? { execution } : {}),
+      ...(this.onNote
+        ? {
+            note: (note: StepNote) =>
+              this.onNote?.(event, { pipelineId: pipeline.id, sourceId: source.id ?? '' }, note),
+          }
+        : {}),
     }
   }
 }

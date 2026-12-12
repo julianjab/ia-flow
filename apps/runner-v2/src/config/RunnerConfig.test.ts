@@ -58,6 +58,13 @@ describe('project.yaml when', () => {
     ).toThrow(/sólo mira la card/)
   })
 
+  it('looks inside a group: a field outside the card in an any is rejected too', () => {
+    const group = (field: string) =>
+      `      when:\n        - any: [{ field: item.blocked, op: eq, value: true }, { field: ${field}, op: exists }]\n`
+    expect(loadRunnerConfig(config(group('item.type'))).projects[0]?.when).toHaveLength(1)
+    expect(() => loadRunnerConfig(config(group('task.branch')))).toThrow(/sólo mira la card/)
+  })
+
   it('label is not a project key any more', () => {
     expect(() => loadRunnerConfig(config('      label: blocked\n'))).toThrow(/inválido/)
   })

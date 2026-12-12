@@ -105,6 +105,30 @@ const MIGRATIONS: string[] = [
     event_json  TEXT NOT NULL
   );
   `,
+  // 5 — las últimas muestras de cada tipo de evento crudo, con su payload (`SqliteEventSamples`):
+  // de acá sale el esquema inferido de un tipo y la prueba en seco de un `when`. Rotan por tipo.
+  `
+  CREATE TABLE event_samples (
+    seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+    type         TEXT NOT NULL,
+    event_id     TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    recorded_at  TEXT NOT NULL
+  );
+  CREATE INDEX event_samples_type ON event_samples (type, seq);
+  `,
+  // 6 — el linaje: el evento crudo que abrió la cadena de cada uno (`origin_id`, el suyo propio en
+  // un crudo). Por él se lee la cadena entera y se suma lo gastado por un origin.
+  `
+  ALTER TABLE event_log ADD COLUMN origin_id TEXT;
+  CREATE INDEX event_log_origin ON event_log (origin_id);
+  `,
+  // 7 — la clave con la que la fuente identifica un evento (`dedupeKey`, en GitHub el delivery):
+  // un reintento con la misma clave queda anotado `duplicate` y no se despacha.
+  `
+  ALTER TABLE event_log ADD COLUMN dedupe_key TEXT;
+  CREATE INDEX event_log_dedupe ON event_log (dedupe_key) WHERE dedupe_key IS NOT NULL;
+  `,
 ]
 
 /** Lleva la base a la última versión del esquema (`PRAGMA user_version`). */

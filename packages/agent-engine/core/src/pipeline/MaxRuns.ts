@@ -22,7 +22,8 @@ export interface MaxRunsProps {
 }
 
 /**
- * El tope de corridas de una pipeline por task. Un loop entre agentes ("review → build →
+ * El tope de corridas de una pipeline por task — por su clave de concurrencia (`Pipeline.key` o
+ * la del engine). Un loop entre agentes ("review → build →
  * review…") pasa por eventos, así que ningún grafo lo puede acotar: lo cuenta el engine, por task
  * (la clave de su ejecución), en el `ExecutionStore`.
  */

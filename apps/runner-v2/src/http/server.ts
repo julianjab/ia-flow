@@ -6,6 +6,7 @@
  *                               en background. Sin secreto configurado responde 503: la ruta está
  *                               pensada para quedar expuesta a internet y dispara agentes, así
  *                               que falla CERRADA, nunca abierta.
+ *   POST /hooks/:inst/:fuente   el webhook genérico (`hooks`, inyectado): firma propia por fuente.
  *   GET  /api/webhooks/status   qué escucha el runner — sólo lectura, sin datos sensibles.
  *   GET  /health                el proceso contesta: la probe de k8s y el healthcheck del
  *                               balanceador. No mira GitHub ni la base — un 200 es "sigo vivo".
@@ -29,8 +30,6 @@ export const HEALTH_PATH = '/health'
 export const METRICS_PATH = '/metrics'
 /** El tope de GitHub para un payload de webhook. */
 const MAX_BODY_BYTES = 25 * 1024 * 1024
-/** Cuántos delivery ids recordar para descartar reintentos de GitHub. */
-const DEDUPE_WINDOW = 1000
 
 export interface WebhookServerOptions {
   /** `undefined` o vacío: POST responde 503. */
@@ -44,6 +43,8 @@ export interface WebhookServerOptions {
   metrics?: () => string
   /** La API de la web (`http/ApiRouter.ts`): si atiende la ruta, el webhook no la ve. */
   api?: { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> }
+  /** El webhook genérico (`/hooks/…`): si atiende la ruta, nadie más la ve. */
+  hooks?: { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> }
   log: (line: string) => void
 }
 
@@ -72,7 +73,6 @@ const header = (req: IncomingMessage, name: string): string | undefined => {
 export function createWebhookServer(opts: WebhookServerOptions): Server {
   const secret = opts.secret?.trim() || undefined
   const verifier = secret ? new GithubWebhookVerifier(secret) : undefined
-  const seen = new Set<string>()
 
   /** El body, si está firmado por GitHub — o `undefined` si ya se respondió el rechazo (sin
    *  secreto, demasiado grande, firma inválida). La firma es sobre los bytes crudos: se verifica
@@ -103,16 +103,6 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
     return raw
   }
 
-  /** Si GitHub ya mandó este delivery (un reintento); si no, lo recuerda. */
-  function isDuplicate(deliveryId: string | undefined): boolean {
-    if (!deliveryId) return false
-    if (seen.has(deliveryId)) return true
-    seen.add(deliveryId)
-    // Set conserva el orden de inserción: el primero es el más viejo.
-    if (seen.size > DEDUPE_WINDOW) seen.delete(seen.values().next().value as string)
-    return false
-  }
-
   async function github(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const deliveryId = header(req, 'x-github-delivery')
     const raw = await signedBody(req, res, deliveryId)
@@ -127,14 +117,10 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
     } catch {
       return send(res, 400, { error: 'body JSON inválido' })
     }
-    if (isDuplicate(deliveryId)) {
-      return send(res, 200, { ok: true, duplicate: true, delivery: deliveryId })
-    }
-
+    // Un reintento (mismo delivery id) también entra: el engine lo anota duplicado y no lo
+    // despacha (`dedupeKey`), y así queda en el log.
     send(res, 202, { ok: true, accepted: true, event, delivery: deliveryId })
     opts.onDelivery({ event, id: deliveryId, payload }).catch((err: unknown) => {
-      // Que un "Redeliver" manual desde GitHub (mismo id) pueda reintentarlo.
-      if (deliveryId) seen.delete(deliveryId)
       opts.log(
         `webhook ${event} (${deliveryId ?? '?'}) falló: ${err instanceof Error ? err.message : String(err)}`,
       )
@@ -159,6 +145,7 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
     const handle = async () => {
       if (req.method === 'POST' && path === GITHUB_WEBHOOK_PATH) return github(req, res)
       if (req.method === 'GET' && probe(path, res)) return
+      if (await opts.hooks?.handle(req, res)) return
       if (await opts.api?.handle(req, res)) return
       if (req.method === 'GET' && path === STATUS_PATH) {
         return send(res, 200, {

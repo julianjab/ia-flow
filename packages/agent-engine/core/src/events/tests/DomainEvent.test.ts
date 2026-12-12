@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEvent, deriveEvent } from '../DomainEvent.js'
+import { createEvent, deriveEvent, originOf } from '../DomainEvent.js'
 
 describe('createEvent', () => {
   it('defaults depth to 0 and stamps occurredAt', () => {
@@ -73,5 +73,46 @@ describe('event ids', () => {
     const child = deriveEvent(parent, 'b', {})
     expect(child.parentId).toBe(parent.id)
     expect(child.id).not.toBe(parent.id)
+  })
+})
+
+describe('lineage', () => {
+  it('a raw event is its own origin and carries no lineage', () => {
+    const raw = createEvent('a', {})
+    expect(originOf(raw)).toBe(raw.id)
+    expect(raw.originId).toBeUndefined()
+    expect(raw.lineage).toBeUndefined()
+  })
+
+  it('originOf returns the explicit originId when there is one', () => {
+    expect(originOf({ id: 'child', originId: 'root' })).toBe('root')
+  })
+
+  it('a derived event inherits the origin and appends the parent type to the lineage', () => {
+    const raw = createEvent('a', {})
+    const b = deriveEvent(raw, 'b', {})
+    const c = deriveEvent(b, 'c', {})
+    expect(b.originId).toBe(raw.id)
+    expect(b.lineage).toEqual(['a'])
+    expect(c.originId).toBe(raw.id)
+    expect(c.lineage).toEqual(['a', 'b'])
+  })
+
+  it('does not mutate the parent lineage', () => {
+    const b = deriveEvent(createEvent('a', {}), 'b', {})
+    deriveEvent(b, 'c', {})
+    expect(b.lineage).toEqual(['a'])
+  })
+
+  it('createEvent keeps an explicit originId and drops an empty lineage', () => {
+    const event = createEvent('a', {}, { originId: 'root', lineage: [] })
+    expect(event.originId).toBe('root')
+    expect(event.lineage).toBeUndefined()
+  })
+
+  it('a derived event does not inherit the dedupeKey: it is another event', () => {
+    const raw = createEvent('a', {}, { dedupeKey: 'github:d-1' })
+    expect(raw.dedupeKey).toBe('github:d-1')
+    expect(deriveEvent(raw, 'b', {}).dedupeKey).toBeUndefined()
   })
 })

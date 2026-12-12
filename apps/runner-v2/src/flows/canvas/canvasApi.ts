@@ -1,0 +1,272 @@
+/**
+ * `/api/app/installations/:installation/{events,canvas,catalog}`: el lienzo de eventos desde la
+ * página de config de la GitHub App. Entra quien administra la instalación del runner (su login
+ * de GitHub en `x-github-token`, como `appFlowsApi.ts`). En F1 el lienzo es del runner: otra
+ * instalación responde 404.
+ *
+ * Una pipeline se valida antes de guardarse (que el engine la pueda armar con las acciones del
+ * runner); activada, corre en caliente por la fuente `canvas`.
+ */
+
+import type { EventSample } from '@ia-flow/agent-engine-datasource-sqlite'
+import {
+  type CanvasChain,
+  type CanvasEventsResponse,
+  type CanvasPipeline,
+  type CanvasPipelineInput,
+  CanvasPipelineInputSchema,
+  type CanvasPipelinesResponse,
+  type CanvasSettings,
+  CanvasSettingsSchema,
+  type CatalogAction,
+  type CatalogActionsResponse,
+  type EventLogEntry,
+  type EventSamplesResponse,
+  type EventSchema,
+  type EventSchemaVersion,
+  type EventTypesResponse,
+  type SavedCondition,
+  type SavedConditionsResponse,
+} from '@ia-flow/shared'
+import { eventSchema, eventTypes } from '../../events/eventTypes.js'
+import type { HookSources } from '../../events/hooks/HookSources.js'
+import { type ApiRequest, type ApiRouter, HttpError } from '../../http/ApiRouter.js'
+import { github, installationId, userToken } from '../appFlowsApi.js'
+import type { GithubAppAccess } from '../GithubAppAccess.js'
+import type { CanvasStore } from './CanvasStore.js'
+import { canvasEvents } from './canvasEvents.js'
+import { canvasIssues } from './canvasIssues.js'
+import { registerHookSourceRoutes } from './hookSourcesApi.js'
+
+const PUBLIC = { public: true }
+/** Cuántos eventos devuelve el explorador, y cuántos del tipo revisa para encontrarlos. */
+const EVENTS = 30
+const EVENTS_MAX = 100
+const SCAN = 300
+
+export interface CanvasApiOptions {
+  access: Pick<GithubAppAccess, 'installation'>
+  /** La instalación de la App con la que corre este runner: la única cuyo lienzo se edita. */
+  installation: number
+  store: CanvasStore
+  samples: { types(): string[]; list(type: string): EventSample[] }
+  /** La última versión del esquema inferido de cada tipo. */
+  schemas: { latest(type: string): EventSchemaVersion | undefined }
+  actions: () => CatalogAction[]
+  conditions: () => readonly SavedCondition[]
+  /** El login del runner (`{{runner.bot}}`), si lo sabe. */
+  bot: () => string | undefined
+  /** Las pipelines viven en una base `:memory:`: se pierden al relanzar (lo dice el log al
+   *  arrancar y la web, como aviso). */
+  inMemory: boolean
+  /** Lo último que llegó de un tipo de evento (`event_log`), del más nuevo. */
+  events: (type: string, limit: number) => EventLogEntry[]
+  /** La cadena de un origin (el crudo y lo derivado) y lo que lleva gastado. */
+  chain: (originId: string) => CanvasChain
+  /** Los problemas de armar la pipeline como lo haría el runner; vacío si carga. */
+  problems: (pipeline: CanvasPipeline) => string[]
+  /** Las fuentes de webhook genérico (`/hooks`), con el mismo control de admin. */
+  hooks?: () => HookSources
+  log: (line: string) => void
+}
+
+export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOptions): void {
+  const { store } = options
+  const base = '/api/app/installations/:installation'
+  if (options.inMemory) {
+    options.log(
+      '→ aviso: el lienzo vive en memoria (sin engine.executions con bun-sqlite): sus pipelines se pierden al relanzar',
+    )
+  }
+
+  /** Admin de la instalación de este runner, o nada. */
+  const admitted = async (req: ApiRequest) => {
+    const id = installationId(req)
+    if (id !== options.installation) {
+      throw new HttpError(404, 'El lienzo de este runner es de otra instalación')
+    }
+    const installation = await github(() => options.access.installation(userToken(req), id))
+    if (!installation.can_admin) {
+      throw new HttpError(403, `Sólo un admin de ${installation.account} edita sus eventos`)
+    }
+  }
+
+  const checked = async (req: ApiRequest, id?: string): Promise<CanvasPipelineInput> => {
+    const parsed = CanvasPipelineInputSchema.safeParse(await req.json())
+    if (!parsed.success) throw new HttpError(400, canvasIssues(parsed.error))
+    const draft: CanvasPipeline = {
+      ...parsed.data,
+      id: id ?? 'nueva',
+      created_at: '',
+      updated_at: '',
+    }
+    const problems = options.problems(draft)
+    if (problems.length) throw new HttpError(422, problems.join(' · '))
+    return parsed.data
+  }
+
+  router.get(
+    `${base}/events/types`,
+    async (req): Promise<EventTypesResponse> => {
+      await admitted(req)
+      const counts = new Map(
+        options.samples.types().map((type) => [type, options.samples.list(type).length]),
+      )
+      return { types: eventTypes(counts) }
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/events/types/:type/schema`,
+    async (req): Promise<EventSchema> => {
+      await admitted(req)
+      const type = req.params.type as string
+      return eventSchema(
+        type,
+        options.samples.list(type).map((sample) => sample.payload),
+        options.schemas.latest(type),
+      )
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/events/types/:type/samples`,
+    async (req): Promise<EventSamplesResponse> => {
+      await admitted(req)
+      const samples = options.samples.list(req.params.type as string)
+      return {
+        samples: samples.map(({ eventId, recordedAt, payload }) => ({
+          eventId,
+          recordedAt,
+          payload,
+        })),
+      }
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/catalog/actions`,
+    async (req): Promise<CatalogActionsResponse> => {
+      await admitted(req)
+      return { actions: options.actions() }
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/canvas/conditions`,
+    async (req): Promise<SavedConditionsResponse> => {
+      await admitted(req)
+      const bot = options.bot()
+      return { conditions: [...options.conditions()], ...(bot ? { bot } : {}) }
+    },
+    PUBLIC,
+  )
+
+  // Los ajustes de la org (sus topes): el engine los lee en cada despacho, sin recargar.
+  router.get(
+    `${base}/canvas/settings`,
+    async (req): Promise<CanvasSettings> => {
+      await admitted(req)
+      return store.settings()
+    },
+    PUBLIC,
+  )
+
+  router.post(
+    `${base}/canvas/settings`,
+    async (req): Promise<CanvasSettings> => {
+      await admitted(req)
+      const parsed = CanvasSettingsSchema.safeParse(await req.json())
+      if (!parsed.success) throw new HttpError(400, canvasIssues(parsed.error))
+      const saved = store.saveSettings(parsed.data)
+      options.log(`lienzo: topes de la org ${JSON.stringify(saved.limits)}`)
+      return saved
+    },
+    PUBLIC,
+  )
+
+  // El linaje: la cadena entera de un origin, para «Lo que llegó».
+  router.get(
+    `${base}/canvas/chains/:origin`,
+    async (req): Promise<CanvasChain> => {
+      await admitted(req)
+      return options.chain(req.params.origin as string)
+    },
+    PUBLIC,
+  )
+
+  router.get(
+    `${base}/canvas`,
+    async (req): Promise<CanvasPipelinesResponse> => {
+      await admitted(req)
+      return { pipelines: store.list(), in_memory: options.inMemory }
+    },
+    PUBLIC,
+  )
+
+  // El explorador de una pipeline: lo que llegó de su tipo y qué decidió el engine sobre ella.
+  router.get(
+    `${base}/canvas/:id/events`,
+    async (req): Promise<CanvasEventsResponse> => {
+      await admitted(req)
+      const pipeline = store.get(req.params.id as string)
+      if (!pipeline) throw new HttpError(404, 'Esa pipeline no existe')
+      const limit = Math.min(Math.max(Number(req.query.get('limit')) || EVENTS, 1), EVENTS_MAX)
+      const bot = options.bot()
+      const context = { runner: bot ? { bot } : {} }
+      const entries = options.events(pipeline.on, SCAN)
+      return { events: canvasEvents(entries, pipeline, options.conditions(), context, limit) }
+    },
+    PUBLIC,
+  )
+
+  router.post(
+    `${base}/canvas`,
+    async (req): Promise<CanvasPipeline> => {
+      await admitted(req)
+      const saved = store.create(await checked(req))
+      options.log(`lienzo «${saved.name}» creado${saved.enabled ? ' y activo' : ''}`)
+      return saved
+    },
+    PUBLIC,
+  )
+
+  // Después de `/canvas/settings`: el router toma la primera ruta que calza.
+  router.post(
+    `${base}/canvas/:id`,
+    async (req): Promise<CanvasPipeline> => {
+      await admitted(req)
+      const id = req.params.id as string
+      if (!store.get(id)) throw new HttpError(404, 'Esa pipeline no existe')
+      const saved = store.update(id, await checked(req, id))
+      if (!saved) throw new HttpError(404, 'Esa pipeline no existe')
+      options.log(`lienzo «${saved.name}» guardado${saved.enabled ? ' (activo)' : ' (apagado)'}`)
+      return saved
+    },
+    PUBLIC,
+  )
+
+  router.delete(
+    `${base}/canvas/:id`,
+    async (req) => {
+      await admitted(req)
+      if (!store.remove(req.params.id as string)) throw new HttpError(404, 'Esa pipeline no existe')
+      return { ok: true }
+    },
+    PUBLIC,
+  )
+
+  if (options.hooks) {
+    registerHookSourceRoutes(router, {
+      base,
+      installation: options.installation,
+      admitted,
+      sources: options.hooks,
+      log: options.log,
+    })
+  }
+}

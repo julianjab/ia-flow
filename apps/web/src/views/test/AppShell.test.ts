@@ -59,6 +59,7 @@ async function render() {
           { path: 'proximo', name: 'next', component: Blank },
           { path: 'mejoras', name: 'improvements', component: Blank },
           { path: 'buscar', name: 'github-search', component: Blank },
+          { path: 'flujos', name: 'flows', component: Blank },
           { path: 'config', name: 'config', component: Blank },
           { path: 'webhooks', name: 'webhooks', component: Blank },
           { path: 'estado', name: 'health', component: Blank },
@@ -104,6 +105,16 @@ describe('AppShell', () => {
     ])
     expect(w.find('.side__link.router-link-exact-active .side__label').text()).toBe('Para mí')
     expect(w.find('[data-test="tab-inbox"]').exists()).toBe(false)
+  })
+
+  it('los flujos aparecen sólo con VITE_FLOWS=1', async () => {
+    vi.stubEnv('VITE_FLOWS', '1')
+    try {
+      const { w } = await render()
+      expect(w.findAll('.side__label').map((l) => l.text())).toContain('Flujos')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('el runner de la barra dice cómo está y lleva a /servers', async () => {

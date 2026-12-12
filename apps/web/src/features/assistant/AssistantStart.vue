@@ -52,8 +52,8 @@ const options = computed<Array<{ scope: AssistantScope; title: string; hint: str
       </div>
     </template>
 
-    <h2 class="st__hd" :class="{ 'st__hd--next': chat.agents.length > 1 }">¿De qué querés hablar?</h2>
-    <p class="st__sub">O escribí en la caja: <span class="mono">#</span> una tarea, <span class="mono">@</span> un proyecto.</p>
+    <h2 class="st__hd" :class="{ 'st__hd--next': chat.agents.length > 1 }">¿De qué quieres hablar?</h2>
+    <p class="st__sub">O escribe en la caja: <span class="mono">#</span> una tarea, <span class="mono">@</span> un proyecto.</p>
     <div class="st__pick" role="group" aria-label="Contexto de la conversación">
       <button
         v-for="o in options"

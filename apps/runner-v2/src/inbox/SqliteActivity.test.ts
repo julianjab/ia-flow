@@ -334,4 +334,60 @@ describe('SqliteActivity', () => {
     })
     expect(activity.lastEventAt('o/r#1')).toBeDefined()
   })
+
+  describe('lineage', () => {
+    it('eventsForOrigin returns the chain of an origin as log entries with their origin_id', () => {
+      const { events, activity } = setup()
+      const root = createEvent('github.issues', {})
+      const child = deriveEvent(root, 'build.requested', {})
+      events.record({ event: root, decisions: [], outcome: 'dispatched' })
+      events.record({ event: child, decisions: [], outcome: 'dispatched' })
+      events.record({ event: createEvent('other', {}), decisions: [], outcome: 'skipped' })
+
+      const chain = activity.eventsForOrigin(root.id)
+      expect(chain.map((entry) => entry.id)).toEqual([root.id, child.id])
+      expect(chain.every((entry) => entry.origin_id === root.id)).toBe(true)
+      expect(chain[1]?.parent_id).toBe(root.id)
+      expect(activity.eventsForOrigin('nope')).toEqual([])
+    })
+
+    it('originCost sums the estimated cost of every execution of the chain', () => {
+      const { events, traces, reader } = setup()
+      const activity = new SqliteActivity(
+        reader,
+        Date.now,
+        pricingTable({ 'claude-opus-5-5': { input: 10, output: 100 } }),
+      )
+      const root = createEvent('github.issues', {})
+      const child = deriveEvent(root, 'build.requested', {})
+      events.record({ event: root, decisions: [], outcome: 'dispatched', executionId: 'e1' })
+      events.record({ event: child, decisions: [], outcome: 'dispatched', executionId: 'e2' })
+      const chat = (executionId: string, scope: string) =>
+        span({
+          name: 'chat claude-opus-5-5',
+          scope,
+          executionId,
+          attributes: {
+            'ia.execution.id': executionId,
+            'gen_ai.request.model': 'claude-opus-5-5',
+            'gen_ai.usage.input_tokens': 100_000,
+            'gen_ai.usage.output_tokens': 10_000,
+          },
+        })
+      traces.write(chat('e1', '@ia-flow/provider-anthropic-api'))
+      traces.write(chat('e2', '@ia-flow/provider-anthropic-api'))
+      // La suscripción no suma plata.
+      traces.write(chat('e2', '@ia-flow/provider-anthropic-cli'))
+
+      expect(activity.originCost(root.id)).toBe(4)
+    })
+
+    it('originCost is 0 for an origin with no executions or an unknown one', () => {
+      const { events, activity } = setup()
+      const root = createEvent('github.issues', {})
+      events.record({ event: root, decisions: [], outcome: 'skipped' })
+      expect(activity.originCost(root.id)).toBe(0)
+      expect(activity.originCost('nope')).toBe(0)
+    })
+  })
 })

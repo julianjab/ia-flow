@@ -3,6 +3,7 @@
  * venga (YAML, SQLite, …). Cada datasource produce estos documentos; `SourceBuilder` los arma.
  * Los pasos son nodos abiertos (`StepNode`): cada tipo de paso los valida con su propia factory.
  */
+import type { ConditionRow as ConditionRowType } from '@ia-flow/agent-engine'
 import { z } from 'zod'
 
 const CONDITION_OPS = [
@@ -21,16 +22,36 @@ const CONDITION_OPS = [
   'lte',
 ] as const
 
-export const ConditionRows = z.array(
-  z.strictObject({
-    field: z.string().min(1),
-    op: z.enum(CONDITION_OPS),
-    value: z.unknown().optional(),
-    /** Otro campo del mismo payload contra el que comparar, en vez de `value`. */
-    valueFrom: z.string().min(1).optional(),
-    logic: z.enum(['and', 'or']).optional(),
-  }),
+const Logic = z.enum(['and', 'or']).optional()
+
+const ConditionLeaf = z.strictObject({
+  field: z.string().min(1),
+  op: z.enum(CONDITION_OPS),
+  value: z.unknown().optional(),
+  /** Otro campo del mismo payload contra el que comparar, en vez de `value`. */
+  valueFrom: z.string().min(1).optional(),
+  logic: Logic,
+})
+
+/** Una fila: una condición o un grupo. `all` es una lista entre paréntesis (sus filas se pliegan
+ *  con su `logic`); `any` se cumple con alguna, y sus filas no llevan `logic`. */
+const ConditionRow: z.ZodType<ConditionRowType> = z.lazy(() =>
+  z.union([
+    ConditionLeaf,
+    z.strictObject({ all: z.array(ConditionRow).min(1), logic: Logic }),
+    z.strictObject({ any: z.array(AnyMember).min(1), logic: Logic }),
+  ]),
 )
+
+const AnyMember: z.ZodType<ConditionRowType> = z.lazy(() =>
+  z.union([
+    ConditionLeaf.omit({ logic: true }),
+    z.strictObject({ all: z.array(ConditionRow).min(1) }),
+    z.strictObject({ any: z.array(AnyMember).min(1) }),
+  ]),
+)
+
+export const ConditionRows = z.array(ConditionRow)
 
 export const StepNode = z.record(z.string(), z.unknown())
 
@@ -213,6 +234,14 @@ export type AgentDoc = z.infer<typeof AgentDoc>
  * El tope de corridas por task (`MaxRuns` del core). `counts`/`resetOn` son filtros de evento,
  * como `interruptOn`; `onExhausted`, los pasos (acciones) que corren en vez de la pipeline.
  */
+/** Los topes de la cadena de eventos de una pipeline: reemplazan a los de la org (`OriginLimits`
+ *  del engine). Sin una clave, manda la de la org; sin ninguna de las dos, sin tope. */
+export const LimitsNode = z.strictObject({
+  maxDepth: z.number().int().nonnegative().optional(),
+  maxCostPerOrigin: z.number().nonnegative().optional(),
+})
+export type LimitsNode = z.infer<typeof LimitsNode>
+
 const MaxRunsNode = z.strictObject({
   max: z.number().int().min(1),
   /** Default: el id de la pipeline. Dos pipelines con el mismo nombre comparten la cuenta. */
@@ -233,6 +262,9 @@ export const PipelineDoc = z.strictObject({
   enabled: z.boolean().optional(),
   position: z.number().optional(),
   exclusive: z.boolean().optional(),
+  /** Su clave de concurrencia, una plantilla sobre el payload (`{{lead_id}}`): ver `Pipeline.key`.
+   *  Sin ella, la del engine (la task). */
+  key: z.string().min(1).optional(),
   /** Los pasos son alternativas: corre sólo el primero cuyo `when` pasa (ver `Pipeline`). */
   firstMatch: z.boolean().optional(),
   ifRunning: z.enum(['wait', 'skip', 'interrupt']).optional(),
@@ -244,6 +276,8 @@ export const PipelineDoc = z.strictObject({
   supersedes: z.array(z.string().min(1)).min(1).optional(),
   /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. */
   maxRuns: MaxRunsNode.optional(),
+  /** Topes de la cadena de eventos propios (profundidad, costo por origin): ver `LimitsNode`. */
+  limits: LimitsNode.optional(),
   when: ConditionRows.optional(),
   /** Después del `when`: un modelo decide si la pipeline corre (ver `WhenTextNode`). */
   whenText: WhenTextNode.optional(),
