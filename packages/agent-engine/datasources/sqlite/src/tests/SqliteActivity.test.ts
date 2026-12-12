@@ -293,6 +293,22 @@ describe('SqliteDispatchJournal: notes that arrive after the dispatch', () => {
     ])
   })
 
+  it('a late exhausted note becomes the verdict, and later notes keep it', () => {
+    const { events, reader } = setup()
+    const event = createEvent('check_suite', {}, { scope: SCOPE })
+    events.record({ event, outcome: 'dispatched', decisions: [{ ...by, verdict: 'ran' }] })
+    events.note(event, by, { kind: 'exhausted', text: 'agotó su tope de 1 corrida' })
+    events.note(event, by, { kind: 'log', text: 'para la clave 2' })
+    expect(reader.event(event.id)?.decisions).toEqual([
+      {
+        ...by,
+        verdict: 'exhausted',
+        reason: 'agotó su tope de 1 corrida',
+        notes: [{ kind: 'log', text: 'para la clave 2' }],
+      },
+    ])
+  })
+
   it('creates the entry as resumed for an event that never went through dispatch', () => {
     const { events, reader } = setup()
     const expired = createEvent('execution.expired', {}, { scope: SCOPE })

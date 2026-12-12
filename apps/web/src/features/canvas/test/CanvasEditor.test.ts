@@ -123,6 +123,15 @@ describe('CanvasEditor', () => {
           { kind: 'ignored', text: 'ignorado por ok' },
         ],
       },
+      {
+        id: 'capped',
+        type: 'github.issue_comment',
+        occurred_at: '2026-12-11T09:57:00Z',
+        summary: { actor: 'ana' },
+        verdict: 'exhausted',
+        reason: 'agotó su tope de 1 corrida',
+        notes: [{ kind: 'log', text: 'para la clave 2' }],
+      },
     ])
     api.getEventSchema.mockResolvedValue({
       type: 'github.issue_comment',
@@ -334,7 +343,7 @@ describe('CanvasEditor', () => {
 
   it('«Lo que llegó» dice si corrió o por qué no, y una nueva no lo muestra', async () => {
     const w = await render()
-    expect(w.get('[data-test="events-summary"]').text()).toBe('Los últimos 3')
+    expect(w.get('[data-test="events-summary"]').text()).toBe('Los últimos 4')
     expect(w.get('[data-test="event-pong"]').text()).toContain('No corrió')
     expect(w.get('[data-test="event-pong"]').text()).toContain('no cumple: No es eco')
     expect(w.get('[data-test="event-ping"]').text()).toContain('Corrió')
@@ -386,6 +395,16 @@ describe('CanvasEditor', () => {
     expect(quiet).toContain('Ignorado')
     expect(w.get('[data-test="note-quiet-0"]').text()).toBe('log: visto por luis')
     expect(w.get('[data-test="note-quiet-1"]').text()).toBe('ignorado por ok')
+  })
+
+  it('una que agotó su tope se lee «Tope», con el motivo y la clave, y no como corrida', async () => {
+    const w = await render()
+    const capped = w.get('[data-test="event-capped"]')
+    expect(capped.text()).toContain('Tope')
+    expect(capped.text()).toContain('agotó su tope de 1 corrida')
+    expect(capped.text()).not.toContain('Corrió')
+    expect(capped.get('.pe__glyph').classes()).toContain('pe__glyph--cap')
+    expect(w.get('[data-test="note-capped-0"]').text()).toBe('log: para la clave 2')
   })
 
   it('un paso cambia a anotar (con su texto) o a ignorar, y «Si un paso falla» guarda on_error', async () => {

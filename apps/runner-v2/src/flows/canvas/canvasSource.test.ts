@@ -278,16 +278,20 @@ describe('canvasSource: clave y tope de corridas («Una vez por issue»)', () =>
           issue: { number: issue },
         }),
       )
-    const notes = () => records.at(-1)?.decisions[0]?.notes
-    return { action, lead, notes }
+    const decision = () => records.at(-1)?.decisions[0]
+    return { action, lead, decision }
   }
 
-  it('dos /lead en #2 dan una corrida y un tope; uno en #3 corre', async () => {
-    const { action, lead, notes } = onceByIssue('{{issue.number}}')
+  it('dos /lead en #2 dan una corrida y un tope (veredicto exhausted); uno en #3 corre', async () => {
+    const { action, lead, decision } = onceByIssue('{{issue.number}}')
 
     await lead(2)
     await lead(2)
-    expect(notes()).toEqual([{ kind: 'log', text: 'tope: ya corrió 1 vez para 2' }])
+    expect(decision()).toMatchObject({
+      verdict: 'exhausted',
+      reason: 'agotó su tope de 1 corrida',
+      notes: [{ kind: 'log', text: 'para la clave 2' }],
+    })
     await lead(3)
     expect(action.posted).toEqual(['lead 2', 'lead 3'])
   })

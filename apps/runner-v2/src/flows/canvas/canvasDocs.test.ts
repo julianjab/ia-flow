@@ -120,7 +120,7 @@ describe('canvasPipelineDoc: clave y tope de corridas', () => {
         [],
         { runner: {} },
       ).maxRuns,
-    ).toEqual({ max: 1, onExhausted: [{ log: 'tope: ya corrió 1 vez para {{issue.number}}' }] })
+    ).toEqual({ max: 1, onExhausted: [{ log: 'para la clave {{issue.number}}' }] })
     expect(
       canvasPipelineDoc(
         pipeline({ max_runs: { max: 2, on_exhausted: [{ kind: 'ignore' }] } }),

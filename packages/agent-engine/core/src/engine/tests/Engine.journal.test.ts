@@ -389,6 +389,45 @@ describe('Engine dispatch journal', () => {
     })
   })
 
+  it('a run that exhausted its maxRuns is recorded as exhausted, with the cap as the reason', async () => {
+    const journal = recording()
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: new StaticPipelineSource(
+        [
+          new Pipeline({
+            id: 'once',
+            on: ['build'],
+            key: '{{lead}}',
+            do: [noop()],
+            maxRuns: {
+              max: 1,
+              onExhausted: [new NoteStep({ kind: 'log', text: 'lead {{lead}}' })],
+            },
+          }),
+        ],
+        { id: 'p' },
+      ),
+      executions: new InMemoryExecutionStore(),
+      dispatchJournal: journal,
+    })
+
+    await engine.dispatch(createEvent('build', { lead: 7 }))
+    expect(journal.entries.at(-1)?.decisions).toEqual([
+      { pipelineId: 'once', sourceId: 'p', verdict: 'ran' },
+    ])
+    await engine.dispatch(createEvent('build', { lead: 7 }))
+    expect(journal.entries.at(-1)?.decisions).toEqual([
+      {
+        pipelineId: 'once',
+        sourceId: 'p',
+        verdict: 'exhausted',
+        reason: 'agotó su tope de 1 corrida',
+        notes: [{ kind: 'log', text: 'lead 7' }],
+      },
+    ])
+  })
+
   it('pins the notes a run left (log, ignore) to the decision of its pipeline', async () => {
     const journal = recording()
     const engine = new Engine({

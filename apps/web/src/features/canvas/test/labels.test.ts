@@ -159,6 +159,12 @@ describe('topes', () => {
     expect(decisionText({ pipeline_id: 'x', verdict: 'lost_to_exclusive' }, names)).toBe(
       'x: ganó otra',
     )
+    expect(
+      decisionText(
+        { pipeline_id: 'canvas-a', verdict: 'exhausted', reason: 'agotó su tope de 1 corrida' },
+        names,
+      ),
+    ).toBe('«A»: tope · agotó su tope de 1 corrida')
   })
 
   it('decisionText de una corrida con notas dice lo que dejó dicho', () => {
