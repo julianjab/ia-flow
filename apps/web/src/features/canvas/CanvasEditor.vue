@@ -240,10 +240,7 @@ function addCondition() {
           <span class="uc-label">Si además</span>
           <ConditionRows :conditions="draft.when" :fields="fields" @update="draft.when = $event as CanvasDraft['when']" />
         </div>
-        <div v-if="samples.length" class="ce__field" data-test="dry-run">
-          <span class="uc-label">Prueba en seco</span>
-          <DryRunList :result="result" :loading="typeLoading" />
-        </div>
+        <DryRunList v-if="samples.length" :result="result" :loading="typeLoading" data-test="dry-run" />
       </section>
 
       <section class="iaf-card ce__card" aria-labelledby="ce-steps">
