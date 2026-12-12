@@ -253,6 +253,58 @@ describe('SqliteDispatchJournal: dedupeKey', () => {
   })
 })
 
+describe('SqliteDispatchJournal: notes that arrive after the dispatch', () => {
+  const by = { pipelineId: 'waiter', sourceId: 'p1' }
+
+  it('adds the note to the decision of its pipeline, which becomes ran', () => {
+    const { events, reader } = setup()
+    const event = createEvent('check_suite', {}, { scope: SCOPE })
+    events.record({
+      event,
+      outcome: 'resumed',
+      decisions: [
+        { ...by, verdict: 'mismatch', reason: 'no escucha' },
+        { pipelineId: 'other', sourceId: 'p1', verdict: 'ran' },
+      ],
+    })
+    events.note(event, by, { kind: 'log', text: 'uno' })
+    events.note(event, by, { kind: 'log', text: 'dos' })
+
+    expect(reader.event(event.id)?.decisions).toEqual([
+      {
+        ...by,
+        verdict: 'ran',
+        notes: [
+          { kind: 'log', text: 'uno' },
+          { kind: 'log', text: 'dos' },
+        ],
+      },
+      { pipelineId: 'other', sourceId: 'p1', verdict: 'ran' },
+    ])
+  })
+
+  it('appends a decision for a pipeline the entry did not have', () => {
+    const { events, reader } = setup()
+    const event = createEvent('check_suite', {}, { scope: SCOPE })
+    events.record({ event, outcome: 'dispatched', decisions: [] })
+    events.note(event, by, { kind: 'ignored', text: 'ignorado por ok' })
+    expect(reader.event(event.id)?.decisions).toEqual([
+      { ...by, verdict: 'ran', notes: [{ kind: 'ignored', text: 'ignorado por ok' }] },
+    ])
+  })
+
+  it('creates the entry as resumed for an event that never went through dispatch', () => {
+    const { events, reader } = setup()
+    const expired = createEvent('execution.expired', {}, { scope: SCOPE })
+    events.note(expired, by, { kind: 'log', text: 'venció' })
+    expect(reader.event(expired.id)).toMatchObject({
+      type: 'execution.expired',
+      outcome: 'resumed',
+      decisions: [{ ...by, verdict: 'ran', notes: [{ kind: 'log', text: 'venció' }] }],
+    })
+  })
+})
+
 describe('SqliteTraceJournal + SqliteActivityReader: traces', () => {
   it('writes each record at once, in order, and tells whoever listens', () => {
     const { traces, written, reader } = setup()

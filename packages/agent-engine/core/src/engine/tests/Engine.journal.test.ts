@@ -1,13 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Agent } from '../../agent/Agent.js'
 import { ProviderRegistry, type ProviderRunContext } from '../../agent/Provider.js'
 import { Condition } from '../../condition/Condition.js'
 import { createEvent } from '../../events/DomainEvent.js'
 import { EventBus } from '../../events/EventBus.js'
 import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
-import { NoteStep } from '../../pipeline/actions/NoteStep.js'
+import { NoteStep, type StepNote } from '../../pipeline/actions/NoteStep.js'
+import { PauseAction } from '../../pipeline/actions/PauseAction.js'
 import { Pipeline } from '../../pipeline/Pipeline.js'
-import type { DispatchJournal, DispatchRecord } from '../DispatchJournal.js'
+import type { DispatchJournal, DispatchRecord, NoteAuthor } from '../DispatchJournal.js'
 import { Engine } from '../Engine.js'
 import { InMemoryExecutionStore } from '../InMemoryExecutionStore.js'
 import { StaticPipelineSource } from '../PipelineSource.js'
@@ -424,6 +425,74 @@ describe('Engine dispatch journal', () => {
     expect(journal.entries.at(-1)?.decisions[0]?.notes?.[0]).toEqual({
       kind: 'log',
       text: 'hola luis',
+    })
+  })
+
+  describe('notes of a run that resumes after the dispatch', () => {
+    /** Una pausa sin agentes: `go` la despierta y anota; si vence, anota otra cosa. */
+    function paused() {
+      const late: { event: string; by: NoteAuthor; note: StepNote }[] = []
+      const journal: DispatchJournal & { entries: DispatchRecord[] } = {
+        ...recording(),
+        note: (event, by, note) => late.push({ event: event.type, by, note }),
+      }
+      const engine = new Engine({
+        bus: new EventBus(),
+        pipelines: new StaticPipelineSource(
+          [
+            new Pipeline({
+              id: 'waiter',
+              on: ['build'],
+              do: [
+                new PauseAction({
+                  id: 'wait',
+                  branches: {
+                    go: { on: ['go'], to: new NoteStep({ kind: 'log', text: 'siguió' }) },
+                  },
+                  timeout: { afterMs: 1_000, to: new NoteStep({ kind: 'log', text: 'venció' }) },
+                }),
+              ],
+            }),
+          ],
+          { id: 'src' },
+        ),
+        executions: new InMemoryExecutionStore(),
+        dispatchJournal: journal,
+      })
+      return { engine, journal, late }
+    }
+    const scope = { issue: 'o/r#1' }
+
+    it('the event that wakes the pause carries its note, though its pipeline does not listen to it', async () => {
+      const { engine, journal, late } = paused()
+      await engine.dispatch(createEvent('build', {}, { scope }))
+      expect(await engine.dispatch(createEvent('go', {}, { scope }))).toBe('resumed')
+
+      expect(journal.entries.at(-1)?.decisions).toEqual([
+        {
+          pipelineId: 'waiter',
+          sourceId: 'src',
+          verdict: 'ran',
+          notes: [{ kind: 'log', text: 'siguió' }],
+        },
+      ])
+      expect(late).toEqual([])
+    })
+
+    it('a pause that expires on a tick sends its note to the journal', async () => {
+      const { engine, late } = paused()
+      await engine.dispatch(createEvent('build', {}, { scope }))
+      engine.tick(Date.now() + 2_000)
+
+      await vi.waitFor(() =>
+        expect(late).toEqual([
+          {
+            event: 'execution.expired',
+            by: { pipelineId: 'waiter', sourceId: 'src' },
+            note: { kind: 'log', text: 'venció' },
+          },
+        ]),
+      )
     })
   })
 })
