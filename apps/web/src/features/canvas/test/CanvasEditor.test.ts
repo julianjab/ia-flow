@@ -263,9 +263,11 @@ describe('CanvasEditor', () => {
     expect(w.find('[data-test="step-0"]').exists()).toBe(false)
   })
 
-  it('la prueba en seco dice qué muestra pasa y por qué no la otra', async () => {
+  it('la prueba en seco va plegada con la cuenta; abierta dice qué muestra pasa y por qué no la otra', async () => {
     const w = await render()
-    expect(w.get('[data-test="dry-run-summary"]').text()).toBe('Pasan 1 de 2.')
+    expect(w.get('[data-test="dry-run-summary"]').text()).toBe('pasan 1 de 2')
+    expect(w.find('[data-test="sample-b"]').exists()).toBe(false)
+    await w.get('[data-test="dry-run-open"]').trigger('click')
     expect(w.get('[data-test="sample-b"]').text()).toContain('comment.body contains "/deploy"')
   })
 
