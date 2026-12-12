@@ -80,6 +80,9 @@ export interface MountEngineOptions {
   dispatchJournal?: DispatchJournal
   /** Los hechos de ahora para una pipeline que esperó su turno (ver `EngineOptions.revalidate`). */
   revalidate?: EngineOptions['revalidate']
+  /** Los topes de la org sobre la cadena de un evento y lo gastado por origin (`Limits.ts`). */
+  originLimits?: EngineOptions['originLimits']
+  originCost?: EngineOptions['originCost']
 }
 
 export interface MountedEngine {
@@ -173,6 +176,8 @@ export function mountEngine(config: EngineSection, opts: MountEngineOptions): Mo
     ...(selfOriginated ? { selfOriginated } : {}),
     ...(opts.dispatchJournal ? { dispatchJournal: opts.dispatchJournal } : {}),
     ...(opts.revalidate ? { revalidate: opts.revalidate } : {}),
+    ...(opts.originLimits ? { originLimits: opts.originLimits } : {}),
+    ...(opts.originCost ? { originCost: opts.originCost } : {}),
   })
   const unsubscribe = engine.start()
   const ticker = config.tick ? setInterval(() => engine.tick(), config.tick.everyMs) : undefined

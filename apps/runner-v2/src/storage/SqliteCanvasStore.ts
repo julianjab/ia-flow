@@ -2,12 +2,15 @@
  * `CanvasStore` sobre la misma base que la actividad del runner (`activityStore.ts`): una fila por
  * pipeline del lienzo, con la pipeline entera como JSON. `canvas_rev` sube con cada escritura
  * (también al borrar): es la versión que mira el engine para recargar la fuente en caliente.
+ * `canvas_settings` es una sola fila: los ajustes de la org, que el engine lee en cada despacho.
  */
 import type { Database } from 'bun:sqlite'
 import {
   type CanvasPipeline,
   type CanvasPipelineInput,
   CanvasPipelineInputSchema,
+  type CanvasSettings,
+  CanvasSettingsSchema,
 } from '@ia-flow/shared'
 import type { CanvasStore } from '../flows/canvas/CanvasStore.js'
 
@@ -18,7 +21,11 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS canvas_pipeline (
     body_json  TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS canvas_rev (id INTEGER PRIMARY KEY CHECK (id = 1), rev INTEGER NOT NULL);
-  INSERT OR IGNORE INTO canvas_rev (id, rev) VALUES (1, 0)`
+  INSERT OR IGNORE INTO canvas_rev (id, rev) VALUES (1, 0);
+  CREATE TABLE IF NOT EXISTS canvas_settings (
+    id        INTEGER PRIMARY KEY CHECK (id = 1),
+    body_json TEXT NOT NULL
+  )`
 
 interface Row {
   id: string
@@ -81,6 +88,24 @@ export class SqliteCanvasStore implements CanvasStore {
       this.database.query('DELETE FROM canvas_pipeline WHERE id = ?').run(id).changes > 0
     if (removed) this.bump()
     return removed
+  }
+
+  settings(): CanvasSettings {
+    const row = this.database
+      .query<{ body_json: string }, []>('SELECT body_json FROM canvas_settings WHERE id = 1')
+      .get()
+    return CanvasSettingsSchema.parse(row ? JSON.parse(row.body_json) : {})
+  }
+
+  saveSettings(settings: CanvasSettings): CanvasSettings {
+    const body = CanvasSettingsSchema.parse(settings)
+    this.database
+      .query(
+        `INSERT INTO canvas_settings (id, body_json) VALUES (1, ?)
+         ON CONFLICT (id) DO UPDATE SET body_json = excluded.body_json`,
+      )
+      .run(JSON.stringify(body))
+    return body
   }
 
   version(): string {

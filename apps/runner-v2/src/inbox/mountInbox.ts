@@ -461,8 +461,19 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
             bot: () => mounted.runnerBot,
             events: (type: string, limit: number) =>
               store.activity.ingressEvents(type, limit).filter((event) => event.type === type),
+            chain: (originId: string) => ({
+              origin_id: originId,
+              events: store.activity.eventsForOrigin(originId),
+              cost_usd: store.activity.originCost(originId),
+            }),
             problems: (pipeline: CanvasPipeline) =>
-              canvasProblems(pipeline, SEEDED_CONDITIONS, context(), mounted.catalogs),
+              canvasProblems(
+                pipeline,
+                SEEDED_CONDITIONS,
+                context(),
+                mounted.catalogs,
+                store.canvas.list().filter((other) => other.enabled),
+              ),
           },
         }
       : {}

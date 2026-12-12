@@ -406,6 +406,7 @@ async function main(): Promise<'serving' | 'done'> {
     log,
     dispatchJournal: store.dispatchJournal,
     canvas: store.canvas,
+    originCost: (originId) => store.activity.originCost(originId),
     ...(mcpHost ? { mcpHost } : {}),
   })
   reportBoot(mounted, envReport)

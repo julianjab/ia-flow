@@ -10,11 +10,14 @@
 
 import type { EventSample } from '@ia-flow/agent-engine-datasource-sqlite'
 import {
+  type CanvasChain,
   type CanvasEventsResponse,
   type CanvasPipeline,
   type CanvasPipelineInput,
   CanvasPipelineInputSchema,
   type CanvasPipelinesResponse,
+  type CanvasSettings,
+  CanvasSettingsSchema,
   type CatalogAction,
   type CatalogActionsResponse,
   type EventLogEntry,
@@ -52,6 +55,8 @@ export interface CanvasApiOptions {
   inMemory: boolean
   /** Lo último que llegó de un tipo de evento (`event_log`), del más nuevo. */
   events: (type: string, limit: number) => EventLogEntry[]
+  /** La cadena de un origin (el crudo y lo derivado) y lo que lleva gastado. */
+  chain: (originId: string) => CanvasChain
   /** Los problemas de armar la pipeline como lo haría el runner; vacío si carga. */
   problems: (pipeline: CanvasPipeline) => string[]
   log: (line: string) => void
@@ -152,6 +157,39 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     PUBLIC,
   )
 
+  // Los ajustes de la org (sus topes): el engine los lee en cada despacho, sin recargar.
+  router.get(
+    `${base}/canvas/settings`,
+    async (req): Promise<CanvasSettings> => {
+      await admitted(req)
+      return store.settings()
+    },
+    PUBLIC,
+  )
+
+  router.post(
+    `${base}/canvas/settings`,
+    async (req): Promise<CanvasSettings> => {
+      await admitted(req)
+      const parsed = CanvasSettingsSchema.safeParse(await req.json())
+      if (!parsed.success) throw new HttpError(400, `body inválido: ${String(parsed.error)}`)
+      const saved = store.saveSettings(parsed.data)
+      options.log(`lienzo: topes de la org ${JSON.stringify(saved.limits)}`)
+      return saved
+    },
+    PUBLIC,
+  )
+
+  // El linaje: la cadena entera de un origin, para «Lo que llegó».
+  router.get(
+    `${base}/canvas/chains/:origin`,
+    async (req): Promise<CanvasChain> => {
+      await admitted(req)
+      return options.chain(req.params.origin as string)
+    },
+    PUBLIC,
+  )
+
   router.get(
     `${base}/canvas`,
     async (req): Promise<CanvasPipelinesResponse> => {
@@ -188,6 +226,7 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     PUBLIC,
   )
 
+  // Después de `/canvas/settings`: el router toma la primera ruta que calza.
   router.post(
     `${base}/canvas/:id`,
     async (req): Promise<CanvasPipeline> => {

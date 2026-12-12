@@ -1,10 +1,12 @@
 /**
  * Lo que impide que una pipeline del lienzo corra, dicho antes de guardarla: se expande y se arma
- * con los catálogos del runner, como lo haría la fuente `canvas`. Vacío si carga.
+ * con los catálogos del runner, como lo haría la fuente `canvas`, y no puede cerrar un ciclo de
+ * tipos con las activas (`others`): escuchar X y volver a emitir X. Vacío si carga.
  */
+import { typeCycles } from '@ia-flow/agent-engine'
 import { type Catalogs, PipelineDoc, SourceBuilder } from '@ia-flow/agent-engine-definitions'
 import type { CanvasPipeline, SavedCondition } from '@ia-flow/shared'
-import { CANVAS_SOURCE, canvasPipelineDoc } from './canvasDocs.js'
+import { CANVAS_SOURCE, canvasEdges, canvasPipelineDoc } from './canvasDocs.js'
 import type { ExpandContext } from './savedConditions.js'
 
 export function canvasProblems(
@@ -12,7 +14,12 @@ export function canvasProblems(
   conditions: readonly SavedCondition[],
   context: ExpandContext,
   catalogs: Catalogs,
+  others: readonly CanvasPipeline[] = [],
 ): string[] {
+  const cycle = typeCycles(
+    canvasEdges([pipeline, ...others.filter((other) => other.id !== pipeline.id)]),
+  ).get(pipeline.id)
+  if (cycle) return [`tipo repetido en la cadena: ${cycle}`]
   try {
     const doc = PipelineDoc.parse(canvasPipelineDoc(pipeline, conditions, context))
     new SourceBuilder(catalogs).build({

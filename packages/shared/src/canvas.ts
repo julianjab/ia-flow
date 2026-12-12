@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { CardConditionSchema } from './flows.js'
-import { PipelineDecisionSchema } from './inbox.js'
+import { EventLogEntrySchema, PipelineDecisionSchema } from './inbox.js'
 
 /**
  * El lienzo de eventos (`/eventos` en la web): los tipos de evento que conoce el runner, el
@@ -72,6 +72,23 @@ export const CanvasStepSchema = z.discriminatedUnion('kind', [
 ])
 export type CanvasStep = z.infer<typeof CanvasStepSchema>
 
+/**
+ * Los topes de la cadena de eventos que abre un crudo (su origin): la profundidad más honda que
+ * corre (0 = sólo el crudo) y los USD estimados que puede gastar. Sin una clave, sin tope (en la
+ * org) o el de la org (en una pipeline).
+ */
+export const CanvasLimitsSchema = z.object({
+  max_depth: z.number().int().nonnegative().optional(),
+  max_cost_per_origin: z.number().nonnegative().optional(),
+})
+export type CanvasLimits = z.infer<typeof CanvasLimitsSchema>
+
+/** Los ajustes del lienzo de la org: hoy, sus topes. Los edita un admin en /eventos. */
+export const CanvasSettingsSchema = z.object({
+  limits: CanvasLimitsSchema.default({}),
+})
+export type CanvasSettings = z.infer<typeof CanvasSettingsSchema>
+
 export const CanvasPipelineInputSchema = z.object({
   name: z.string().min(1),
   /** El tipo de evento que la dispara (`github.issue_comment`). */
@@ -80,6 +97,8 @@ export const CanvasPipelineInputSchema = z.object({
   uses: z.array(z.string().min(1)).default([]),
   when: z.array(CardConditionSchema).default([]),
   steps: z.array(CanvasStepSchema).min(1),
+  /** Sus topes, en vez de los de la org: una clave ausente usa la de la org. */
+  limits: CanvasLimitsSchema.optional(),
   /** Sólo las activas corren; una nueva arranca apagada. */
   enabled: z.boolean().default(false),
 })
@@ -149,8 +168,21 @@ export const CanvasEventSchema = z.object({
   verdict: PipelineDecisionSchema.shape.verdict,
   reason: z.string().optional(),
   execution_id: z.string().optional(),
+  /** El linaje: el crudo que abrió su cadena, de qué evento derivó y a qué profundidad. */
+  origin_id: z.string().optional(),
+  parent_id: z.string().optional(),
+  depth: z.number().int().default(0),
 })
 export type CanvasEvent = z.infer<typeof CanvasEventSchema>
+
+/** La cadena entera de un origin: el crudo, lo que derivó de él (en orden) y lo que gastó. */
+export const CanvasChainSchema = z.object({
+  origin_id: z.string(),
+  events: z.array(EventLogEntrySchema),
+  /** USD estimados de las ejecuciones de la cadena (0 si no corrió ningún agente). */
+  cost_usd: z.number(),
+})
+export type CanvasChain = z.infer<typeof CanvasChainSchema>
 
 export const CanvasEventsResponseSchema = z.object({ events: z.array(CanvasEventSchema) })
 export type CanvasEventsResponse = z.infer<typeof CanvasEventsResponseSchema>

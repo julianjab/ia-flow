@@ -1,13 +1,15 @@
 /**
  * Las pipelines activas del lienzo como una fuente más del engine (`DefinitionSource`): se leen
  * del `CanvasStore` y se recargan en caliente cuando cambia su versión, igual que `.config/`. Una
- * que no se puede armar (usa una condición que no existe, o el runner no sabe su login) queda
- * afuera con un aviso: no apaga a las demás ni el arranque.
+ * que no se puede armar (usa una condición que no existe, o el runner no sabe su login) o que
+ * cierra un ciclo de tipos con otras activas queda afuera con un aviso: no apaga a las demás ni
+ * el arranque.
  */
+import { typeCycles } from '@ia-flow/agent-engine'
 import type { DefinitionSource, Located, PipelineDoc } from '@ia-flow/agent-engine-definitions'
 import type { SavedCondition } from '@ia-flow/shared'
 import type { CanvasStore } from './CanvasStore.js'
-import { CANVAS_SOURCE, canvasPipelineDoc } from './canvasDocs.js'
+import { CANVAS_SOURCE, canvasEdges, canvasPipelineDoc } from './canvasDocs.js'
 import type { ExpandContext } from './savedConditions.js'
 
 export interface CanvasSourceOptions {
@@ -22,8 +24,14 @@ export function canvasSource(options: CanvasSourceOptions): DefinitionSource {
     version: () => options.store.version(),
     read: () => {
       const pipelines: Located<PipelineDoc>[] = []
-      for (const pipeline of options.store.list()) {
-        if (!pipeline.enabled) continue
+      const enabled = options.store.list().filter((pipeline) => pipeline.enabled)
+      const cycles = typeCycles(canvasEdges(enabled))
+      for (const pipeline of enabled) {
+        const cycle = cycles.get(pipeline.id)
+        if (cycle) {
+          options.warn(`lienzo «${pipeline.name}»: tipo repetido en la cadena: ${cycle}`)
+          continue
+        }
         try {
           pipelines.push({
             path: `lienzo «${pipeline.name}»`,

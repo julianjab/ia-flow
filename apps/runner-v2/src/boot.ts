@@ -51,7 +51,7 @@ import { withRepoPrompts } from './engine/withRepoPrompts.js'
 import { withScope } from './engine/withScope.js'
 import { trackWorking } from './engine/workingMarker.js'
 import type { CanvasStore } from './flows/canvas/CanvasStore.js'
-import { CANVAS_SOURCE } from './flows/canvas/canvasDocs.js'
+import { CANVAS_SOURCE, canvasLimits } from './flows/canvas/canvasDocs.js'
 import { canvasSource } from './flows/canvas/canvasSource.js'
 import { SEEDED_CONDITIONS } from './flows/canvas/savedConditions.js'
 import { resolveGithubAuth, runnerLogin, verifyGithubAuth } from './github/githubAuth.js'
@@ -71,8 +71,11 @@ export interface MountOptions {
   textClassifier?: TextClassifier
   /** Dónde queda cada evento despachado (`storage/activityStore.ts`). */
   dispatchJournal?: DispatchJournal
-  /** Las pipelines del lienzo: con esto se montan las activas como la fuente `canvas`. */
+  /** Las pipelines del lienzo: con esto se montan las activas como la fuente `canvas`, y sus
+   *  ajustes son los topes de la org sobre la cadena de cada evento. */
   canvas?: CanvasStore
+  /** Lo gastado (USD estimados) por la cadena de un origin, para el tope de costo. */
+  originCost?: (originId: string) => number
   /** Los MCP que levantó este runner (`mcpHost:`): los `mcp` con `hosted` se prueban contra ellos. */
   mcpHost?: McpHost
   /** Sólo tests: la API de GitHub la contesta `githubFetch` (con un token de prueba), no se
@@ -279,6 +282,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     ...(opts.dispatchJournal ? { dispatchJournal: opts.dispatchJournal } : {}),
     // Una pipeline que esperó detrás de otra ejecución vuelve a mirar la card antes de correr.
     revalidate: revalidateTask(boards),
+    ...(opts.canvas ? { originLimits: canvasLimits(opts.canvas) } : {}),
+    ...(opts.originCost ? { originCost: opts.originCost } : {}),
   })
   services.localClaims.connect(mounted.executions)
   // `Working = Yes` en la card mientras su ejecución corre (ver `project.yaml` → workingMarker).

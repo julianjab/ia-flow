@@ -90,6 +90,9 @@ export function canvasEvents(
         ? { reason: namedReason(decision.reason, pipeline, conditions, context) }
         : {}),
       ...(entry.execution_id ? { execution_id: entry.execution_id } : {}),
+      ...(entry.origin_id ? { origin_id: entry.origin_id } : {}),
+      ...(entry.parent_id ? { parent_id: entry.parent_id } : {}),
+      depth: entry.depth,
     })
     if (out.length >= limit) break
   }

@@ -306,6 +306,8 @@ export type EventOutcome = z.infer<typeof EventOutcomeSchema>
 export const EventLogEntrySchema = z.object({
   id: z.string(),
   parent_id: z.string().optional(),
+  /** El crudo que abrió su cadena (el suyo propio en un crudo). */
+  origin_id: z.string().optional(),
   delivery_id: z.string().optional(),
   type: z.string(),
   occurred_at: z.string(),
