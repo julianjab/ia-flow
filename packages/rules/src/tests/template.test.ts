@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasTemplate, render, renderText, substituteVars } from '../template.js'
+import { hasTemplate, render, renderText, substituteRefs, substituteVars } from '../template.js'
 
 describe('render', () => {
   const root = { input: { comment: 'Sólo upgrades.' }, run: { exit: 'doubt' }, n: 3, list: ['a'] }
@@ -40,5 +40,51 @@ describe('hasTemplate / substituteVars', () => {
     expect(() => substituteVars({ a: '{{vars.zz}}' }, { x: 1 }, 'doc')).toThrow(
       /no hay una var "zz"/,
     )
+  })
+})
+
+describe('substituteRefs', () => {
+  it('replaces only {{<prefix>.x}}, keeps the type of a whole template and leaves the rest', () => {
+    const doc = {
+      list: '{{params.paises}}',
+      text: 'lead de {{params.pais}} en {{lead.ciudad}}',
+      other: ['{{input.x}}', '{{run.exit}}'],
+    }
+    expect(
+      substituteRefs(doc, 'params', { paises: ['CO', 'MX'], pais: 'CO' }, () => undefined),
+    ).toEqual({
+      list: ['CO', 'MX'],
+      text: 'lead de CO en {{lead.ciudad}}',
+      other: ['{{input.x}}', '{{run.exit}}'],
+    })
+  })
+
+  it('reads a dotted path and asks onMissing for what is not there', () => {
+    const missing: string[] = []
+    const out = substituteRefs(
+      { a: '{{input.lead.pais}}', b: 'x {{input.zz}}' },
+      'input',
+      { lead: { pais: '{{payload.pais}}' } },
+      (path) => {
+        missing.push(path)
+        return '?'
+      },
+    )
+    expect(out).toEqual({ a: '{{payload.pais}}', b: 'x ?' })
+    expect(missing).toEqual(['zz'])
+  })
+
+  it('a throwing onMissing breaks the load', () => {
+    expect(() =>
+      substituteRefs({ a: '{{input.zz}}' }, 'input', {}, (path) => {
+        throw new Error(`falta ${path}`)
+      }),
+    ).toThrow('falta zz')
+  })
+
+  it('does not take a longer prefix as its own ({{inputs.x}} is not {{input.x}})', () => {
+    expect(substituteRefs({ a: '{{inputs.x}}' }, 'input', { x: 1 }, () => 0)).toEqual({
+      a: '{{inputs.x}}',
+    })
   })
 })
