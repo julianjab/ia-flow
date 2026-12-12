@@ -178,7 +178,13 @@ function openedResult(
 
 export function runnerApi(options: RunnerApiOptions): ApiRouter {
   const { inbox, hub } = options
-  const router = new ApiRouter({ token: options.token, log: options.log })
+  const router = new ApiRouter({
+    token: options.token,
+    log: options.log,
+    // La página de config de la App (Pages): sus 4xx (login vencido, sin acceso a la instalación,
+    // una pipeline que no carga) quedan en el log para poder ver qué le pasó a quien la usa.
+    logRejected: (path) => path.startsWith('/api/app/'),
+  })
   /** El login de cada token de GitHub ya visto, por un rato: no preguntarle a GitHub en cada
    *  acción, pero que un token revocado deje de servir sin reiniciar el runner. */
   const logins = new Map<string, { login: Promise<string>; at: number }>()

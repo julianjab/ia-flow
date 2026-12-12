@@ -88,6 +88,9 @@ export interface ApiRouterOptions {
   /** `IA_FLOW_API_TOKEN`. Vacío: las rutas protegidas responden 503. */
   token: string | undefined
   log: (line: string) => void
+  /** Las rutas cuyas respuestas con error (4xx) también van al log, con su motivo: las de la
+   *  página de config de la App, que usa gente de afuera y no ve la consola del runner. */
+  logRejected?: (path: string) => boolean
 }
 
 export class ApiRouter {
@@ -192,11 +195,15 @@ export class ApiRouter {
       const body = await route.handler(request, res)
       if (body !== undefined) sendJson(res, 200, body)
     } catch (err) {
-      if (err instanceof HttpError)
+      if (err instanceof HttpError) {
+        if (this.options.logRejected?.(url.pathname)) {
+          this.options.log(`api ${route.method} ${url.pathname} → ${err.status}: ${err.message}`)
+        }
         return sendJson(res, err.status, {
           error: err.message,
           ...(err.code ? { code: err.code } : {}),
         })
+      }
       const message = err instanceof Error ? err.message : String(err)
       this.options.log(`api ${route.method} ${url.pathname}: ${message}`)
       sendJson(res, 500, { error: message })
