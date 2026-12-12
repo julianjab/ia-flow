@@ -20,6 +20,7 @@ import DryRunList from '@/features/canvas/DryRunList.vue';
 import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
 import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
 import EventPicker from '@/features/canvas/EventPicker.vue';
+import KeyPicker from '@/features/canvas/KeyPicker.vue';
 import LimitsPicker from '@/features/canvas/LimitsPicker.vue';
 import MemoryNotice from '@/features/canvas/MemoryNotice.vue';
 import PipelineEvents from '@/features/canvas/PipelineEvents.vue';
@@ -250,6 +251,7 @@ function addCondition() {
         <StepList :steps="draft.steps" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.steps = $event" />
         <h3 class="uc-label ce__h" data-test="on-error-title">Si un paso falla</h3>
         <StepList exit="error" :steps="draft.on_error" :actions="actions" :fields="variables" :types="typeOptions" @update="draft.on_error = $event" />
+        <KeyPicker v-model="draft.key" v-model:max-runs="draft.max_runs" :fields="fields" />
         <LimitsPicker v-model="draft.limits" :org="orgLimits" id-prefix="pipeline" />
       </section>
 

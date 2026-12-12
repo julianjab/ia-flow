@@ -2,6 +2,7 @@
 import type { ConditionOp } from '@ia-flow/rules'
 import type {
   CanvasLimits,
+  CanvasMaxRuns,
   CardCondition,
   CatalogAction,
   EventSampleInfo,
@@ -227,4 +228,29 @@ export function decisionText(
   }
   if (decision.verdict === 'lost_to_exclusive') return `${name}: ganó otra`
   return `${name}: no corrió${decision.reason ? ` · ${decision.reason}` : ''}`
+}
+
+const SINGLE_FIELD = /^\{\{([\w.-]+)\}\}$/
+
+/** Lo que el combobox de la clave muestra elegido: el campo de `{{campo}}`, o la plantilla tal
+ *  cual si es otra cosa (`lead-{{id}}`). */
+export function keyField(key: string | undefined): string {
+  if (!key) return ''
+  return SINGLE_FIELD.exec(key)?.[1] ?? key
+}
+
+/** La clave a partir de lo elegido: un campo se vuelve `{{campo}}`; lo que ya trae `{{` va tal
+ *  cual; vacío, sin clave. */
+export function keyFromField(value: string): string | undefined {
+  const text = value.trim()
+  if (!text) return undefined
+  return text.includes('{{') ? text : `{{${text}}}`
+}
+
+/** La fila plegada de la clave: «issue.number · 1 vez», o «ninguna». */
+export function keyText(key: string | undefined, maxRuns: CanvasMaxRuns | undefined): string {
+  if (!key) return 'ninguna'
+  const max = maxRuns?.max
+  const times = max === undefined ? 'sin tope' : max === 1 ? '1 vez' : `${max} veces`
+  return `${keyField(key)} · ${times}`
 }
