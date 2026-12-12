@@ -1,11 +1,14 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, it } from 'bun:test'
+import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { SqliteEventSamples } from '@ia-flow/agent-engine-datasource-sqlite'
 import type { AppInstallation, CanvasPipelineInput, EventLogEntry } from '@ia-flow/shared'
 import { ApiRouter } from '../../http/ApiRouter.js'
 import { SqliteCanvasStore } from '../../storage/SqliteCanvasStore.js'
+import { SqliteHookSources } from '../../storage/SqliteHookSources.js'
+import { aesGcmBox } from '../../storage/secretBox.js'
 import { GithubAppError } from '../GithubAppAccess.js'
 import { registerCanvasRoutes } from './canvasApi.js'
 import { SEEDED_CONDITIONS } from './savedConditions.js'
@@ -36,6 +39,7 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
   const router = new ApiRouter({ token: 'runner-token', log: () => {} })
   const database = new Database(':memory:')
   const samples = new SqliteEventSamples({ database })
+  const hookSources = new SqliteHookSources(database, aesGcmBox(randomBytes(32)))
   samples.record({
     type: 'github.issue_comment',
     eventId: 'e1',
@@ -54,6 +58,7 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
     installation,
     store: new SqliteCanvasStore(database),
     samples,
+    hooks: () => hookSources,
     actions: () => [
       {
         id: 'comment',
@@ -284,5 +289,45 @@ describe('canvasApi', () => {
     expect(chain.events.map((e) => e.id)).toEqual(['a'])
     expect(chain.cost_usd).toBe(1.25)
     expect((await call('/1/canvas/chains/root', { token: 'otro' })).status).toBe(401)
+  })
+
+  it('las fuentes de webhook: el secreto sale al crear y al regenerar, nunca en la lista', async () => {
+    const lines: string[] = []
+    const call = await start(1, false, lines)
+    const created = await call('/1/hooks', {
+      method: 'POST',
+      body: { name: 'acme', id_field: 'lead_id' },
+    })
+    const { source, secret } = (await created.json()) as {
+      source: { path: string }
+      secret: string
+    }
+    expect(secret).toMatch(/^whsec_/)
+    expect(source).toMatchObject({ name: 'acme', id_field: 'lead_id', path: '/hooks/1/acme' })
+
+    const listed = await (await call('/1/hooks')).text()
+    expect(listed).toContain('"acme"')
+    expect(listed).not.toContain(secret)
+
+    const again = await call('/1/hooks', { method: 'POST', body: { name: 'acme' } })
+    expect(again.status).toBe(409)
+    const rotated = (await (await call('/1/hooks/acme/secret', { method: 'POST' })).json()) as {
+      secret: string
+    }
+    expect(rotated.secret).not.toBe(secret)
+    expect((await call('/1/hooks/acme', { method: 'DELETE' })).status).toBe(200)
+    expect((await call('/1/hooks/acme', { method: 'DELETE' })).status).toBe(404)
+    expect(lines.join()).not.toContain(secret)
+    expect(lines.join()).not.toContain(rotated.secret)
+  })
+
+  it('una fuente con un nombre inválido es un 400 en palabras; otra instalación, un 404', async () => {
+    const call = await start()
+    const bad = await call('/1/hooks', { method: 'POST', body: { name: 'Acme!' } })
+    expect(bad.status).toBe(400)
+    expect(((await bad.json()) as { error: string }).error).toBe(
+      'El nombre: minúsculas, dígitos y guiones sueltos; empieza con una letra',
+    )
+    expect((await call('/2/hooks')).status).toBe(404)
   })
 })
