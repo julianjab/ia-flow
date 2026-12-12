@@ -14,7 +14,7 @@ import { SqliteSchemaVersions } from '../../storage/SqliteSchemaVersions.js'
 import { aesGcmBox } from '../../storage/secretBox.js'
 import { GithubAppError } from '../GithubAppAccess.js'
 import { registerCanvasRoutes } from './canvasApi.js'
-import { SEEDED_CONDITIONS } from './savedConditions.js'
+import { expandUses, orgConditions, SEEDED_CONDITIONS } from './savedConditions.js'
 
 let server: Server | undefined
 afterEach(() => {
@@ -44,6 +44,7 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
   const samples = new SqliteEventSamples({ database })
   const hookSources = new SqliteHookSources(database, aesGcmBox(randomBytes(32)))
   const schemas = new SqliteSchemaVersions(database)
+  const store = new SqliteCanvasStore(database)
   samples.record({
     type: 'github.issue_comment',
     eventId: 'e1',
@@ -66,7 +67,7 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
       },
     },
     installation,
-    store: new SqliteCanvasStore(database),
+    store,
     samples,
     schemas,
     hooks: () => hookSources,
@@ -80,7 +81,8 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
         needs: [],
       },
     ],
-    conditions: () => SEEDED_CONDITIONS,
+    conditions: () => orgConditions(store),
+    seeded: SEEDED_CONDITIONS,
     bot: () => 'ia-flow[bot]',
     inMemory,
     events: (type, limit) => logged.filter((entry) => entry.type === type).slice(0, limit),
@@ -89,10 +91,19 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
       events: logged.filter((entry) => entry.origin_id === originId),
       cost_usd: 1.25,
     }),
-    problems: (pipeline) =>
-      pipeline.steps.some((step) => step.kind === 'action' && step.action !== 'comment')
-        ? ['la action "nope" no está']
-        : [],
+    problems: (pipeline, conditions) => {
+      if (pipeline.steps.some((step) => step.kind === 'action' && step.action !== 'comment')) {
+        return ['la action "nope" no está']
+      }
+      try {
+        expandUses(pipeline.uses, conditions ?? orgConditions(store), {
+          runner: { bot: 'ia-flow[bot]' },
+        })
+        return []
+      } catch (err) {
+        return [(err as Error).message]
+      }
+    },
     log: (line) => lines.push(line),
   })
   server = createServer((req, res) => void router.handle(req, res))
@@ -352,5 +363,83 @@ describe('canvasApi', () => {
       'El nombre: minúsculas, dígitos y guiones sueltos; empieza con una letra',
     )
     expect((await call('/2/hooks')).status).toBe(404)
+  })
+
+  describe('condiciones guardadas', () => {
+    const PAIS_EN = {
+      id: 'pais-en',
+      name: 'País en',
+      description: 'el lead es de uno de estos países',
+      when: [{ field: 'pais', op: 'in', value: '{{params.paises}}' }],
+      params: [{ name: 'paises', label: 'Países', type: 'list', default: ['CO'] }],
+    }
+    const conditionsOf = async (call: Awaited<ReturnType<typeof start>>) =>
+      (
+        (await (await call('/1/canvas/conditions')).json()) as {
+          conditions: { id: string; seeded: boolean; used_by: { name: string }[] }[]
+        }
+      ).conditions
+
+    it('crea una con parámetros, y dice en qué pipelines se usa', async () => {
+      const call = await start()
+      expect((await call('/1/canvas/conditions', { method: 'POST', body: PAIS_EN })).status).toBe(
+        200,
+      )
+      expect((await call('/1/canvas/conditions', { method: 'POST', body: PAIS_EN })).status).toBe(
+        409,
+      )
+      const uses = [{ id: 'pais-en', with: { paises: ['CO', 'MX'] } }]
+      const saved = await call('/1/canvas', {
+        method: 'POST',
+        body: { ...PING, name: 'Clasificar', uses: ['not-echo', ...uses] },
+      })
+      expect(saved.status).toBe(200)
+      const conditions = await conditionsOf(call)
+      expect(conditions.map((c) => [c.id, c.seeded, c.used_by.map((p) => p.name)])).toEqual([
+        ['not-echo', true, ['Clasificar']],
+        ['pais-en', false, ['Clasificar']],
+      ])
+    })
+
+    it('422 si usa un parámetro que no declara, o si el cambio rompe una pipeline que la usa', async () => {
+      const call = await start()
+      const undeclared = await call('/1/canvas/conditions', {
+        method: 'POST',
+        body: { ...PAIS_EN, params: [] },
+      })
+      expect(undeclared.status).toBe(422)
+      await call('/1/canvas/conditions', { method: 'POST', body: PAIS_EN })
+      await call('/1/canvas', {
+        method: 'POST',
+        body: { ...PING, name: 'Clasificar', uses: ['pais-en'] },
+      })
+      const required = await call('/1/canvas/conditions/pais-en', {
+        method: 'POST',
+        body: { ...PAIS_EN, params: [{ name: 'paises', label: 'Países', type: 'list' }] },
+      })
+      expect(required.status).toBe(422)
+      expect(((await required.json()) as { error: string }).error).toContain(
+        '«Clasificar»: «País en» necesita un valor para «Países»',
+      )
+    })
+
+    it('no se borra una que se usa; una sembrada vuelve a como venía', async () => {
+      const call = await start()
+      await call('/1/canvas/conditions', { method: 'POST', body: PAIS_EN })
+      await call('/1/canvas', { method: 'POST', body: { ...PING, uses: ['pais-en'] } })
+      expect((await call('/1/canvas/conditions/pais-en', { method: 'DELETE' })).status).toBe(409)
+      expect((await call('/1/canvas/conditions/not-echo', { method: 'DELETE' })).status).toBe(400)
+      const echo = (await conditionsOf(call)).find((c) => c.id === 'not-echo') as unknown as Record<
+        string,
+        unknown
+      >
+      const edited = await call('/1/canvas/conditions/not-echo', {
+        method: 'POST',
+        body: { id: 'not-echo', name: 'No es eco', description: 'editada', when: echo.when },
+      })
+      expect(edited.status).toBe(200)
+      expect((await call('/1/canvas/conditions/not-echo', { method: 'DELETE' })).status).toBe(200)
+      expect((await call('/1/canvas/conditions/nada', { method: 'DELETE' })).status).toBe(404)
+    })
   })
 })

@@ -35,3 +35,26 @@ describe('SqliteCanvasStore settings', () => {
     expect(store.version()).toBe(before)
   })
 })
+
+describe('SqliteCanvasStore conditions', () => {
+  const PAIS_EN = {
+    id: 'pais-en',
+    name: 'País en',
+    description: '',
+    when: [{ field: 'pais', op: 'in' as const, value: '{{params.paises}}' }],
+    params: [{ name: 'paises', label: 'Países', type: 'list' as const, default: ['CO'] }],
+  }
+
+  it('saves, replaces and removes a condition; each write bumps the version the source watches', () => {
+    const store = new SqliteCanvasStore(new Database(':memory:'))
+    const v0 = store.version()
+    store.saveCondition(PAIS_EN)
+    const v1 = store.version()
+    store.saveCondition({ ...PAIS_EN, name: 'País' })
+    expect(store.conditions()).toEqual([{ ...PAIS_EN, name: 'País' }])
+    expect(store.removeCondition('pais-en')).toBe(true)
+    expect(store.removeCondition('pais-en')).toBe(false)
+    expect(store.conditions()).toEqual([])
+    expect(new Set([v0, v1, store.version()]).size).toBe(3)
+  })
+})
