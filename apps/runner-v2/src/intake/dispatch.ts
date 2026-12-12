@@ -4,7 +4,7 @@
  * `--replay-pr`, `--issue` y la bandeja (reintentar un evento). Qué hace el engine con él lo deciden las
  * pipelines de entrada (`resolve_task`).
  */
-import { createEvent } from '@ia-flow/agent-engine'
+import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
 import type { RawDelivery } from '../board/Board.js'
 import type { MountedRunner } from '../boot.js'
 import { githubActor } from './actor.js'
@@ -37,17 +37,22 @@ export function deliveryScope(delivery: Delivery): Record<string, string> {
   }
 }
 
+/** El evento crudo de un delivery: `github.<evento>`, su scope y, si trae id, su `dedupeKey` —
+ *  un reintento de GitHub (o un «Redeliver») trae el mismo y el engine lo anota duplicado. */
+export function deliveryEvent(delivery: Delivery): DomainEvent<Record<string, unknown>> {
+  return createEvent(`${RAW_PREFIX}${delivery.event}`, githubActor(delivery.payload), {
+    scope: deliveryScope(delivery),
+    ...(delivery.id ? { dedupeKey: `github:${delivery.id}` } : {}),
+  })
+}
+
 /** Un webhook crudo, despachado como un delivery (`--event`, `--replay-pr`). */
 export async function dispatchRaw(
   mounted: MountedRunner,
   delivery: Delivery,
   log: (line: string) => void,
 ): Promise<void> {
-  const outcome = await mounted.engine.dispatch(
-    createEvent(`${RAW_PREFIX}${delivery.event}`, githubActor(delivery.payload), {
-      scope: deliveryScope(delivery),
-    }),
-  )
+  const outcome = await mounted.engine.dispatch(deliveryEvent(delivery))
   log(`→ ${delivery.event}: ${outcome}`)
 }
 

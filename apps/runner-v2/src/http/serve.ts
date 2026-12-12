@@ -13,12 +13,11 @@
  * pipelines de entrada del proyecto (`resolve_task`).
  */
 import type { Server } from 'node:http'
-import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
+import type { DomainEvent } from '@ia-flow/agent-engine'
 import { createLogger, describeError, errorAttributes } from '@ia-flow/telemetry'
 import type { MountedRunner } from '../boot.js'
-import { githubActor } from '../intake/actor.js'
-import { type Delivery, deliveryScope } from '../intake/dispatch.js'
-import { listenedTypes, RAW_PREFIX } from '../intake/listening.js'
+import { type Delivery, deliveryEvent } from '../intake/dispatch.js'
+import { listenedTypes } from '../intake/listening.js'
 import { markerEcho } from '../intake/ownEchoes.js'
 import { type SlackIngressOptions, startSlackIngress } from '../intake/slackIngress.js'
 import { createWebhookServer, GITHUB_WEBHOOK_PATH } from './server.js'
@@ -55,11 +54,9 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
   )
 
   const onDelivery = async (delivery: Delivery) => {
-    const type = `${RAW_PREFIX}${delivery.event}`
     const action = typeof delivery.payload.action === 'string' ? `.${delivery.payload.action}` : ''
-    const event = createEvent(type, githubActor(delivery.payload), {
-      scope: deliveryScope(delivery),
-    })
+    const event = deliveryEvent(delivery)
+    const { type } = event
     // El eco de la marca Working del propio runner: ni la bandeja ni el intake leen GitHub por él.
     const echo = markerEcho(delivery, markerFields, mounted.ownSenders)
     if (echo) {
@@ -79,6 +76,7 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
       .dispatch(event)
       .then((outcome) => {
         if (outcome === 'skipped') log(`· ${tag}: filtrado por el intake`)
+        if (outcome === 'duplicate') log(`· ${tag}: duplicado, ya se despachó`)
       })
       .catch((err: unknown) => {
         // Un `AggregateError` trae la causa de cada pipeline en `errors`: a la consola, todas en

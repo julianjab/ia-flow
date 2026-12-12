@@ -35,6 +35,9 @@ export interface DispatchRecord {
  */
 export interface DispatchJournal {
   record(entry: DispatchRecord): void
+  /** Si ya se despachó un evento con esta `dedupeKey` (uno anotado `duplicate` o `error` no
+   *  cuenta: un reintento de uno que falló vuelve a correr). Sin esto, no se deduplica. */
+  dispatched?(dedupeKey: string): boolean
 }
 
 /**

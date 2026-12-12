@@ -123,6 +123,12 @@ const MIGRATIONS: string[] = [
   ALTER TABLE event_log ADD COLUMN origin_id TEXT;
   CREATE INDEX event_log_origin ON event_log (origin_id);
   `,
+  // 7 — la clave con la que la fuente identifica un evento (`dedupeKey`, en GitHub el delivery):
+  // un reintento con la misma clave queda anotado `duplicate` y no se despacha.
+  `
+  ALTER TABLE event_log ADD COLUMN dedupe_key TEXT;
+  CREATE INDEX event_log_dedupe ON event_log (dedupe_key) WHERE dedupe_key IS NOT NULL;
+  `,
 ]
 
 /** Lleva la base a la última versión del esquema (`PRAGMA user_version`). */

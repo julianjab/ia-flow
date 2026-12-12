@@ -297,6 +297,7 @@ export const EventOutcomeSchema = z.enum([
   'injected',
   'resumed',
   'skipped',
+  'duplicate',
   'ignored',
   'error',
 ])

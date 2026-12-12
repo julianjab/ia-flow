@@ -6,7 +6,8 @@ import type { Offer, Resolution } from './ExecutionCoordinator.js'
 
 /** `injected`: nada arrancó, pero el evento le llegó al paso activo de una ejecución en curso.
  *  `resumed`: reanudó una ejecución pausada de su task (y no arrancó nada más). */
-export type DispatchOutcome = 'dispatched' | 'injected' | 'resumed' | 'skipped'
+/** `duplicate`: ya se despachó un evento con su `dedupeKey` (un reintento de la fuente). */
+export type DispatchOutcome = 'dispatched' | 'injected' | 'resumed' | 'skipped' | 'duplicate'
 
 /**
  * Lanza las corridas de un evento: las que `dispatch` espera, en paralelo y juntando sus fallos, y

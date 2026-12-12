@@ -10,6 +10,10 @@ export interface DomainEvent<TPayload = Record<string, unknown>> {
   /** Los tipos de los eventos de la cadena, del origen al padre: un tipo que se repite en ella
    *  es un ciclo y se corta (`Limits.ts`). Vacío o ausente en un crudo. */
   lineage?: string[]
+  /** Lo que lo identifica en su fuente (en GitHub, el `X-GitHub-Delivery`): si un evento con la
+   *  misma clave ya se despachó, éste es un reintento y no se despacha (`Engine.dispatch`). No se
+   *  hereda: un derivado es otro evento. */
+  dedupeKey?: string
   /** Nombre del evento, ej. "github.issue.opened", "slack.message", "travel.trip.requested". */
   type: string
   payload: TPayload
@@ -37,6 +41,7 @@ export interface CreateEventOptions {
   parentId?: string
   originId?: string
   lineage?: string[]
+  dedupeKey?: string
   scope?: Record<string, unknown>
   depth?: number
   occurredAt?: string
@@ -53,6 +58,7 @@ export function createEvent<TPayload = Record<string, unknown>>(
     ...(opts.parentId ? { parentId: opts.parentId } : {}),
     ...(opts.originId ? { originId: opts.originId } : {}),
     ...(opts.lineage?.length ? { lineage: opts.lineage } : {}),
+    ...(opts.dedupeKey ? { dedupeKey: opts.dedupeKey } : {}),
     type,
     payload,
     scope: opts.scope,
@@ -79,7 +85,7 @@ export function deriveEvent<TPayload = Record<string, unknown>>(
   parent: DomainEvent,
   type: string,
   payload: TPayload,
-  opts: Omit<CreateEventOptions, 'depth' | 'parentId' | 'originId' | 'lineage'> = {},
+  opts: Omit<CreateEventOptions, 'depth' | 'parentId' | 'originId' | 'lineage' | 'dedupeKey'> = {},
 ): DomainEvent<TPayload> {
   return createEvent(type, payload, {
     ...opts,

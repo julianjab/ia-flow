@@ -138,6 +138,9 @@ export class Engine {
   private readonly redelivery: Redelivery
   private readonly retries: TransientRetries
   private readonly dispatchJournal?: DispatchJournal
+  /** Las `dedupeKey` que se están despachando ahora: dos reintentos casi juntos no esperan a que
+   *  el primero quede anotado. */
+  private readonly inFlight = new Set<string>()
   /** Las capacidades enchufadas: la app también las pide (ej. el asistente de la web). */
   readonly capabilities: CapabilityInvoker
 
@@ -225,7 +228,36 @@ export class Engine {
       this.journal({ event, decisions: [], outcome: 'skipped' })
       return 'skipped'
     }
+    const key = event.dedupeKey
+    if (key !== undefined) {
+      if (this.inFlight.has(key) || this.alreadyDispatched(key)) return this.duplicate(event, key)
+      this.inFlight.add(key)
+    }
+    try {
+      return await this.dispatchOnce(event)
+    } finally {
+      if (key !== undefined) this.inFlight.delete(key)
+    }
+  }
 
+  /** Si el journal ya tiene un despacho con esa clave. Un journal roto no corta el despacho. */
+  private alreadyDispatched(key: string): boolean {
+    try {
+      return this.dispatchJournal?.dispatched?.(key) ?? false
+    } catch (err) {
+      this.log.warn(`no se pudo mirar si "${key}" ya se despachó: ${errorMessage(err)}`)
+      return false
+    }
+  }
+
+  /** Un reintento de algo ya despachado: queda anotado y no corre nada. */
+  private async duplicate(event: DomainEvent<any>, key: string): Promise<DispatchOutcome> {
+    const plan = await this.planner.refuse(`duplicado: "${key}" ya se despachó`)
+    this.journal({ event, decisions: dispatchDecisions(plan, event), outcome: 'duplicate' })
+    return 'duplicate'
+  }
+
+  private async dispatchOnce(event: DomainEvent<any>): Promise<DispatchOutcome> {
     let plan: DispatchPlan | undefined
     try {
       // Primero la ejecución de su task. Si corre y su paso activo acepta el evento, ya lo

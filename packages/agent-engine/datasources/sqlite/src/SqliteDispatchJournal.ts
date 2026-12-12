@@ -45,6 +45,7 @@ export interface SqliteDispatchJournalOptions {
  */
 export class SqliteDispatchJournal implements DispatchJournal {
   private readonly insert: SqliteStatement
+  private readonly seen: SqliteStatement
   private readonly summarize: (event: DomainEvent<any>) => Record<string, EventSummaryValue>
   private readonly keepPayload: (event: DomainEvent<any>) => boolean
   private readonly traceId: () => string | undefined
@@ -55,10 +56,10 @@ export class SqliteDispatchJournal implements DispatchJournal {
     this.keepPayload = options.keepPayload ?? ((event) => event.depth > 0)
     this.traceId = options.traceId ?? (() => undefined)
     this.insert = options.database.prepare(
-      `INSERT INTO event_log (id, parent_id, origin_id, delivery_id, type, occurred_at, depth, project_id,
+      `INSERT INTO event_log (id, parent_id, origin_id, delivery_id, dedupe_key, type, occurred_at, depth, project_id,
          task_ref, summary_json, scope_json, payload_json, outcome, error, decisions_json,
          execution_id, trace_id, recorded_at)
-       VALUES ($id, $parentId, $originId, $deliveryId, $type, $occurredAt, $depth, $projectId, $taskRef,
+       VALUES ($id, $parentId, $originId, $deliveryId, $dedupeKey, $type, $occurredAt, $depth, $projectId, $taskRef,
          $summary, $scope, $payload, $outcome, $error, $decisions, $executionId, $traceId,
          $recordedAt)
        ON CONFLICT (id) DO UPDATE SET
@@ -70,6 +71,14 @@ export class SqliteDispatchJournal implements DispatchJournal {
          payload_json = COALESCE(excluded.payload_json, event_log.payload_json),
          recorded_at = excluded.recorded_at`,
     )
+    this.seen = options.database.prepare(
+      `SELECT 1 FROM event_log WHERE dedupe_key = $key AND outcome NOT IN ('duplicate', 'error')
+       LIMIT 1`,
+    )
+  }
+
+  dispatched(dedupeKey: string): boolean {
+    return this.seen.get({ $key: dedupeKey }) != null
   }
 
   record(entry: DispatchRecord): void {
@@ -99,6 +108,7 @@ export class SqliteDispatchJournal implements DispatchJournal {
       $parentId: event.parentId ?? null,
       $originId: originOf(event),
       $deliveryId: text(scope.deliveryId),
+      $dedupeKey: event.dedupeKey ?? null,
       $type: event.type,
       $occurredAt: event.occurredAt,
       $depth: event.depth,

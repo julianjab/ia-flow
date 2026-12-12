@@ -129,6 +129,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
         events.record(entry)
         notify(dispatchListeners, entry)
       },
+      dispatched: (dedupeKey) => events.dispatched(dedupeKey),
     },
     writeTrace: (record) => traces.write(record),
     ignored: (event, reason) => events.append({ event, reason }),

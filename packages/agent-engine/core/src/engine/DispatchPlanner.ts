@@ -109,6 +109,18 @@ export class DispatchPlanner {
     return { candidates, toRun, winningExclusive }
   }
 
+  /** Un plan sin evaluar nada en el que ninguna corre, todas por `reason` (ej. un duplicado): las
+   *  que escuchan el evento lo ven igual en su log. */
+  async refuse(reason: string): Promise<DispatchPlan> {
+    const candidates: Candidate[] = []
+    for (const source of this.sources) {
+      for (const pipeline of await source.list()) {
+        candidates.push({ pipeline, source, mismatch: reason })
+      }
+    }
+    return { candidates, toRun: [] }
+  }
+
   /** La pipeline de un checkpoint, en SU fuente: dos proyectos pueden tener una pipeline con el
    *  mismo id. Sin id de fuente, sólo si no es ambigua. */
   async findCandidate({ pipelineId, sourceId }: Checkpoint): Promise<Candidate> {
