@@ -33,7 +33,9 @@ describe('key (YAML)', () => {
   it('pasa la clave, que se resuelve contra el payload al correr', () => {
     const [pipeline] = source({ key: '{{lead_id}}' }).list()
     expect(pipeline?.key).toBe('{{lead_id}}')
-    expect(pipeline?.executionKey(createEvent('acme.lead_created', { lead_id: 42 }))).toBe('42')
+    expect(pipeline?.executionKey(createEvent('acme.lead_created', { lead_id: 42 }))).toBe(
+      'key:{{lead_id}}=42',
+    )
   })
 
   it('sin `key`, la del engine', () => {

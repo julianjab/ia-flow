@@ -5,6 +5,8 @@ import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
 import { PauseAction } from '../../pipeline/actions/PauseAction.js'
 import { Pipeline, type PipelineProps } from '../../pipeline/Pipeline.js'
 import { Engine } from '../Engine.js'
+import { ExecutionStore } from '../ExecutionStore.js'
+import { InMemoryExecutionRepository } from '../InMemoryExecutionRepository.js'
 import { InMemoryExecutionStore } from '../InMemoryExecutionStore.js'
 import { StaticPipelineSource } from '../PipelineSource.js'
 
@@ -36,8 +38,67 @@ function engineWith(props: Partial<PipelineProps> & Pick<PipelineProps, 'do'>) {
   return { engine, store }
 }
 
+/** Una pipeline que, por lead, espera el pago. Con `repository`, otra instancia sobre la misma
+ *  base: lo que ve el engine después de un reinicio. */
+function waitPayment(repository = new InMemoryExecutionRepository()) {
+  const ran: string[] = []
+  const store = new ExecutionStore({ repository })
+  const engine = new Engine({
+    bus: new EventBus(),
+    pipelines: new StaticPipelineSource([
+      new Pipeline({
+        id: 'wait-payment',
+        on: ['acme.lead_created'],
+        key: '{{lead_id}}',
+        do: [
+          new PauseAction({
+            id: 'wait',
+            branches: {
+              paid: {
+                on: ['acme.paid'],
+                to: new FunctionAction({
+                  fn: (ctx) => ran.push(`paid:${ctx.event.payload.lead_id}`),
+                }),
+              },
+            },
+          }),
+        ],
+      }),
+    ]),
+    executions: store,
+  })
+  return { ran, store, engine }
+}
+
+/** Dos pipelines con la misma cuenta (`counter: once`, tope 1), cada una con su plantilla. */
+function sharedCounter(keyA: string, keyB: string) {
+  const ran: string[] = []
+  const once = (id: string, on: string, key: string) =>
+    new Pipeline({
+      id,
+      on: [on],
+      key,
+      do: [new FunctionAction({ fn: () => ran.push(`run:${id}`) })],
+      maxRuns: {
+        max: 1,
+        counter: 'once',
+        onExhausted: [new FunctionAction({ fn: () => ran.push(`exhausted:${id}`) })],
+      },
+    })
+  const engine = new Engine({
+    bus: new EventBus(),
+    pipelines: new StaticPipelineSource([
+      once('by-issue', 'acme.issue', keyA),
+      once('by-lead', 'acme.lead', keyB),
+    ]),
+    executions: new InMemoryExecutionStore(),
+  })
+  return { ran, engine }
+}
+
 const lead = (id: number | undefined, scope?: Record<string, unknown>) =>
   createEvent('acme.lead_created', id === undefined ? {} : { lead_id: id }, scope ? { scope } : {})
+const LEAD_1 = 'key:{{lead_id}}=1'
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('Engine: concurrency key per pipeline (Pipeline.key)', () => {
@@ -79,6 +140,22 @@ describe('Engine: concurrency key per pipeline (Pipeline.key)', () => {
     expect(ran).toEqual(['run:7', 'exhausted:7', 'run:8'])
   })
 
+  it('two templates that give the same value do not share the count', async () => {
+    const { ran, engine } = sharedCounter('{{issue.number}}', '{{lead_id}}')
+
+    await engine.dispatch(createEvent('acme.issue', { issue: { number: 2 } }))
+    await engine.dispatch(createEvent('acme.lead', { lead_id: 2 }))
+    expect(ran).toEqual(['run:by-issue', 'run:by-lead'])
+  })
+
+  it('the same template shares the count, with or without spaces inside the braces', async () => {
+    const { ran, engine } = sharedCounter('{{issue.number}}', ' {{ issue.number }} ')
+
+    await engine.dispatch(createEvent('acme.issue', { issue: { number: 2 } }))
+    await engine.dispatch(createEvent('acme.lead', { issue: { number: 2 } }))
+    expect(ran).toEqual(['run:by-issue', 'exhausted:by-lead'])
+  })
+
   it('without a key, a pipeline with no agents runs each event on its own, as always', async () => {
     const { ran, step, release } = gated()
     const { engine } = engineWith({ do: [step] })
@@ -110,40 +187,32 @@ describe('Engine: concurrency key per pipeline (Pipeline.key)', () => {
   })
 
   it('a pause is woken only by an event that gives the same key', async () => {
-    const ran: string[] = []
-    const store = new InMemoryExecutionStore()
-    const engine = new Engine({
-      bus: new EventBus(),
-      pipelines: new StaticPipelineSource([
-        new Pipeline({
-          id: 'wait-payment',
-          on: ['acme.lead_created'],
-          key: '{{lead_id}}',
-          do: [
-            new PauseAction({
-              id: 'wait',
-              branches: {
-                paid: {
-                  on: ['acme.paid'],
-                  to: new FunctionAction({
-                    fn: (ctx) => ran.push(`paid:${ctx.event.payload.lead_id}`),
-                  }),
-                },
-              },
-            }),
-          ],
-        }),
-      ]),
-      executions: store,
-    })
+    const { ran, store, engine } = waitPayment()
 
     await engine.dispatch(lead(1))
-    expect(store.current('1')?.status).toBe('paused')
+    expect(store.current(LEAD_1)?.status).toBe('paused')
 
     expect(await engine.dispatch(createEvent('acme.paid', { lead_id: 2 }))).toBe('skipped')
-    expect(store.current('1')?.status).toBe('paused')
+    expect(store.current(LEAD_1)?.status).toBe('paused')
 
     expect(await engine.dispatch(createEvent('acme.paid', { lead_id: 1 }))).toBe('resumed')
     expect(ran).toEqual(['paid:1'])
+  })
+
+  it('after a restart, the first event with the same key wakes the pause', async () => {
+    const repository = new InMemoryExecutionRepository()
+    await waitPayment(repository).engine.dispatch(lead(1))
+
+    // Otro engine sobre la misma base, que todavía no despachó nada: no conoce las pipelines con
+    // `key`, pero la plantilla viaja en la clave de la ejecución.
+    const restarted = waitPayment(repository)
+    expect(restarted.store.current(LEAD_1)?.status).toBe('paused')
+    expect(await restarted.engine.dispatch(createEvent('acme.paid', { lead_id: 2 }))).toBe(
+      'skipped',
+    )
+    expect(await restarted.engine.dispatch(createEvent('acme.paid', { lead_id: 1 }))).toBe(
+      'resumed',
+    )
+    expect(restarted.ran).toEqual(['paid:1'])
   })
 })
