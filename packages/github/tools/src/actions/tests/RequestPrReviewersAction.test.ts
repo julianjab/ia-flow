@@ -16,36 +16,106 @@ const reviewEvent = {
   task: { pr: { number: 7, headSha: 'abc1234567' } },
 }
 
+type Init = { method?: string; body?: string } | undefined
+
+/** Un `requestJson` falso que responde por método: el GET del PR trae `pr`, el POST lo que dé
+ *  `post` (o tira lo que tire). */
+function fakeClient(pr: unknown, post: () => unknown = () => ({})) {
+  const requestJson = vi.fn(async (_path: string, init?: Init) =>
+    init?.method === 'POST' ? post() : pr,
+  )
+  return { requestJson, client: { requestJson } as unknown as GithubClient }
+}
+
+const posts = (requestJson: ReturnType<typeof fakeClient>['requestJson']) =>
+  requestJson.mock.calls
+    .filter(([, init]) => init?.method === 'POST')
+    .map(([path, init]) => ({ path, body: JSON.parse(init?.body ?? '{}') }))
+
 describe('RequestPrReviewersAction', () => {
   it('requests the review of the given logins on the task PR', async () => {
-    const requestJson = vi.fn().mockResolvedValueOnce({})
-    const action = new RequestPrReviewersAction({ requestJson } as unknown as GithubClient)
-    const out = await action.run(ctx(reviewEvent), { reviewers: ['julianjab'] })
-    const [path, init] = requestJson.mock.calls[0] as unknown as [
-      string,
-      { method: string; body: string },
-    ]
-    expect(path).toBe('/repos/julianjab/ia-flow/pulls/7/requested_reviewers')
-    expect(init.method).toBe('POST')
-    expect(JSON.parse(init.body)).toEqual({ reviewers: ['julianjab'] })
-    expect(out).toBe('Review del PR #7 pedida a @julianjab')
+    const { requestJson, client } = fakeClient({ user: { login: 'autor' } })
+    const out = await new RequestPrReviewersAction(client).run(ctx(reviewEvent), {
+      reviewers: ['a', 'b'],
+    })
+    expect(requestJson.mock.calls[0]?.[0]).toBe('/repos/julianjab/ia-flow/pulls/7')
+    expect(posts(requestJson)).toEqual([
+      {
+        path: '/repos/julianjab/ia-flow/pulls/7/requested_reviewers',
+        body: { reviewers: ['a', 'b'] },
+      },
+    ])
+    expect(out).toBe('Review del PR #7 pedida a @a, @b')
   })
 
-  it("does not throw when a reviewer is the PR author (GitHub's 422): it reports it", async () => {
-    const author = new Error(
-      'GithubClient: GitHub API → 422: {"message":"Review cannot be requested from pull request author."}',
-    )
-    const requestJson = vi.fn().mockRejectedValueOnce(author)
-    const action = new RequestPrReviewersAction({ requestJson } as unknown as GithubClient)
-    await expect(action.run(ctx(reviewEvent), { reviewers: ['julianjab'] })).resolves.toMatch(
-      /incluye al autor del PR/,
-    )
+  it('leaves the PR author out and requests the rest', async () => {
+    const { requestJson, client } = fakeClient({ user: { login: 'autor' } })
+    const out = await new RequestPrReviewersAction(client).run(ctx(reviewEvent), {
+      reviewers: ['autor', 'otro'],
+    })
+    expect(posts(requestJson)).toEqual([
+      {
+        path: '/repos/julianjab/ia-flow/pulls/7/requested_reviewers',
+        body: { reviewers: ['otro'] },
+      },
+    ])
+    expect(out).toMatch(/pedida a @otro/)
+    expect(out).toMatch(/sin pedir a @autor: es el autor del PR/)
   })
 
-  it('rethrows any other error', async () => {
-    const requestJson = vi.fn().mockRejectedValueOnce(new Error('GitHub API → 404: Not Found'))
+  it('compares the author login ignoring case, keeping the casing of the rest', async () => {
+    const { requestJson, client } = fakeClient({ user: { login: 'JulianJab' } })
+    await new RequestPrReviewersAction(client).run(ctx(reviewEvent), {
+      reviewers: ['julianjab', 'Otro'],
+    })
+    expect(posts(requestJson).map((p) => p.body)).toEqual([{ reviewers: ['Otro'] }])
+  })
+
+  it('does not POST when the author is the only reviewer, and says so', async () => {
+    const { requestJson, client } = fakeClient({ user: { login: 'autor' } })
+    const out = await new RequestPrReviewersAction(client).run(ctx(reviewEvent), {
+      reviewers: ['autor'],
+    })
+    expect(requestJson).toHaveBeenCalledTimes(1)
+    expect(posts(requestJson)).toEqual([])
+    expect(out).toMatch(/sin pedir: @autor es el autor del PR/)
+    expect(out).toMatch(/no queda nadie/)
+  })
+
+  it('requests everyone when the PR does not say its author', async () => {
+    const { requestJson, client } = fakeClient({ user: null })
+    const out = await new RequestPrReviewersAction(client).run(ctx(reviewEvent), {
+      reviewers: ['autor', 'otro'],
+    })
+    expect(posts(requestJson).map((p) => p.body)).toEqual([{ reviewers: ['autor', 'otro'] }])
+    expect(out).toBe('Review del PR #7 pedida a @autor, @otro')
+  })
+
+  it("does not throw on GitHub's author 422 (the author changed after the read): it reports it", async () => {
+    const { client } = fakeClient({ user: { login: 'otro' } }, () => {
+      throw new Error(
+        'GithubClient: GitHub API → 422: {"message":"Review cannot be requested from pull request author."}',
+      )
+    })
+    await expect(
+      new RequestPrReviewersAction(client).run(ctx(reviewEvent), { reviewers: ['julianjab'] }),
+    ).resolves.toMatch(/incluye al autor del PR/)
+  })
+
+  it('rethrows any other error of the POST', async () => {
+    const { client } = fakeClient({ user: { login: 'otro' } }, () => {
+      throw new Error('GitHub API → 404: Not Found')
+    })
+    await expect(
+      new RequestPrReviewersAction(client).run(ctx(reviewEvent), { reviewers: ['julianjab'] }),
+    ).rejects.toThrow(/404/)
+  })
+
+  it('rethrows an error reading the PR, without POSTing', async () => {
+    const requestJson = vi.fn().mockRejectedValueOnce(new Error('GitHub API → 500: boom'))
     const action = new RequestPrReviewersAction({ requestJson } as unknown as GithubClient)
-    await expect(action.run(ctx(reviewEvent), { reviewers: ['julianjab'] })).rejects.toThrow(/404/)
+    await expect(action.run(ctx(reviewEvent), { reviewers: ['julianjab'] })).rejects.toThrow(/500/)
+    expect(requestJson).toHaveBeenCalledTimes(1)
   })
 
   it('needs at least one reviewer', async () => {
