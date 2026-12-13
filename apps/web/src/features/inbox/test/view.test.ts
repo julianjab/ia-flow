@@ -110,6 +110,46 @@ describe('parseDashboard', () => {
     const doc = `decisions:\n  - { id: a, group: need, kind: merge, why: x, wen: [] }`
     expect(() => parseDashboard(doc)).toThrow(/wen|Unrecognized/)
   })
+
+  it('resolves named conditions: a decision, a chip and a panel use them with ref', () => {
+    const doc = `
+conditions:
+  review: { description: en review, field: item.status, op: eq, value: Review }
+  not_review: { not: { ref: review } }
+decisions:
+  - id: a
+    group: need
+    kind: merge
+    why: x
+    when: [ { ref: not_review } ]
+    chips: [ { text: c, when: [ { ref: review } ] } ]
+panels:
+  hygiene: [ { text: h, when: [ { ref: review } ] } ]
+`
+    const dashboard = parseDashboard(doc)
+    const review = { field: 'item.status', op: 'eq', value: 'Review' }
+
+    expect(dashboard.decisions[0]?.when).toEqual([{ not: review }])
+    expect(dashboard.decisions[0]?.chips[0]?.when).toEqual([review])
+    expect(dashboard.panels.hygiene[0]?.when).toEqual([review])
+  })
+
+  it('a ref to a condition that does not exist says where', () => {
+    const doc =
+      'decisions:\n  - { id: a, group: need, kind: merge, why: x, when: [ { ref: nope } ] }'
+    expect(() => parseDashboard(doc)).toThrow(/decisions\.a\.when: condición "nope": no existe/)
+  })
+
+  it('the shipped dashboards name what several decisions ask the same way', () => {
+    for (const name of ['default', 'localhost']) {
+      expect(Object.keys(parseDashboard(text(name)).conditions)).toEqual([
+        'in_review',
+        'paused',
+        'blocked_card',
+        'broken',
+      ])
+    }
+  })
 })
 
 describe('the default dashboard classifies like the inbox always did', () => {
