@@ -4,12 +4,15 @@
 //
 // Un documento YAML:
 //
+//   conditions:                # condiciones con nombre: un nodo del árbol (hoja, all, any, not, ref)
+//     in_review: { field: item.status, op: eq, value: Review }
 //   decisions:                 # la primera cuyo `when` se cumple gana; sin ninguna, la tarea no
 //     - id: merge              # aparece (el pipeline la lleva solo)
 //       group: need            # need | fail | run | queue — la sección donde se muestra
 //       kind: merge            # el caso (etiqueta y color de la tarjeta)
 //       weight: 100            # dentro del grupo, mayor primero
-//       when: [ ... ]          # filas como el `when` de una pipeline, sobre los hechos de la tarea
+//       when: [ ... ]          # filas como el `when` de una pipeline, sobre los hechos de la tarea;
+//                              # `{ ref: in_review }` usa una de `conditions:` (se resuelve al leerlo)
 //       verb: Decidir el merge # plantilla; sin verbo, el nombre del caso
 //       why: 'Review + reviewed{{fmt.pr}}'
 //       chips: [ { text: a un merge de Done, tone: hot } ]
@@ -21,36 +24,27 @@
 // `blocked_by_refs`, `actions`— y `fmt.*`: textos ya armados (`fmt.pr`, `fmt.tokens`, `fmt.who`,
 // `fmt.pause`, `fmt.expires`, `fmt.summary`, `fmt.blocked_by`).
 
-import { InboxKindSchema } from '@ia-flow/shared'
+import { type ConditionCatalog, type ConditionRow, checkCatalog, resolveRefs } from '@ia-flow/rules'
+import {
+  type CardCondition,
+  CardConditionSchema,
+  CONDITION_ID,
+  InboxKindSchema,
+} from '@ia-flow/shared'
 import { parse } from 'yaml'
 import { z } from 'zod'
 
-const OPS = [
-  'eq',
-  'neq',
-  'exists',
-  'notExists',
-  'in',
-  'notIn',
-  'contains',
-  'notContains',
-  'matches',
-  'gt',
-  'gte',
-  'lt',
-  'lte',
-] as const
-
-const RowSchema = z
-  .object({
-    field: z.string().min(1),
-    op: z.enum(OPS),
-    value: z.unknown().optional(),
-    valueFrom: z.string().optional(),
-    logic: z.enum(['and', 'or']).optional(),
-  })
-  .strict()
+/** Una fila: una condición, un grupo (`all`/`any`), su negación (`not`) o una de `conditions:`
+ *  (`ref`). La misma forma que el `when` del engine. */
+const RowSchema = CardConditionSchema
 const Rows = z.array(RowSchema)
+
+/** Una condición con nombre: un nodo del árbol con su `description`. */
+const NamedConditionSchema = z
+  .object({ description: z.string().optional() })
+  .catchall(z.unknown())
+  .transform(({ description: _, ...node }) => node)
+  .pipe(RowSchema)
 
 const ChipSchema = z
   .object({
@@ -110,6 +104,8 @@ export const DashboardSchema = z
     /** A qué runner(s) pertenece: su URL base —`local` es el que proxea Vite—. Con ella se elige el
      *  dashboard de un archivo de `.config/dashboards/`. */
     server: z.union([z.string(), z.array(z.string())]).optional(),
+    /** Condiciones con nombre que los `when` usan con `{ ref: <id> }`. */
+    conditions: z.record(z.string().regex(CONDITION_ID), NamedConditionSchema).default({}),
     decisions: z.array(DecisionSchema).min(1),
     /** Cómo se desempata dentro de un grupo. */
     rank: z
@@ -127,7 +123,7 @@ export const DashboardSchema = z
   })
   .strict()
 export type Dashboard = z.infer<typeof DashboardSchema>
-export type DashboardRow = z.infer<typeof RowSchema>
+export type DashboardRow = CardCondition
 
 export class DashboardError extends Error {}
 
@@ -147,5 +143,44 @@ export function parseDashboard(text: string): Dashboard {
       .join('\n')
     throw new DashboardError(`El dashboard no cumple el formato:\n${where}`)
   }
-  return result.data
+  return withRefsResolved(result.data)
+}
+
+/** El dashboard con cada `ref` de sus `when` reemplazado por su condición: decidir no ve `ref`.
+ *  Un `ref` que no existe o un ciclo rompen la lectura, diciendo dónde. */
+function withRefsResolved(dashboard: Dashboard): Dashboard {
+  const catalog = dashboard.conditions as ConditionCatalog
+  const at = (where: string, rows: DashboardRow[]) => {
+    try {
+      return resolveRefs(rows as ConditionRow[], catalog) as DashboardRow[]
+    } catch (err) {
+      throw new DashboardError(`${where}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  try {
+    checkCatalog(catalog)
+  } catch (err) {
+    throw new DashboardError(`conditions: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  const { feed, hygiene } = dashboard.panels
+  return {
+    ...dashboard,
+    decisions: dashboard.decisions.map((decision) => ({
+      ...decision,
+      when: at(`decisions.${decision.id}.when`, decision.when),
+      chips: decision.chips.map((chip, i) =>
+        chip.when
+          ? { ...chip, when: at(`decisions.${decision.id}.chips.${i}.when`, chip.when) }
+          : chip,
+      ),
+    })),
+    panels: {
+      ...dashboard.panels,
+      ...(feed ? { feed: { ...feed, when: at('panels.feed.when', feed.when) } } : {}),
+      hygiene: hygiene.map((line, i) => ({
+        ...line,
+        when: at(`panels.hygiene.${i}.when`, line.when),
+      })),
+    },
+  }
 }

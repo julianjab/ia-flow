@@ -46,7 +46,7 @@ export function rootOf(task: TaskFact): Record<string, unknown> {
 }
 
 const toConditions = (rows: DashboardRow[] | undefined) =>
-  (rows ?? []).map((row) => new Condition(row as ConditionRow))
+  Condition.fromRows(rows as ConditionRow[] | undefined)
 
 const holds = (rows: DashboardRow[] | undefined, root: Record<string, unknown>) =>
   Condition.evaluateAll(toConditions(rows), root)
