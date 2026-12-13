@@ -87,6 +87,9 @@ export interface ExecutionCoordinatorOptions {
   revalidate?: Revalidate
   /** Una nota que dejó una corrida de una pipeline sobre `event` (`ctx.note`). */
   onNote?: (event: DomainEvent<any>, by: NoteAuthor, note: StepNote) => void
+  /** Si el engine está escuchando el bus (`Engine.start`): sólo entonces el flujo default de una
+   *  salida la despacha, y la ejecución le deja sus destinos base (`ctx.defaultFlows`). */
+  listening?: () => boolean
 }
 
 function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): string {
@@ -117,6 +120,7 @@ export class ExecutionCoordinator {
   private readonly launcher: RunLauncher
   private readonly revalidate?: Revalidate
   private readonly onNote?: ExecutionCoordinatorOptions['onNote']
+  private readonly listening?: () => boolean
   readonly executions?: ExecutionStore
   private readonly executionKey: (event: DomainEvent<any>) => string | undefined
   private readonly formatMessage: (event: DomainEvent<any>) => string
@@ -135,6 +139,7 @@ export class ExecutionCoordinator {
   constructor(opts: ExecutionCoordinatorOptions) {
     this.bus = opts.bus
     this.onNote = opts.onNote
+    if (opts.listening) this.listening = opts.listening
     this.planner = opts.planner
     this.launcher = opts.launcher
     this.executions = opts.executions
@@ -489,6 +494,7 @@ export class ExecutionCoordinator {
       bus: this.bus,
       pipelineId: pipeline.id,
       defaults: source.defaults,
+      ...(this.listening?.() ? { defaultFlows: true } : {}),
       ...(source.id !== undefined ? { sourceId: source.id } : {}),
       ...(this.classifier ? { classifier: this.classifier } : {}),
       ...(this.capabilities ? { capabilities: this.capabilities } : {}),

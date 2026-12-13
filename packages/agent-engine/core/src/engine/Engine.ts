@@ -11,6 +11,7 @@ import type { EventBus, Unsubscribe } from '../events/EventBus.js'
 import type { StepNote } from '../pipeline/actions/NoteStep.js'
 import type { Pipeline } from '../pipeline/Pipeline.js'
 import { ConcurrencyLimits } from './ConcurrencyLimits.js'
+import { DefaultFlowsSource } from './DefaultFlowsSource.js'
 import {
   type DispatchDecision,
   type DispatchJournal,
@@ -148,6 +149,8 @@ export class Engine {
   private readonly notes = new Map<string, Map<string, { by: NoteAuthor; notes: StepNote[] }>>()
   /** Las capacidades enchufadas: la app también las pide (ej. el asistente de la web). */
   readonly capabilities: CapabilityInvoker
+  /** Si está suscrito al bus (`start`): lo que publica una corrida se despacha solo. */
+  private listening = false
 
   constructor(opts: EngineOptions) {
     this.bus = opts.bus
@@ -157,7 +160,9 @@ export class Engine {
     this.capabilities = capabilities
     const classifier = opts.textClassifier ?? new CapabilityTextClassifier(capabilities)
     const { originLimits, originCost } = opts
-    this.planner = new DispatchPlanner([opts.pipelines].flat(), classifier, () => ({
+    // Cada fuente, con los flujos default de las salidas de sus agentes (`DefaultFlowsSource`).
+    const sources = [opts.pipelines].flat().map((source) => new DefaultFlowsSource(source))
+    this.planner = new DispatchPlanner(sources, classifier, () => ({
       ...(originLimits ? { org: originLimits() } : {}),
       ...(originCost ? { originCost } : {}),
     }))
@@ -180,6 +185,7 @@ export class Engine {
       ...(opts.interruptReason ? { interruptReason: opts.interruptReason } : {}),
       ...(opts.revalidate ? { revalidate: opts.revalidate } : {}),
       onNote: (event, by, note) => this.addNote(event, by, note),
+      listening: () => this.listening,
     })
     this.redelivery = new Redelivery({
       planner: this.planner,
@@ -214,7 +220,12 @@ export class Engine {
    * termina el proceso.
    */
   start(): Unsubscribe {
-    return this.bus.subscribe('*', (event) => this.dispatch(event))
+    this.listening = true
+    const unsubscribe = this.bus.subscribe('*', (event) => this.dispatch(event))
+    return () => {
+      this.listening = false
+      unsubscribe()
+    }
   }
 
   /**

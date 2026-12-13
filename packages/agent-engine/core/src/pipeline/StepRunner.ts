@@ -2,6 +2,7 @@ import { createLogger, traced } from '@ia-flow/telemetry'
 import type { AgentRunResult } from '../agent/Agent.js'
 import { type ErrorRoute, type ExitDefaults, routeTargets } from '../routing/ExitRoutes.js'
 import type { Pause } from './actions/Pause.js'
+import { delegatesToFlow } from './DefaultFlow.js'
 import type { ExitEvents } from './ExitEvents.js'
 import { GroupProgressTracker } from './groupProgress.js'
 import type { GroupResult, MemberVerdict, ParallelGroup } from './ParallelGroup.js'
@@ -111,6 +112,11 @@ export class StepRunner {
       ? await this.run(exit.report, payload.report, ctx, `report:${exit.name}`)
       : undefined
     await this.events.exit(step, out, exit, payload, ctx)
+    // Los destinos base de una salida no reclamada ya corrieron: su flujo default, anidado en
+    // el despacho del evento que se acaba de publicar (`DefaultFlowStep`).
+    if (ctx.defaultFlows && step.kind === 'agent' && delegatesToFlow(exit)) {
+      return { output: out, exit: { exit, payload }, ...(paused ? { paused } : {}) }
+    }
     for (const target of exit.targets) {
       paused =
         (await this.run(

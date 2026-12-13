@@ -27,10 +27,16 @@ export interface PipelineExecutionContext {
   routesFor?: (step: Runnable) => ResolvedRoutes | undefined
   /** La ejecución de esta corrida, si el `Engine` lleva ejecuciones (ver `ExecutionHandle`). */
   execution?: ExecutionHandle
-  /** Corre `step` como un paso más de esta pipeline (su `when`, su span), sin aplicarle ningún
-   *  `onError`: si tira, el error sube a quien lo pidió — ej. el `onStart` de un agente. Lo pone
+  /** Corre `step` como un paso más de esta pipeline (su `when`, su span). Por default sin
+   *  aplicarle ningún `onError`: si tira, el error sube a quien lo pidió — ej. el `onStart` de un
+   *  agente. Un flujo default (`DefaultFlowStep`) le pasa el input del destino, sí maneja errores
+   *  y lo corre con el contexto de la corrida que publicó la salida (`as`). Lo pone
    *  `Pipeline.execute`; un paso que corre suelto no lo tiene. */
-  runStep?: (step: Runnable, via: string) => Promise<void>
+  runStep?: (step: Runnable, via: string, options?: RunStepOptions) => Promise<void>
+  /** El engine lista los flujos default de las salidas (`DefaultFlowsSource`): los destinos base
+   *  de una salida no reclamada los corre ese flujo, no la ejecución (`delegatesToFlow`). Sin
+   *  esto —una pipeline corrida suelta— la ejecución los corre como siempre. */
+  defaultFlows?: boolean
   /** Quién evalúa los `whenText` (el del paso y el de la pipeline). Sin esto, un paso con
    *  `whenText` no corre. Lo pone el `Engine`. */
   classifier?: TextClassifier
@@ -61,6 +67,17 @@ export interface PipelineExecutionContext {
   /** Deja una nota sobre el evento (`ignore`, `log`): el engine la pega a la decisión de esta
    *  pipeline en el log de eventos. Lo pone el `Engine`; sin esto, la nota no va a ningún lado. */
   note?: (note: StepNote) => void
+}
+
+/** Cómo corre un paso pedido por `runStep` (ver `PipelineExecutionContext.runStep`). */
+export interface RunStepOptions {
+  /** El input del paso, como cuando lo alcanza una ruta. */
+  input?: unknown
+  /** Aplicarle su `onError` (y los de la pipeline y la fuente) si tira. Default: no. */
+  handleErrors?: boolean
+  /** Correrlo con este contexto en vez del de la pipeline: el de la corrida que publicó la
+   *  salida, para un flujo default. */
+  as?: PipelineExecutionContext
 }
 
 /** Un paso que se retoma donde quedó: su `id`, por qué rama y con qué evento despertó, y lo que
