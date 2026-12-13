@@ -25,11 +25,12 @@ o la monta.
 src/
 ├── DefinitionSource.ts      el contrato de un datasource + la fuente en vivo
 ├── SourceBuilder.ts         documentos → StaticPipelineSource
-├── schema.ts                la forma de cada definición (zod): source, agent, pipeline, pasos
+├── schema.ts                la forma de cada definición (zod): source, agent, pipeline, pasos, eventos
 ├── StepFactory.ts           el contrato de un tipo de paso (keyword + schema + create)
 ├── StepFactoryRegistry.ts   qué factory arma cada nodo (la primera clave registrada)
 ├── factories/               una por tipo incluido: agent, action, emit, http, pause, parallel, function
 ├── Catalogs.ts              lo que una definición nombra y la app registra en código
+├── EventCatalog.ts          qué eventos existen y qué campos trae cada uno: valida los `when` al cargar
 ├── located.ts               anteponer dónde (archivo, fila…) y ruta a un error
 └── tests/                   con un datasource en memoria (`tests/memory.ts`)
 ```
@@ -60,6 +61,21 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
 - **MCP por id** salen de `catalogs.mcpServers`; un id que no está se omite con un aviso (un
   servidor que no respondió al arrancar) y el agente corre sin él.
 - **Un tipo de paso nuevo es una `StepFactory`** en `catalogs.steps`: no se toca el loader.
+- **Los campos de un `when` se validan al cargar contra el catálogo de eventos** (`catalogs.events`,
+  un `EventCatalog`: por tipo, sus campos como rutas punteadas con tipo). Un `field` o `valueFrom`
+  que ningún evento del `on` trae (`item.lables`) no carga —o avisa, con
+  `catalogs.unknownWhenField: warn`— y el error sugiere el parecido. Se valida el `when` de la
+  pipeline y de cada paso de su `do` (también anidados: destinos, `onError`, `onExhausted`) contra
+  el `on` de la pipeline; los filtros con `on` propio (`interruptOn`, `maxRuns.counts`/`resetOn`,
+  los `injects` de un agente) contra el suyo. Pasa lo que cuelga de un `object` o `list` declarado
+  (`task.pr.number`, `builtDependents.0`), `event.payload.*` (el payload se ve a sí mismo),
+  `steps.*` e `input.*` (no son del payload) e `item.*` dentro de un `forEach`. Un tipo que el
+  catálogo no conoce no se juzga (un evento que nadie declaró no puede romper una carga), y un
+  tipo `open` acepta cualquier campo (un webhook crudo). NO se valida el `when` de un agente ni el
+  de sus `providers`: sin `on` propio, no hay contra qué. Sin `catalogs.events`, nada cambia.
+- **La fuente declara eventos propios en `events/`** (`EventDoc`: `id`, `fields` por ruta con tipo,
+  `open`, `extends` de uno ya conocido): se suman al catálogo de la app para esa fuente. Un
+  `extends` a un evento que no existe rompe la carga.
 - **`{ ref: <id> }`** reusa un paso declarado ANTES en el `do` de la misma pipeline (ej. como
   destino de una ruta). Un agente (`{ agent: <id> }`) es uno por fuente, compartido.
 - **Dos momentos de plantilla.** `{{vars.x}}` se sustituye AL CARGAR en cualquier archivo (también

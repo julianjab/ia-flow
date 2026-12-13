@@ -20,6 +20,7 @@ Una fuente se declara de dos formas:
   source.yaml         id, vars, systemPrompts, onError, onInterrupt, report   (opcional)
   agents/*.yaml       un agente por archivo
   pipelines/*.yaml    una pipeline por archivo, en orden de nombre
+  events/*.yaml       un evento por archivo (opcional): su tipo y sus campos, para validar los when
 ```
 
 - **`YamlDefinitionSource`** — `read()` lee y valida cada documento contra el schema de las
