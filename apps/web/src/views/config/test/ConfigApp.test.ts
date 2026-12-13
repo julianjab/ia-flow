@@ -2,6 +2,7 @@
 // con un 401 al pie. Al volver de GitHub se sigue en la misma página.
 
 import { flushPromises, mount } from '@vue/test-utils'
+import axios from 'axios'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -31,9 +32,14 @@ describe('ConfigApp sin sesión', () => {
     localStorage.clear()
     sessionStorage.clear()
     vi.stubEnv('VITE_APP_CLIENT_ID', 'Iv1.test')
+    // El runner no publica su App (`/api/app/info`): queda el client id del build.
+    vi.spyOn(axios, 'get').mockRejectedValue(new Error('404'))
     setActivePinia(createPinia())
   })
-  afterEach(() => vi.unstubAllEnvs())
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
 
   it('en una organización: el botón para entrar, arriba, y nada de la página', async () => {
     const wrapper = await render('/o/42/fuentes')
