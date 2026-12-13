@@ -29,8 +29,8 @@ con el mismo modelo conceptual y ninguna pieza en común. El PRD mide esa distan
 
 ## Reglas que fija esta decisión
 
-- Las salidas de un agente son eventos `agent.<id>.<salida>`; `failed`, `interrupted` y `exhausted`
-  los decide el engine. Lo que el flujo que lanzó al agente atiende en `outcomes` no lo atiende el
+- Las salidas de un agente son eventos `agent.<id>.<salida>`; `failed` e `interrupted` los decide el
+  engine. Agotar `maxRuns` es de la pipeline, no del agente: `pipeline.<id>.exhausted`. Lo que el flujo que lanzó al agente atiende en `outcomes` no lo atiende el
   `default` de la salida; `outcomes.<x>: end` reclama sin hacer nada.
 - El resultado de una acción no es un evento: vive en `steps.<id>`. Si algo más debe reaccionar,
   `emit` explícito.

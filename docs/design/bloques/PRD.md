@@ -68,8 +68,9 @@ condición).
 Reglas de composición:
 
 - **Las salidas de un agente son eventos** `agent.<id>.<salida>` con el payload de su tool `submit_<x>`.
-  Tres nombres reservados los decide el engine: `failed`, `interrupted`, `exhausted`. Reemplazan a
-  `onError`, `onInterrupt` y `onExhausted`.
+  Dos nombres reservados los decide el engine: `failed` e `interrupted`. Reemplazan a `onError` y
+  `onInterrupt`. Agotar `maxRuns` no es una salida del agente sino de la pipeline (de su política):
+  el engine publica `pipeline.<id>.exhausted`, que reemplaza a `onExhausted`.
 - **Lo que el flujo que lanzó al agente atiende en `outcomes`, no lo atiende el `default` de la salida.**
   `outcomes.<x>: end` reclama sin hacer nada. Una regla en lugar de la cascada de cuatro niveles.
 - **El resultado de una acción no es un evento**: vive en `steps.<id>` dentro de la corrida. Si algo más

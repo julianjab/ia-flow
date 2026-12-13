@@ -14,9 +14,10 @@ de la misma ejecución, su `report` y después los destinos que resuelve una cas
 En v3 la salida es un **evento** `agent.<id>.<salida>` con el payload del `submit_<salida>`. Quien
 lanzó al agente la atiende en `outcomes` de su flujo (en la misma ejecución, como hoy); lo que el
 flujo no atiende lo atiende el **default** de la salida, que es un flujo más que escucha ese evento;
-`outcomes.<salida>: end` reclama sin hacer nada. `failed`, `interrupted` y `exhausted` son salidas
-reservadas que publica el engine, y los `onError`/`onInterrupt` del proyecto pasan a ser flujos
-sobre `agent.*.failed` y `agent.*.interrupted`. Lo que NO cambia: `report` corre antes de publicar;
+`outcomes.<salida>: end` reclama sin hacer nada. `failed` e `interrupted` son salidas reservadas que
+publica el engine, y los `onError`/`onInterrupt` del proyecto pasan a ser flujos sobre
+`agent.*.failed` y `agent.*.interrupted`. Agotar `maxRuns` no es del agente: la pipeline publica
+`pipeline.<id>.exhausted` y `onExhausted` pasa a ser un flujo sobre ese evento. Lo que NO cambia: `report` corre antes de publicar;
 el resultado de una acción no es un evento (vive en `steps.<id>`); las pausas, interrupciones,
 `maxRuns`, `ifRunning`, retenidos, reentrega y worktrees siguen como están.
 
@@ -32,8 +33,18 @@ declara como esperado.
 
 ### P0 — Base (sin código del core)
 
-- #409 a `main`; rebase de #418, #419 (yo) y #417 (su sesión) y merge en ese orden (#418 y #419
-  chocan en `SourceBuilder.pipeline()`; #417 suma `conditions/` al lado de `events/`).
+- #409 a `main` (T103). Después, en este orden y cada paso con `bun run check` en verde antes de
+  pedir el merge:
+  1. #418 (catálogo de eventos, 5 commits) se rebasea sobre `main` y se mergea. Es la base de las
+     otras dos: #419 toca `SourceBuilder.pipeline()` en las mismas líneas y #417 agrega `conditions/`
+     al lado de `events/` en el datasource YAML.
+  2. #419 (`choose`, políticas, 8 commits) se rebasea sobre `main` con #418 adentro. Conflicto
+     esperado en `SourceBuilder.pipeline()`: se queda el `context(path, local, agentId, on)` de #418
+     y encima el registro de las alternativas del `choose` en `local`.
+  3. #417 (condiciones con nombre, su sesión) se rebasea al final: resuelve `ref` en la primera
+     pasada de `build(docs)` y mi validación de campos corre en `Condition.fromRows`, así que no se
+     pisan; sólo chocan las listas de carpetas del datasource (`conditions/` + `events/`).
+  Hasta que #409 esté en `main` no se toca ninguna rama: ni `feat/web-flows` ni la de #417.
 - Replay de referencia (T106): engine actual contra la base de producción, diff cero. Ese informe
   es el punto de comparación de todo lo que sigue.
 
@@ -45,8 +56,8 @@ declara como esperado.
   summary, claimed }`. `claimed` = la pipeline que lo corre tiene destino para esa salida.
 - Reservadas: `agent.<id>.failed` desde el camino del `onError` (con `error`), `agent.<id>.interrupted`
   desde el del `onInterrupt` (con el `InterruptionReport`), `pipeline.<id>.exhausted` desde
-  `maxRuns` (con el contador). Decisión abierta: `exhausted` es de la pipeline/política, no del
-  agente; el PRD lo nombra como salida de agente y hay que corregirlo.
+  `maxRuns` (con el contador). Decidido (T107, 13 dic): `exhausted` es de la pipeline/política, no
+  del agente; PRD y ADR ya lo dicen así.
 - Catálogo: `SourceBuilder` declara en el `EventCatalog` (#418) un evento por agente y salida, con
   los campos de arriba, así un `when` sobre ellos se valida al cargar.
 - Verificación: el replay no reporta diferencias en los eventos existentes; los `agent.*` nuevos
