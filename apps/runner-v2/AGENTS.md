@@ -25,6 +25,7 @@ no código de acá. El modelo completo (pipelines, intake, providers, MCP) está
 | `workspace/` | clones y worktrees de las tasks | cambia dónde o cómo trabaja un agente en disco |
 | `capabilities/` | los agentes que trae el runner: sus capacidades (asistente, `whenText`, `fileFocus`, `branchName`) y la retrospectiva (agente + pipeline) | cambia el prompt o el modelo de una capacidad, el asistente o la retrospectiva |
 | `bundle/` | módulos virtuales para las acciones de una config | una config necesita importar otro paquete |
+| `replay/` | reproducir los eventos guardados en una copia de la base contra el engine de una config, en seco, y comparar decisiones (`--replay-events`) | cambia qué se compara al cambiar el engine |
 
 Una tool genérica de GitHub o de Slack **no va acá**: va en `packages/github/tools` o
 `packages/slack/tools`, y `actions/builtin/` sólo la registra. Un prompt o un pipeline de un deploy

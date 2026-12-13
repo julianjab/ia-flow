@@ -253,6 +253,7 @@ bun run src/main.ts --event github.issue_comment ./delivery.json   # un webhook 
 bun run src/main.ts --replay-pr la-haus/subscriptions#45           # un PR real, como `opened`
 bun run src/main.ts --issue la-haus/subscriptions#1625 --status Review    # su card "llegó" a Review
 bun run src/main.ts --issue la-haus/subscriptions#1625 --label e2e-test   # "le pusieron" el label
+bun run src/main.ts --replay-events ./copia-runner.sqlite --since 2026-12-01T00:00:00Z  # en seco
 IA_FLOW_WEBHOOK_SECRET=... bun run serve         # servidor de webhooks
 bun run host:serve                               # corre agentes para un runner con su provider (se suscribe),
                                                  # con su propio .env.host (ver .env.host.example)
@@ -706,6 +707,25 @@ Ejemplo, el e2e de un issue contra un host local (`IA_FLOW_HOST_TOKEN` igual en 
 bun run host:serve                      # o la imagen del e2e-host apuntando a este runner
 bun run src/main.ts --config <runner.local.yaml> \
   --issue la-haus/subscriptions#1625 --label e2e-test   # card en Review: corre el e2e a pedido
+```
+
+**Reproducir lo guardado contra el engine (`--replay-events`).** La red de seguridad para cambiar
+el engine o una config: toma una COPIA de la base del runner (`runner.sqlite`; nunca la viva, ni la
+del pod en producción: `kubectl cp` a una carpeta aparte), monta el engine de esta config sin red
+(`offline`: identidad de GitHub de prueba, sin MCP, ejecuciones en memoria) y, por cada evento
+guardado con su payload (los derivados de una task; un webhook crudo no guarda el suyo), pide el
+plan en seco (`Engine.explain`) y lo compara con lo que se decidió entonces (`event_log`): qué
+pipeline corrió, cuál no y por qué. Por cada agente que eligió una salida en esa corrida compara,
+con la traza (`execution_trace`), a dónde llevaría hoy esa salida (reporte y destinos). No corre
+nada ni escribe nada. Sale con 1 si hay diferencias; `--json <archivo>` deja el informe completo.
+Un veredicto que cambia por un `whenText` cuenta como indeterminado (en seco no hay modelo), no
+como diferencia. Con la misma config y el mismo engine el diff es cero: ése es el punto de partida
+para enchufar otro engine.
+
+```bash
+kubectl cp -c runner <pod>:/state/runner.sqlite /tmp/replay/runner.sqlite
+bun run src/main.ts --config <runner.yaml> --replay-events /tmp/replay/runner.sqlite \
+  --since 2026-12-01T00:00:00Z --json /tmp/replay/informe.json
 ```
 
 ## MCP propios (`mcpHost:`)
