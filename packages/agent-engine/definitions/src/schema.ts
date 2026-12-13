@@ -3,7 +3,7 @@
  * venga (YAML, SQLite, …). Cada datasource produce estos documentos; `SourceBuilder` los arma.
  * Los pasos son nodos abiertos (`StepNode`): cada tipo de paso los valida con su propia factory.
  */
-import type { ConditionRow as ConditionRowType } from '@ia-flow/agent-engine'
+import { type ConditionRow as ConditionRowType, refsOf } from '@ia-flow/agent-engine'
 import { z } from 'zod'
 
 const CONDITION_OPS = [
@@ -63,6 +63,17 @@ const AnyMember: z.ZodType<ConditionRowType> = z.lazy(() =>
 )
 
 export const ConditionRows = z.array(ConditionRow)
+
+/** Filas donde todavía no se resuelven condiciones con nombre (fuera de una fuente: el `when` de un
+ *  proyecto, sus `taskActions`): un `ref` ahí rompe la carga en vez de fallar al evaluarse. */
+export const ConditionRowsWithoutRefs = ConditionRows.refine(
+  (rows) => refsOf(rows).length === 0,
+  // `abort`: un refine que se encadene después (y lea las hojas) no ve un `ref`.
+  {
+    message: 'acá no se resuelven condiciones con nombre: escribí las filas (sin ref)',
+    abort: true,
+  },
+)
 
 /** Lo que una condición con nombre suma a su nodo: qué es y sobre qué eventos vale. */
 const NamedMeta = {
