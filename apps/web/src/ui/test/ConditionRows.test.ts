@@ -108,4 +108,80 @@ describe('ConditionRows', () => {
     const emitted = wrapper.emitted('update')?.at(-1)?.[0] as { value: unknown }[]
     expect(emitted[0]?.value).toEqual(['CO', 'MX'])
   })
+
+  describe('not y ref', () => {
+    const leafRow = { field: 'action', op: 'eq' as const, value: 'created' }
+    const named = [
+      { id: 'in_review', label: 'En review' },
+      { id: 'paused', label: 'Pausada' },
+    ]
+    const last = (wrapper: ReturnType<typeof mount>) => wrapper.emitted('update')?.at(-1)?.[0]
+    const button = (wrapper: ReturnType<typeof mount>, text: string) =>
+      wrapper.findAll('button').find((b) => b.text() === text)
+
+    it('un grupo con not se dibuja «No se cumple» y al pasarlo a «Se cumple» se desenvuelve', async () => {
+      const wrapper = mount(ConditionRows, {
+        props: { conditions: [{ not: { any: [leafRow] } }], fields: [] },
+      })
+      expect(button(wrapper, 'No se cumple')?.attributes('aria-pressed')).toBe('true')
+      expect(button(wrapper, 'alguna')?.attributes('aria-pressed')).toBe('true')
+      await button(wrapper, 'Se cumple')?.trigger('click')
+      expect(last(wrapper)).toEqual([{ any: [leafRow] }])
+    })
+
+    it('«No se cumple» envuelve el grupo en not y conserva cómo se juntan', async () => {
+      const wrapper = mount(ConditionRows, {
+        props: { conditions: [{ all: [leafRow] }], fields: [] },
+      })
+      await button(wrapper, 'No se cumple')?.trigger('click')
+      expect(last(wrapper)).toEqual([{ not: { all: [leafRow] } }])
+    })
+
+    it('un not sobre una fila suelta se ve como grupo de una y al editarlo sigue negado', async () => {
+      const wrapper = mount(ConditionRows, {
+        props: { conditions: [{ not: leafRow }], fields: [] },
+      })
+      expect(button(wrapper, 'No se cumple')?.attributes('aria-pressed')).toBe('true')
+      expect(button(wrapper, 'todas')?.attributes('aria-pressed')).toBe('true')
+      const inner = wrapper.findAll('[data-test="add-condition"]')
+      await inner[0]?.trigger('click')
+      expect(last(wrapper)).toEqual([
+        { not: { all: [leafRow, { field: '', op: 'eq', value: '' }] } },
+      ])
+    })
+
+    it('una fila ref muestra la condición guardada y se cambia por otra', async () => {
+      const wrapper = mount(ConditionRows, {
+        props: { conditions: [{ ref: 'in_review' }], fields: [], named },
+      })
+      const row = wrapper.get('[data-test="named-condition"]')
+      expect(row.text()).toContain('En review')
+      await row.get('[aria-label="Condición guardada"]').trigger('click')
+      await wrapper.get('[data-test="option-paused"]').trigger('click')
+      expect(last(wrapper)).toEqual([{ ref: 'paused' }])
+    })
+
+    it('«+ Condición guardada» sólo aparece con named y agrega la primera', async () => {
+      const without = mount(ConditionRows, { props: { conditions: [], fields: [] } })
+      expect(without.find('[data-test="add-named"]').exists()).toBe(false)
+
+      const wrapper = mount(ConditionRows, { props: { conditions: [leafRow], fields: [], named } })
+      await wrapper.get('[data-test="add-named"]').trigger('click')
+      expect(last(wrapper)).toEqual([leafRow, { ref: 'in_review' }])
+    })
+
+    it('dentro de un grupo negado, quitar una fila ref no pierde el not', async () => {
+      const wrapper = mount(ConditionRows, {
+        props: {
+          conditions: [{ not: { any: [{ ref: 'in_review' }, leafRow] } }],
+          fields: [],
+          named,
+        },
+      })
+      const rows = wrapper.findAll('[data-test="named-condition"]')
+      expect(rows).toHaveLength(1)
+      await rows[0]?.get('[aria-label="Quitar la condición"]').trigger('click')
+      expect(last(wrapper)).toEqual([{ not: { any: [leafRow] } }])
+    })
+  })
 })
