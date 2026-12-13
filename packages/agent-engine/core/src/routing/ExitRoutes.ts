@@ -18,6 +18,10 @@ export interface ExitRoute {
   to?: RouteTo
   /** Reporte de cierre sólo para esta salida — gana sobre el de cualquier nivel. */
   report?: Runnable | null
+  /** Lo que el modelo entrega al elegir esta salida, además del input de sus destinos: campos
+   *  propios de la salida, en la raíz de `submit_<salida>`. Viajan en el payload del evento
+   *  `agent.<id>.<salida>` (`ExitEvents`): es lo que un flujo que la escucha lee. */
+  input?: ToolInputSchema
 }
 
 /** Qué pasa si la corrida del agente tira. Lo decide el engine, nunca el modelo. */
@@ -61,6 +65,8 @@ export interface ResolvedExit {
   when?: string
   targets: Runnable[]
   report: Runnable | null
+  /** Los campos propios de la salida (`ExitRoute.input`), si declara. */
+  input?: ToolInputSchema
   origin: RouteOrigin
   reportOrigin: RouteOrigin | null
 }
@@ -153,6 +159,7 @@ export function resolveRoutes(
         when: override.when ?? base.route.when,
         to: override.to ?? base.route.to,
         report: override.report !== undefined ? override.report : base.route.report,
+        input: override.input ?? base.route.input,
       },
       origin: 'step',
     })
@@ -184,6 +191,7 @@ export function resolveRoutes(
       when: route.when,
       targets: routeTargets(route.to),
       report: exitReport?.value ?? null,
+      ...(route.input ? { input: route.input } : {}),
       origin,
       reportOrigin: exitReport?.value ? exitReport.origin : null,
     }
@@ -216,12 +224,21 @@ function schemaHasKeys(schema: ToolInputSchema): boolean {
 }
 
 /**
- * El schema de `submit_<salida>`: `{ report?, <idDestino>: <input del destino>, ... }`. Un paso
- * que no acepta input, o cuyo input quedó vacío después de `bind`, no aparece. Una clave cuyo
- * schema acepta `{}` es opcional: el modelo no tiene que mandar un objeto vacío.
+ * El schema de `submit_<salida>`: `{ <campo de la salida>..., report?, <idDestino>: <input del
+ * destino>, ... }`. Los campos propios de la salida (`input`) van en la raíz; un paso que no
+ * acepta input, o cuyo input quedó vacío después de `bind`, no aparece. Una clave cuyo schema
+ * acepta `{}` es opcional: el modelo no tiene que mandar un objeto vacío.
  */
 export function submitSchemaFor(agentId: string, exit: ResolvedExit): ToolInputSchema {
   const shape: Record<string, z.ZodType> = {}
+  for (const [key, field] of Object.entries(exit.input?.shape ?? {})) {
+    if (key === 'report') {
+      throw new Error(
+        `Agent(${agentId}): la salida "${exit.name}" no puede tener un campo "report": está reservado`,
+      )
+    }
+    shape[key] = field as z.ZodType
+  }
   const add = (key: string, schema: ToolInputSchema | undefined) => {
     if (!schema || !schemaHasKeys(schema)) return
     if (key in shape) {
