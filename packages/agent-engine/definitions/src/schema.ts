@@ -120,20 +120,6 @@ const Defaults = {
   report: StepNode.nullable().optional(),
 }
 
-export const SourceDoc = z.strictObject({
-  /** Su id, si el datasource lo lee de la definición (ver `SourceDocs.id`). */
-  id: z.string().min(1).optional(),
-  /** Constantes de la fuente, si el datasource las sustituye al leer (`{{vars.x}}` en YAML). */
-  vars: z.record(z.string(), z.unknown()).optional(),
-  /** Van ANTES de los de cada agente de la fuente: el prefijo compartido (y cacheable) de todos. */
-  systemPrompts: SystemPromptRefs.optional(),
-  /** Quién cumple cada capacidad del engine (`whenText`, `fileFocus`, …): un paso, típicamente
-   *  `{ agent: <id> }` con un modelo chico. Ver `Capability` en el engine. */
-  capabilities: z.record(z.string().min(1), StepNode).optional(),
-  ...Defaults,
-})
-export type SourceDoc = z.infer<typeof SourceDoc>
-
 const EventFilterNode = z.strictObject({
   on: z.array(z.string().min(1)).min(1),
   when: ConditionRows.optional(),
@@ -253,20 +239,17 @@ const MaxRunsNode = z.strictObject({
   onExhausted: z.array(StepNode).min(1),
 })
 
-export const PipelineDoc = z.strictObject({
-  id: z.string().min(1),
-  /** Para leerla: no cambia nada. */
-  name: z.string().optional(),
-  on: z.array(z.string().min(1)).min(1),
-  scope: z.record(z.string(), z.unknown()).optional(),
-  enabled: z.boolean().optional(),
-  position: z.number().optional(),
+/**
+ * Cómo convive una pipeline con las demás corridas de su task: lo que hoy va suelto en cada
+ * pipeline. Con nombre (`policies` de la fuente) se escribe una vez y las pipelines la nombran en
+ * `policy`; lo que una pipeline declara suelto pisa lo de su política, campo por campo.
+ */
+export const PolicyShape = {
+  /** Si matchea, impide que corran las pipelines de menor prioridad para este evento. */
   exclusive: z.boolean().optional(),
   /** Su clave de concurrencia, una plantilla sobre el payload (`{{lead_id}}`): ver `Pipeline.key`.
    *  Sin ella, la del engine (la task). */
   key: z.string().min(1).optional(),
-  /** Los pasos son alternativas: corre sólo el primero cuyo `when` pasa (ver `Pipeline`). */
-  firstMatch: z.boolean().optional(),
   ifRunning: z.enum(['wait', 'skip', 'interrupt']).optional(),
   /** Con `ifRunning: interrupt`: qué eventos interrumpen; los demás esperan. */
   interruptOn: z.array(EventFilterNode).optional(),
@@ -278,6 +261,45 @@ export const PipelineDoc = z.strictObject({
   maxRuns: MaxRunsNode.optional(),
   /** Topes de la cadena de eventos propios (profundidad, costo por origin): ver `LimitsNode`. */
   limits: LimitsNode.optional(),
+}
+
+export const PolicyNode = z.strictObject({
+  /** Para leerla: no cambia nada. */
+  description: z.string().optional(),
+  ...PolicyShape,
+})
+export type PolicyNode = z.infer<typeof PolicyNode>
+
+export const SourceDoc = z.strictObject({
+  /** Su id, si el datasource lo lee de la definición (ver `SourceDocs.id`). */
+  id: z.string().min(1).optional(),
+  /** Constantes de la fuente, si el datasource las sustituye al leer (`{{vars.x}}` en YAML). */
+  vars: z.record(z.string(), z.unknown()).optional(),
+  /** Van ANTES de los de cada agente de la fuente: el prefijo compartido (y cacheable) de todos. */
+  systemPrompts: SystemPromptRefs.optional(),
+  /** Quién cumple cada capacidad del engine (`whenText`, `fileFocus`, …): un paso, típicamente
+   *  `{ agent: <id> }` con un modelo chico. Ver `Capability` en el engine. */
+  capabilities: z.record(z.string().min(1), StepNode).optional(),
+  /** Las políticas con nombre que sus pipelines referencian en `policy` (ver `PolicyNode`). */
+  policies: z.record(z.string().min(1), PolicyNode).optional(),
+  ...Defaults,
+})
+export type SourceDoc = z.infer<typeof SourceDoc>
+
+export const PipelineDoc = z.strictObject({
+  id: z.string().min(1),
+  /** Para leerla: no cambia nada. */
+  name: z.string().optional(),
+  on: z.array(z.string().min(1)).min(1),
+  scope: z.record(z.string(), z.unknown()).optional(),
+  enabled: z.boolean().optional(),
+  position: z.number().optional(),
+  /** Los pasos son alternativas: corre sólo el primero cuyo `when` pasa (ver `Pipeline`). */
+  firstMatch: z.boolean().optional(),
+  /** Cómo convive con las demás corridas de la task: una política de la fuente por id, o inline.
+   *  Lo que la pipeline declara suelto (`ifRunning`, `maxRuns`, …) pisa lo de la política. */
+  policy: z.union([z.string().min(1), PolicyNode]).optional(),
+  ...PolicyShape,
   when: ConditionRows.optional(),
   /** Después del `when`: un modelo decide si la pipeline corre (ver `WhenTextNode`). */
   whenText: WhenTextNode.optional(),

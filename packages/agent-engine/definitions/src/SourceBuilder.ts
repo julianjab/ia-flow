@@ -32,6 +32,7 @@ import {
   type ExitRouteNode,
   type InterruptRouteNode,
   type PipelineDoc,
+  type PolicyNode,
   type SourceDoc,
   type WhenTextNode,
 } from './schema.js'
@@ -71,6 +72,8 @@ export class SourceBuilder {
   private readonly steps: StepFactoryRegistry
   private sourceId = ''
   private sourceSystemPrompts: NonNullable<SourceDoc['systemPrompts']> = []
+  private sourcePath = ''
+  private policies: NonNullable<SourceDoc['policies']> = {}
   private readonly agentDocs = new Map<string, Located<AgentDoc>>()
   private readonly agents = new Map<string, Agent>()
   private readonly building = new Set<string>()
@@ -82,6 +85,8 @@ export class SourceBuilder {
   build(docs: SourceDocs): StaticPipelineSource {
     this.sourceId = docs.id
     this.sourceSystemPrompts = docs.source.doc.systemPrompts ?? []
+    this.sourcePath = docs.source.path
+    this.policies = docs.source.doc.policies ?? {}
     for (const located of docs.agents) {
       const existing = this.agentDocs.get(located.doc.id)
       if (existing) {
@@ -202,6 +207,7 @@ export class SourceBuilder {
       }
       return step
     })
+    const { policy, where } = this.policyOf(doc, path)
     const routes = Object.fromEntries(
       Object.entries(doc.routes ?? {}).map(([agentId, override]) => [
         agentId,
@@ -220,23 +226,25 @@ export class SourceBuilder {
           scope: doc.scope,
           enabled: doc.enabled,
           position: doc.position,
-          exclusive: doc.exclusive,
-          ...(doc.key ? { key: doc.key } : {}),
+          exclusive: policy.exclusive,
+          ...(policy.key ? { key: policy.key } : {}),
           firstMatch: doc.firstMatch,
-          ifRunning: doc.ifRunning,
-          ...(doc.interruptOn
+          ifRunning: policy.ifRunning,
+          ...(policy.interruptOn
             ? {
-                interruptOn: doc.interruptOn.map((filter) => ({
+                interruptOn: policy.interruptOn.map((filter) => ({
                   on: filter.on,
                   when: Condition.fromRows(filter.when),
                 })),
               }
             : {}),
-          ifPaused: doc.ifPaused,
-          ifQueued: doc.ifQueued,
-          ...(doc.supersedes ? { supersedes: doc.supersedes } : {}),
-          ...(doc.maxRuns ? { maxRuns: this.maxRuns(doc.maxRuns, context, path) } : {}),
-          ...(doc.limits ? { limits: doc.limits } : {}),
+          ifPaused: policy.ifPaused,
+          ifQueued: policy.ifQueued,
+          ...(policy.supersedes ? { supersedes: policy.supersedes } : {}),
+          ...(policy.maxRuns
+            ? { maxRuns: this.maxRuns(policy.maxRuns, context, where('maxRuns')) }
+            : {}),
+          ...(policy.limits ? { limits: policy.limits } : {}),
           when: Condition.fromRows(doc.when),
           ...located(`${path}: whenText`, () => this.whenText(doc.whenText)),
           do: steps,
@@ -244,6 +252,45 @@ export class SourceBuilder {
           ...this.defaults(doc, context, path),
         }),
     )
+  }
+
+  /**
+   * La política efectiva de una pipeline: la que nombra (o trae inline) en `policy`, con lo que la
+   * pipeline declara suelto encima, campo por campo. `where(field)` dice de dónde salió un campo
+   * para los errores: de la pipeline, o de la política de la fuente.
+   */
+  private policyOf(
+    doc: PipelineDoc,
+    path: string,
+  ): { policy: PolicyNode; where: (field: keyof PolicyNode) => string } {
+    const own: PolicyNode = {
+      ...(doc.exclusive !== undefined ? { exclusive: doc.exclusive } : {}),
+      ...(doc.key !== undefined ? { key: doc.key } : {}),
+      ...(doc.ifRunning !== undefined ? { ifRunning: doc.ifRunning } : {}),
+      ...(doc.interruptOn !== undefined ? { interruptOn: doc.interruptOn } : {}),
+      ...(doc.ifPaused !== undefined ? { ifPaused: doc.ifPaused } : {}),
+      ...(doc.ifQueued !== undefined ? { ifQueued: doc.ifQueued } : {}),
+      ...(doc.supersedes !== undefined ? { supersedes: doc.supersedes } : {}),
+      ...(doc.maxRuns !== undefined ? { maxRuns: doc.maxRuns } : {}),
+      ...(doc.limits !== undefined ? { limits: doc.limits } : {}),
+    }
+    if (doc.policy === undefined) return { policy: own, where: (field) => `${path}: ${field}` }
+    const id = typeof doc.policy === 'string' ? doc.policy : undefined
+    const base = id === undefined ? (doc.policy as PolicyNode) : this.policies[id]
+    if (!base) {
+      const declared = Object.keys(this.policies)
+      throw new Error(
+        `${path}: policy "${id}" no está en las políticas de la fuente${declared.length > 0 ? ` — hay: ${declared.join(', ')}` : ' (no declara ninguna)'}`,
+      )
+    }
+    const { description: _, ...fields } = base
+    return {
+      policy: { ...fields, ...own },
+      where: (field) =>
+        field in own || id === undefined
+          ? `${path}: ${field in own ? field : `policy.${field}`}`
+          : `${this.sourcePath}: policies.${id}.${field}`,
+    }
   }
 
   /** El `maxRuns` de una pipeline: sus filtros como los de `interruptOn`, y `onExhausted` armado

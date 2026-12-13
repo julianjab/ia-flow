@@ -19,6 +19,8 @@ export {
   ConditionRows,
   LimitsNode,
   PipelineDoc,
+  PolicyNode,
+  PolicyShape,
   SourceDoc,
   StepNode,
   WhenTextNode,
