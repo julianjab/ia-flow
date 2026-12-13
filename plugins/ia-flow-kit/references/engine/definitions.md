@@ -138,6 +138,10 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   report? }`. El `id` es obligatorio. `advisory` nombra miembros consultivos: reportan pero no
   votan ni hacen fallar al grupo. Su `onError`/`onInterrupt` son los de la pipeline o, si no, los del proyecto — el YAML del
   grupo no los declara. Ver "grupo `parallel`" en el CLAUDE.md del core.
+- **`choose`** (`ChooseStepFactory`): `{ choose: [pasos], id?, when?, whenText? }`, al menos dos
+  alternativas: corre la primera cuyo `when`/`whenText` pasa, y lo que sigue en `do` corre igual
+  (`firstMatch: true` sigue valiendo para toda la lista). Las alternativas con `id` se pueden
+  reusar por `ref` como cualquier paso del `do`. Ver `ChooseStep` en el CLAUDE.md del core.
 - **`maxRuns`** en una pipeline: `{ max, counter?, counts?: [{ on, when }], resetOn?: [{ on, when }],
   window?: 24h, onExhausted?: [pasos] }`. Los filtros se arman como `interruptOn`; `onExhausted`, como
   cualquier paso (acciones: un agente no carga). Sin `onExhausted`, el tope lo atiende un flujo
