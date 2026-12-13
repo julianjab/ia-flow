@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import InstallationList from '@/features/app-session/InstallationList.vue';
-import { loginUrl } from '@/features/app-session/session';
+import RunnerPicker from '@/features/app-session/RunnerPicker.vue';
 import { useAppSessionStore } from '@/features/app-session/store';
+import { useLoginUrl } from '@/features/app-session/useLoginUrl';
 
 // La entrada: sin login, qué es esto y «Entrar con GitHub»; con login, dónde está instalada.
 
 const auth = useAppSessionStore();
-const clientId = import.meta.env.VITE_APP_CLIENT_ID;
-const login = computed(() => (clientId ? loginUrl(clientId) : null));
+const login = useLoginUrl();
 </script>
 
 <template>
@@ -17,9 +16,10 @@ const login = computed(() => (clientId ? loginUrl(clientId) : null));
     <template v-if="!auth.session">
       <p class="ch__lead">Elige qué agente corre cuando un issue cambia de columna o un PR recibe actividad, en los repos donde instalaste ia-flow.</p>
       <a v-if="login" :href="login" class="btn btn--primary ch__cta" data-test="login">Entrar con GitHub</a>
-      <p v-else class="ch__err" role="alert">✕ Falta VITE_APP_CLIENT_ID en el build: no se puede entrar.</p>
+      <p v-else class="ch__err" role="alert">✕ Este runner no dice con qué App entrar (ni el build trae VITE_APP_CLIENT_ID).</p>
     </template>
     <InstallationList v-else @expired="auth.logout()" />
+    <RunnerPicker @changed="auth.logout()" />
   </div>
 </template>
 

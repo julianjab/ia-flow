@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { loginUrl } from '@/features/app-session/session';
+import { useLoginUrl } from '@/features/app-session/useLoginUrl';
 
 // Lo que ve quien llega a una página de una organización sin sesión: el botón para entrar, arriba,
 // en vez de la página con un error al pie. Al volver de GitHub sigue en la misma página.
 
 const props = defineProps<{ returnTo: string }>();
-const clientId = import.meta.env.VITE_APP_CLIENT_ID;
-const login = computed(() => (clientId ? loginUrl(clientId, props.returnTo) : null));
+const login = useLoginUrl(() => props.returnTo);
 </script>
 
 <template>
@@ -15,7 +13,7 @@ const login = computed(() => (clientId ? loginUrl(clientId, props.returnTo) : nu
     <h1 id="lg-h" class="lg__title">Entra con GitHub</h1>
     <p class="lg__lead">Para ver y editar esta organización, entra con la cuenta de GitHub que la administra.</p>
     <a v-if="login" :href="login" class="btn btn--primary lg__cta" data-test="login">Entrar con GitHub</a>
-    <p v-else class="lg__err" role="alert">✕ Falta VITE_APP_CLIENT_ID en el build: no se puede entrar.</p>
+    <p v-else class="lg__err" role="alert">✕ Este runner no dice con qué App entrar (ni el build trae VITE_APP_CLIENT_ID).</p>
   </section>
 </template>
 
