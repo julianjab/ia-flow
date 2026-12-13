@@ -141,8 +141,13 @@ describe('canvasApi', () => {
 
   it('los providers del agente van con el catálogo de acciones; el primero, el default', async () => {
     const call = await start()
-    const body = (await (await call('/1/catalog/actions')).json()) as { providers: string[] }
+    const body = (await (await call('/1/catalog/actions')).json()) as {
+      providers: string[]
+      repos: string[]
+    }
     expect(body.providers).toEqual(['mac'])
+    // T45: los repos de la instalación, a los que se puede acotar una pipeline.
+    expect(body.repos).toEqual(['acme/api', 'acme/web'])
   })
 
   it('un tipo que declara una pipeline en emits entra al catálogo con su esquema', async () => {

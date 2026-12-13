@@ -61,7 +61,13 @@ describe('api del catálogo', () => {
 
   it('lee los providers (el primero, el default) y un runner viejo sin ellos da vacío', async () => {
     vi.mocked(axios.get).mockResolvedValue({ data: { actions: [], providers: ['claude-cli'] } })
-    expect(await getCatalogActions('7')).toEqual({ actions: [], providers: ['claude-cli'] })
+    expect(await getCatalogActions('7')).toEqual({
+      actions: [],
+      providers: ['claude-cli'],
+      repos: [],
+    })
+    vi.mocked(axios.get).mockResolvedValue({ data: { actions: [], repos: ['acme/api'] } })
+    expect((await getCatalogActions('7')).repos).toEqual(['acme/api'])
     vi.mocked(axios.get).mockResolvedValue({ data: { actions: [] } })
     expect((await getCatalogActions('7')).providers).toEqual([])
   })

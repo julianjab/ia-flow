@@ -37,6 +37,21 @@ const PIPELINE: CanvasPipeline = {
   updated_at: '',
 }
 
+describe('draft: repos (T45)', () => {
+  it('una pipeline de un runner sin repos queda con []; los tildados vuelven en el input', () => {
+    expect(toDraft(PIPELINE).repos).toEqual([])
+    expect(toInput(toDraft({ ...PIPELINE, repos: ['acme/api'] })).repos).toEqual(['acme/api'])
+  })
+
+  it('acotar a repos pide un evento de GitHub', () => {
+    const draft = toDraft({ ...PIPELINE, repos: ['acme/api'] })
+    expect(missing(draft)).toContain('un evento de GitHub para acotar a repos')
+    expect(missing({ ...draft, on: 'github.issues' })).not.toContain(
+      'un evento de GitHub para acotar a repos',
+    )
+  })
+})
+
 describe('draft', () => {
   it('conserva emits, el agente y el http de ida y vuelta', () => {
     const input = toInput(toDraft(PIPELINE))

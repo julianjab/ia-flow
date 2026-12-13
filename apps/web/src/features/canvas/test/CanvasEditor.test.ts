@@ -94,6 +94,7 @@ describe('CanvasEditor', () => {
     api.getHookSourceNames.mockResolvedValue(['acme-eco'])
     api.getCatalogActions.mockResolvedValue({
       providers: ['claude-cli', 'codex'],
+      repos: ['acme/api', 'acme/web'],
       actions: [
         {
           id: 'comment',
@@ -387,6 +388,21 @@ describe('CanvasEditor', () => {
     await w.get('form').trigger('submit')
     await flushPromises()
     expect(api.savePipeline.mock.calls.at(-1)?.[2]).toMatchObject({ limits: { max_depth: 4 } })
+  })
+
+  it('acota a los repos tildados (T45); ninguno, de todos', async () => {
+    api.savePipeline.mockImplementation(async (_i: string, _id: string, input: object) => ({
+      ...PIPELINE,
+      ...input,
+    }))
+    const w = await render()
+    expect(w.get('[data-test="repos-picker"]').text()).toContain('· todos')
+    await w.get('[data-test="repo-acme/web"]').trigger('click')
+    expect(w.get('[data-test="repo-acme/web"]').attributes('aria-pressed')).toBe('true')
+    expect(w.get('[data-test="repos-picker"]').text()).toContain('· acme/web')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.savePipeline.mock.calls.at(-1)?.[2]).toMatchObject({ repos: ['acme/web'] })
   })
 
   it('la clave y su tope se ven plegados y se conservan al guardar otra cosa', async () => {
