@@ -50,7 +50,7 @@ const SCAN = 300
 export interface CanvasApiOptions {
   /** El interruptor por repo del flujo de desarrollo (T69), con el mismo control de admin. */
   devFlow?: Pick<DevFlowRoutes, 'store' | 'access'>
-  access: Pick<GithubAppAccess, 'installation'>
+  access: Pick<GithubAppAccess, 'installation' | 'repos'>
   /** La instalación de la App con la que corre este runner: la única cuyo lienzo se edita. */
   installation: number
   store: CanvasStore
@@ -124,7 +124,22 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     }
     const problems = options.problems(draft)
     if (problems.length) throw new HttpError(422, problems.join(' · '))
+    await reposOfInstallation(draft.repos ?? [])
     return parsed.data
+  }
+
+  /** Acotar a un repo que la App no ve dejaría la pipeline muda: se dice al guardar. */
+  const reposOfInstallation = async (repos: readonly string[]) => {
+    if (repos.length === 0) return
+    const known = new Set(
+      (await github(() => options.access.repos(options.installation))).map((repo) =>
+        repo.toLowerCase(),
+      ),
+    )
+    const unknown = repos.filter((repo) => !known.has(repo.toLowerCase()))
+    if (unknown.length) {
+      throw new HttpError(422, `la App no ve ${unknown.join(', ')} en esta instalación`)
+    }
   }
 
   // Antes que `/canvas/:id`: si no, `conditions` o `actions` se leería como el id de una pipeline.

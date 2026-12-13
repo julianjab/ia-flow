@@ -143,12 +143,24 @@ export function canvasEdges(
   }))
 }
 
+/** El campo del repo en un evento crudo de GitHub (`github.*`). */
+export const REPO_FIELD = 'repository.full_name'
+
+/** Acotar a repos (T45): una fila sobre el repo del evento, o nada si es de todos. */
+function repoRows(repos: readonly string[] = []) {
+  return repos.length > 0 ? [{ field: REPO_FIELD, op: 'in' as const, value: [...repos] }] : []
+}
+
 export function canvasPipelineDoc(
   pipeline: CanvasPipeline,
   conditions: readonly SavedCondition[],
   context: ExpandContext,
 ): PipelineDoc {
-  const when = [...expandUses(pipeline.uses, conditions, context), ...pipeline.when]
+  const when = [
+    ...repoRows(pipeline.repos),
+    ...expandUses(pipeline.uses, conditions, context),
+    ...pipeline.when,
+  ]
   const limits = limitsNode(pipeline.limits)
   const maxRuns = pipeline.max_runs
   return {

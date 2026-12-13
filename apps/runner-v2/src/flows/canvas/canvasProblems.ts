@@ -50,6 +50,10 @@ export function canvasProblems({
   if (cycle) return [`tipo repetido en la cadena: ${cycle}`]
   // Sin agentes ni clave, la pipeline no corre como ejecución: el engine no tendría qué contar.
   if (pipeline.max_runs && !pipeline.key) return ['el tope de corridas necesita una clave']
+  // El repo sale del evento crudo de GitHub: otro tipo no trae repo y no correría nunca.
+  if (pipeline.repos?.length && !pipeline.on.startsWith('github.')) {
+    return ['acotar a repos sólo vale para eventos de GitHub (github.*)']
+  }
   try {
     const resolved = resolvedPipeline(pipeline, composites)
     const doc = PipelineDoc.parse(canvasPipelineDoc(resolved, conditions, context))

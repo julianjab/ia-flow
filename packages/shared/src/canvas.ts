@@ -252,6 +252,11 @@ export const CanvasPipelineInputSchema = z.object({
       z.string().regex(INPUT_PATH, 'una ruta del payload (lead.pais), sin llaves'),
     )
     .default({}),
+  /**
+   * Los repos (`owner/nombre`) a los que se acota (T45): corre sólo con eventos de GitHub de esos
+   * repos. Sin ellos (o vacío): de todos. Al cargar se vuelve la primera fila de su `when`.
+   */
+  repos: z.array(z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'owner/nombre')).optional(),
   /** Las condiciones guardadas que usa (`not-echo`, o con parámetros), antes de su `when`. */
   uses: z.array(CanvasUseSchema).default([]),
   when: z.array(CardConditionSchema).default([]),
