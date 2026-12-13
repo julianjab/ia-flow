@@ -12,6 +12,7 @@ import type {
 } from '../routing/ExitRoutes.js'
 import type { Pause } from './actions/Pause.js'
 import { Checkpoints } from './Checkpoints.js'
+import type { ImplicitFlow } from './DefaultFlow.js'
 import { ExitEvents } from './ExitEvents.js'
 import { MaxRuns, type MaxRunsProps } from './MaxRuns.js'
 import { PipelineGraph } from './PipelineGraph.js'
@@ -174,6 +175,8 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    * eventos, y ningún grafo lo puede acotar.
    */
   maxRuns?: MaxRunsProps
+  /** Es el flujo default de una salida (`defaultFlowsOf`): lo arma el engine, no una fuente. */
+  implicit?: ImplicitFlow
 }
 
 /**
@@ -204,6 +207,7 @@ export class Pipeline {
   readonly do: Runnable[]
   readonly defaults: ExitDefaults
   readonly maxRuns?: MaxRuns
+  readonly implicit?: ImplicitFlow
   private readonly graph: PipelineGraph
   private readonly runner: StepRunner
   private readonly events: ExitEvents
@@ -241,6 +245,7 @@ export class Pipeline {
     this.events = new ExitEvents(this.id)
     this.runner = new StepRunner(this.id, this.graph, this.defaults, this.events)
     if (props.maxRuns) this.maxRuns = new MaxRuns(this.id, props.maxRuns)
+    if (props.implicit) this.implicit = props.implicit
     this.checkpoints = new Checkpoints(this.id, this.do, this.graph)
   }
 
@@ -313,6 +318,11 @@ export class Pipeline {
     return this.graph.needsExecution
   }
 
+  /** Los pasos que eligen salidas (agentes y grupos), de `do[]` y de las rutas de la pipeline. */
+  get agents(): Runnable[] {
+    return this.graph.agents
+  }
+
   /** Las rutas efectivas de un agente en esta pipeline, con el origen de cada una. Con
    *  `project`, incluye los defaults del proyecto — lo que efectivamente va a correr. */
   routesOf(agentId: string, project?: ExitDefaults): ResolvedRoutes {
@@ -351,8 +361,9 @@ export class Pipeline {
       routesFor: (step) =>
         step.exitRoutes !== undefined ? this.graph.resolve(step, ctx.defaults) : undefined,
     }
-    runCtx.runStep = async (step, via) => {
-      if (await this.runner.run(step, undefined, runCtx, via, false)) {
+    runCtx.runStep = async (step, via, options = {}) => {
+      const ctx = options.as ?? runCtx
+      if (await this.runner.run(step, options.input, ctx, via, options.handleErrors ?? false)) {
         throw new Error(`Pipeline(${this.id}): "${via}" no puede pausar la ejecución`)
       }
     }

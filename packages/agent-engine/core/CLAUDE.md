@@ -55,6 +55,7 @@ src/
 │   ├── PipelineGraph.ts     el grafo, analizado una vez: agentes, pausas, destinos, validación
 │   ├── StepRunner.ts        corre un paso, su salida (report + destinos) y su onError
 │   ├── ExitEvents.ts        publica cómo terminó un agente: agent.<id>.<salida|failed|interrupted>
+│   ├── DefaultFlow.ts       el default de una salida como flujo implícito agent-default/<id>/<salida>
 │   ├── Checkpoints.ts       guardar/retomar por dónde sigue una pausa
 │   ├── transient.ts         qué error es de infraestructura (`transient: true`) y cuántos reintentos
 │   ├── Runnable.ts          base de todo lo que vive en Pipeline.do[] (+ StepOutcome, Resumable)
@@ -279,6 +280,19 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
   ejecución. Son derivados del evento de la corrida (`depth + 1`, su `executionId`: no la esperan)
   y publicar nunca tumba la corrida. Sólo los agentes publican: un grupo transiciona, un miembro
   vota. `failed` e `interrupted` están reservadas: un agente no las declara (`Agent` tira).
+- **El default de una salida es un flujo** (`pipeline/DefaultFlow.ts`, core v3 pieza P3): por cada
+  salida cuyos destinos base (los del agente) no pausan, el engine arma una pipeline implícita
+  `agent-default/<id>/<salida>` que escucha `agent.<id>.<salida>` con `when: claimed eq false` y
+  corre esos destinos (`DefaultFlowStep`, con el input de `payload.<idDestino>`). Las lista
+  `DefaultFlowsSource`, con la que el `Engine` envuelve a cada fuente: el planner, `explain` y un
+  replay las ven como una pipeline más. Con el engine escuchando el bus (`start`), la ejecución
+  les deja esos destinos (`ctx.defaultFlows`, `delegatesToFlow`): el flujo corre ANIDADO en el
+  despacho del evento, que `ExitEvents` publica dentro de la corrida, y con el contexto de esa
+  corrida (`rememberOuterRun`: su evento, sus `steps`, su ejecución) — mismo orden y mismo
+  resultado que antes, pero visible como flujo. Sin engine escuchando (una pipeline suelta, un
+  `dispatch` directo), la ejecución los corre como siempre. Un destino base que pausa (`wait-ci`)
+  no va a flujo: una pausa sólo existe dentro de una ejecución; se queda ahí hasta que la
+  migración lo mueva a `outcomes`.
 
 `PipelineGraph` valida todo el cableado al construir la pipeline, llamando a `resolveRoutes` sin
 el nivel proyecto (que llega en runtime vía `ctx.defaults` y sólo aporta `onError`/`report`).
