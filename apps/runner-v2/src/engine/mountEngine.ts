@@ -25,6 +25,9 @@ import { z } from 'zod'
 export const EngineSection = z.strictObject({
   /** Tope de la cadena de eventos derivados (un paso que emite otro evento). */
   maxEventDepth: z.number().int().positive().optional(),
+  /** Un `field` de un `when` que ningún evento de su `on` trae (`item.lables`): `error` no carga
+   *  la config (default); `warn` la carga y lo deja en el log. */
+  unknownWhenField: z.enum(['error', 'warn']).optional(),
   executions: z
     .strictObject({
       /** Un driver registrado (`memory` viene incluido; el runner registra `bun-sqlite`). */

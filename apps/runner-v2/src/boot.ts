@@ -61,6 +61,7 @@ import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import type { WriteAge } from './intake/actor.js'
 import { UserCommentLedger } from './intake/heldComments.js'
+import { taskEventCatalog } from './intake/taskEventCatalog.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
 import {
@@ -260,6 +261,9 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     mcpServers,
     systemPrompts: cfg.systemPrompts,
     ...(opts.signer ? { signer: opts.signer } : {}),
+    // Los eventos de una task y sus campos: un `when` sobre un campo que no existe no carga.
+    events: taskEventCatalog(),
+    ...(cfg.engine.unknownWhenField ? { unknownWhenField: cfg.engine.unknownWhenField } : {}),
   }
   const agentProviders = canvasAgentProviders(cfg.providers)
 
