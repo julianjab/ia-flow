@@ -1,6 +1,11 @@
 import { createLogger, traced } from '@ia-flow/telemetry'
 import type { AgentRunResult } from '../agent/Agent.js'
-import { type ErrorRoute, type ExitDefaults, routeTargets } from '../routing/ExitRoutes.js'
+import {
+  type ErrorRoute,
+  type ExitDefaults,
+  type RouteOrigin,
+  routeTargets,
+} from '../routing/ExitRoutes.js'
 import type { Pause } from './actions/Pause.js'
 import { delegatesToFlow } from './ExitDelegation.js'
 import type { ExitEvents } from './ExitEvents.js'
@@ -156,15 +161,17 @@ export class StepRunner {
     }
     const handling = handleErrors ? this.errorHandling(step, ctx, error) : null
     if (!handling && !step.continueOnError) {
-      await this.events.failed(step, error, null, ctx)
+      await this.events.failed(step, error, null, null, ctx)
       throw err
     }
     if (!handling) {
-      await this.events.failed(step, error, 'continueOnError', ctx)
+      await this.events.failed(step, error, 'continueOnError', null, ctx)
       return { error, handledBy: 'continueOnError' }
     }
     if (step.id) ctx.steps[step.id] = { error: error.message }
-    await this.events.failed(step, error, 'onError', ctx)
+    await this.events.failed(step, error, 'onError', handling.origin, ctx)
+    // El `onError` del proyecto ya corrió: su flujo implícito, anidado en ese despacho.
+    if (this.delegated(step, handling.origin, ctx)) return { error, handledBy: 'onError' }
     await this.runErrorRoute(handling.report, handling.route, error, ctx)
     return { error, handledBy: 'onError' }
   }
@@ -299,9 +306,11 @@ export class StepRunner {
     if (!interruption) throw new Error(`Pipeline(${this.pipelineId}): no hay interrupción`)
     const report: InterruptionReport = { ...interruption, agent: step.id ?? '', progress }
     ctx.steps[INTERRUPTION_STEP] = report
-    await this.events.interrupted(step, report, ctx)
     const route =
       step.exitRoutes !== undefined ? this.graph.resolve(step, ctx.defaults).onInterrupt : null
+    await this.events.interrupted(step, report, route?.origin ?? null, ctx)
+    // El `onInterrupt` del proyecto ya corrió: su flujo implícito, anidado en ese despacho.
+    if (this.delegated(step, route?.origin ?? null, ctx)) return report
     for (const target of routeTargets(route?.route.to)) {
       if (await this.run(target, undefined, ctx, 'onInterrupt', false)) {
         throw new Error(
@@ -312,27 +321,44 @@ export class StepRunner {
     return report
   }
 
-  /** El `onError` que aplica a un paso, y el `report` con el que se anuncia. Un paso que elige
-   *  salidas usa su cascada completa; cualquier otro: el suyo > el de la pipeline > el del
-   *  proyecto. Un grupo sin `report` en esos niveles se anuncia con el del miembro que falló. */
+  /** Si lo que cubre a `step` (su `onError`, su `onInterrupt`) viene del proyecto y lo corre el
+   *  flujo implícito del proyecto (`projectFlowsOf`), no la ejecución: sólo con el engine
+   *  escuchando el bus, y sólo para un agente. */
+  private delegated(
+    step: Runnable,
+    origin: RouteOrigin | null,
+    ctx: PipelineExecutionContext,
+  ): boolean {
+    return ctx.defaultFlows === true && step.kind === 'agent' && origin === 'project'
+  }
+
+  /** El `onError` que aplica a un paso, de qué nivel sale, y el `report` con el que se anuncia.
+   *  Un paso que elige salidas usa su cascada completa; cualquier otro: el suyo > el de la
+   *  pipeline > el del proyecto. Un grupo sin `report` en esos niveles se anuncia con el del
+   *  miembro que falló. */
   private errorHandling(
     step: Runnable,
     ctx: PipelineExecutionContext,
     error: Error,
-  ): { route: ErrorRoute; report: Runnable | null } | null {
+  ): { route: ErrorRoute; origin: RouteOrigin; report: Runnable | null } | null {
     if (step.exitRoutes !== undefined) {
       const resolved = this.graph.resolve(step, ctx.defaults)
       return resolved.onError
         ? {
             route: resolved.onError.route,
+            origin: resolved.onError.origin,
             report: resolved.report?.target ?? this.failedMemberReport(error, ctx),
           }
         : null
     }
-    const route = firstSet(step.onError, this.defaults.onError, ctx.defaults?.onError)
-    if (!route) return null
+    const found = firstSetWithOrigin([
+      ['step', step.onError],
+      ['pipeline', this.defaults.onError],
+      ['project', ctx.defaults?.onError],
+    ])
+    if (!found) return null
     const report = firstSet(this.defaults.report, ctx.defaults?.report)
-    return { route, report: report ?? this.failedMemberReport(error, ctx) }
+    return { ...found, report: report ?? this.failedMemberReport(error, ctx) }
   }
 
   /** El `report` del primer miembro que hizo fallar al grupo y tiene uno (el comentario de un
@@ -371,6 +397,17 @@ export class StepRunner {
 function firstSet<T>(...values: Array<T | null | undefined>): T | null {
   for (const value of values) {
     if (value !== undefined) return value
+  }
+  return null
+}
+
+/** Como `firstSet`, diciendo de qué nivel salió. */
+function firstSetWithOrigin<T>(
+  layers: Array<[RouteOrigin, T | null | undefined]>,
+): { route: T; origin: RouteOrigin } | null {
+  for (const [origin, value] of layers) {
+    if (value === undefined) continue
+    return value === null ? null : { route: value, origin }
   }
   return null
 }
