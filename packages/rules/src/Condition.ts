@@ -35,9 +35,24 @@ export type ConditionGroup =
   | { any: ConditionRow[]; all?: never; logic?: 'and' | 'or' }
   | { all: ConditionRow[]; any?: never; logic?: 'and' | 'or' }
 
-export type ConditionRow = ConditionLeaf | ConditionGroup
+/** Lo contrario de una fila (`{ not: { ref: epic } }`). Afuera se encadena con su `logic`. */
+export interface ConditionNot {
+  not: ConditionRow
+  logic?: 'and' | 'or'
+}
 
-const isGroup = (row: ConditionRow): row is ConditionGroup => 'any' in row || 'all' in row
+/** Una condición con nombre del catálogo (`{ ref: owned_task }`). Se resuelve al cargar
+ *  (`resolveRefs`): una `Condition` nunca ve un `ref`. */
+export interface ConditionRef {
+  ref: string
+  logic?: 'and' | 'or'
+}
+
+export type ConditionRow = ConditionLeaf | ConditionGroup | ConditionNot | ConditionRef
+
+export const isGroup = (row: ConditionRow): row is ConditionGroup => 'any' in row || 'all' in row
+export const isNot = (row: ConditionRow): row is ConditionNot => 'not' in row
+export const isRef = (row: ConditionRow): row is ConditionRef => 'ref' in row
 
 /** Un `when` puro sobre un payload — sin I/O, testeable sin levantar nada. */
 export class Condition {
@@ -54,12 +69,21 @@ export class Condition {
    *  catastrófico. */
   private readonly pattern?: RegExp
   readonly group?: { mode: 'any' | 'all'; conditions: Condition[] }
+  /** La fila que niega un `not`. */
+  readonly negated?: Condition
 
-  constructor(row: ConditionRow, parent?: 'any' | 'all') {
-    if (parent === 'any' && row.logic !== undefined) {
-      throw new Error('condition: las filas de un grupo any no llevan logic (alcanza con una)')
-    }
+  constructor(row: ConditionRow, parent?: 'any' | 'all' | 'not') {
+    checkLogic(row, parent)
     this.logic = row.logic ?? 'and'
+    if (isRef(row)) {
+      throw new Error(`condition: ref "${row.ref}" sin resolver (resolveRefs con el catálogo)`)
+    }
+    if (isNot(row)) {
+      this.negated = new Condition(row.not, 'not')
+      this.field = ''
+      this.op = 'exists'
+      return
+    }
     if (isGroup(row)) {
       if (row.any !== undefined && row.all !== undefined) {
         throw new Error('condition: un grupo es any o all, no los dos')
@@ -81,19 +105,12 @@ export class Condition {
       }
       this.valueFrom = row.valueFrom
     }
-    if (row.op === 'matches' && typeof row.value === 'string') {
-      try {
-        this.pattern = new RegExp(row.value)
-      } catch (error) {
-        throw new Error(
-          `condition ${row.field} matches: regex inválida ${JSON.stringify(row.value)} (${(error as Error).message})`,
-        )
-      }
-    }
+    this.pattern = compilePattern(row)
   }
 
   /** La condición y lo que vino en el payload — para explicar por qué algo no matcheó. */
   describe(payload: unknown): string {
+    if (this.negated) return `not(${this.negated.describe(payload)})`
     if (this.group) {
       const inner = this.group.conditions.map((condition) => condition.describe(payload))
       return `${this.group.mode}(${inner.join('; ')})`
@@ -109,12 +126,17 @@ export class Condition {
   }
 
   evaluate(payload: unknown): boolean {
+    if (this.negated) return !this.negated.evaluate(payload)
     if (this.group) {
       const { mode, conditions } = this.group
       return mode === 'any'
         ? conditions.some((condition) => condition.evaluate(payload))
         : Condition.evaluateAll(conditions, payload)
     }
+    return this.evaluateLeaf(payload)
+  }
+
+  private evaluateLeaf(payload: unknown): boolean {
     const actual = getPath(payload, this.field)
     const value = this.valueFrom !== undefined ? getPath(payload, this.valueFrom) : this.value
     switch (this.op) {
@@ -167,6 +189,7 @@ export class Condition {
   }
 
   private bareRow(): ConditionRow {
+    if (this.negated) return { not: this.negated.bareRow() }
     if (this.group) {
       const { mode, conditions } = this.group
       if (mode === 'any') return { any: conditions.map((condition) => condition.bareRow()) }
@@ -184,8 +207,9 @@ export class Condition {
     }
   }
 
-  /** Las condiciones simples que la componen: ella misma, o las de su grupo (recursivo). */
+  /** Las condiciones simples que la componen: ella misma, o las de su grupo o su `not`. */
   leaves(): Condition[] {
+    if (this.negated) return this.negated.leaves()
     return this.group ? this.group.conditions.flatMap((condition) => condition.leaves()) : [this]
   }
 
@@ -198,11 +222,14 @@ export class Condition {
     return present.map((list) => new Condition({ all: list.map((condition) => condition.toRow()) }))
   }
 
-  /** Las filas simples de una lista, abriendo los grupos — para validar qué campos mira. */
+  /** Las filas simples de una lista, abriendo grupos y `not` — para validar qué campos mira. Un
+   *  `ref` sin resolver tira: sus campos están en el catálogo (`resolveRefs` antes). */
   static leafRows(rows: ConditionRow[] | undefined): ConditionLeaf[] {
-    return (rows ?? []).flatMap((row) =>
-      isGroup(row) ? Condition.leafRows(row.any ?? row.all) : [row],
-    )
+    return (rows ?? []).flatMap((row) => {
+      if (isRef(row)) throw new Error(`condition: ref "${row.ref}" sin resolver`)
+      if (isNot(row)) return Condition.leafRows([row.not])
+      return isGroup(row) ? Condition.leafRows(row.any ?? row.all) : [row]
+    })
   }
 
   static fromRows(rows: ConditionRow[] | undefined): Condition[] {
@@ -223,6 +250,29 @@ export class Condition {
       result = condition.logic === 'or' ? result || value : result && value
     }
     return result
+  }
+}
+
+/** Un `logic` donde no significa nada: en las filas de un `any` (alcanza con una) o en la de un
+ *  `not` (es una sola). */
+function checkLogic(row: ConditionRow, parent?: 'any' | 'all' | 'not'): void {
+  if (row.logic === undefined) return
+  if (parent === 'any') {
+    throw new Error('condition: las filas de un grupo any no llevan logic (alcanza con una)')
+  }
+  if (parent === 'not') {
+    throw new Error('condition: la fila de un not no lleva logic (es una sola)')
+  }
+}
+
+function compilePattern(row: ConditionLeaf): RegExp | undefined {
+  if (row.op !== 'matches' || typeof row.value !== 'string') return undefined
+  try {
+    return new RegExp(row.value)
+  } catch (error) {
+    throw new Error(
+      `condition ${row.field} matches: regex inválida ${JSON.stringify(row.value)} (${(error as Error).message})`,
+    )
   }
 }
 
