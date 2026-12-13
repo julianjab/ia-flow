@@ -292,6 +292,10 @@ export const PipelineDoc = z.strictObject({
       }),
     )
     .optional(),
+  /** A dónde lleva cada salida en esta pipeline, por nombre: `<agente>.<salida>`, o `<salida>` a
+   *  secas si un solo paso del `do` la declara. Pasos (uno o una lista) o `end`. Es azúcar de
+   *  `routes.<agente>.routes.<salida>.to`: corre igual, y la misma salida en los dos no carga. */
+  outcomes: z.record(z.string().min(1), RouteToNode).optional(),
   ...Defaults,
 })
 export type PipelineDoc = z.infer<typeof PipelineDoc>
