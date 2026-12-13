@@ -1,7 +1,8 @@
 /**
  * La prueba en seco de una pipeline del lienzo: su `uses` expandido más su `when`, evaluados
  * contra las muestras del tipo de evento con la misma `Condition` que usa el engine. Como el
- * runner (`canvasDocs.ts`), las condiciones guardadas van antes del `when` en una sola lista.
+ * runner (`canvasDocs.ts`), las condiciones guardadas van antes del `when` en una sola lista, y
+ * cada `{ ref }` se reemplaza por la suya (`savedRefs.ts`).
  * Puro: sin red ni estado.
  */
 import { Condition, type ConditionRow, render } from '@ia-flow/rules'
@@ -11,6 +12,7 @@ import {
   type EventSampleInfo,
   type SavedCondition,
 } from '@ia-flow/shared'
+import { resolveSavedRefs } from '@/features/canvas/savedRefs'
 
 /** El login del runner en GitHub (`{{runner.bot}}`) si el runner no lo dice (`GET canvas/conditions`). */
 export const DEFAULT_BOT = 'ia-flow[bot]'
@@ -76,10 +78,14 @@ export function dryRun(
 ): DryRunResult {
   let built: Condition[]
   try {
-    const rows = [
-      ...expandUses(pipeline.uses ?? [], conditions, bot),
-      ...((pipeline.when ?? []) as ConditionRow[]),
-    ]
+    const rows = resolveSavedRefs(
+      [
+        ...expandUses(pipeline.uses ?? [], conditions, bot),
+        ...((pipeline.when ?? []) as ConditionRow[]),
+      ],
+      conditions,
+      bot,
+    )
     built = Condition.fromRows(rows)
   } catch (error) {
     return { verdicts: [], error: (error as Error).message }

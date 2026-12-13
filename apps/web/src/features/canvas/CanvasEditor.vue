@@ -21,6 +21,7 @@ import DryRunList from '@/features/canvas/DryRunList.vue';
 import EmitsPicker from '@/features/canvas/EmitsPicker.vue';
 import { type CanvasDraft, missing, newDraft, toDraft, toInput } from '@/features/canvas/draft';
 import { DEFAULT_BOT, dryRun } from '@/features/canvas/dryRun';
+import { namedOptions, refIssues } from '@/features/canvas/savedRefs';
 import EventPicker from '@/features/canvas/EventPicker.vue';
 import InputsPicker from '@/features/canvas/InputsPicker.vue';
 import KeyPicker from '@/features/canvas/KeyPicker.vue';
@@ -122,13 +123,17 @@ const result = computed(() => (draft.value?.on && schema.value ? dryRun(draft.va
 
 const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value) !== saved.value);
 const lacking = computed(() => (draft.value ? missing(draft.value, composites.value) : []));
+/** Un `ref` a una condición guardada que no se puede expandir rompería la carga: se dice antes. */
+const refProblems = computed(() => (draft.value ? refIssues(draft.value.when, conditions.value) : []));
+const named = computed(() => namedOptions(conditions.value));
 const saving = ref(false);
 /** Cuántas veces se guardó: el explorador vuelve a leer después de guardar. */
 const savedCount = ref(0);
 const saveError = ref<string | null>(null);
-const canSave = computed(() => !saving.value && !lacking.value.length && (dirty.value || isNew.value));
+const canSave = computed(() => !saving.value && !lacking.value.length && !refProblems.value.length && (dirty.value || isNew.value));
 const status = computed(() => {
   if (lacking.value.length) return `Falta: ${lacking.value.join(', ')}`;
+  if (refProblems.value.length) return refProblems.value.join(' · ');
   if (isNew.value) return draft.value?.enabled ? 'Se crea activa' : 'Se crea apagada';
   if (dirty.value) return 'Cambios sin guardar';
   return 'Todo guardado';
@@ -247,7 +252,7 @@ function addCondition() {
         <UsesPicker v-if="conditions.length" v-model="draft.uses" :conditions="conditions" :bot="runnerBot" />
         <div ref="whenBox" class="ce__field">
           <span class="uc-label">Si además</span>
-          <ConditionRows :conditions="draft.when" :fields="fields" @update="draft.when = $event as CanvasDraft['when']" />
+          <ConditionRows :conditions="draft.when" :fields="fields" :named="named" @update="draft.when = $event as CanvasDraft['when']" />
         </div>
         <DryRunList v-if="samples.length" :result="result" :loading="typeLoading" data-test="dry-run" />
       </section>

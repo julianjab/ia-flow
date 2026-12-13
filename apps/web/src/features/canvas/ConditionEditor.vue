@@ -6,6 +6,7 @@ import { RouterLink, useRouter } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import { deleteCondition, getSavedConditions, saveCondition } from '@/features/canvas/api';
 import { paramFields } from '@/features/canvas/labels';
+import { namedOptions, refIssues } from '@/features/canvas/savedRefs';
 import ParamsEditor from '@/features/canvas/ParamsEditor.vue';
 import ConditionRows from '@/ui/ConditionRows.vue';
 
@@ -24,6 +25,7 @@ const list = computed(() => ({ name: 'canvas', params: { installation: props.ins
 interface Draft { id: string; name: string; description: string; when: ConditionRow[]; params: ConditionParam[] }
 
 const existing = ref<SavedConditionUsage | null>(null);
+const others = ref<SavedConditionUsage[]>([]);
 const draft = ref<Draft | null>(null);
 const loadError = ref<string | null>(null);
 const notFound = ref(false);
@@ -45,7 +47,10 @@ const lacking = computed(() => {
   if (d.params.some((param) => !param.name.trim() || !param.label.trim())) missing.push('nombre y etiqueta de cada parámetro');
   return missing;
 });
-const canSave = computed(() => !saving.value && !lacking.value.length);
+/** Las otras que su `when` puede usar por `ref`, y lo que rompería la carga (ciclos incluidos). */
+const named = computed(() => namedOptions(others.value, props.id));
+const refProblems = computed(() => (draft.value ? refIssues(draft.value.when, others.value, draft.value.id || props.id) : []));
+const canSave = computed(() => !saving.value && !lacking.value.length && !refProblems.value.length);
 const valueFields = computed(() => paramFields(draft.value?.params ?? []));
 
 async function load() {
@@ -53,6 +58,7 @@ async function load() {
   notFound.value = false;
   try {
     const { conditions } = await getSavedConditions(props.installation);
+    others.value = conditions;
     if (isNew.value) {
       existing.value = null;
       draft.value = { id: '', name: '', description: '', when: [], params: [] };
@@ -150,7 +156,7 @@ async function remove() {
 
       <section class="iaf-card co__card" aria-labelledby="co-when">
         <h2 id="co-when" class="uc-label co__h">Se cumple si</h2>
-        <ConditionRows :conditions="draft.when" :fields="[]" :value-fields="valueFields" @update="draft.when = $event" />
+        <ConditionRows :conditions="draft.when" :fields="[]" :value-fields="valueFields" :named="named" @update="draft.when = $event" />
       </section>
 
       <div v-if="saveError" class="iaf-notice iaf-notice--bad" role="alert" data-test="save-error">
@@ -172,6 +178,7 @@ async function remove() {
       </div>
       <div v-else class="co__actions">
         <span v-if="lacking.length" class="co__status" data-test="condition-status">Falta: {{ lacking.join(', ') }}</span>
+        <span v-else-if="refProblems.length" class="co__status" data-test="condition-status">{{ refProblems.join(' · ') }}</span>
         <button v-if="canDelete" type="button" class="btn btn--destructive" data-test="condition-delete" @click="confirming = 'delete'">Borrar</button>
         <RouterLink :to="list" class="btn">Cancelar</RouterLink>
         <button type="submit" class="btn btn--primary" :disabled="!canSave" data-test="condition-save">{{ saving ? 'Guardando…' : isNew ? 'Crear' : 'Guardar' }}</button>
