@@ -64,7 +64,11 @@ const fieldsOf = (triggers: CardTrigger[]) =>
 
 const leaves = (conditions: CardCondition[]): string[] =>
   conditions.flatMap((condition) =>
-    'field' in condition ? [condition.field] : leaves(condition.all ?? condition.any ?? []),
+    'field' in condition
+      ? [condition.field]
+      : 'all' in condition || 'any' in condition
+        ? leaves(condition.all ?? condition.any ?? [])
+        : [],
   )
 
 describe('FLOW_AGENTS', () => {
