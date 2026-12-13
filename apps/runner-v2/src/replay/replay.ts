@@ -1,0 +1,232 @@
+/**
+ * Reproducir lo que el runner ya decidió contra un engine armado de nuevo, sin correr nada: la red
+ * de seguridad para cambiar el engine (PRD de bloques, §6). Por cada evento guardado con su payload
+ * se pide el plan en seco (`Engine.explain`) y se compara con las decisiones que quedaron en el
+ * `event_log` (qué pipeline corrió, cuál no y por qué); por cada agente que eligió una salida en
+ * esa corrida, se compara a qué llevaría esa salida ahora (reporte y destinos) con lo que corrió
+ * entonces (`execution_trace`). Puro: recibe lo guardado y el engine, devuelve el informe.
+ */
+import type { DispatchDecision, DomainEvent, Pipeline, ResolvedRoutes } from '@ia-flow/agent-engine'
+import { createEvent } from '@ia-flow/agent-engine'
+import type { StoredEvent, StoredTraceRecord } from '@ia-flow/agent-engine-datasource-sqlite'
+
+/** Lo que el replay necesita del runner montado. */
+export interface ReplayEngine {
+  explain(event: DomainEvent<any>): Promise<DispatchDecision[]>
+  pipelines(): Pipeline[]
+  routesOf(pipeline: Pipeline, agentId: string): ResolvedRoutes
+}
+
+/** De dónde salen la traza de una ejecución guardada. */
+export type TraceLookup = (executionId: string) => StoredTraceRecord[]
+
+export interface DecisionDiff {
+  eventId: string
+  type: string
+  taskRef?: string
+  /** `<fuente>/<pipeline>`. */
+  pipeline: string
+  /** Lo que se decidió entonces; `undefined` si esa pipeline no existía. */
+  before?: DispatchDecision['verdict']
+  /** Lo que se decidiría ahora; `undefined` si la pipeline ya no escucha el evento. */
+  after?: DispatchDecision['verdict']
+  reason?: string
+}
+
+/** A dónde lleva una salida: su reporte y sus destinos, por id. */
+export interface Route {
+  report?: string
+  targets: string[]
+}
+
+export interface RouteDiff {
+  eventId: string
+  executionId: string
+  pipeline: string
+  agentId: string
+  exit: string
+  before: Route
+  /** `undefined`: el agente o la salida ya no existen en esa pipeline. */
+  after?: Route
+}
+
+export interface ReplayReport {
+  /** Eventos guardados con payload: los que se pudieron reproducir. */
+  replayed: number
+  /** Decisiones (una por pipeline que escuchaba el evento) comparadas. */
+  decisions: number
+  /** Las que cambian de veredicto porque dependen de un `whenText` y acá no hay clasificador: no
+   *  se pueden juzgar en seco, no cuentan como diferencia. */
+  indeterminate: number
+  decisionDiffs: DecisionDiff[]
+  /** Salidas de agente comparadas (una por agente que eligió salida en una corrida guardada). */
+  exits: number
+  routeDiffs: RouteDiff[]
+}
+
+const key = (decision: DispatchDecision) => `${decision.sourceId}/${decision.pipelineId}`
+const WHEN_TEXT = /whenText/
+
+export async function replayEvents(
+  engine: ReplayEngine,
+  events: readonly StoredEvent[],
+  trace: TraceLookup,
+): Promise<ReplayReport> {
+  const report: ReplayReport = {
+    replayed: 0,
+    decisions: 0,
+    indeterminate: 0,
+    decisionDiffs: [],
+    exits: 0,
+    routeDiffs: [],
+  }
+  for (const stored of events) {
+    if (stored.payload === undefined) continue
+    report.replayed++
+    const event = createEvent(stored.type, stored.payload, {
+      id: stored.id,
+      ...(stored.parentId ? { parentId: stored.parentId } : {}),
+      ...(stored.scope ? { scope: stored.scope } : {}),
+      depth: stored.depth,
+      occurredAt: stored.occurredAt,
+    })
+    const now = await engine.explain(event)
+    compareDecisions(stored, now, report)
+    if (stored.executionId) compareRoutes(engine, stored, stored.executionId, trace, report)
+  }
+  return report
+}
+
+function compareDecisions(stored: StoredEvent, now: DispatchDecision[], report: ReplayReport) {
+  const before = new Map(stored.decisions.map((d) => [key(d), d]))
+  const after = new Map(now.map((d) => [key(d), d]))
+  const base = {
+    eventId: stored.id,
+    type: stored.type,
+    ...(stored.taskRef ? { taskRef: stored.taskRef } : {}),
+  }
+  for (const pipeline of new Set([...before.keys(), ...after.keys()])) {
+    report.decisions++
+    const diff = decisionDiff(before.get(pipeline), after.get(pipeline))
+    if (diff === 'same') continue
+    if (diff === 'indeterminate') report.indeterminate++
+    else report.decisionDiffs.push({ ...base, pipeline, ...diff })
+  }
+}
+
+/** Qué cambió entre lo decidido entonces y lo que se decidiría ahora para una pipeline. */
+function decisionDiff(
+  was: DispatchDecision | undefined,
+  is: DispatchDecision | undefined,
+): 'same' | 'indeterminate' | Omit<DecisionDiff, 'eventId' | 'type' | 'taskRef' | 'pipeline'> {
+  if (was?.verdict === is?.verdict) return 'same'
+  // Un `whenText` necesita un modelo: en seco no hay veredicto, y eso no es una diferencia.
+  if (was && is && WHEN_TEXT.test(is.reason ?? '')) return 'indeterminate'
+  const reason = is?.reason ?? was?.reason
+  return {
+    ...(was ? { before: was.verdict } : {}),
+    ...(is ? { after: is.verdict } : {}),
+    ...(reason ? { reason } : {}),
+  }
+}
+
+/** Qué agentes eligieron salida en la corrida guardada, y a dónde llevó: los spans `agent <id>` con
+ *  `ia.agent.exit`, y sus hijos que corrieron por esa salida (`ia.step.via`: `exit:<x>` / `report:<x>`). */
+export function storedRoutes(
+  records: readonly StoredTraceRecord[],
+): Array<{ agentId: string; exit: string; route: Route }> {
+  const spans = finalSpans(records)
+  return [...spans.values()].flatMap((span) => {
+    const exit = span.attributes['ia.agent.exit']
+    if (typeof exit !== 'string' || !span.name.startsWith('agent ')) return []
+    const agentId = String(span.attributes['ia.step.id'] ?? span.name.slice('agent '.length))
+    return [{ agentId, exit, route: routeOf(span, exit, spans) }]
+  })
+}
+
+/** Cada span una vez: el de `end` (trae los atributos finales), o el de `start` si no terminó. */
+function finalSpans(records: readonly StoredTraceRecord[]): Map<string, StoredTraceRecord> {
+  const spans = new Map<string, StoredTraceRecord>()
+  for (const record of records) {
+    if (record.kind !== 'span') continue
+    if (!spans.has(record.spanId) || record.phase === 'end') spans.set(record.spanId, record)
+  }
+  return spans
+}
+
+/** Lo que corrió por la salida `exit` de `agent`: sus hijos directos con ese `ia.step.via`. */
+function routeOf(
+  agent: StoredTraceRecord,
+  exit: string,
+  spans: Map<string, StoredTraceRecord>,
+): Route {
+  const route: Route = { targets: [] }
+  for (const child of spans.values()) {
+    if (child.parentSpanId !== agent.spanId) continue
+    const id = String(child.attributes['ia.step.id'] ?? child.name.replace(/^\w+ /, ''))
+    if (child.attributes['ia.step.via'] === `exit:${exit}`) route.targets.push(id)
+    else if (child.attributes['ia.step.via'] === `report:${exit}`) route.report = id
+  }
+  return route
+}
+
+function compareRoutes(
+  engine: ReplayEngine,
+  stored: StoredEvent,
+  executionId: string,
+  trace: TraceLookup,
+  report: ReplayReport,
+) {
+  const ran = stored.decisions.filter((d) => d.verdict === 'ran').map((d) => d.pipelineId)
+  for (const { agentId, exit, route: before } of storedRoutes(trace(executionId))) {
+    report.exits++
+    const now = routeNow(engine, ran, agentId, exit)
+    if (now.after && sameRoute(before, now.after)) continue
+    report.routeDiffs.push({
+      eventId: stored.id,
+      executionId,
+      pipeline: now.pipeline ?? ran.join(',') ?? '?',
+      agentId,
+      exit,
+      before,
+      ...(now.after ? { after: now.after } : {}),
+    })
+  }
+}
+
+/** A dónde llevaría hoy la salida `exit` de `agentId`, en la pipeline que corrió entonces (la
+ *  primera de las que decidieron `ran` y hoy corren a ese agente). */
+function routeNow(
+  engine: ReplayEngine,
+  ran: string[],
+  agentId: string,
+  exit: string,
+): { pipeline?: string; after?: Route } {
+  for (const pipeline of engine.pipelines()) {
+    if (!ran.includes(pipeline.id)) continue
+    const routes = safeRoutes(engine, pipeline, agentId)
+    if (!routes) continue
+    const resolved = routes.exits.find((e) => e.name === exit)
+    if (!resolved) return { pipeline: pipeline.id }
+    return {
+      pipeline: pipeline.id,
+      after: {
+        ...(resolved.report?.id ? { report: resolved.report.id } : {}),
+        targets: resolved.targets.map((target) => target.id ?? target.constructor.name),
+      },
+    }
+  }
+  return {}
+}
+
+function safeRoutes(engine: ReplayEngine, pipeline: Pipeline, agentId: string) {
+  try {
+    return engine.routesOf(pipeline, agentId)
+  } catch {
+    return undefined
+  }
+}
+
+function sameRoute(a: Route, b: Route): boolean {
+  return a.report === b.report && a.targets.join('→') === b.targets.join('→')
+}

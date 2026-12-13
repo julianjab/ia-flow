@@ -46,6 +46,7 @@ import {
   mountRemoteHosts,
   nodeHandler,
 } from './providers/remoteHosts.js'
+import { runReplay } from './replay/runReplay.js'
 import { type ActivityStore, openActivityStore } from './storage/activityStore.js'
 import { startHeartbeat } from './telemetry/heartbeat.js'
 import { RunnerMetrics } from './telemetry/metrics.js'
@@ -352,6 +353,19 @@ async function main(): Promise<'serving' | 'done'> {
     })
     startHosting(mountedHost, started)
     return 'serving'
+  }
+
+  // Reproducir lo guardado contra el engine de esta config, sin red, sin base propia y sin correr nada.
+  if (args.replayEvents) {
+    console.log(`→ config: ${cfg.runnerPath} — replay de ${args.replayEvents.db}`)
+    const mounted = await mountRunner(cfg, { log, offline: true })
+    try {
+      const diffs = await runReplay(mounted, args.replayEvents, log)
+      process.exitCode = diffs > 0 ? 1 : 0
+    } finally {
+      mounted.stop()
+    }
+    return 'done'
   }
 
   // La memoria de lo que pasa (bandeja, asistente).
