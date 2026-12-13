@@ -171,6 +171,8 @@ export {
   PIPELINE_EVENT_PREFIX,
   RESERVED_AGENT_EXITS,
 } from './pipeline/ExitEvents.js'
+export type { ChoiceResult, ChooseStepProps } from './pipeline/ChooseStep.js'
+export { ChooseStep } from './pipeline/ChooseStep.js'
 export type { MaxRunsProps } from './pipeline/MaxRuns.js'
 export { MaxRuns } from './pipeline/MaxRuns.js'
 export type {

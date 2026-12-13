@@ -10,6 +10,7 @@ import {
 import type { Pause } from './actions/Pause.js'
 import { delegatesToFlow } from './ExitDelegation.js'
 import type { ExitEvents } from './ExitEvents.js'
+import type { ChoiceResult, ChooseStep } from './ChooseStep.js'
 import { GroupProgressTracker } from './groupProgress.js'
 import type { GroupResult, MemberVerdict, ParallelGroup } from './ParallelGroup.js'
 import type { StepRun, StepVia } from './Pipeline.js'
@@ -90,6 +91,9 @@ export class StepRunner {
     _via: StepVia,
     handleErrors = true,
   ): Promise<StepRun> {
+    // Un `choose` no corre: corre su primera alternativa que pasa, como un paso más (con su propio
+    // span, sus salidas, su `onError` y su pausa). Un error que ésa no maneja sube tal cual.
+    if (step.alternatives) return this.runChoice(step as ChooseStep, input, ctx, handleErrors)
     let out: unknown
     try {
       out = step.members
@@ -135,6 +139,28 @@ export class StepRunner {
       if (paused || ctx.execution?.interruption) break
     }
     return { output: out, exit: { exit, payload }, ...(paused ? { paused } : {}) }
+  }
+
+  /** La primera alternativa cuyo `when`/`whenText` pasa, como cualquier paso. En `steps.<id>`
+   *  queda cuál corrió; si ninguna pasó, `chose: null` y la pipeline sigue. */
+  private async runChoice(
+    step: ChooseStep,
+    input: unknown,
+    ctx: PipelineExecutionContext,
+    handleErrors: boolean,
+  ): Promise<StepRun> {
+    const via: StepVia = `choose:${step.id ?? ''}`
+    for (const alternative of step.alternatives) {
+      const { ran, paused } = await this.attempt(alternative, input, ctx, via, handleErrors)
+      if (!ran) continue
+      const output: ChoiceResult = { chose: alternative.id ?? alternative.constructor.name }
+      if (step.id) ctx.steps[step.id] = output
+      return { output, ...(paused ? { paused } : {}) }
+    }
+    const output: ChoiceResult = { chose: null }
+    if (step.id) ctx.steps[step.id] = output
+    this.log.info(`${this.pipelineId}: ${step.id ?? 'choose'}: ninguna alternativa pasa su when`)
+    return { output }
   }
 
   /** Qué pasa con un paso que tiró: su `onInterrupt` si lo interrumpieron, su `onError` (o
