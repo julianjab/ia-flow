@@ -141,7 +141,7 @@ describe('FlowEditor', () => {
       'Dónde corre',
     ])
     expect(panel.get('[data-test="card-advanced"]').attributes('open')).toBeUndefined()
-    expect(panel.text()).toContain('Se cumple con')
+    expect(panel.find('[aria-label="Si se cumple o no"]').exists()).toBe(true)
     await wrapper.get('[data-test="close-card"]').trigger('click')
     expect(wrapper.find('.cd__panel').exists()).toBe(false)
   })
