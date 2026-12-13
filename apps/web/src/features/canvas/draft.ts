@@ -150,9 +150,12 @@ function agentGap(
   return out
 }
 
-/** Una condición (o una de su grupo) sin campo: nace así hasta que se elige. */
+/** Una condición (o una de su grupo o su `not`) sin campo, o un `ref` sin elegir: nace así hasta
+ *  que se elige. */
 function lacksField(row: ConditionRow): boolean {
   if ('field' in row) return !row.field
+  if ('ref' in row) return !row.ref
+  if ('not' in row) return lacksField(row.not)
   return [...(row.all ?? []), ...(row.any ?? [])].some(lacksField)
 }
 

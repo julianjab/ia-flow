@@ -1,29 +1,55 @@
 <script setup lang="ts">
-import type { ConditionOp, ConditionRow } from '@ia-flow/rules';
+import type { ConditionOp, ConditionRef, ConditionRow } from '@ia-flow/rules';
 import { computed, nextTick, ref } from 'vue';
 import Combobox from '@/ui/Combobox.vue';
 import TemplateInput from '@/ui/TemplateInput.vue';
 import type { TemplateField } from '@/ui/schemaForm';
-import { type ConditionField, fieldOption, type Leaf, OP_LABELS, opsFor, parseValue, takesValue, valueOptions, valueText } from '@/ui/conditionRows';
+import { type ConditionField, fieldOption, type Leaf, type NamedOption, OP_LABELS, opsFor, parseValue, takesValue, valueOptions, valueText } from '@/ui/conditionRows';
 
 // Un `when` como lista: cada fila es `campo · operador · valor` o un grupo que se cumple con
 // todas o con alguna de sus filas (y se anida). Los campos llegan por prop —de dónde salen es
 // cosa de quien lo usa—; uno apagado se ve en gris, no se elige y dice por qué. Campo, operador y
 // valores (si son una lista) se eligen con el combobox; el campo también se escribe. Con
 // `valueFields`, el valor escrito ofrece esas plantillas (`{{params.x}}`) al escribir `{{`.
+// Un grupo se cumple o NO se cumple (`not`); con `named`, una fila puede ser una condición con
+// nombre (`{ ref: id }`) en vez de campo · operador · valor.
 
 const props = withDefaults(
-  defineProps<{ conditions: ConditionRow[]; fields: ConditionField[]; valueFields?: readonly TemplateField[]; join?: 'all' | 'any'; readonly?: boolean; depth?: number }>(),
-  { valueFields: () => [], join: 'all', readonly: false, depth: 0 },
+  defineProps<{
+    conditions: ConditionRow[];
+    fields: ConditionField[];
+    valueFields?: readonly TemplateField[];
+    /** Las condiciones con nombre que una fila puede usar (`{ ref: id }`). */
+    named?: readonly NamedOption[];
+    join?: 'all' | 'any';
+    readonly?: boolean;
+    depth?: number;
+  }>(),
+  { valueFields: () => [], named: () => [], join: 'all', readonly: false, depth: 0 },
 );
 const emit = defineEmits<{ update: [conditions: ConditionRow[]] }>();
 
 const joinWord = computed(() => (props.join === 'all' ? 'y' : 'o'));
 const fieldOf = (path: string) => props.fields.find((field) => field.path === path);
-const isGroup = (c: ConditionRow): c is Extract<ConditionRow, { all: ConditionRow[] }> | Extract<ConditionRow, { any: ConditionRow[] }> =>
-  'all' in c || 'any' in c;
-const groupKind = (c: ConditionRow) => ('all' in c && c.all ? 'all' : 'any');
-const members = (c: ConditionRow) => ('all' in c && c.all ? c.all : 'any' in c && c.any ? c.any : []);
+const isGroup = (c: ConditionRow) => 'all' in c || 'any' in c || 'not' in c;
+const isRef = (c: ConditionRow): c is ConditionRef => 'ref' in c;
+/** Lo que se dibuja como grupo: el del `not` (una fila suelta negada, como grupo de una). */
+const groupOf = (c: ConditionRow): ConditionRow => {
+  if (!('not' in c)) return c;
+  return 'all' in c.not || 'any' in c.not ? c.not : { all: [c.not] };
+};
+const negated = (c: ConditionRow) => 'not' in c;
+const groupKind = (c: ConditionRow) => {
+  const g = groupOf(c);
+  return 'all' in g && g.all ? 'all' : 'any';
+};
+const members = (c: ConditionRow) => {
+  const g = groupOf(c);
+  return 'all' in g && g.all ? g.all : 'any' in g && g.any ? g.any : [];
+};
+/** La fila como hoja (fuera de un grupo o un `ref`). */
+const leaf = (c: ConditionRow) => c as Leaf;
+const namedOptions = computed(() => props.named.map((n) => ({ value: n.id, title: n.label })));
 
 const fieldOptions = computed(() => props.fields.map(fieldOption));
 const opOptions = (path: string) => opsFor(fieldOf(path)).map((op) => ({ value: op, title: OP_LABELS[op] }));
@@ -56,8 +82,10 @@ function setLeaf(index: number, leaf: Leaf, patch: Partial<Leaf>) {
 function newLeaf(): Leaf {
   return { field: '', op: 'eq', value: '' };
 }
-function setGroup(index: number, kind: 'all' | 'any', list: ConditionRow[]) {
-  set(index, list.length ? (kind === 'all' ? { all: list } : { any: list }) : null);
+function setGroup(index: number, kind: 'all' | 'any', list: ConditionRow[], not = negated(props.conditions[index] as ConditionRow)) {
+  if (!list.length) return set(index, null);
+  const group: ConditionRow = kind === 'all' ? { all: list } : { any: list };
+  set(index, not ? { not: group } : group);
 }
 const root = ref<HTMLElement | null>(null);
 /** Agrega y abre el combobox de campo de la fila nueva (dentro de un grupo, su primera fila). */
@@ -76,9 +104,34 @@ const text = (event: Event) => (event.target as HTMLInputElement).value;
     <li v-for="(condition, index) in conditions" :key="index" class="cc__item">
       <span v-if="index > 0" class="cc__join">{{ joinWord }}</span>
 
-      <div v-if="isGroup(condition)" class="cc__group">
+      <div v-if="isRef(condition)" class="cc__leaf" data-test="named-condition">
+        <Combobox
+          class="cc__field"
+          :options="namedOptions"
+          :model-value="condition.ref"
+          :disabled="readonly"
+          label="Condición guardada"
+          @update:model-value="set(index, { ref: $event })"
+        />
+        <button v-if="!readonly" type="button" class="ff-drop" aria-label="Quitar la condición" @click="set(index, null)">✕</button>
+      </div>
+
+      <div v-else-if="isGroup(condition)" class="cc__group">
         <div class="cc__group-head">
-          <span class="uc-label">Se cumple con</span>
+          <div class="seg" role="group" aria-label="Si se cumple o no">
+            <button
+              v-for="not in [false, true]"
+              :key="String(not)"
+              type="button"
+              class="seg__btn cc__seg"
+              :aria-pressed="negated(condition) === not"
+              :disabled="readonly"
+              @click="setGroup(index, groupKind(condition), members(condition), not)"
+            >
+              {{ not ? 'No se cumple' : 'Se cumple' }}
+            </button>
+          </div>
+          <span class="uc-label">con</span>
           <div class="seg" role="group" aria-label="Cómo se juntan">
             <button
               v-for="kind in ['all', 'any'] as const"
@@ -98,6 +151,7 @@ const text = (event: Event) => (event.target as HTMLInputElement).value;
           :conditions="members(condition)"
           :fields="fields"
           :value-fields="valueFields"
+          :named="named"
           :join="groupKind(condition)"
           :readonly="readonly"
           :depth="depth + 1"
@@ -105,68 +159,71 @@ const text = (event: Event) => (event.target as HTMLInputElement).value;
         />
       </div>
 
-      <div v-else class="cc__leaf" :class="{ 'cc__leaf--off': fieldOf(condition.field)?.off }">
+      <template v-else v-for="row in [leaf(condition)]" :key="index">
+      <div class="cc__leaf" :class="{ 'cc__leaf--off': fieldOf(row.field)?.off }">
         <!-- Sin esquema para el evento no hay lista: la ruta se escribe (`comment.body`). -->
         <Combobox
           class="cc__field"
           :options="fieldOptions"
-          :model-value="condition.field"
+          :model-value="row.field"
           :disabled="readonly"
           label="Campo"
           :placeholder="fields.length ? 'Buscar: body, login, label…' : 'Escribe la ruta, ej. comment.body'"
           empty="— elige el campo —"
           mono
           free
-          @update:model-value="setLeaf(index, condition, { field: $event })"
+          @update:model-value="setLeaf(index, row, { field: $event })"
         />
         <Combobox
           class="cc__op"
-          :options="opOptions(condition.field)"
-          :model-value="condition.op"
+          :options="opOptions(row.field)"
+          :model-value="row.op"
           :disabled="readonly"
           label="Operador"
           :searchable="false"
-          @update:model-value="setLeaf(index, condition, { op: $event as ConditionOp })"
+          @update:model-value="setLeaf(index, row, { op: $event as ConditionOp })"
         />
-        <template v-if="takesValue(condition.op)">
+        <template v-if="takesValue(row.op)">
           <Combobox
-            v-if="valueOptions(fieldOf(condition.field)).length"
+            v-if="valueOptions(fieldOf(row.field)).length"
             class="cc__value"
-            :options="valueOptions(fieldOf(condition.field))"
-            :model-value="valueText(condition.value)"
+            :options="valueOptions(fieldOf(row.field))"
+            :model-value="valueText(row.value)"
             :disabled="readonly"
             label="Valor"
-            :searchable="valueOptions(fieldOf(condition.field)).length > 6"
+            :searchable="valueOptions(fieldOf(row.field)).length > 6"
             free
-            @update:model-value="setLeaf(index, condition, { value: parseValue(fieldOf(condition.field), condition.op, $event) })"
+            @update:model-value="setLeaf(index, row, { value: parseValue(fieldOf(row.field), row.op, $event) })"
           />
           <TemplateInput
             v-else-if="valueFields.length && !readonly"
             class="cc__value"
-            :model-value="typed(index, condition.value)"
+            :model-value="typed(index, row.value)"
             :fields="valueFields"
-            :placeholder="condition.op === 'in' || condition.op === 'notIn' ? 'a, b, c o {{params.x}}' : 'valor o {{params.x}}'"
+            :placeholder="row.op === 'in' || row.op === 'notIn' ? 'a, b, c o {{params.x}}' : 'valor o {{params.x}}'"
             label="Valor"
             @update:model-value="typing = { index, text: $event }"
-            @focusout="commitTyped(index, condition)"
+            @focusout="commitTyped(index, row)"
           />
           <input
             v-else
             class="ff-field cc__value"
-            :value="valueText(condition.value)"
+            :value="valueText(row.value)"
             :disabled="readonly"
-            :placeholder="condition.op === 'in' || condition.op === 'notIn' ? 'a, b, c' : 'valor'"
+            :placeholder="row.op === 'in' || row.op === 'notIn' ? 'a, b, c' : 'valor'"
             aria-label="Valor"
-            @change="setLeaf(index, condition, { value: parseValue(fieldOf(condition.field), condition.op, text($event)) })"
+            @change="setLeaf(index, row, { value: parseValue(fieldOf(row.field), row.op, text($event)) })"
           />
         </template>
         <button v-if="!readonly" type="button" class="ff-drop" aria-label="Quitar la condición" @click="set(index, null)">✕</button>
-        <p v-if="fieldOf(condition.field)?.off && fieldOf(condition.field)?.offHint" class="ff-hint cc__why">{{ fieldOf(condition.field)?.offHint }}</p>
+        <p v-if="fieldOf(row.field)?.off && fieldOf(row.field)?.offHint" class="ff-hint cc__why">{{ fieldOf(row.field)?.offHint }}</p>
       </div>
+      </template>
     </li>
     <li v-if="!readonly" class="cc__adds">
       <button type="button" class="ff-add" data-test="add-condition" @click="add(newLeaf())">+ Condición</button>
       <button v-if="depth < 2" type="button" class="ff-add" data-test="add-group" @click="add({ any: [newLeaf()] })">+ Grupo</button>
+      <button v-if="named.length" type="button" class="ff-add" data-test="add-named" @click="add({ ref: named[0]?.id ?? '' })">+ Condición guardada</button>
     </li>
   </ul>
 </template>

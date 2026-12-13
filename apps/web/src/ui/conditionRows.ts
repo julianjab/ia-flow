@@ -28,6 +28,12 @@ export interface ConditionField {
 
 export type Leaf = ConditionLeaf
 
+/** Una condición con nombre que una fila puede usar con `{ ref: id }`. */
+export interface NamedOption {
+  id: string
+  label: string
+}
+
 /** Un campo como fila del combobox: la ruta arriba; abajo su tipo, su nombre y lo que vale. */
 export function fieldOption(field: ConditionField): ComboOption {
   const named = field.label !== field.path ? field.label : undefined
