@@ -26,7 +26,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { Condition, type ConditionRow, type SystemPromptCatalog } from '@ia-flow/agent-engine'
 import { expandPath, type YamlSourceSpec } from '@ia-flow/agent-engine-datasource-yaml'
-import { ConditionRows } from '@ia-flow/agent-engine-definitions'
+import { ConditionRowsWithoutRefs } from '@ia-flow/agent-engine-definitions'
 import { AcceptRow, HostName } from '@ia-flow/provider-remote'
 import type { AssistantAgent } from '@ia-flow/shared'
 import type { SlackReviewConfig, SlackUserDirectory } from '@ia-flow/slack-api'
@@ -113,7 +113,7 @@ export const ProjectFileSchema = z.strictObject({
    *  izquierda a derecha) sobre la card —sólo campos `item.*`: `item.labels`, `item.status`,
    *  `item.type`, `item.repos`, `item.blocked`—. No toca al intake: qué tasks publican eventos lo
    *  decide su propio `with.when` (`resolve_task`). Sin esto, todas las cards del board. */
-  when: ConditionRows.refine(
+  when: ConditionRowsWithoutRefs.refine(
     (rows) =>
       Condition.leafRows(rows).every(
         (row) =>
@@ -140,6 +140,9 @@ export const ProjectFileSchema = z.strictObject({
   ...SourceDefaults,
   agents: Entries.optional(),
   pipelines: Entries.optional(),
+  /** Condiciones con nombre (`conditions: { <id>: … }` por archivo) que sus pipelines usan con
+   *  `{ ref: <id> }`. */
+  conditions: Entries.optional(),
   actions: Paths.optional(),
   /** El catálogo de repos del proyecto. */
   repos: Entries.optional(),
@@ -264,6 +267,8 @@ export const RunnerFileSchema = z.strictObject({
       /** La fuente global: la que recibe todos los eventos (ej. los webhooks crudos). */
       agents: Entries.optional(),
       pipelines: Entries.optional(),
+      /** Condiciones con nombre de la fuente global, para `{ ref: <id> }` en sus pipelines. */
+      conditions: Entries.optional(),
       /** Quién cumple cada capacidad del engine (`whenText`, `fileFocus`): un paso de la fuente
        *  global, típicamente `{ agent: <id> }`. Sin una, esa capacidad está apagada. Las del
        *  asistente (`assistant`, `assistant.<id>`) llevan además `label` y `description`. */
@@ -398,7 +403,14 @@ function readRepos(
 function sourceSpec(
   file: Pick<
     ProjectFile,
-    'agents' | 'pipelines' | 'vars' | 'systemPrompts' | 'onError' | 'onInterrupt' | 'report'
+    | 'agents'
+    | 'pipelines'
+    | 'conditions'
+    | 'vars'
+    | 'systemPrompts'
+    | 'onError'
+    | 'onInterrupt'
+    | 'report'
   > & { capabilities?: Record<string, unknown> },
   base: string,
   origin: string,
@@ -414,6 +426,7 @@ function sourceSpec(
     source: defaults,
     ...(file.agents !== undefined ? { agents: file.agents } : {}),
     ...(file.pipelines !== undefined ? { pipelines: file.pipelines } : {}),
+    ...(file.conditions !== undefined ? { conditions: file.conditions } : {}),
   }
 }
 
@@ -520,7 +533,7 @@ export function loadRunnerConfig(path: string): RunnerConfig {
     source: {
       spec: () => {
         const reread = parse(runnerPath, RunnerFileSchema)
-        const { agents, pipelines, capabilities } = reread.sources
+        const { agents, pipelines, conditions, capabilities } = reread.sources
         prompts = promptsById(reread.systemPrompts)
         const global = globalCapabilities(capabilities)
         assistants = global.agents
@@ -541,6 +554,7 @@ export function loadRunnerConfig(path: string): RunnerConfig {
               ? { pipelines: [...ownPipelines, ...retrospective.pipelines] }
               : {}),
             capabilities: global.capabilities,
+            ...(conditions !== undefined ? { conditions } : {}),
           },
           dir,
           `${runnerPath}: sources`,

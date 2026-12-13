@@ -5,7 +5,7 @@ import {
   deriveEvent,
   type PipelineExecutionContext,
 } from '@ia-flow/agent-engine'
-import { ConditionRows } from '@ia-flow/agent-engine-definitions'
+import { ConditionRows, ConditionRowsWithoutRefs } from '@ia-flow/agent-engine-definitions'
 import {
   type BoardCard,
   type BoardRef,
@@ -118,7 +118,7 @@ const Input = z.strictObject({
    * PR sin issue se salta, como siempre: abrirlo a cualquier evento (un CI rojo, un comentario)
    * dispararía las pipelines de una task sobre un PR que nadie le pidió a este runner.
    */
-  pullRequestsWithoutIssue: ConditionRows.optional(),
+  pullRequestsWithoutIssue: ConditionRowsWithoutRefs.optional(),
   /**
    * Las columnas del board que cuentan como "ya tiene PRD" (`[Refined, Build, Review, Done]`). Con
    * esto el evento de la task trae `item.blockersRefined`: cada prerrequisito abierto está en una

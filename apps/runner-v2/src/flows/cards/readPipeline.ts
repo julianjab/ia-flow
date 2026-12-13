@@ -87,9 +87,12 @@ function split(rows: ConditionRow[] | undefined, toIsColumn: boolean): Split {
   return out
 }
 
-/** Las filas simples de un grupo, a cualquier profundidad. */
+/** Las filas simples de un grupo o un `not`, a cualquier profundidad. Un `ref` no se abre: sus
+ *  filas son de una condición con nombre, no de esta tarjeta. */
 function deep(row: ConditionRow): ConditionLeaf[] {
   if (isLeaf(row)) return [row]
+  if ('ref' in row) return []
+  if ('not' in row) return deep(row.not)
   return (('any' in row ? row.any : row.all) ?? []).flatMap(deep)
 }
 
