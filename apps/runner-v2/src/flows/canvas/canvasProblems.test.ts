@@ -45,6 +45,13 @@ describe('canvasProblems', () => {
     expect(problems(pipeline('p', 'a'))).toEqual([])
   })
 
+  it('scoping to repos needs a GitHub event; on one, it loads', () => {
+    expect(problems({ ...pipeline('p', 'acme.lead'), repos: ['acme/api'] })).toEqual([
+      'acotar a repos sólo vale para eventos de GitHub (github.*)',
+    ])
+    expect(problems({ ...pipeline('p', 'github.issues'), repos: ['acme/api'] })).toEqual([])
+  })
+
   it('reports an action the catalog does not have', () => {
     const bad = {
       ...pipeline('p', 'a'),

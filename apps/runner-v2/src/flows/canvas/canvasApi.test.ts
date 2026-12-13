@@ -66,6 +66,7 @@ async function start(installation = 1, inMemory = false, lines: string[] = []) {
         if (!found) throw new GithubAppError(404, 'Esa instalación no existe')
         return found
       },
+      repos: async () => ['acme/api', 'acme/web'],
     },
     installation,
     store,
@@ -240,6 +241,21 @@ describe('canvasApi', () => {
     })
     expect(res.status).toBe(422)
     expect(((await res.json()) as { error: string }).error).toContain('nope')
+  })
+
+  it('acotada a repos de la instalación: se guarda; a uno que la App no ve, 422', async () => {
+    const call = await start()
+    const saved = await call('/1/canvas', {
+      method: 'POST',
+      body: { ...PING, repos: ['acme/api'] },
+    })
+    expect(((await saved.json()) as { repos: string[] }).repos).toEqual(['acme/api'])
+    const res = await call('/1/canvas', {
+      method: 'POST',
+      body: { ...PING, repos: ['acme/api', 'otra/cosa'] },
+    })
+    expect(res.status).toBe(422)
+    expect(((await res.json()) as { error: string }).error).toContain('otra/cosa')
   })
 
   it('la clave (sin espacios en los bordes) y el tope de corridas se guardan', async () => {

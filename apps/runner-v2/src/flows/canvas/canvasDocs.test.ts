@@ -75,6 +75,25 @@ describe('canvasPipelineDoc', () => {
   it('has no limits key when the pipeline sets none', () => {
     expect('limits' in canvasPipelineDoc(pipeline(), [], { runner: {} })).toBe(false)
   })
+
+  it('a pipeline scoped to repos checks the repo of the event first', () => {
+    const doc = canvasPipelineDoc(
+      pipeline({
+        repos: ['acme/api', 'acme/web'],
+        when: [{ field: 'action', op: 'eq', value: 'created' }],
+      }),
+      [],
+      { runner: {} },
+    )
+    expect(doc.when).toEqual([
+      { field: 'repository.full_name', op: 'in', value: ['acme/api', 'acme/web'] },
+      { field: 'action', op: 'eq', value: 'created' },
+    ])
+  })
+
+  it('no repos (or an empty list) adds no condition', () => {
+    expect('when' in canvasPipelineDoc(pipeline({ repos: [] }), [], { runner: {} })).toBe(false)
+  })
 })
 
 describe('canvasLimits', () => {
