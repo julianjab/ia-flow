@@ -28,9 +28,10 @@ const CARD_CONDITION_OPS = [
   'lte',
 ] as const
 
-/** Una condición sobre el payload del evento (los campos de `TASK_EVENTS`), o un grupo: `all` es
- *  una lista entre paréntesis, `any` se cumple con alguna. La misma forma que el `when` del
- *  engine; en una tarjeta van sin `logic` (forma canónica). */
+/** Una condición sobre el payload del evento (los campos de `TASK_EVENTS`), un grupo, su negación
+ *  o una condición con nombre: `all` es una lista entre paréntesis, `any` se cumple con alguna,
+ *  `not` niega una fila y `ref` es una condición guardada por id. La misma forma que el `when` del
+ *  engine (`@ia-flow/rules`); en una tarjeta van sin `logic` (forma canónica). */
 export type CardCondition =
   | {
       field: string
@@ -41,6 +42,11 @@ export type CardCondition =
     }
   | { all: CardCondition[]; any?: never; logic?: 'and' | 'or' }
   | { any: CardCondition[]; all?: never; logic?: 'and' | 'or' }
+  | { not: CardCondition; logic?: 'and' | 'or' }
+  | { ref: string; logic?: 'and' | 'or' }
+
+/** El id de una condición con nombre (`owned_task`, `not-echo`). */
+export const CONDITION_ID = /^[a-z][a-z0-9_-]*$/
 
 const CardLeafSchema = z.strictObject({
   field: z.string().min(1),
@@ -61,15 +67,22 @@ export const CardConditionSchema: z.ZodType<CardCondition> = z.lazy(() =>
       any: z.array(AnyMemberSchema).min(1),
       logic: z.enum(['and', 'or']).optional(),
     }),
+    z.strictObject({ not: AnyMemberSchema, logic: z.enum(['and', 'or']).optional() }),
+    z.strictObject({
+      ref: z.string().regex(CONDITION_ID),
+      logic: z.enum(['and', 'or']).optional(),
+    }),
   ]),
 ) as z.ZodType<CardCondition>
 
-/** Las filas de un `any` no llevan `logic`: alcanza con una. */
+/** Las filas de un `any` (y la de un `not`) no llevan `logic`: alcanza con una. */
 const AnyMemberSchema: z.ZodType<CardCondition> = z.lazy(() =>
   z.union([
     CardLeafSchema.omit({ logic: true }),
     z.strictObject({ all: z.array(CardConditionSchema).min(1) }),
     z.strictObject({ any: z.array(AnyMemberSchema).min(1) }),
+    z.strictObject({ not: AnyMemberSchema }),
+    z.strictObject({ ref: z.string().regex(CONDITION_ID) }),
   ]),
 ) as z.ZodType<CardCondition>
 
