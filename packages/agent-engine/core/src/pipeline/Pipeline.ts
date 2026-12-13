@@ -14,7 +14,7 @@ import type {
 import type { Pause } from './actions/Pause.js'
 import { Checkpoints } from './Checkpoints.js'
 import { canonicalKeyTemplate, concurrencyKey } from './ConcurrencyKey.js'
-import type { ImplicitFlow } from './DefaultFlow.js'
+import type { ImplicitFlow } from './ExitDelegation.js'
 import { ExitEvents } from './ExitEvents.js'
 import { MaxRuns, type MaxRunsProps } from './MaxRuns.js'
 import { PipelineGraph } from './PipelineGraph.js'

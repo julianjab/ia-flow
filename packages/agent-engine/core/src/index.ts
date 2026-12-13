@@ -146,14 +146,17 @@ export { Pause, TIMEOUT_BRANCH } from './pipeline/actions/Pause.js'
 export type { PauseActionProps, PauseBranchProps } from './pipeline/actions/PauseAction.js'
 export { PauseAction } from './pipeline/actions/PauseAction.js'
 export { canonicalKeyTemplate, concurrencyKey } from './pipeline/ConcurrencyKey.js'
-export type { DefaultFlowStepProps, ImplicitFlow } from './pipeline/DefaultFlow.js'
+export type { DefaultFlowStepProps } from './pipeline/DefaultFlow.js'
+export { DefaultFlowStep, defaultFlowsOf } from './pipeline/DefaultFlow.js'
+export type { ImplicitFlow } from './pipeline/ExitDelegation.js'
 export {
   DEFAULT_FLOW_PREFIX,
-  DefaultFlowStep,
   defaultFlowId,
-  defaultFlowsOf,
   delegatesToFlow,
-} from './pipeline/DefaultFlow.js'
+  outerRunOf,
+  rememberOuterRun,
+  runsByFlow,
+} from './pipeline/ExitDelegation.js'
 export type {
   AgentExitPayload,
   AgentFailedPayload,

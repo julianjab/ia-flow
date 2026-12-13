@@ -2,7 +2,7 @@ import { createLogger } from '@ia-flow/telemetry'
 import type { AgentRunResult } from '../agent/Agent.js'
 import { deriveEvent } from '../events/DomainEvent.js'
 import type { ResolvedExit } from '../routing/ExitRoutes.js'
-import { rememberOuterRun } from './DefaultFlow.js'
+import { rememberOuterRun } from './ExitDelegation.js'
 import type { MaxRuns } from './MaxRuns.js'
 import type { InterruptionReport, PipelineExecutionContext, Runnable } from './Runnable.js'
 
