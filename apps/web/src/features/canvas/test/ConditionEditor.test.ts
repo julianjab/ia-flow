@@ -108,6 +108,16 @@ describe('ConditionEditor', () => {
     expect(router.currentRoute.value.name).toBe('canvas')
   })
 
+  it('el valor del when ofrece sus parámetros y muestra el {{params.x}} guardado tal cual', async () => {
+    const { w } = await render(PAIS.id)
+    expect(w.findComponent({ name: 'ConditionRows' }).props('valueFields')).toEqual([
+      { path: 'params.paises', type: 'lista', hint: 'Países · parámetro' },
+    ])
+    expect((w.get('input[aria-label="Valor"]').element as HTMLInputElement).value).toBe(
+      '{{params.paises}}',
+    )
+  })
+
   it('edita una usada: muestra dónde, pide confirmar y guarda como existente', async () => {
     const { w, router } = await render('pais-en')
     expect(w.get('[data-test="used-by"]').text()).toBe('Se usa en 2 pipelines: Deploy, Avisos')

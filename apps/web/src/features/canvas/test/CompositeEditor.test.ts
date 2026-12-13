@@ -109,6 +109,21 @@ describe('CompositeEditor', () => {
     expect(router.currentRoute.value.name).toBe('canvas')
   })
 
+  it('sus pasos ofrecen los parámetros declarados y siguen al agregar o renombrar uno', async () => {
+    const { w } = await render(AVISAR.id)
+    expect(w.findComponent(StepList).props('fields')).toEqual([
+      { path: 'params.texto', type: 'texto', hint: 'Texto · parámetro' },
+    ])
+
+    await w.get('[data-test="param-name-0"]').setValue('mensaje')
+    await w.get('[data-test="param-add"]').trigger('click')
+    await w.get('[data-test="param-name-1"]').setValue('canal')
+    expect(w.findComponent(StepList).props('fields')).toEqual([
+      { path: 'params.mensaje', type: 'texto', hint: 'Texto · parámetro' },
+      { path: 'params.canal', type: 'texto', hint: 'parámetro' },
+    ])
+  })
+
   it('edita una usada: muestra dónde, pide confirmar y guarda como existente', async () => {
     const { w } = await render('avisar-y-anotar')
     expect(w.get('[data-test="used-by"]').text()).toBe(

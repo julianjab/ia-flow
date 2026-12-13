@@ -11,6 +11,7 @@ import {
   keyFromField,
   keyText,
   limitsText,
+  paramFields,
   pipelineLimitsText,
   templateFields,
   versionText,
@@ -225,5 +226,20 @@ describe('clave', () => {
     expect(keyText('{{lead_id}}', undefined)).toBe('lead_id · sin tope')
     expect(keyText('{{lead_id}}', { max: 1, on_exhausted: [] })).toBe('lead_id · 1 vez')
     expect(keyText('{{lead_id}}', { max: 3, on_exhausted: [] })).toBe('lead_id · 3 veces')
+  })
+})
+
+describe('paramFields', () => {
+  it('ofrece cada parámetro con nombre como {{params.nombre}}, con su etiqueta y tipo', () => {
+    expect(
+      paramFields([
+        { name: 'paises', label: 'Países', type: 'list', default: ['CO'] },
+        { name: ' tope ', label: '', type: 'number' },
+        { name: '', label: 'A medio escribir', type: 'text' },
+      ]),
+    ).toEqual([
+      { path: 'params.paises', type: 'lista', hint: 'Países · parámetro' },
+      { path: 'params.tope', type: 'número', hint: 'parámetro' },
+    ])
   })
 })

@@ -71,4 +71,41 @@ describe('ConditionRows', () => {
       { any: [{ field: '', op: 'eq', value: '' }] },
     ])
   })
+
+  it('con valueFields, el valor ofrece las plantillas y una sola queda como texto, no como lista', async () => {
+    const wrapper = mount(ConditionRows, {
+      props: {
+        conditions: [{ field: 'pais', op: 'in', value: [] }],
+        fields: [],
+        valueFields: [{ path: 'params.paises', type: 'lista', hint: 'Países · parámetro' }],
+      },
+      attachTo: document.body,
+    })
+    const value = wrapper.get('input[aria-label="Valor"]')
+    await value.setValue('{{pa')
+    await wrapper.get('[data-test="template-params.paises"]').trigger('click')
+    expect(wrapper.emitted('update')).toBeUndefined()
+
+    await value.trigger('focusout')
+    const emitted = wrapper.emitted('update')?.at(-1)?.[0] as { value: unknown }[]
+    expect(emitted[0]?.value).toBe('{{params.paises}}')
+    wrapper.unmount()
+  })
+
+  it('con valueFields, una lista escrita se guarda al salir del campo, sin comerse la coma', async () => {
+    const wrapper = mount(ConditionRows, {
+      props: {
+        conditions: [{ field: 'pais', op: 'in', value: [] }],
+        fields: [],
+        valueFields: [{ path: 'params.paises' }],
+      },
+    })
+    const value = wrapper.get('input[aria-label="Valor"]')
+    await value.setValue('CO, ')
+    expect((value.element as HTMLInputElement).value).toBe('CO, ')
+    await value.setValue('CO, MX')
+    await value.trigger('focusout')
+    const emitted = wrapper.emitted('update')?.at(-1)?.[0] as { value: unknown }[]
+    expect(emitted[0]?.value).toEqual(['CO', 'MX'])
+  })
 })
