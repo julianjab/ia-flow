@@ -26,6 +26,9 @@ export interface StepBuildContext {
   readonly agentId?: string
   /** Dónde está el nodo (archivo y ruta), para los errores. */
   readonly where: string
+  /** Los eventos que disparan la pipeline del nodo (su `on`), si se arma dentro de una: contra
+   *  ellos se valida el `when` de cada paso. */
+  readonly on?: readonly string[]
   /** Arma un paso anidado (ej. el destino de una rama de una pausa). */
   step(node: unknown, where: string): Runnable
   /** Arma un `to`: `end`, un paso o una lista de pasos. */
