@@ -4,6 +4,7 @@ import { substituteVars } from '@ia-flow/agent-engine'
 import {
   AgentDoc,
   type DefinitionSource,
+  EventDoc,
   type Located,
   PipelineDoc,
   SourceDoc,
@@ -31,6 +32,8 @@ export interface YamlSourceSpec {
   source?: YamlEntry
   agents?: YamlEntries
   pipelines?: YamlEntries
+  /** Los eventos que la fuente declara (`events/`), con sus campos. */
+  events?: YamlEntries
 }
 
 export type YamlDefinitionSourceOptions = {
@@ -76,6 +79,7 @@ function folderSpec(dir: string): YamlSourceSpec {
     ...(has('source.yaml') ? { source: 'source.yaml' } : {}),
     ...(has('agents') ? { agents: 'agents' } : {}),
     ...(has('pipelines') ? { pipelines: 'pipelines' } : {}),
+    ...(has('events') ? { events: 'events' } : {}),
   }
 }
 
@@ -91,6 +95,7 @@ function folderSpec(dir: string): YamlSourceSpec {
  *   source.yaml         id, vars, systemPrompts, onError, report   (opcional)
  *   agents/*.yaml       un agente por archivo
  *   pipelines/*.yaml    una pipeline por archivo, en orden de nombre
+ *   events/*.yaml       un evento por archivo (opcional): su tipo y sus campos
  * ```
  *
  * Las `vars` se sustituyen en el YAML crudo de todos los documentos, antes de validarlos: el schema
@@ -148,6 +153,7 @@ export class YamlDefinitionSource implements DefinitionSource {
         ...(own ? [own] : []),
         ...this.files(spec.agents, spec.base),
         ...this.files(spec.pipelines, spec.base),
+        ...this.files(spec.events, spec.base),
       ])}`
     } catch (error) {
       // Un índice o una referencia rota: `read()` dice por qué, y la fuente sigue la anterior.
@@ -201,6 +207,7 @@ export class YamlDefinitionSource implements DefinitionSource {
       source,
       agents: docs(spec.agents, 'agents', AgentDoc),
       pipelines: docs(spec.pipelines, 'pipelines', PipelineDoc),
+      ...(spec.events ? { events: docs(spec.events, 'events', EventDoc) } : {}),
     }
   }
 }

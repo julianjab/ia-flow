@@ -3,6 +3,7 @@ import {
   Agent,
   AllowedAction,
   Condition,
+  type ConditionRow,
   DONE_EXIT,
   END,
   type ErrorRoute,
@@ -25,6 +26,7 @@ import {
 import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
 import { type Catalogs, lookup, type ToolLookup } from './Catalogs.js'
+import { EventCatalog, type EventSchema } from './EventCatalog.js'
 import { located } from './located.js'
 import type { AgentVariant, StepBuildContext } from './StepFactory.js'
 import { StepFactoryRegistry } from './StepFactoryRegistry.js'
@@ -32,6 +34,7 @@ import {
   type AgentDoc,
   durationMs,
   type ErrorRouteNode,
+  type EventDoc,
   type ExitRouteNode,
   type InterruptRouteNode,
   type PipelineDoc,
@@ -52,6 +55,8 @@ export interface SourceDocs {
   source: Located<SourceDoc>
   agents: Located<AgentDoc>[]
   pipelines: Located<PipelineDoc>[]
+  /** Los eventos que la fuente declara (`events/`): se suman al catálogo de la app. */
+  events?: Located<EventDoc>[]
 }
 
 const RefNode = z.strictObject({ ref: z.string().min(1) })
@@ -77,6 +82,8 @@ export class SourceBuilder {
   private readonly agentDocs = new Map<string, Located<AgentDoc>>()
   private readonly agents = new Map<string, Agent>()
   private readonly building = new Set<string>()
+  /** El catálogo de la app más los eventos de la fuente; sin ninguno, no se validan campos. */
+  private events?: EventCatalog
 
   constructor(private readonly catalogs: Catalogs = {}) {
     this.steps = new StepFactoryRegistry(catalogs.steps)
@@ -85,6 +92,7 @@ export class SourceBuilder {
   build(docs: SourceDocs): StaticPipelineSource {
     this.sourceId = docs.id
     this.sourceSystemPrompts = docs.source.doc.systemPrompts ?? []
+    this.events = this.eventCatalog(docs.events ?? [])
     for (const located of docs.agents) {
       const existing = this.agentDocs.get(located.doc.id)
       if (existing) {
@@ -166,9 +174,9 @@ export class SourceBuilder {
               doc.id,
             ),
             onStart: doc.onStart?.map((node, i) => context.step(node, where(`onStart[${i}]`))),
-            injects: doc.injects?.map((filter) => ({
+            injects: doc.injects?.map((filter, i) => ({
               on: filter.on,
-              when: Condition.fromRows(filter.when),
+              when: this.conditions(filter.on, filter.when, where(`injects[${i}].when`)),
             })),
             ...(doc.waits ? { waits: doc.waits } : {}),
             ...(doc.maxConcurrent !== undefined ? { maxConcurrent: doc.maxConcurrent } : {}),
@@ -256,7 +264,7 @@ export class SourceBuilder {
 
   private pipeline({ path, doc }: Located<PipelineDoc>): Pipeline {
     const local = new Map<string, Runnable>()
-    const context = this.context(path, local)
+    const context = this.context(path, local, undefined, doc.on)
     this.warnOldRoutes(doc, path)
     const steps = doc.do.map((node, i) => {
       const step = context.step(node, `${path}: do[${i}]`)
@@ -287,9 +295,9 @@ export class SourceBuilder {
           ifRunning: doc.ifRunning,
           ...(doc.interruptOn
             ? {
-                interruptOn: doc.interruptOn.map((filter) => ({
+                interruptOn: doc.interruptOn.map((filter, i) => ({
                   on: filter.on,
-                  when: Condition.fromRows(filter.when),
+                  when: this.conditions(filter.on, filter.when, `${path}: interruptOn[${i}].when`),
                 })),
               }
             : {}),
@@ -297,7 +305,7 @@ export class SourceBuilder {
           ifQueued: doc.ifQueued,
           ...(doc.supersedes ? { supersedes: doc.supersedes } : {}),
           ...(doc.maxRuns ? { maxRuns: this.maxRuns(doc.maxRuns, context, path) } : {}),
-          when: Condition.fromRows(doc.when),
+          when: this.conditions(doc.on, doc.when, `${path}: when`),
           ...located(`${path}: whenText`, () => this.whenText(doc.whenText)),
           do: steps,
           routes,
@@ -344,13 +352,16 @@ export class SourceBuilder {
     context: StepBuildContext,
     path: string,
   ): MaxRunsProps {
-    const filters = (nodes: typeof node.counts) =>
-      (nodes ?? []).map((filter) => ({ on: filter.on, when: Condition.fromRows(filter.when) }))
+    const filters = (nodes: typeof node.counts, name: string) =>
+      (nodes ?? []).map((filter, i) => ({
+        on: filter.on,
+        when: this.conditions(filter.on, filter.when, `${path}: maxRuns.${name}[${i}].when`),
+      }))
     return {
       max: node.max,
       ...(node.counter !== undefined ? { counter: node.counter } : {}),
-      counts: filters(node.counts),
-      resetOn: filters(node.resetOn),
+      counts: filters(node.counts, 'counts'),
+      resetOn: filters(node.resetOn, 'resetOn'),
       ...(node.window !== undefined ? { windowMs: durationMs(node.window) } : {}),
       onExhausted: node.onExhausted.map((step, i) =>
         context.step(step, `${path}: maxRuns.onExhausted[${i}]`),
@@ -358,12 +369,18 @@ export class SourceBuilder {
     }
   }
 
-  private context(path: string, local: Map<string, Runnable>, agentId?: string): StepBuildContext {
+  private context(
+    path: string,
+    local: Map<string, Runnable>,
+    agentId?: string,
+    on?: readonly string[],
+  ): StepBuildContext {
     const make = (where: string): StepBuildContext => ({
       catalogs: this.catalogs,
       sourceId: this.sourceId,
       ...(agentId !== undefined ? { agentId } : {}),
       where,
+      ...(on !== undefined ? { on } : {}),
       step: (node, at) => this.step(node, at, local, make(at)),
       routeTo: (node, at) => this.routeTo(node, make(at)),
       agent: (id, variant) => located(where, () => this.agent(id, variant)),
@@ -392,7 +409,75 @@ export class SourceBuilder {
       }
       return step
     }
-    return this.steps.create(node as Record<string, unknown>, context)
+    // El `when` de cualquier paso (`CommonStepShape`) mira el payload del evento de la pipeline,
+    // salvo `item.*` dentro de un `forEach` (ahí `item` es el elemento). Se valida acá, antes de la
+    // factory: un tipo de paso nuevo lo hereda sin hacer nada.
+    const raw = node as Record<string, unknown>
+    if (context.on && Array.isArray(raw.when)) {
+      const rows = raw.when as ConditionRow[]
+      const paths = this.fieldPaths(rows).filter(
+        (field) => !('forEach' in raw && field.startsWith('item.')),
+      )
+      this.checkFields(context.on, paths, `${where}: when`)
+    }
+    return this.steps.create(raw, context)
+  }
+
+  /** Las condiciones de un `when`, con sus campos validados contra los eventos de `on`. */
+  private conditions(
+    on: readonly string[] | undefined,
+    rows: ConditionRow[] | undefined,
+    where: string,
+  ): Condition[] {
+    if (on && rows) this.checkFields(on, this.fieldPaths(rows), where)
+    return Condition.fromRows(rows)
+  }
+
+  /** Lo que miran unas filas: `field` y `valueFrom` de cada una. */
+  private fieldPaths(rows: ConditionRow[]): string[] {
+    return rows.flatMap((row) =>
+      row.valueFrom !== undefined ? [row.field, row.valueFrom] : [row.field],
+    )
+  }
+
+  /** Un campo que ningún evento de `on` trae rompe la carga —o avisa, según `unknownWhenField`. */
+  private checkFields(on: readonly string[], paths: string[], where: string): void {
+    if (!this.events) return
+    const problems = this.events.unknownFields(on, paths)
+    if (problems.length === 0) return
+    const text = problems.map((p) => `"${p.path}" ${p.reason}`).join('; ')
+    if (this.catalogs.unknownWhenField === 'warn') {
+      this.log.warn(`${where}: ${text}`)
+      return
+    }
+    throw new Error(`${where}: ${text}`)
+  }
+
+  /** El catálogo de la app con los eventos de la fuente encima. `extends` suma los campos de un
+   *  evento ya conocido (de la app o declarado antes en la misma fuente). */
+  private eventCatalog(docs: Located<EventDoc>[]): EventCatalog | undefined {
+    const base = this.catalogs.events
+    if (!base && docs.length === 0) return undefined
+    let catalog = base ?? new EventCatalog()
+    for (const { path, doc } of docs) {
+      const parent = doc.extends === undefined ? undefined : catalog.get(doc.extends)
+      if (doc.extends !== undefined && !parent) {
+        throw new Error(
+          `${path}: el evento "${doc.id}" extiende "${doc.extends}", que no está en el catálogo`,
+        )
+      }
+      const own = Object.entries(doc.fields ?? {}).map(([field, spec]) => ({
+        path: field,
+        type: typeof spec === 'string' ? spec : spec.type,
+      }))
+      const schema: EventSchema = {
+        type: doc.id,
+        fields: [...(parent?.fields ?? []), ...own],
+        ...(doc.open || parent?.open ? { open: true } : {}),
+      }
+      catalog = catalog.with([schema])
+    }
+    return catalog
   }
 
   private routeTo(node: unknown, context: StepBuildContext): RouteTo | undefined {

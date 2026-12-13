@@ -7,6 +7,7 @@ import type {
   Tool,
   ToolInputSchema,
 } from '@ia-flow/agent-engine'
+import type { EventCatalog } from './EventCatalog.js'
 import type { StepFactory } from './StepFactory.js'
 
 /** Para quién se arma una acción que depende de dónde se usa. */
@@ -69,6 +70,12 @@ export interface Catalogs {
   /** Tipos de paso propios, además de los incluidos (`agent`, `action`, `emit`, `http`, `pause`,
    *  `function`). */
   steps?: StepFactory[]
+  /** Los eventos que la app publica y sus campos: con él, el `field` de un `when` que ningún
+   *  evento de `on` trae no carga (o avisa, con `unknownWhenField: warn`). Sin catálogo, no se
+   *  valida. Los `events/` de la fuente se suman encima. */
+  events?: EventCatalog
+  /** Qué hacer con un campo que el catálogo no conoce. Default: `error`. */
+  unknownWhenField?: 'error' | 'warn'
 }
 
 /** Lo que `catalog` tiene bajo `name`, o un error que dice qué hay. */
