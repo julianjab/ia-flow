@@ -14,6 +14,7 @@ import type {
 import type { Pause } from './actions/Pause.js'
 import { Checkpoints } from './Checkpoints.js'
 import { canonicalKeyTemplate, concurrencyKey } from './ConcurrencyKey.js'
+import { ExitEvents } from './ExitEvents.js'
 import { MaxRuns, type MaxRunsProps } from './MaxRuns.js'
 import { PipelineGraph } from './PipelineGraph.js'
 import { PipelineTrigger } from './PipelineTrigger.js'
@@ -220,6 +221,7 @@ export class Pipeline {
   readonly limits?: OriginLimits
   private readonly graph: PipelineGraph
   private readonly runner: StepRunner
+  private readonly events: ExitEvents
   private readonly checkpoints: Checkpoints
 
   constructor(props: PipelineProps) {
@@ -252,7 +254,8 @@ export class Pipeline {
       defaults: this.defaults,
       stepRoutes: props.routes ?? {},
     })
-    this.runner = new StepRunner(this.id, this.graph, this.defaults)
+    this.events = new ExitEvents(this.id)
+    this.runner = new StepRunner(this.id, this.graph, this.defaults, this.events)
     if (props.maxRuns) this.maxRuns = new MaxRuns(this.id, props.maxRuns)
     if (props.limits) this.limits = props.limits
     this.checkpoints = new Checkpoints(this.id, this.do, this.graph)
@@ -302,10 +305,12 @@ export class Pipeline {
   }
 
   /**
-   * Lo que corre en vez de la pipeline cuando su `maxRuns` se agotó para la task: los pasos de
-   * `onExhausted`, en orden (acciones: avisar, bloquear). Devuelve `ctx.steps`, como `execute`.
+   * Lo que corre en vez de la pipeline cuando su `maxRuns` se agotó para la task: publica
+   * `pipeline.<id>.exhausted` y corre los pasos de `onExhausted`, en orden (acciones: avisar,
+   * bloquear). Devuelve `ctx.steps`, como `execute`.
    */
   async exhaust(ctx: PipelineExecutionContext): Promise<Record<string, unknown>> {
+    if (this.maxRuns) await this.events.exhausted(this.maxRuns, ctx)
     for (const step of this.maxRuns?.onExhausted ?? []) {
       if (await this.runner.run(step, undefined, ctx, 'onExhausted')) {
         throw new Error(`Pipeline(${this.id}): un paso de \`onExhausted\` no puede pausar`)

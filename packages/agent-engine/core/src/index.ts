@@ -145,6 +145,23 @@ export { Pause, TIMEOUT_BRANCH } from './pipeline/actions/Pause.js'
 export type { PauseActionProps, PauseBranchProps } from './pipeline/actions/PauseAction.js'
 export { PauseAction } from './pipeline/actions/PauseAction.js'
 export { canonicalKeyTemplate, concurrencyKey } from './pipeline/ConcurrencyKey.js'
+export type {
+  AgentExitPayload,
+  AgentFailedPayload,
+  AgentInterruptedPayload,
+  PipelineExhaustedPayload,
+} from './pipeline/ExitEvents.js'
+export {
+  AGENT_EVENT_PREFIX,
+  agentEventType,
+  EXHAUSTED,
+  ExitEvents,
+  exhaustedEventType,
+  FAILED_EXIT,
+  INTERRUPTED_EXIT,
+  PIPELINE_EVENT_PREFIX,
+  RESERVED_AGENT_EXITS,
+} from './pipeline/ExitEvents.js'
 export type { MaxRunsProps } from './pipeline/MaxRuns.js'
 export { MaxRuns } from './pipeline/MaxRuns.js'
 export type {
