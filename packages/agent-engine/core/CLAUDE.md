@@ -56,6 +56,7 @@ src/
 │   ├── StepRunner.ts        corre un paso, su salida (report + destinos) y su onError
 │   ├── ExitEvents.ts        publica cómo terminó un agente: agent.<id>.<salida|failed|interrupted>
 │   ├── DefaultFlow.ts       el default de una salida como flujo implícito agent-default/<id>/<salida>
+│   ├── ExitDelegation.ts    qué salidas delega la ejecución a su flujo, y la corrida que publicó el evento
 │   ├── Checkpoints.ts       guardar/retomar por dónde sigue una pausa
 │   ├── transient.ts         qué error es de infraestructura (`transient: true`) y cuántos reintentos
 │   ├── Runnable.ts          base de todo lo que vive en Pipeline.do[] (+ StepOutcome, Resumable)
@@ -288,7 +289,7 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
   replay las ven como una pipeline más. Con el engine escuchando el bus (`start`), la ejecución
   les deja esos destinos (`ctx.defaultFlows`, `delegatesToFlow`): el flujo corre ANIDADO en el
   despacho del evento, que `ExitEvents` publica dentro de la corrida, y con el contexto de esa
-  corrida (`rememberOuterRun`: su evento, sus `steps`, su ejecución) — mismo orden y mismo
+  corrida (`ExitDelegation.rememberOuterRun`: su evento, sus `steps`, su ejecución) — mismo orden y mismo
   resultado que antes, pero visible como flujo. Sin engine escuchando (una pipeline suelta, un
   `dispatch` directo), la ejecución los corre como siempre. Un destino base que pausa (`wait-ci`)
   no va a flujo: una pausa sólo existe dentro de una ejecución; se queda ahí hasta que la
