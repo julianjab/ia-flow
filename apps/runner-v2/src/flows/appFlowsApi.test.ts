@@ -20,6 +20,7 @@ const installs: AppInstallation[] = [
 ]
 
 const access: AppFlowsApiOptions['access'] = {
+  clientId: 'Iv-test',
   exchange: async (code) => {
     if (code !== 'good') throw new GithubAppError(401, 'GitHub no aceptó el login: bad code')
     return { access_token: 'user-token', login: 'ana' }
@@ -72,6 +73,13 @@ const input = (over: Partial<FlowInput> = {}): FlowInput => ({
 })
 
 describe('/api/app', () => {
+  it('tells the App client id without any login, so the web can sign in against this runner', async () => {
+    const call = await start()
+    const res = await call('/api/app/info')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ client_id: 'Iv-test' })
+  })
+
   it('trades the callback code for a user token without the runner token', async () => {
     const call = await start()
     const res = await call('/api/app/auth/token', {
