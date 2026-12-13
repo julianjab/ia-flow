@@ -7,6 +7,7 @@ import { Action } from '@ia-flow/agent-engine'
 import {
   type AgentDoc,
   type Catalogs,
+  type ConditionsDoc,
   type Located,
   type PipelineDoc,
   SourceBuilder,
@@ -18,6 +19,8 @@ export interface Definitions {
   source?: Located<SourceDoc>
   agents: Located<AgentDoc>[]
   pipelines: Located<PipelineDoc>[]
+  /** Los archivos de condiciones con nombre del proyecto (`conditions/`), para sus `ref`. */
+  conditions?: Located<ConditionsDoc>[]
 }
 
 /** Una acción con cualquier nombre que acepta cualquier input: para ver la forma de una config
@@ -57,6 +60,7 @@ export function loadError(
         source: definitions.source ?? { path: 'project.yaml', doc: {} },
         agents: definitions.agents,
         pipelines: definitions.pipelines,
+        ...(definitions.conditions ? { conditions: definitions.conditions } : {}),
       })
       .list()
     return undefined

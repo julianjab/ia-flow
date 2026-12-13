@@ -34,11 +34,11 @@ function sourceOf(project: ProjectConfig): FlowSource {
 
 /** Las definiciones de un proyecto como están en disco. */
 export function projectDefinitions(project: ProjectConfig): Definitions {
-  const { source, agents, pipelines } = new YamlDefinitionSource({
+  const { source, agents, pipelines, conditions } = new YamlDefinitionSource({
     id: project.id,
     ...project.source,
   }).read()
-  return { source, agents, pipelines }
+  return { source, agents, pipelines, ...(conditions ? { conditions } : {}) }
 }
 
 /** La config de este runner, leída de disco cada vez (se edita en caliente). */

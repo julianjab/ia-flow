@@ -48,6 +48,8 @@ export function flowDefinitions(
   const pipelineAt = pathIn(base?.pipelines)
   return {
     ...(base?.source ? { source: base.source } : {}),
+    // Las condiciones con nombre no se editan desde la web: van tal cual, para los `ref`.
+    ...(base?.conditions ? { conditions: base.conditions } : {}),
     agents: [
       ...compiled.agents.map((doc) => ({ path: agentAt(doc.id, agentPath(doc.id)), doc })),
       ...(base?.agents ?? []).filter((located) => agents.has(located.doc.id)),
