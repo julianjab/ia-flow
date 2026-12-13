@@ -38,6 +38,7 @@ const steps = (p: CanvasPipeline) => `${p.steps.length} ${p.steps.length === 1 ?
     <div class="cl__head">
       <p class="cl__desc">Cada pipeline corre sus pasos cuando llega un evento que pasa sus condiciones. Una nueva arranca apagada.</p>
       <RouterLink :to="{ name: 'sources', params: { installation } }" class="btn" data-test="open-sources">Fuentes</RouterLink>
+      <RouterLink :to="{ name: 'dev-flow', params: { installation } }" class="btn" data-test="open-dev-flow">Desarrollo</RouterLink>
       <RouterLink :to="{ name: 'canvas-pipeline', params: { installation, id: 'nueva' } }" class="btn btn--primary" data-test="new-canvas">
         + Nueva pipeline
       </RouterLink>

@@ -5,6 +5,7 @@ import ConfigCanvasListView from '@/views/config/ConfigCanvasListView.vue'
 import ConfigCanvasView from '@/views/config/ConfigCanvasView.vue'
 import ConfigCompositeView from '@/views/config/ConfigCompositeView.vue'
 import ConfigConditionView from '@/views/config/ConfigConditionView.vue'
+import ConfigDevFlowView from '@/views/config/ConfigDevFlowView.vue'
 import ConfigFlowsView from '@/views/config/ConfigFlowsView.vue'
 import ConfigFlowView from '@/views/config/ConfigFlowView.vue'
 import ConfigHomeView from '@/views/config/ConfigHomeView.vue'
@@ -36,6 +37,12 @@ export function configRoutes(): RouteRecordRaw[] {
       path: '/o/:installation/fuentes',
       name: 'sources',
       component: ConfigSourcesView,
+      props: true,
+    },
+    {
+      path: '/o/:installation/desarrollo',
+      name: 'dev-flow',
+      component: ConfigDevFlowView,
       props: true,
     },
     {
