@@ -277,7 +277,11 @@ export class SourceBuilder {
     this.warnOldRoutes(doc, path)
     const steps = doc.do.map((node, i) => {
       const step = context.step(node, `${path}: do[${i}]`)
-      if (step.id) local.set(step.id, step)
+      // Las alternativas de un `choose` también se pueden reusar por `ref` (como cuando eran
+      // pasos sueltos de una pipeline `firstMatch`).
+      for (const inner of [step, ...(step.alternatives ?? [])]) {
+        if (inner.id) local.set(inner.id, inner)
+      }
       return step
     })
     const routes: Record<string, ExitRoutes> = Object.fromEntries(
