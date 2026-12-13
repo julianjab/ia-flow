@@ -27,12 +27,14 @@ import type { TraceInsight } from '../assistant/TraceInsight.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
 import type { HookSources } from '../events/hooks/HookSources.js'
 import type { CanvasStore } from '../flows/canvas/CanvasStore.js'
+import type { DevFlowStore } from '../flows/devFlow/DevFlowStore.js'
 import type { FlowStore } from '../flows/FlowStore.js'
 import { summarizeEvent } from '../inbox/eventSummary.js'
 import { pricingTable } from '../inbox/pricing.js'
 import { SqliteActivity } from '../inbox/SqliteActivity.js'
 import { SqliteCanvasStore } from './SqliteCanvasStore.js'
 import { SqliteConversationStore } from './SqliteConversationStore.js'
+import { SqliteDevFlow } from './SqliteDevFlow.js'
 import { SqliteFlowStore } from './SqliteFlowStore.js'
 import { SqliteHookSources } from './SqliteHookSources.js'
 import { SqliteImprovementStore } from './SqliteImprovementStore.js'
@@ -66,6 +68,8 @@ export interface ActivityStore {
   /** Las fuentes de webhook genérico. Perezoso: la clave que cifra sus secretos (`hooks.key`,
    *  junto a la base) se crea la primera vez que se piden. */
   hooks(): HookSources
+  /** El interruptor por repo del flujo de desarrollo (T69). */
+  devFlow: DevFlowStore
   /** El journal del engine: anota y avisa. */
   dispatchJournal: DispatchJournal
   /** Anota un span o log de una ejecución, y avisa. */
@@ -133,6 +137,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     traceInsight: new SqliteTraceInsight(database),
     inMemory: path === ':memory:',
     canvas: new SqliteCanvasStore(database),
+    devFlow: new SqliteDevFlow(database),
     samples: new SqliteEventSamples({ database, perType: cfg.inbox.eventSamples }),
     schemas: new SqliteSchemaVersions(database),
     hooks: () => {

@@ -32,6 +32,7 @@ import { type EmittedType, eventSchema, eventTypes } from '../../events/eventTyp
 import type { HookSources } from '../../events/hooks/HookSources.js'
 import { type ApiRequest, type ApiRouter, HttpError } from '../../http/ApiRouter.js'
 import { github, installationId, userToken } from '../appFlowsApi.js'
+import { type DevFlowRoutes, registerDevFlowRoutes } from '../devFlow/devFlowApi.js'
 import type { GithubAppAccess } from '../GithubAppAccess.js'
 import type { CanvasStore } from './CanvasStore.js'
 import { canvasEvents } from './canvasEvents.js'
@@ -47,6 +48,8 @@ const EVENTS_MAX = 100
 const SCAN = 300
 
 export interface CanvasApiOptions {
+  /** El interruptor por repo del flujo de desarrollo (T69), con el mismo control de admin. */
+  devFlow?: Pick<DevFlowRoutes, 'store' | 'access'>
   access: Pick<GithubAppAccess, 'installation'>
   /** La instalación de la App con la que corre este runner: la única cuyo lienzo se edita. */
   installation: number
@@ -285,6 +288,16 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     },
     PUBLIC,
   )
+
+  if (options.devFlow) {
+    registerDevFlowRoutes(router, {
+      ...options.devFlow,
+      base,
+      installation: options.installation,
+      admitted,
+      log: options.log,
+    })
+  }
 
   if (options.hooks) {
     registerHookSourceRoutes(router, {

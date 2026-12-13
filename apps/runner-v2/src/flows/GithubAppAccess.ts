@@ -143,6 +143,16 @@ export class GithubAppAccess {
     return repos.map((repo) => repo.full_name)
   }
 
+  /** Si el repo tiene algún workflow de Actions: sin CI, el flujo de desarrollo esperaría un CI
+   *  que nunca llega (T69). */
+  async hasCi(installationId: number, repo: string): Promise<boolean> {
+    const token = await this.installationToken(installationId)
+    const found = (await this.get(`/repos/${repo}/actions/workflows?per_page=1`, token)) as {
+      total_count?: number
+    }
+    return (found.total_count ?? 0) > 0
+  }
+
   /** Los Projects v2 abiertos de una organización, con las columnas de su campo Status. */
   async projects(installationId: number, org: string): Promise<FlowProject[]> {
     const token = await this.installationToken(installationId)

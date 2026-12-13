@@ -455,6 +455,7 @@ function appFlows(store: ActivityStore, mounted: MountedRunner) {
             samples: store.samples,
             schemas: store.schemas,
             hooks: store.hooks,
+            devFlow: { store: store.devFlow, access },
             actions: () =>
               actionCatalog(
                 mounted.actions[GLOBAL_SOURCE] ?? [],
