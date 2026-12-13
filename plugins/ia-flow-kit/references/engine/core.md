@@ -261,6 +261,9 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
   rutas es el `defaults` de la fuente.
 - **Sólo el agente crea salidas** (vocabulario + `when`). Un override de una salida no declarada
   tira: un typo tiene que romper al construir, no quedar como config muerta.
+- **Una salida puede tener campos propios** (`ExitRoute.input`): van en la raíz de `submit_<salida>`
+  junto a `report` y los inputs de los destinos (`submitSchemaFor`; `report` está reservado) y
+  viajan en el payload del evento `agent.<id>.<salida>`: es lo que un flujo que la escucha lee.
 - **Las rutas base del agente sólo apuntan a acciones.** Encadenar agentes se declara en la
   pipeline (`routes.<agentId>`), donde se ve el grafo completo; si no, incluir un agente
   arrastraría el grafo de otros. `Agent` lo valida en su constructor.

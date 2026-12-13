@@ -157,6 +157,23 @@ const InputField = z.strictObject({
   optional: z.boolean().optional(),
 })
 
+/** Un schema de input: uno del catálogo por nombre, o los campos inline. */
+const InputRef = z.union([z.string(), z.record(z.string(), InputField)])
+
+/**
+ * Una salida del agente, en la forma del core v3: `description` es lo que el modelo lee para
+ * elegirla (el `when` de `routes`), `input` lo que entrega además del input de los destinos (va
+ * en el payload del evento `agent.<id>.<salida>`), `default` lo que corre si la pipeline no la
+ * reclama (el `to` de `routes`: pasos, o `end`), y `report` el reporte de cierre sólo para ella.
+ */
+export const ExitNode = z.strictObject({
+  description: z.string().optional(),
+  input: InputRef.optional(),
+  default: RouteToNode.optional(),
+  report: StepNode.nullable().optional(),
+})
+export type ExitNode = z.infer<typeof ExitNode>
+
 export const AgentDoc = z.strictObject({
   id: z.string().min(1),
   /** Un provider con su `providerConfig` — o `providers`, varios candidatos en orden. */
@@ -177,7 +194,7 @@ export const AgentDoc = z.strictObject({
   prompt: z.string(),
   /** Lo que recibe cuando lo alcanza una ruta (`{{input.x}}`): un schema del catálogo por nombre,
    *  o los campos inline. */
-  input: z.union([z.string(), z.record(z.string(), InputField)]).optional(),
+  input: InputRef.optional(),
   systemPrompts: SystemPromptRefs.optional(),
   variables: z
     .record(
@@ -225,6 +242,9 @@ export const AgentDoc = z.strictObject({
   when: ConditionRows.optional(),
   /** Donde sea que corra: un modelo decide si el evento le corresponde (ver `WhenTextNode`). */
   whenText: WhenTextNode.optional(),
+  /** Sus salidas (core v3): ver `ExitNode`. */
+  exits: z.record(z.string(), ExitNode).optional(),
+  /** La forma vieja de `exits` (`when`/`to`): se acepta con un aviso. No con las dos. */
   routes: z.record(z.string(), ExitRouteNode).optional(),
   ...Defaults,
 })

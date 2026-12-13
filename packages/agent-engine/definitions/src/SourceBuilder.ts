@@ -180,10 +180,7 @@ export class SourceBuilder {
             ...(variant.whenText
               ? { whenText: variant.whenText }
               : located(where('whenText'), () => this.whenText(doc.whenText))),
-            routes: this.exitRoutes(doc.routes, context, where('routes')) as Record<
-              string,
-              ExitRoute
-            >,
+            routes: this.agentExits(doc, context, path),
             ...this.defaults(doc, context, path),
             ...(variant.withoutReport ? { report: null } : {}),
           },
@@ -193,9 +190,74 @@ export class SourceBuilder {
     )
   }
 
+  /**
+   * Las salidas del agente como rutas base del core: de `exits` (la forma v3: `description` →
+   * `when`, `default` → `to`, `input`, `report`), o de `routes` (la forma vieja), con un aviso.
+   * Las dos a la vez no cargan: serían dos vocabularios.
+   */
+  private agentExits(
+    doc: AgentDoc,
+    context: StepBuildContext,
+    path: string,
+  ): Record<string, ExitRoute> {
+    if (doc.exits && doc.routes) {
+      throw new Error(`${path}: exits y routes a la vez — las salidas van en exits`)
+    }
+    if (doc.routes) {
+      this.log.warn(
+        `${path}: routes está deprecado — las salidas van en exits (description/input/default/report)`,
+      )
+      return this.exitRoutes(doc.routes, context, `${path}: routes`) as Record<string, ExitRoute>
+    }
+    return Object.fromEntries(
+      Object.entries(doc.exits ?? {}).map(([name, exit]) => {
+        const where = `${path}: exits.${name}`
+        const to = context.routeTo(exit.default, `${where}.default`)
+        const input = exit.input
+        return [
+          name,
+          {
+            ...(exit.description !== undefined ? { when: exit.description } : {}),
+            ...(to !== undefined ? { to } : {}),
+            ...(input ? { input: located(`${where}.input`, () => this.input(input)) } : {}),
+            ...(exit.report !== undefined
+              ? {
+                  report:
+                    exit.report === null ? null : context.step(exit.report, `${where}.report`),
+                }
+              : {}),
+          },
+        ]
+      }),
+    )
+  }
+
+  /** Avisa de lo que en v3 ya tiene otra forma: un override que sólo cambia el `to` es un
+   *  `outcomes.<agente>.<salida>`. Un `null` sigue eliminando la salida (en v3 no existe: una
+   *  salida que no lleva a nada es `outcomes… : end`, y el modelo la sigue viendo). */
+  private warnOldRoutes(doc: PipelineDoc, path: string): void {
+    for (const [agentId, override] of Object.entries(doc.routes ?? {})) {
+      for (const [exit, route] of Object.entries(override.routes ?? {})) {
+        const at = `${path}: routes.${agentId}.routes.${exit}`
+        if (route === null) {
+          this.log.warn(
+            `${at}: null elimina la salida; en v3 no hay cómo — si lo que querés es que no lleve a nada, outcomes.${agentId}.${exit}: end`,
+          )
+        } else if (
+          route.to !== undefined &&
+          route.when === undefined &&
+          route.report === undefined
+        ) {
+          this.log.warn(`${at}: sólo cambia el destino — en v3 es outcomes.${agentId}.${exit}`)
+        }
+      }
+    }
+  }
+
   private pipeline({ path, doc }: Located<PipelineDoc>): Pipeline {
     const local = new Map<string, Runnable>()
     const context = this.context(path, local)
+    this.warnOldRoutes(doc, path)
     const steps = doc.do.map((node, i) => {
       const step = context.step(node, `${path}: do[${i}]`)
       if (step.id) local.set(step.id, step)
