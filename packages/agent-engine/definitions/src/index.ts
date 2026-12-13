@@ -24,6 +24,8 @@ export {
   ConditionRows,
   EventDoc,
   PipelineDoc,
+  PolicyNode,
+  PolicyShape,
   SourceDoc,
   StepNode,
   WhenTextNode,
