@@ -6,6 +6,7 @@ import {
   expandUses,
   mergeConditions,
   NOT_ECHO,
+  resolveSavedRefs,
   SEEDED_CONDITIONS,
   usedBy,
 } from './savedConditions.js'
@@ -173,5 +174,111 @@ describe('canvasPipelineDoc', () => {
       ],
       do: [{ action: 'comment', with: { body: 'pong' } }, { emit: 'acme.pinged' }],
     })
+  })
+})
+
+describe('ref a una condición guardada', () => {
+  const saved = (id: string, extra: Partial<SavedCondition>): SavedCondition => ({
+    ...PAIS_EN,
+    id,
+    name: id.toUpperCase(),
+    params: [],
+    ...extra,
+  })
+  const PIDE = saved('pide', {
+    when: [{ field: 'pais', op: 'eq', value: '{{params.pais}}' }],
+    params: [{ name: 'pais', label: 'País', type: 'text' }],
+  })
+
+  it('se reemplaza por su when con los defaults (en un all) y conserva su logic', () => {
+    expect(
+      resolveSavedRefs(
+        [
+          { field: 'x', op: 'eq', value: 1 },
+          { not: { ref: 'pais-en' }, logic: 'or' },
+        ],
+        [PAIS_EN],
+        context,
+      ),
+    ).toEqual([
+      { field: 'x', op: 'eq', value: 1 },
+      { not: { all: [{ field: 'pais', op: 'in', value: ['CO'] }] }, logic: 'or' },
+    ])
+  })
+
+  it('resuelve los ref de otra guardada y «No es eco» con el login del runner', () => {
+    const outer = saved('outer', { when: [{ ref: 'not-echo' }] })
+    const rows = resolveSavedRefs([{ ref: 'outer' }], [outer, ...SEEDED_CONDITIONS], context)
+    expect(JSON.stringify(rows)).toContain('"value":"ia-flow[bot]"')
+    expect(() => resolveSavedRefs([{ ref: 'outer' }], [outer, NOT_ECHO], { runner: {} })).toThrow(
+      'login del runner',
+    )
+  })
+
+  it('un id que no existe, uno con parámetros sin default o un ciclo rompen la carga', () => {
+    expect(() => resolveSavedRefs([{ ref: 'nada' }], [], context)).toThrow('"nada"')
+    expect(() => resolveSavedRefs([{ ref: 'pide' }], [PIDE], context)).toThrow(
+      'por ref no se le pasan',
+    )
+    const a = saved('a', { when: [{ ref: 'b' }] })
+    const b = saved('b', { when: [{ ref: 'a' }] })
+    expect(() => resolveSavedRefs([{ ref: 'a' }], [a, b], context)).toThrow('a → b → a')
+  })
+
+  it('el when de una pipeline del lienzo resuelve sus ref, también los de lo que usa', () => {
+    const outer = saved('outer', { when: [{ ref: 'pais-en' }] })
+    const doc = canvasPipelineDoc(
+      {
+        id: 'p1',
+        name: 'ping',
+        on: 'github.issue_comment',
+        inputs: {},
+        uses: ['outer'],
+        when: [{ ref: 'pais-en' }],
+        steps: [{ kind: 'emit', type: 'acme.pinged' }],
+        on_error: [],
+        emits: [],
+        enabled: true,
+        created_at: '',
+        updated_at: '',
+      },
+      [outer, PAIS_EN],
+      context,
+    )
+    const pais = { all: [{ field: 'pais', op: 'in' as const, value: ['CO'] }] }
+    expect(doc.when).toEqual([pais, pais])
+  })
+
+  it('se usa en: también por ref en el when, directo o a través de otra guardada', () => {
+    const outer = saved('outer', { when: [{ ref: 'pais-en' }] })
+    const pipeline = (id: string, extra: Partial<CanvasPipeline>) =>
+      ({ id, name: id.toUpperCase(), uses: [], when: [], ...extra }) as CanvasPipeline
+    expect(
+      usedBy(
+        'pais-en',
+        [
+          pipeline('a', { when: [{ not: { ref: 'pais-en' } }] }),
+          pipeline('b', { uses: ['outer'] }),
+          pipeline('c', { when: [{ ref: 'outer' }] }),
+          pipeline('d', { uses: ['not-echo'] }),
+        ],
+        [outer, PAIS_EN, NOT_ECHO],
+      ).map((p) => p.id),
+    ).toEqual(['a', 'b', 'c'])
+  })
+
+  it('al guardar, un ref roto, sin defaults o que vuelve a ella es un problema', () => {
+    const b = saved('b', { when: [{ ref: 'yo' }] })
+    const input = { id: 'yo', name: 'Yo', description: '', params: [] }
+    expect(conditionProblems({ ...input, when: [{ ref: 'b' }] }, [b])).toEqual([
+      'se usa a sí misma (por otra condición guardada)',
+    ])
+    expect(
+      conditionProblems({ ...input, when: [{ ref: 'pide' }, { ref: 'nada' }] }, [PIDE]),
+    ).toEqual([
+      '«PIDE» pide parámetros sin valor por defecto',
+      'usa "nada", que no es una condición guardada',
+    ])
+    expect(conditionProblems({ ...input, when: [{ ref: 'pais-en' }] }, [PAIS_EN])).toEqual([])
   })
 })
