@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.44.0](https://github.com/julianjab/ia-flow/compare/v2.43.3...v2.44.0) (2026-12-12)
+
+
+### Features
+
+* **runner-v2:** anthropic-api por un gateway propio y request_pr_reviewers (T59) ([#411](https://github.com/julianjab/ia-flow/issues/411)) ([57cf379](https://github.com/julianjab/ia-flow/commit/57cf3795d023791bad8fb6cb7858217e7817b6ee))
+
+## [2.43.3](https://github.com/julianjab/ia-flow/compare/v2.43.2...v2.43.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **workspace:** reusar node_modules sólo si lo instalado es lo que pide el lockfile ([#407](https://github.com/julianjab/ia-flow/issues/407)) ([57ad833](https://github.com/julianjab/ia-flow/commit/57ad833b5288c284440c3115a35ed680cccc68fe))
+
 ## [2.43.2](https://github.com/julianjab/ia-flow/compare/v2.43.1...v2.43.2) (2026-12-09)
 
 

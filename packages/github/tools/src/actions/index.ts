@@ -78,6 +78,7 @@ export { PostUserCommentAction, PostUserCommentInput } from './PostUserCommentAc
 export { PrChecksAction } from './PrChecksAction.js'
 export { ReactToCommentAction } from './ReactToCommentAction.js'
 export { RemoveBlockedByAction } from './RemoveBlockedByAction.js'
+export { RequestPrReviewersAction, RequestPrReviewersInput } from './RequestPrReviewersAction.js'
 export type { RetargetPullRequestActionOptions } from './RetargetPullRequestAction.js'
 export { RetargetPullRequestAction, RetargetPullRequestInput } from './RetargetPullRequestAction.js'
 export { ReviewPullRequestAction } from './ReviewPullRequestAction.js'

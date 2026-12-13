@@ -475,3 +475,36 @@ describe('AnthropicClient.onRequest', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('AnthropicClient baseUrl', () => {
+  const sentTo = async (options: { baseUrl?: string }) => {
+    const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) =>
+      jsonResponse({ content: [], stop_reason: 'end_turn' }),
+    )
+    const onRequest = vi.fn()
+    const client = new AnthropicClient({
+      apiKey: 'sk-test',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      onRequest,
+      ...options,
+    })
+    await client.send({}, { stream: false })
+    return { fetched: fetchImpl.mock.calls[0][0], notified: onRequest.mock.calls[0][0].url }
+  }
+
+  it('goes to the Anthropic API by default', async () => {
+    expect(await sentTo({})).toEqual({
+      fetched: 'https://api.anthropic.com/v1/messages',
+      notified: 'https://api.anthropic.com/v1/messages',
+    })
+  })
+
+  it('sends /v1/messages to the given origin, with or without a trailing slash', async () => {
+    expect((await sentTo({ baseUrl: 'http://127.0.0.1:4141' })).fetched).toBe(
+      'http://127.0.0.1:4141/v1/messages',
+    )
+    expect((await sentTo({ baseUrl: 'http://127.0.0.1:4141/' })).notified).toBe(
+      'http://127.0.0.1:4141/v1/messages',
+    )
+  })
+})

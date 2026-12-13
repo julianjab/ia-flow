@@ -10,7 +10,13 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { dependencyNotice, MAX_SEEDS, NodeDependencies, seedPathFor } from '../nodeDeps.js'
+import {
+  dependencyNotice,
+  lockfileOf,
+  MAX_SEEDS,
+  NodeDependencies,
+  seedPathFor,
+} from '../nodeDeps.js'
 import { NodeShellRunner, type ShellRunner } from '../shell.js'
 
 /** Un checkout de mentira: `package.json`, su lockfile y, si se pide, un `node_modules`. */
@@ -32,6 +38,33 @@ function clone(root: string) {
   mkdirSync(join(dir, '.git'), { recursive: true })
   return dir
 }
+
+const ROOMIE = '@lahaus-roomie/roomie'
+
+/** Un checkout cuyo yarn.lock pide `roomie@lock` y, si se pide, con `roomie@installed` instalada. */
+function roomieCheckout(root: string, name: string, lock: string, installed?: string) {
+  const dir = join(root, name)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(
+    join(dir, 'package.json'),
+    JSON.stringify({ name: 'app', dependencies: { [ROOMIE]: lock } }),
+  )
+  writeFileSync(
+    join(dir, 'yarn.lock'),
+    `# yarn lockfile v1\n\n"${ROOMIE}@${lock}":\n  version "${lock}"\n`,
+  )
+  if (installed) installRoomie(join(dir, 'node_modules'), installed)
+  return dir
+}
+
+function installRoomie(nodeModules: string, version: string) {
+  const dir = join(nodeModules, ROOMIE)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: ROOMIE, version }))
+}
+
+const installedRoomie = (nodeModules: string) =>
+  JSON.parse(readFileSync(join(nodeModules, ROOMIE, 'package.json'), 'utf8')).version
 
 const deps = (shell: ShellRunner = new NodeShellRunner()) => new NodeDependencies(shell)
 const tmp = () => mkdtempSync(join(tmpdir(), 'ws-deps-'))
@@ -117,6 +150,60 @@ describe('NodeDependencies.ensure', () => {
     mkdirSync(join(wt, '.ia-flow-node_modules-123-456', 'vue'), { recursive: true })
     await deps().ensure(wt, clone(root), [])
     expect(existsSync(join(wt, '.ia-flow-node_modules-123-456'))).toBe(false)
+  })
+})
+
+describe('NodeDependencies: lo instalado contra el lockfile', () => {
+  // lh-seller-v2-frontend#5035: la semilla del lock que pide roomie 1.173.0 traía la 1.171.0.
+  it('no copia una semilla con otras versiones que las del lock, y la borra', async () => {
+    const root = tmp()
+    const repo = clone(root)
+    const wt = roomieCheckout(root, 'task-2', '1.173.0')
+    const seed = seedPathFor(repo, lockfileOf(wt)?.hash as string) as string
+    installRoomie(seed, '1.171.0')
+
+    const status = await deps().ensure(wt, repo, [])
+    expect(status.kind).toBe('missing')
+    expect(status.kind === 'missing' && status.reason).toContain(`${ROOMIE}@1.171.0`)
+    expect(existsSync(join(wt, 'node_modules'))).toBe(false)
+    await expect.poll(() => existsSync(seed)).toBe(false)
+    expect(dependencyNotice(status)).not.toContain('no hace falta instalar')
+  })
+
+  it('saltea un hermano desfasado y copia del que está al día', async () => {
+    const root = tmp()
+    const stale = roomieCheckout(root, 'task-1', '1.173.0', '1.171.0')
+    const fresh = roomieCheckout(root, 'task-3', '1.173.0', '1.173.0')
+    const wt = roomieCheckout(root, 'task-2', '1.173.0')
+    const status = await deps().ensure(wt, clone(root), [stale, fresh])
+    expect(status).toMatchObject({ kind: 'reused', from: join(fresh, 'node_modules') })
+    expect(installedRoomie(join(wt, 'node_modules'))).toBe('1.173.0')
+  })
+
+  it('copia la semilla cuando lo instalado es lo del lock', async () => {
+    const root = tmp()
+    const repo = clone(root)
+    const wt = roomieCheckout(root, 'task-2', '1.173.0')
+    const seed = seedPathFor(repo, lockfileOf(wt)?.hash as string) as string
+    installRoomie(seed, '1.173.0')
+    expect(await deps().ensure(wt, repo, [])).toMatchObject({ kind: 'reused', from: seed })
+  })
+
+  it('un node_modules propio desfasado se reporta, sin tocarlo', async () => {
+    const root = tmp()
+    const wt = roomieCheckout(root, 'wt', '1.173.0', '1.171.0')
+    const status = await deps().ensure(wt, clone(root), [])
+    expect(status).toMatchObject({ kind: 'stale', lockfile: 'yarn.lock' })
+    expect(dependencyNotice(status)).toContain(`${ROOMIE}@1.171.0 (el lock pide 1.173.0)`)
+    expect(installedRoomie(join(wt, 'node_modules'))).toBe('1.171.0')
+  })
+
+  it('harvest no siembra un node_modules que no es el de su lockfile', () => {
+    const root = tmp()
+    const repo = clone(root)
+    const wt = roomieCheckout(root, 'task-1', '1.173.0', '1.171.0')
+    expect(deps().harvest(wt, repo)).toBeUndefined()
+    expect(existsSync(join(repo, '.git', 'ia-flow-deps'))).toBe(false)
   })
 })
 
