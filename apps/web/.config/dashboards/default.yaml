@@ -7,6 +7,30 @@
 # lo que dice el board, y un bloqueo por otro issue sobre una duda.
 version: 1
 
+# Lo que varias decisiones preguntan igual, con nombre: un `when` lo usa con `{ ref: <id> }`.
+conditions:
+  in_review:
+    description: La tarea está en la etapa de review del board
+    field: item.status
+    op: eq
+    value: Review
+  paused:
+    description: Hay una corrida en pausa (esperando un evento o el CI)
+    field: live.status
+    op: eq
+    value: paused
+  blocked_card:
+    description: La card tiene el label blocked
+    field: item.labels
+    op: contains
+    value: blocked
+  broken:
+    description: Trabada (blocked), o su última corrida falló o se cayó el runtime
+    any:
+      - { ref: blocked_card }
+      - { field: run.status, op: eq, value: failed }
+      - { field: run.failure_by, op: eq, value: runtime }
+
 decisions:
   # ── lo que corre o espera: gana sobre lo que dice el board ─────────────────────────────────
   - id: agent_running
@@ -22,8 +46,8 @@ decisions:
     group: run
     kind: ci
     when:
-      - { field: live.status, op: eq, value: paused }
-      - { field: live.ci, op: eq, value: 'true', logic: and }
+      - { ref: paused }
+      - { field: live.ci, op: eq, value: 'true' }
     why: 'Esperando el CI ({{fmt.pause}}){{fmt.expires}}'
     since: '{{live_run.started_at}}'
 
@@ -31,7 +55,7 @@ decisions:
     group: run
     kind: agent
     when:
-      - { field: live.status, op: eq, value: paused }
+      - { ref: paused }
     why: 'Pausada en {{fmt.pause}}{{fmt.expires}}'
     since: '{{live_run.started_at}}'
 
@@ -48,8 +72,8 @@ decisions:
     kind: merge
     weight: 100
     when:
-      - { field: item.status, op: eq, value: Review }
-      - { field: item.labels, op: contains, value: reviewed, logic: and }
+      - { ref: in_review }
+      - { field: item.labels, op: contains, value: reviewed }
     why: 'Review + reviewed{{fmt.pr}}'
     actions: [ merge ]
 
@@ -58,7 +82,7 @@ decisions:
     kind: review
     weight: 90
     when:
-      - { field: item.status, op: eq, value: Review }
+      - { ref: in_review }
     why: 'Review sin reviewed{{fmt.pr}}'
     actions: [ rerun_review ]
 
@@ -85,8 +109,8 @@ decisions:
     kind: prerequisite
     weight: 60
     when:
-      - { field: item.labels, op: contains, value: blocked }
-      - { field: run.exit, op: eq, value: prerequisite, logic: and }
+      - { ref: blocked_card }
+      - { field: run.exit, op: eq, value: prerequisite }
     why: 'Le falta una pieza: {{fmt.summary}}'
     since: [ '{{last_run.closed_at}}', '{{updated_at}}' ]
     said: '{{run.summary}}'
@@ -97,8 +121,8 @@ decisions:
     kind: doubt
     weight: 70
     when:
-      - { field: item.labels, op: contains, value: blocked }
-      - { field: run.exit, op: eq, value: doubt, logic: and }
+      - { ref: blocked_card }
+      - { field: run.exit, op: eq, value: doubt }
       - { field: run.failure_by, op: eq, value: agent, logic: or }
     why: 'El agente tiene una duda: {{fmt.summary}}'
     since: [ '{{last_run.closed_at}}', '{{updated_at}}' ]
@@ -109,10 +133,8 @@ decisions:
     group: fail
     kind: crash
     when:
-      - { field: item.labels, op: contains, value: blocked }
-      - { field: run.status, op: eq, value: failed, logic: or }
-      - { field: run.failure_by, op: eq, value: runtime, logic: or }
-      - { field: run.summary, op: exists, logic: and }
+      - { ref: broken }
+      - { field: run.summary, op: exists }
     why: 'Falló: {{fmt.summary}}'
     since: [ '{{last_run.closed_at}}', '{{updated_at}}' ]
     said: '{{run.summary}}'
@@ -122,9 +144,7 @@ decisions:
     group: fail
     kind: crash
     when:
-      - { field: item.labels, op: contains, value: blocked }
-      - { field: run.status, op: eq, value: failed, logic: or }
-      - { field: run.failure_by, op: eq, value: runtime, logic: or }
+      - { ref: broken }
     why: Bloqueada (blocked) sin una corrida que diga por qué
     since: [ '{{last_run.closed_at}}', '{{updated_at}}' ]
     actions: [ retry ]
