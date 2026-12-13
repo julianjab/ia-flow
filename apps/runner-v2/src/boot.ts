@@ -201,12 +201,14 @@ async function githubIdentity(opts: MountOptions): Promise<{ auth: GithubAuth; m
 
 /** La fuente de un proyecto: sus pipelines con `scope.projectId` y, si algún repo de su catálogo
  *  trae `prompt`, sus agentes con las notas del repo de la task al final del prompt. Sin notas en
- *  el catálogo, los prompts quedan como los escribe el YAML. */
+ *  el catálogo, los prompts quedan como los escribe el YAML. Un catálogo `dev-flow` cambia sin
+ *  reiniciar: sus notas se suman siempre que las haya en el repo de la task. */
 function projectSource(project: ProjectConfig): DefinitionSource {
   const scoped = withScope(new YamlDefinitionSource({ id: project.id, ...project.source }), {
     projectId: project.id,
   })
-  return project.repos.some((repo) => repo.prompt?.trim()) ? withRepoPrompts(scoped) : scoped
+  const notes = project.catalog === 'dev-flow' || project.repos.some((repo) => repo.prompt?.trim())
+  return notes ? withRepoPrompts(scoped) : scoped
 }
 
 export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promise<MountedRunner> {

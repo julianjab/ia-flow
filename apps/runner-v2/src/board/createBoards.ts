@@ -21,10 +21,13 @@ export function createBoards(
   const boards: Board[] = projects.map((project) =>
     project.boardKind === 'issues'
       ? new IssuesBoard(project.id, github, {
-          repos: project.repos.map((repo) => ({
-            owner: repo.githubOwner as string,
-            repo: repo.githubRepo as string,
-          })),
+          // Leído en cada uso: el catálogo del flujo de desarrollo cambia sin reiniciar (T69).
+          repos: () =>
+            project.repos.map((repo) => ({
+              owner: repo.githubOwner as string,
+              repo: repo.githubRepo as string,
+            })),
+          owner: project.board.owner,
           ...project.issuesBoard,
           ...(blockedLabel ? { blockedLabel } : {}),
           ...(project.stacking ? { stackingLabel: project.stacking.label } : {}),

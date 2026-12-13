@@ -44,7 +44,10 @@ function projectContext(ctx: ActionContext, action: string): GithubProjectContex
     client: ctx.services.github,
     board: project.board,
     adder: ctx.services.boards.of(project.id),
-    repos: project.repos,
+    // Leído al usarlo: el catálogo `dev-flow` cambia sin reiniciar (T69).
+    get repos() {
+      return project.repos
+    },
   }
 }
 

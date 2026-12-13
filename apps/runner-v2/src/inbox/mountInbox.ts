@@ -112,9 +112,12 @@ export function mountInbox(
     projectId: project.id,
     board: project.board,
     when: project.when,
-    repos: project.repos.flatMap((repo) =>
-      repo.githubOwner && repo.githubRepo ? [`${repo.githubOwner}/${repo.githubRepo}`] : [],
-    ),
+    // Leído al usarlo: el catálogo `dev-flow` cambia sin reiniciar (T69).
+    get repos() {
+      return project.repos.flatMap((repo) =>
+        repo.githubOwner && repo.githubRepo ? [`${repo.githubOwner}/${repo.githubRepo}`] : [],
+      )
+    },
   }))
   const boards = mounted.boards
   const repoIssues = new RepoIssuesReader(mounted.github)

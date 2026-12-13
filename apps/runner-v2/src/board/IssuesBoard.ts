@@ -25,9 +25,14 @@ import {
 } from './labelScheme.js'
 import { withBuiltBlockers } from './stacking.js'
 
+type CatalogRepos = Array<{ owner: string; repo: string }>
+
 export interface IssuesBoardOptions {
-  /** Los repos del catálogo del proyecto: el board son sus issues abiertos. */
-  repos: Array<{ owner: string; repo: string }>
+  /** Los repos del catálogo del proyecto: el board son sus issues abiertos. Una función, si el
+   *  catálogo cambia sin reiniciar (el flujo de desarrollo, T69): se lee en cada uso. */
+  repos: CatalogRepos | (() => CatalogRepos)
+  /** El dueño del board, para un catálogo que puede estar vacío. Sin esto, el del primer repo. */
+  owner?: string
   /** Las columnas, en orden. Sin ellas, cualquier `<prefijo>…` es una columna. */
   statuses?: string[]
   /** Prefijo de los labels de Status (`status:`). */
@@ -174,7 +179,7 @@ export class IssuesBoard implements Board {
   readonly intake: IntakeBoard
   private readonly scheme: LabelScheme
   private readonly fields: IssueLabelFields
-  private readonly repos: Array<{ owner: string; repo: string }>
+  private readonly repos: () => CatalogRepos
   /** Los prefijos de los labels de los otros campos que escribe el runner (`task-type:`, `working:`). */
   private readonly fieldPrefixes: string[]
   private readonly blockedLabel: string
@@ -188,10 +193,11 @@ export class IssuesBoard implements Board {
     private readonly client: GithubClient,
     options: IssuesBoardOptions,
   ) {
-    const first = options.repos[0]
-    if (!first) throw new Error(`proyecto ${projectId}: un board de issues necesita algún repo`)
-    this.repos = options.repos
-    this.ref = { owner: first.owner, number: 0 }
+    const catalog = options.repos
+    this.repos = typeof catalog === 'function' ? catalog : () => catalog
+    const owner = options.owner ?? (typeof catalog === 'function' ? undefined : catalog[0]?.owner)
+    if (!owner) throw new Error(`proyecto ${projectId}: un board de issues necesita algún repo`)
+    this.ref = { owner, number: 0 }
     this.scheme = {
       prefix: options.statusPrefix ?? DEFAULT_STATUS_PREFIX,
       statuses: options.statuses ?? [],
@@ -207,7 +213,10 @@ export class IssuesBoard implements Board {
   }
 
   describe(): string {
-    return `issues de ${this.repos.map((repo) => `${repo.owner}/${repo.repo}`).join(', ')}`
+    const repos = this.repos()
+    if (repos.length === 0)
+      return `issues de los repos prendidos de ${this.ref.owner} (ninguno ahora)`
+    return `issues de ${repos.map((repo) => `${repo.owner}/${repo.repo}`).join(', ')}`
   }
 
   /** Las cards, cacheadas un minuto; un webhook o una acción desde la bandeja relee. */
@@ -217,8 +226,10 @@ export class IssuesBoard implements Board {
   }
 
   async meta(): Promise<BoardMeta> {
-    const first = this.repos[0] as { owner: string; repo: string }
-    const url = `https://github.com/${first.owner}/${first.repo}/issues`
+    const first = this.repos()[0]
+    const url = first
+      ? `https://github.com/${first.owner}/${first.repo}/issues`
+      : `https://github.com/${this.ref.owner}`
     return { url, boardUrl: url, statuses: this.scheme.statuses }
   }
 
@@ -246,7 +257,7 @@ export class IssuesBoard implements Board {
 
   /** Sólo los issues de los repos del catálogo son cards. */
   holds(repo: { owner: string; repo: string }): boolean {
-    return this.repos.some((own) => sameRepo(own, repo))
+    return this.repos().some((own) => sameRepo(own, repo))
   }
 
   /**
@@ -322,7 +333,7 @@ export class IssuesBoard implements Board {
   }
 
   private inCatalog(issue: IssueRef): boolean {
-    return this.repos.some((repo) => sameRepo(repo, issue))
+    return this.repos().some((repo) => sameRepo(repo, issue))
   }
 
   private async cardOf(issue: IssueRef): Promise<Card | undefined> {
@@ -349,7 +360,7 @@ export class IssuesBoard implements Board {
 
   private async readAll(): Promise<BoardCard[]> {
     const cards: BoardCard[] = []
-    for (const repo of this.repos) {
+    for (const repo of this.repos()) {
       let after: string | null = null
       for (let page = 0; page < MAX_PAGES; page++) {
         const data: IssuesPage = await this.page(repo, after)

@@ -32,6 +32,7 @@ import { defaultWorkspaceRoot, runnerHome } from './config/runnerHome.js'
 import { hookSigner } from './events/hooks/hookSigner.js'
 import { mountHooks } from './events/hooks/mountHooks.js'
 import { recordSample, versionText } from './events/schemaVersions.js'
+import { bindDevFlowCatalog } from './flows/devFlow/devFlowCatalog.js'
 import { resolveGithubAuth } from './github/githubAuth.js'
 import { serve } from './http/serve.js'
 import { mountInbox } from './inbox/mountInbox.js'
@@ -105,6 +106,22 @@ function reportBoot(mounted: MountedRunner, env: ReturnType<typeof applyRunnerEn
 const VERSION = process.env.IA_FLOW_RUNNER_VERSION ?? 'dev'
 
 /** Un número positivo de un env var, o el default. */
+/** Los proyectos `catalog: dev-flow` leen sus repos de la tabla de la instalación del runner
+ *  (`IA_FLOW_GITHUB_APP_INSTALLATION_ID`); sin instalación, quedan sin repos. */
+function bindDevFlow(cfg: RunnerConfig, store: ActivityStore): void {
+  if (!cfg.projects.some((project) => project.catalog === 'dev-flow')) return
+  const installation = Number(process.env.IA_FLOW_GITHUB_APP_INSTALLATION_ID)
+  if (!Number.isInteger(installation) || installation <= 0) {
+    console.warn(
+      '→ dev-flow: sin IA_FLOW_GITHUB_APP_INSTALLATION_ID, el flujo de desarrollo no ve repos',
+    )
+    return
+  }
+  for (const project of bindDevFlowCatalog(cfg.projects, store.devFlow, installation)) {
+    console.log(`→ proyecto ${project.id}: repos del flujo de desarrollo de ${installation}`)
+  }
+}
+
 function positiveInt(value: string | undefined, fallback: number): number {
   const parsed = Number(value)
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
@@ -410,6 +427,7 @@ async function main(): Promise<'serving' | 'done'> {
   // La memoria de lo que pasa (bandeja, asistente).
   const store = openActivityStore(cfg)
   route.to({ write: (record) => store.writeTrace(record) })
+  bindDevFlow(cfg, store)
   console.log(
     `→ config: ${cfg.runnerPath} — ${cfg.projects.length} proyecto(s), ${cfg.repos.length} repos, ${cfg.mcp.length} mcp`,
   )
