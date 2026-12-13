@@ -423,8 +423,11 @@ export class Pipeline {
    *  progreso, la ejecución sabe retomarlo ahí y seguir desde `resumeAt`. Un paso anidado (el
    *  destino de una salida) no guarda: no hay cómo seguir la lista de destinos a medias. */
   private anchor(ctx: PipelineExecutionContext, step: Runnable, resumeAt: number): void {
+    // La alternativa elegida de un `choose` guarda como si fuera el paso: al retomarla, el grafo la
+    // encuentra por su id y lo que sigue es lo que seguía al `choose`.
+    const anchored = new Set([step, ...(step.alternatives ?? [])])
     ctx.saveProgress = (from, state) => {
-      if (from === step) this.checkpoints.progress(ctx, step, resumeAt, state)
+      if (anchored.has(from)) this.checkpoints.progress(ctx, from, resumeAt, state)
     }
   }
 }
