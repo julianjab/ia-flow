@@ -476,6 +476,13 @@ export type FlowPublishResult = z.infer<typeof FlowPublishResultSchema>
  * instalación (una organización o una cuenta) desde la página de config, sin token del runner.
  */
 
+/** `GET /api/app/info`: lo público de la App de este runner. La web lo pide al runner que eligió
+ *  para armar el login con SU App (otro runner, otra App). */
+export const AppInfoSchema = z.object({
+  client_id: z.string(),
+})
+export type AppInfo = z.infer<typeof AppInfoSchema>
+
 /** `POST /api/app/auth/token`: el `code` que GitHub dejó en el callback, a cambio del token. */
 export const AppTokenRequestSchema = z.object({
   code: z.string().min(1),

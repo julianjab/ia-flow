@@ -64,6 +64,11 @@ interface ProjectsData {
 export class GithubAppAccess {
   private readonly installs = new Map<number, GithubAppAuth>()
 
+  /** El client id de la App: público, arma el login en la web. */
+  get clientId(): string {
+    return this.credentials.clientId
+  }
+
   constructor(
     private readonly credentials: GithubAppCredentials,
     private readonly fetchImpl: typeof fetch = fetch,

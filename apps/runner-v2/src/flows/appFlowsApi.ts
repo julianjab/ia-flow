@@ -5,6 +5,7 @@
  * Los flujos de cada instalación van en su propio ámbito (`installation:<id>`).
  */
 import {
+  type AppInfo,
   type AppInstallationsResponse,
   type AppToken,
   AppTokenRequestSchema,
@@ -26,7 +27,7 @@ const CATALOG_TTL_MS = 60_000
 export interface AppFlowsApiOptions {
   access: Pick<
     GithubAppAccess,
-    'exchange' | 'installations' | 'installation' | 'repos' | 'projects'
+    'clientId' | 'exchange' | 'installations' | 'installation' | 'repos' | 'projects'
   >
   /** Los flujos de un ámbito. */
   flowsIn: (scope: string) => FlowStore
@@ -107,6 +108,12 @@ export function registerAppFlowRoutes(router: ApiRouter, options: AppFlowsApiOpt
     if (problems.length) throw new HttpError(422, problems.join(' · '))
     return parsed.data
   }
+
+  router.get(
+    '/api/app/info',
+    async (): Promise<AppInfo> => ({ client_id: access.clientId }),
+    PUBLIC,
+  )
 
   router.post(
     '/api/app/auth/token',
