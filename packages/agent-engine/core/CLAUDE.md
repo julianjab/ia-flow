@@ -295,6 +295,15 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
   `dispatch` directo), la ejecución los corre como siempre. Un destino base que pausa (`wait-ci`)
   no va a flujo: una pausa sólo existe dentro de una ejecución; se queda ahí hasta que la
   migración lo mueva a `outcomes`.
+- **El `onError` y el `onInterrupt` del proyecto también son flujos** (P3b): `DefaultFlowsSource`
+  arma por fuente `project-default/<fuente>/failed` (sobre `agent.<id>.failed` de cada agente de
+  sus pipelines) y `project-default/<fuente>/interrupted`, con `when: origin eq project` — el
+  payload de esos eventos dice de qué nivel salió la ruta que cubre al agente (`origin`: step,
+  pipeline, agent, project o `null`). `ProjectErrorFlowStep` corre el reporte del agente con el
+  mapper `report` y los destinos con `input`, como lo hacía `runErrorRoute`: anidado tiene el
+  `Error` real y el paso que falló (van en el registro de la corrida, `OuterRun`, no en el
+  evento); re-despachado más tarde sólo tiene el mensaje. Los `onError`/`onInterrupt` de paso,
+  pipeline y agente siguen en la ejecución. Una fuente sin `id` no tiene flujos del proyecto.
 
 `PipelineGraph` valida todo el cableado al construir la pipeline, llamando a `resolveRoutes` sin
 el nivel proyecto (que llega en runtime vía `ctx.defaults` y sólo aporta `onError`/`report`).

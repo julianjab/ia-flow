@@ -1,5 +1,5 @@
 import type { DomainEvent } from '../events/DomainEvent.js'
-import { defaultFlowsOf } from '../pipeline/DefaultFlow.js'
+import { defaultFlowsOf, projectFlowsOf } from '../pipeline/DefaultFlow.js'
 import type { Pipeline } from '../pipeline/Pipeline.js'
 import type { Runnable } from '../pipeline/Runnable.js'
 import type { ExitDefaults } from '../routing/ExitRoutes.js'
@@ -14,6 +14,8 @@ import type { PipelineSource } from './PipelineSource.js'
  */
 export class DefaultFlowsSource implements PipelineSource {
   private readonly flows = new WeakMap<Pipeline, Pipeline[]>()
+  /** Los del proyecto, por el conjunto de agentes que los escuchan (cambia si cambian las pipelines). */
+  private project: { key: string; flows: Pipeline[] } | undefined
 
   constructor(private readonly source: PipelineSource) {}
 
@@ -36,12 +38,24 @@ export class DefaultFlowsSource implements PipelineSource {
   async list(): Promise<Pipeline[]> {
     const declared = await this.source.list()
     const implicit = new Map<string, Pipeline>()
+    const agentIds = new Set<string>()
     for (const pipeline of declared) {
       for (const flow of this.flowsOf(pipeline)) {
         if (!implicit.has(flow.id)) implicit.set(flow.id, flow)
       }
+      for (const agent of pipeline.agents) {
+        if (agent.kind === 'agent' && agent.id) agentIds.add(agent.id)
+      }
     }
-    return [...declared, ...implicit.values()]
+    return [...declared, ...implicit.values(), ...this.projectFlows([...agentIds].sort())]
+  }
+
+  private projectFlows(agentIds: string[]): Pipeline[] {
+    const key = agentIds.join('\n')
+    if (this.project?.key !== key) {
+      this.project = { key, flows: projectFlowsOf(this.source.id, this.source.defaults, agentIds) }
+    }
+    return this.project.flows
   }
 
   private flowsOf(pipeline: Pipeline): Pipeline[] {

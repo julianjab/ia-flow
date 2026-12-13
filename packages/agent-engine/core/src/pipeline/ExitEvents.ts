@@ -1,7 +1,7 @@
 import { createLogger } from '@ia-flow/telemetry'
 import type { AgentRunResult } from '../agent/Agent.js'
 import { deriveEvent } from '../events/DomainEvent.js'
-import type { ResolvedExit } from '../routing/ExitRoutes.js'
+import type { ResolvedExit, RouteOrigin } from '../routing/ExitRoutes.js'
 import { rememberOuterRun } from './ExitDelegation.js'
 import type { MaxRuns } from './MaxRuns.js'
 import type { InterruptionReport, PipelineExecutionContext, Runnable } from './Runnable.js'
@@ -53,6 +53,9 @@ export interface AgentFailedPayload extends EventBase {
   error: string
   /** Quién lo cubrió en la ejecución; `null`: nadie, la corrida falla. */
   handledBy: 'onError' | 'continueOnError' | null
+  /** De qué nivel salió el `onError` que lo cubre (paso, pipeline, agente, proyecto); `null` si
+   *  ninguno. Con `project`, lo corre el flujo implícito del proyecto (`projectFlowsOf`). */
+  origin: RouteOrigin | null
 }
 
 /** `agent.<id>.interrupted`: lo interrumpieron mientras corría (`ifRunning: 'interrupt'`). */
@@ -60,6 +63,8 @@ export interface AgentInterruptedPayload extends EventBase {
   agent: string
   exit: typeof INTERRUPTED_EXIT
   interruption: InterruptionReport
+  /** De qué nivel salió su `onInterrupt`; `null` si ninguno. */
+  origin: RouteOrigin | null
 }
 
 /** `pipeline.<id>.exhausted`: la task agotó el tope de corridas de la pipeline. */
@@ -110,7 +115,7 @@ export class ExitEvents {
         claimed: exit.origin === 'step',
       } satisfies AgentExitPayload,
       // Su flujo default, si lo despachan ahora, corre los destinos con ESTA corrida.
-      true,
+      { step },
     )
   }
 
@@ -119,31 +124,45 @@ export class ExitEvents {
     step: Runnable,
     error: Error,
     handledBy: AgentFailedPayload['handledBy'],
+    origin: RouteOrigin | null,
     ctx: PipelineExecutionContext,
   ): Promise<void> {
     if (step.kind !== 'agent') return
-    await this.publish(ctx, agentEventType(idOf(step), FAILED_EXIT), {
-      ...this.base(ctx),
-      agent: idOf(step),
-      exit: FAILED_EXIT,
-      error: error.message,
-      handledBy,
-    } satisfies AgentFailedPayload)
+    await this.publish(
+      ctx,
+      agentEventType(idOf(step), FAILED_EXIT),
+      {
+        ...this.base(ctx),
+        agent: idOf(step),
+        exit: FAILED_EXIT,
+        error: error.message,
+        handledBy,
+        origin,
+      } satisfies AgentFailedPayload,
+      { step, error },
+    )
   }
 
   /** Cuando a un agente lo interrumpieron: con lo que queda en `steps.interruption`. */
   async interrupted(
     step: Runnable,
     interruption: InterruptionReport,
+    origin: RouteOrigin | null,
     ctx: PipelineExecutionContext,
   ): Promise<void> {
     if (step.kind !== 'agent') return
-    await this.publish(ctx, agentEventType(idOf(step), INTERRUPTED_EXIT), {
-      ...this.base(ctx),
-      agent: idOf(step),
-      exit: INTERRUPTED_EXIT,
-      interruption,
-    } satisfies AgentInterruptedPayload)
+    await this.publish(
+      ctx,
+      agentEventType(idOf(step), INTERRUPTED_EXIT),
+      {
+        ...this.base(ctx),
+        agent: idOf(step),
+        exit: INTERRUPTED_EXIT,
+        interruption,
+        origin,
+      } satisfies AgentInterruptedPayload,
+      { step },
+    )
   }
 
   /** Cuando la task agotó el `maxRuns` de la pipeline, antes de su `onExhausted`. */
@@ -166,12 +185,13 @@ export class ExitEvents {
     ctx: PipelineExecutionContext,
     type: string,
     payload: Record<string, unknown>,
-    rememberRun = false,
+    /** Con esto, el flujo implícito que despache el evento ahora corre con ESTA corrida. */
+    remember?: { step: Runnable; error?: Error },
   ): Promise<void> {
     const event = deriveEvent(ctx.event, type, payload, {
       ...(ctx.execution ? { executionId: ctx.execution.id } : {}),
     })
-    if (rememberRun) rememberOuterRun(event, ctx)
+    if (remember) rememberOuterRun(event, { ctx, ...remember })
     try {
       await ctx.bus.publish(event)
     } catch (err) {
