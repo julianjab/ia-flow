@@ -126,8 +126,9 @@ describe('Engine — cómo terminó un agente, como eventos', () => {
       pipeline: 'a',
       error: 'staging caído',
       handledBy: 'onError',
+      origin: 'agent',
     })
-    expect(events[1]?.payload).toMatchObject({ error: 'sin red', handledBy: null })
+    expect(events[1]?.payload).toMatchObject({ error: 'sin red', handledBy: null, origin: null })
   })
 
   it('la task que agotó el maxRuns publica pipeline.<id>.exhausted antes del onExhausted', async () => {
