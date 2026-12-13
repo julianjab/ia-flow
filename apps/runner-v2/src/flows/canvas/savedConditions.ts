@@ -5,7 +5,7 @@
  * valores con que la usa cada pipeline, o los de por defecto), que se resuelven en ese momento.
  */
 
-import { render } from '@ia-flow/agent-engine'
+import { type ConditionRow, refsOf, render } from '@ia-flow/agent-engine'
 import {
   type CanvasPipeline,
   type CanvasUse,
@@ -105,38 +105,129 @@ export function expandUses(
 ): CardCondition[] {
   return uses.flatMap((use) => {
     const id = canvasUseId(use)
-    const condition = conditions.find((candidate) => candidate.id === id)
-    if (!condition) throw new Error(`usa "${id}", que no es una condición guardada`)
-    if (id === NOT_ECHO.id && !context.runner.bot) {
-      throw new Error(`«${condition.name}» necesita el login del runner ({{runner.bot}})`)
-    }
-    const params = paramValues(condition, typeof use === 'string' ? {} : use.with)
-    const root = { ...context, params } as unknown as Record<string, unknown>
-    return render(condition.when, root) as CardCondition[]
+    return expand(found(id, conditions), typeof use === 'string' ? {} : use.with, context)
   })
 }
 
-/** Las pipelines que usan una condición: «se usa en N». */
+function found(id: string, conditions: readonly SavedCondition[]): SavedCondition {
+  const condition = conditions.find((candidate) => candidate.id === id)
+  if (!condition) throw new Error(`usa "${id}", que no es una condición guardada`)
+  return condition
+}
+
+/** El `when` de una condición con sus plantillas resueltas. */
+function expand(
+  condition: SavedCondition,
+  given: Record<string, ConditionParamValue>,
+  context: ExpandContext,
+): CardCondition[] {
+  if (condition.id === NOT_ECHO.id && !context.runner.bot) {
+    throw new Error(`«${condition.name}» necesita el login del runner ({{runner.bot}})`)
+  }
+  const root = { ...context, params: paramValues(condition, given) } as unknown as Record<
+    string,
+    unknown
+  >
+  return render(condition.when, root) as CardCondition[]
+}
+
+/** Se puede usar por `ref`: por ahí no se pasan valores, así que todos sus parámetros tienen
+ *  default. */
+const usableByRef = (condition: SavedCondition): boolean =>
+  condition.params.every((param) => !isEmpty(param.default))
+
+/**
+ * Las filas con cada `{ ref: id }` reemplazado por el `when` de esa condición guardada (un grupo
+ * `all`, que pliega sus filas igual que afuera), recursivo y con los parámetros por defecto. Un id
+ * que no existe, uno con parámetros sin default o un ciclo rompen la carga, diciendo cuál.
+ */
+export function resolveSavedRefs(
+  rows: readonly CardCondition[],
+  conditions: readonly SavedCondition[],
+  context: ExpandContext,
+  stack: readonly string[] = [],
+): CardCondition[] {
+  const resolve = (row: ConditionRow): ConditionRow => {
+    const logic = row.logic !== undefined ? { logic: row.logic } : {}
+    if ('ref' in row) return { ...refNode(row.ref, conditions, context, stack), ...logic }
+    if ('not' in row) return { not: resolve(row.not), ...logic }
+    if ('any' in row && row.any) return { any: row.any.map(resolve), ...logic }
+    if ('all' in row && row.all) return { all: row.all.map(resolve), ...logic }
+    return row
+  }
+  return (rows as ConditionRow[]).map(resolve) as CardCondition[]
+}
+
+function refNode(
+  id: string,
+  conditions: readonly SavedCondition[],
+  context: ExpandContext,
+  stack: readonly string[],
+): ConditionRow {
+  const condition = found(id, conditions)
+  if (stack.includes(id)) throw new Error(`ciclo de condiciones: ${[...stack, id].join(' → ')}`)
+  if (!usableByRef(condition)) {
+    throw new Error(
+      `«${condition.name}» pide parámetros sin valor por defecto: por ref no se le pasan, va en uses`,
+    )
+  }
+  const when = resolveSavedRefs(expand(condition, {}, context), conditions, context, [...stack, id])
+  return { all: when as ConditionRow[] }
+}
+
+/** Los ids que alcanza una lista, siguiendo los `ref` de las condiciones guardadas. */
+function reachable(ids: readonly string[], conditions: readonly SavedCondition[]): Set<string> {
+  const seen = new Set<string>()
+  const visit = (id: string): void => {
+    if (seen.has(id)) return
+    seen.add(id)
+    const condition = conditions.find((candidate) => candidate.id === id)
+    for (const next of refsOf(condition?.when as ConditionRow[] | undefined)) visit(next)
+  }
+  for (const id of ids) visit(id)
+  return seen
+}
+
+/** Las pipelines que usan una condición, por `uses` o por `ref` en su `when`, directo o a través
+ *  de otra condición guardada: «se usa en N». */
 export function usedBy(
   id: string,
   pipelines: readonly CanvasPipeline[],
+  conditions: readonly SavedCondition[] = [],
 ): { id: string; name: string }[] {
   return pipelines
-    .filter((pipeline) => pipeline.uses.some((use) => canvasUseId(use) === id))
+    .filter((pipeline) => {
+      const direct = [...pipeline.uses.map(canvasUseId), ...refsOf(pipeline.when as ConditionRow[])]
+      return reachable(direct, conditions).has(id)
+    })
     .map((pipeline) => ({ id: pipeline.id, name: pipeline.name }))
 }
 
 const PARAM_REF = /\{\{\s*params\.([\w-]+)\s*\}\}/g
 
-/** Lo que está mal en una condición antes de guardarla: un `{{params.x}}` que no declara, o dos
- *  parámetros con el mismo nombre. */
-export function conditionProblems(input: SavedConditionInput): string[] {
+/** Lo que está mal en una condición antes de guardarla: un `{{params.x}}` que no declara, dos
+ *  parámetros con el mismo nombre, o (con `conditions`, las de la org) un `ref` que no existe, que
+ *  pide parámetros sin default o que vuelve a ella. */
+export function conditionProblems(
+  input: SavedConditionInput,
+  conditions: readonly SavedCondition[] = [],
+): string[] {
   const declared = new Set(input.params.map((param) => param.name))
   const problems: string[] = []
   if (declared.size !== input.params.length) problems.push('dos parámetros con el mismo nombre')
   const used = new Set([...JSON.stringify(input.when).matchAll(PARAM_REF)].map((m) => m[1]))
   for (const name of used) {
     if (!declared.has(name as string)) problems.push(`usa {{params.${name}}}, que no declara`)
+  }
+  const others = conditions.filter((condition) => condition.id !== input.id)
+  const refs = reachable(refsOf(input.when as ConditionRow[]), others)
+  for (const id of refs) {
+    const condition = others.find((candidate) => candidate.id === id)
+    if (id === input.id) problems.push('se usa a sí misma (por otra condición guardada)')
+    else if (!condition) problems.push(`usa "${id}", que no es una condición guardada`)
+    else if (!usableByRef(condition)) {
+      problems.push(`«${condition.name}» pide parámetros sin valor por defecto`)
+    }
   }
   return problems
 }

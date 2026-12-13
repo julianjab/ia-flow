@@ -19,7 +19,7 @@ import type {
 import type { CanvasStore } from './CanvasStore.js'
 import { mapInputs } from './canvasInputs.js'
 import { allLeaves, expandComposites } from './compositeActions.js'
-import { type ExpandContext, expandUses } from './savedConditions.js'
+import { type ExpandContext, expandUses, resolveSavedRefs } from './savedConditions.js'
 
 export const CANVAS_SOURCE = 'canvas'
 export const CANVAS_ID_PREFIX = 'canvas-'
@@ -156,11 +156,15 @@ export function canvasPipelineDoc(
   conditions: readonly SavedCondition[],
   context: ExpandContext,
 ): PipelineDoc {
-  const when = [
-    ...repoRows(pipeline.repos),
-    ...expandUses(pipeline.uses, conditions, context),
-    ...pipeline.when,
-  ]
+  const when = resolveSavedRefs(
+    [
+      ...repoRows(pipeline.repos),
+      ...expandUses(pipeline.uses, conditions, context),
+      ...pipeline.when,
+    ],
+    conditions,
+    context,
+  )
   const limits = limitsNode(pipeline.limits)
   const maxRuns = pipeline.max_runs
   return {

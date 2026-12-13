@@ -41,22 +41,22 @@ export function registerConditionRoutes(router: ApiRouter, options: ConditionRou
   const all = () => mergeConditions(options.seeded, store.conditions())
   const withUsage = (condition: SavedCondition): SavedConditionUsage => ({
     ...condition,
-    used_by: usedBy(condition.id, store.list()),
+    used_by: usedBy(condition.id, store.list(), all()),
   })
 
   /** El body validado, o 400/422: sus propios problemas y los de cada pipeline que la usa. */
   const checked = async (req: ApiRequest): Promise<SavedConditionInput> => {
     const parsed = SavedConditionInputSchema.safeParse(await req.json())
     if (!parsed.success) throw new HttpError(400, canvasIssues(parsed.error))
-    const own = conditionProblems(parsed.data)
-    if (own.length) throw new HttpError(422, own.join(' · '))
     const next = mergeConditions(options.seeded, [
       ...store.conditions().filter((input) => input.id !== parsed.data.id),
       parsed.data,
     ])
+    const own = conditionProblems(parsed.data, next)
+    if (own.length) throw new HttpError(422, own.join(' · '))
     const broken = store
       .list()
-      .filter((pipeline) => usedBy(parsed.data.id, [pipeline]).length > 0)
+      .filter((pipeline) => usedBy(parsed.data.id, [pipeline], next).length > 0)
       .flatMap((pipeline) =>
         options.problems(pipeline, next).map((problem) => `«${pipeline.name}»: ${problem}`),
       )
@@ -110,7 +110,7 @@ export function registerConditionRoutes(router: ApiRouter, options: ConditionRou
       await options.admitted(req)
       const id = req.params.id as string
       const seeded = options.seeded.some((condition) => condition.id === id)
-      const users = usedBy(id, store.list())
+      const users = usedBy(id, store.list(), all())
       if (!seeded && users.length) {
         const names = users.map((pipeline) => `«${pipeline.name}»`).join(', ')
         throw new HttpError(409, `Se usa en ${users.length}: ${names}. Quítala de ellas antes.`)
