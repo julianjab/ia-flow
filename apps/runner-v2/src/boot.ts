@@ -50,6 +50,7 @@ import { resolveGithubAuth, verifyGithubAuth } from './github/githubAuth.js'
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
+import { taskEventCatalog } from './intake/taskEventCatalog.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
 import { agentConfigValidator, validateProviderDefaults } from './providers/providers.js'
@@ -216,6 +217,9 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     providers: providerRegistry,
     mcpServers,
     systemPrompts: cfg.systemPrompts,
+    // Los eventos de una task y sus campos: un `when` sobre un campo que no existe no carga.
+    events: taskEventCatalog(),
+    ...(cfg.engine.unknownWhenField ? { unknownWhenField: cfg.engine.unknownWhenField } : {}),
   }
 
   const globalSource = new DefinitionPipelineSource(
