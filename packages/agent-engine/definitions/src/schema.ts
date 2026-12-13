@@ -24,6 +24,11 @@ const CONDITION_OPS = [
 
 const Logic = z.enum(['and', 'or']).optional()
 
+/** El id de una condición con nombre (`owned_task`, `not-echo`). */
+const ConditionId = z
+  .string()
+  .regex(/^[a-z][a-z0-9_-]*$/, 'minúsculas, dígitos, _ y -; empieza con una letra')
+
 const ConditionLeaf = z.strictObject({
   field: z.string().min(1),
   op: z.enum(CONDITION_OPS),
@@ -33,25 +38,55 @@ const ConditionLeaf = z.strictObject({
   logic: Logic,
 })
 
-/** Una fila: una condición o un grupo. `all` es una lista entre paréntesis (sus filas se pliegan
- *  con su `logic`); `any` se cumple con alguna, y sus filas no llevan `logic`. */
+/** Una fila: una condición, un grupo, su negación o una condición con nombre. `all` es una lista
+ *  entre paréntesis (sus filas se pliegan con su `logic`); `any` se cumple con alguna, y sus filas
+ *  no llevan `logic`; `not` niega una fila (sin `logic` propio); `ref` es una de `conditions:`. */
 const ConditionRow: z.ZodType<ConditionRowType> = z.lazy(() =>
   z.union([
     ConditionLeaf,
     z.strictObject({ all: z.array(ConditionRow).min(1), logic: Logic }),
     z.strictObject({ any: z.array(AnyMember).min(1), logic: Logic }),
+    z.strictObject({ not: AnyMember, logic: Logic }),
+    z.strictObject({ ref: ConditionId, logic: Logic }),
   ]),
 )
 
+/** Una fila sin `logic`: la de un `any` o un `not`. */
 const AnyMember: z.ZodType<ConditionRowType> = z.lazy(() =>
   z.union([
     ConditionLeaf.omit({ logic: true }),
     z.strictObject({ all: z.array(ConditionRow).min(1) }),
     z.strictObject({ any: z.array(AnyMember).min(1) }),
+    z.strictObject({ not: AnyMember }),
+    z.strictObject({ ref: ConditionId }),
   ]),
 )
 
 export const ConditionRows = z.array(ConditionRow)
+
+/** Lo que una condición con nombre suma a su nodo: qué es y sobre qué eventos vale. */
+const NamedMeta = {
+  description: z.string().optional(),
+  /** Los eventos sobre los que vale: usarla en un `when` que escucha otro rompe la carga. */
+  on: z.array(z.string().min(1)).min(1).optional(),
+}
+
+/** Una condición con nombre: un nodo del árbol (sin `logic`: lo pone quien la usa) más `NamedMeta`. */
+const NamedConditionNode = z.union([
+  ConditionLeaf.omit({ logic: true }).extend(NamedMeta),
+  z.strictObject({ all: z.array(ConditionRow).min(1), ...NamedMeta }),
+  z.strictObject({ any: z.array(AnyMember).min(1), ...NamedMeta }),
+  z.strictObject({ not: AnyMember, ...NamedMeta }),
+  z.strictObject({ ref: ConditionId, ...NamedMeta }),
+])
+
+/** Las condiciones con nombre por id: se usan con `{ ref: <id> }` en cualquier `when`. */
+export const ConditionsNode = z.record(ConditionId, NamedConditionNode)
+export type ConditionsNode = z.infer<typeof ConditionsNode>
+
+/** Un archivo de condiciones (`conditions/*.yaml`). */
+export const ConditionsDoc = z.strictObject({ conditions: ConditionsNode })
+export type ConditionsDoc = z.infer<typeof ConditionsDoc>
 
 export const StepNode = z.record(z.string(), z.unknown())
 
@@ -130,6 +165,8 @@ export const SourceDoc = z.strictObject({
   /** Quién cumple cada capacidad del engine (`whenText`, `fileFocus`, …): un paso, típicamente
    *  `{ agent: <id> }` con un modelo chico. Ver `Capability` en el engine. */
   capabilities: z.record(z.string().min(1), StepNode).optional(),
+  /** Condiciones con nombre de la fuente, además de las de sus archivos de condiciones. */
+  conditions: ConditionsNode.optional(),
   ...Defaults,
 })
 export type SourceDoc = z.infer<typeof SourceDoc>

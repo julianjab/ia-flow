@@ -7,6 +7,7 @@ export type {
   HttpSignerLookup,
   ToolLookup,
 } from './Catalogs.js'
+export { conditionCatalog, resolveConditionRefs } from './conditionRefs.js'
 export type { DefinitionSource } from './DefinitionSource.js'
 export { DefinitionPipelineSource } from './DefinitionSource.js'
 export { located } from './located.js'
@@ -17,6 +18,8 @@ export { StepFactoryRegistry } from './StepFactoryRegistry.js'
 export {
   AgentDoc,
   ConditionRows,
+  ConditionsDoc,
+  ConditionsNode,
   LimitsNode,
   PipelineDoc,
   SourceDoc,

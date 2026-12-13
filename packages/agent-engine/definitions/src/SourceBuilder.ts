@@ -22,11 +22,13 @@ import {
 import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
 import { type Catalogs, lookup, type ToolLookup } from './Catalogs.js'
+import { resolveConditionRefs } from './conditionRefs.js'
 import { located } from './located.js'
 import type { AgentVariant, StepBuildContext } from './StepFactory.js'
 import { StepFactoryRegistry } from './StepFactoryRegistry.js'
 import {
   type AgentDoc,
+  type ConditionsDoc,
   durationMs,
   type ErrorRouteNode,
   type ExitRouteNode,
@@ -49,6 +51,8 @@ export interface SourceDocs {
   source: Located<SourceDoc>
   agents: Located<AgentDoc>[]
   pipelines: Located<PipelineDoc>[]
+  /** Archivos de condiciones con nombre (`conditions/*.yaml`), además de las de `source`. */
+  conditions?: Located<ConditionsDoc>[]
 }
 
 const RefNode = z.strictObject({ ref: z.string().min(1) })
@@ -79,7 +83,9 @@ export class SourceBuilder {
     this.steps = new StepFactoryRegistry(catalogs.steps)
   }
 
-  build(docs: SourceDocs): StaticPipelineSource {
+  build(raw: SourceDocs): StaticPipelineSource {
+    // Los `ref` a condiciones con nombre se resuelven antes que nada: lo demás ve árboles sin `ref`.
+    const docs = resolveConditionRefs(raw)
     this.sourceId = docs.id
     this.sourceSystemPrompts = docs.source.doc.systemPrompts ?? []
     for (const located of docs.agents) {
