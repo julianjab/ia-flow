@@ -317,6 +317,26 @@ describe('IssuesBoard writes', () => {
     expect(() => new IssuesBoard('p', {} as GithubClient, { repos: [] })).toThrow(/algún repo/)
   })
 
+  it('reads a live catalog on every use: a repo turned on is held without a restart', () => {
+    let repos: Array<{ owner: string; repo: string }> = []
+    const board = new IssuesBoard('p', {} as GithubClient, {
+      repos: () => repos,
+      owner: 'julianjab',
+    })
+    expect(board.ref).toEqual({ owner: 'julianjab', number: 0 })
+    expect(board.holds({ owner: 'julianjab', repo: 'ia-flow' })).toBe(false)
+    expect(board.describe()).toContain('ninguno ahora')
+    repos = [{ owner: 'julianjab', repo: 'ia-flow' }]
+    expect(board.holds({ owner: 'julianjab', repo: 'ia-flow' })).toBe(true)
+    expect(board.describe()).toBe('issues de julianjab/ia-flow')
+  })
+
+  it('an empty live catalog reads no cards and points its meta at the owner', async () => {
+    const board = new IssuesBoard('p', {} as GithubClient, { repos: () => [], owner: 'julianjab' })
+    expect(await board.cards()).toEqual([])
+    expect((await board.meta()).url).toBe('https://github.com/julianjab')
+  })
+
   it('holds only the issues of its catalog repos, whatever the case', () => {
     const board = new IssuesBoard('p', {} as GithubClient, {
       repos: [{ owner: 'julianjab', repo: 'ia-flow' }],

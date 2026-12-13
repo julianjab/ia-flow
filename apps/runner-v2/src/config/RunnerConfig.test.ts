@@ -334,4 +334,28 @@ describe('project.yaml board: { kind: issues }', () => {
   it('rejects a board kind it does not know', () => {
     expect(() => loadRunnerConfig(withIssuesBoard('        kind: trello\n', repo))).toThrow()
   })
+
+  describe('catalog: dev-flow (the repos come from the web)', () => {
+    const devFlow = `${columns}        catalog: dev-flow\n`
+
+    it('needs no repo, owned by the declared owner', () => {
+      const project = loadRunnerConfig(
+        withIssuesBoard(`${devFlow}        owner: julianjab\n`, '        []\n'),
+      ).projects[0]
+      expect(project?.catalog).toBe('dev-flow')
+      expect(project?.board).toEqual({ owner: 'julianjab', number: 0 })
+      expect(project?.issuesBoard).toEqual({ statuses: ['Todo', 'Build', 'Done'] })
+      expect(project?.repos).toEqual([])
+    })
+
+    it('needs the owner: there is no first repo to take it from', () => {
+      expect(() => loadRunnerConfig(withIssuesBoard(devFlow, '        []\n'))).toThrow(/owner/)
+    })
+
+    it('rejects fixed repos: they would be ignored', () => {
+      expect(() =>
+        loadRunnerConfig(withIssuesBoard(`${devFlow}        owner: julianjab\n`, repo)),
+      ).toThrow(/toma los repos de la web/)
+    })
+  })
 })
