@@ -105,6 +105,8 @@ export function parseValue(
   op: ConditionOp,
   text: string,
 ): unknown {
+  // Una plantilla sola (`{{params.paises}}`) vale lo que resuelva: una lista, un número…
+  if (/^\{\{[^{}]+\}\}$/.test(text.trim())) return text.trim()
   if (op === 'in' || op === 'notIn') {
     return text
       .split(',')

@@ -5,6 +5,7 @@ import type {
   CanvasMaxRuns,
   CardCondition,
   CatalogAction,
+  ConditionParam,
   EventSampleInfo,
   EventSchema,
   EventTypeInfo,
@@ -92,6 +93,23 @@ export function templateFields(
       const hint = [field.label, valueHint(field, samples)].filter(Boolean).join(' · ')
       return { path: field.path, type: field.type, ...(hint ? { hint } : {}) }
     })
+}
+
+const PARAM_TYPES: Record<ConditionParam['type'], string> = {
+  text: 'texto',
+  number: 'número',
+  list: 'lista',
+}
+
+/** Los parámetros declarados, como los lee una plantilla: `{{params.nombre}}`, con su etiqueta. */
+export function paramFields(params: readonly ConditionParam[]): TemplateField[] {
+  return params
+    .filter((param) => param.name.trim())
+    .map((param) => ({
+      path: `params.${param.name.trim()}`,
+      type: PARAM_TYPES[param.type],
+      hint: [param.label.trim(), 'parámetro'].filter(Boolean).join(' · '),
+    }))
 }
 
 /** Un evento de task (`TASK_EVENTS`: `issue_comment`, `item.status_changed`…) sale de

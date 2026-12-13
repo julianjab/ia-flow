@@ -5,11 +5,13 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import { deleteCondition, getSavedConditions, saveCondition } from '@/features/canvas/api';
+import { paramFields } from '@/features/canvas/labels';
 import ParamsEditor from '@/features/canvas/ParamsEditor.vue';
 import ConditionRows from '@/ui/ConditionRows.vue';
 
 // Crear o editar una condición guardada (`id` = `nueva` para crear): nombre, descripción,
-// parámetros y su `when`. Los campos del evento no se conocen aquí: la ruta se escribe. Si ya la
+// parámetros y su `when`. Los campos del evento no se conocen aquí: la ruta se escribe; el valor
+// ofrece los parámetros (`{{params.nombre}}`) al escribir `{{`. Si ya la
 // usan pipelines, guardar pide confirmar en la misma pantalla; borrar, sólo las no sembradas.
 
 const props = defineProps<{ installation: string; id: string }>();
@@ -44,6 +46,7 @@ const lacking = computed(() => {
   return missing;
 });
 const canSave = computed(() => !saving.value && !lacking.value.length);
+const valueFields = computed(() => paramFields(draft.value?.params ?? []));
 
 async function load() {
   loadError.value = null;
@@ -147,7 +150,7 @@ async function remove() {
 
       <section class="iaf-card co__card" aria-labelledby="co-when">
         <h2 id="co-when" class="uc-label co__h">Se cumple si</h2>
-        <ConditionRows :conditions="draft.when" :fields="[]" @update="draft.when = $event" />
+        <ConditionRows :conditions="draft.when" :fields="[]" :value-fields="valueFields" @update="draft.when = $event" />
       </section>
 
       <div v-if="saveError" class="iaf-notice iaf-notice--bad" role="alert" data-test="save-error">

@@ -5,7 +5,7 @@ import { RouterLink, useRouter } from 'vue-router';
 import { extractErrorMessage } from '@/composables/extractErrorMessage';
 import { deleteCompositeAction, getCatalogActions, getCompositeActions, getEventTypes, getHookSourceNames, saveCompositeAction } from '@/features/canvas/api';
 import { stepGap } from '@/features/canvas/draft';
-import { eventOptions } from '@/features/canvas/labels';
+import { eventOptions, paramFields } from '@/features/canvas/labels';
 import ParamsEditor from '@/features/canvas/ParamsEditor.vue';
 import StepList from '@/features/canvas/StepList.vue';
 import { compositeSteps } from '@/features/canvas/steps';
@@ -13,7 +13,8 @@ import type { ComboOption } from '@/ui/combobox';
 
 // Crear o editar una acción compuesta (`id` = `nueva` para crear): nombre, descripción,
 // parámetros y sus pasos (sin agente ni otra compuesta). Los pasos leen los parámetros como
-// `{{params.nombre}}`; el evento no se conoce aquí, así que sus campos se escriben. Si ya la usan
+// `{{params.nombre}}` (al escribir `{{` se ofrecen); el evento no se conoce aquí, así que sus
+// campos se escriben. Si ya la usan
 // pipelines, guardar pide confirmar en la misma pantalla; borrar, sólo si nadie la usa.
 
 const props = defineProps<{ installation: string; id: string }>();
@@ -52,6 +53,7 @@ const lacking = computed(() => {
   return missing;
 });
 const canSave = computed(() => !saving.value && !lacking.value.length);
+const fields = computed(() => paramFields(draft.value?.params ?? []));
 
 async function load() {
   loadError.value = null;
@@ -150,7 +152,7 @@ async function remove() {
 
       <section class="iaf-card cx__card" aria-labelledby="cx-steps">
         <h2 id="cx-steps" class="uc-label cx__h">Qué hace</h2>
-        <StepList leaf scope="composite" :steps="draft.steps" :actions="actions" :fields="[]" :types="types" :sources="sources" @update="draft.steps = compositeSteps($event)" />
+        <StepList leaf scope="composite" :steps="draft.steps" :actions="actions" :fields="fields" :types="types" :sources="sources" @update="draft.steps = compositeSteps($event)" />
       </section>
 
       <div v-if="saveError" class="iaf-notice iaf-notice--bad" role="alert" data-test="save-error">

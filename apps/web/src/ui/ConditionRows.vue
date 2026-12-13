@@ -2,16 +2,19 @@
 import type { ConditionOp, ConditionRow } from '@ia-flow/rules';
 import { computed, nextTick, ref } from 'vue';
 import Combobox from '@/ui/Combobox.vue';
+import TemplateInput from '@/ui/TemplateInput.vue';
+import type { TemplateField } from '@/ui/schemaForm';
 import { type ConditionField, fieldOption, type Leaf, OP_LABELS, opsFor, parseValue, takesValue, valueOptions, valueText } from '@/ui/conditionRows';
 
 // Un `when` como lista: cada fila es `campo · operador · valor` o un grupo que se cumple con
 // todas o con alguna de sus filas (y se anida). Los campos llegan por prop —de dónde salen es
 // cosa de quien lo usa—; uno apagado se ve en gris, no se elige y dice por qué. Campo, operador y
-// valores (si son una lista) se eligen con el combobox; el campo también se escribe.
+// valores (si son una lista) se eligen con el combobox; el campo también se escribe. Con
+// `valueFields`, el valor escrito ofrece esas plantillas (`{{params.x}}`) al escribir `{{`.
 
 const props = withDefaults(
-  defineProps<{ conditions: ConditionRow[]; fields: ConditionField[]; join?: 'all' | 'any'; readonly?: boolean; depth?: number }>(),
-  { join: 'all', readonly: false, depth: 0 },
+  defineProps<{ conditions: ConditionRow[]; fields: ConditionField[]; valueFields?: readonly TemplateField[]; join?: 'all' | 'any'; readonly?: boolean; depth?: number }>(),
+  { valueFields: () => [], join: 'all', readonly: false, depth: 0 },
 );
 const emit = defineEmits<{ update: [conditions: ConditionRow[]] }>();
 
@@ -24,6 +27,17 @@ const members = (c: ConditionRow) => ('all' in c && c.all ? c.all : 'any' in c &
 
 const fieldOptions = computed(() => props.fields.map(fieldOption));
 const opOptions = (path: string) => opsFor(fieldOf(path)).map((op) => ({ value: op, title: OP_LABELS[op] }));
+
+// El valor con plantillas se guarda al salir del campo, como el `@change` del input: parsearlo en
+// cada tecla se comería la coma de una lista a medio escribir.
+const typing = ref<{ index: number; text: string } | null>(null);
+const typed = (index: number, value: unknown) => (typing.value?.index === index ? typing.value.text : valueText(value));
+function commitTyped(index: number, condition: Leaf) {
+  if (typing.value?.index !== index) return;
+  const text = typing.value.text;
+  typing.value = null;
+  setLeaf(index, condition, { value: parseValue(fieldOf(condition.field), condition.op, text) });
+}
 
 
 function set(index: number, next: ConditionRow | null) {
@@ -83,6 +97,7 @@ const text = (event: Event) => (event.target as HTMLInputElement).value;
         <ConditionRows
           :conditions="members(condition)"
           :fields="fields"
+          :value-fields="valueFields"
           :join="groupKind(condition)"
           :readonly="readonly"
           :depth="depth + 1"
@@ -124,6 +139,16 @@ const text = (event: Event) => (event.target as HTMLInputElement).value;
             :searchable="valueOptions(fieldOf(condition.field)).length > 6"
             free
             @update:model-value="setLeaf(index, condition, { value: parseValue(fieldOf(condition.field), condition.op, $event) })"
+          />
+          <TemplateInput
+            v-else-if="valueFields.length && !readonly"
+            class="cc__value"
+            :model-value="typed(index, condition.value)"
+            :fields="valueFields"
+            :placeholder="condition.op === 'in' || condition.op === 'notIn' ? 'a, b, c o {{params.x}}' : 'valor o {{params.x}}'"
+            label="Valor"
+            @update:model-value="typing = { index, text: $event }"
+            @focusout="commitTyped(index, condition)"
           />
           <input
             v-else
