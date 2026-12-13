@@ -58,6 +58,7 @@ src/
 │   ├── transient.ts         qué error es de infraestructura (`transient: true`) y cuántos reintentos
 │   ├── Runnable.ts          base de todo lo que vive en Pipeline.do[] (+ StepOutcome, Resumable)
 │   ├── ParallelGroup.ts     varios pasos a la vez + veredicto combinado (`passed`/`failed`)
+│   ├── ChooseStep.ts        alternativas de las que corre la primera cuyo `when` pasa
 │   ├── MaxRuns.ts           el tope de corridas por task (`counts`, `resetOn`, `onExhausted`)
 │   ├── ConcurrencyKey.ts    la clave de `Pipeline.key`: `key:<plantilla>=<valor>` y `keyMatches`
 │   ├── tracing.ts           qué deja la Pipeline en la traza (opciones de @traced)
@@ -243,6 +244,15 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
   `when`/`whenText` pasa, y al reanudar una pausa de ese paso no sigue con los demás (el checkpoint
   guarda `resumeAt = do.length`). Sin esto, los pasos corren en orden y una pausa reanudada sigue
   con los siguientes — con condiciones evaluadas contra el evento que la despertó.
+- **Un `ChooseStep` es lo mismo como un paso más** (`alternatives` es su señal, como `members` la
+  de un grupo): `StepRunner.runChoice` corre la primera alternativa que pasa con `attempt`, así que
+  ésa corre como cualquier paso (su span, sus salidas y destinos, su `onError`, su pausa) y en
+  `steps.<id>` queda `{ chose }` (`null` si ninguna pasó). A diferencia de `firstMatch`, lo que
+  sigue en `do[]` corre, también al reanudar la pausa de la alternativa elegida: el checkpoint
+  guarda el índice del `choose` + 1, y `anchor` deja que la alternativa guarde su progreso como si
+  fuera el paso. `PipelineGraph` recorre las alternativas (agentes, pausas, `onError`, qué puede
+  pausar) y `Checkpoints.shape` las nombra: cambiar una cambia por dónde se sigue. Un `choose` no
+  es un agente ni un grupo: no se interrumpe él, se interrumpe la alternativa que corre.
 - **`whenText` es un gate impuro, aparte del `when`.** Un modelo decide si el evento cumple el
   criterio: el `TextClassifier` del engine pide la capacidad `whenText` (ver "Capacidades"). Lo evalúan el
   `DispatchPlanner` (el de una pipeline, sólo si ya pasó todo lo barato y ANTES de elegir la
