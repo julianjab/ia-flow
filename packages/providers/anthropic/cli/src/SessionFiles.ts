@@ -2,7 +2,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { McpServerRef } from '@ia-flow/agent-engine'
-import { MCP_SERVER_NAME, mcpToolName, resolveMcpToken } from '@ia-flow/provider-shared'
+import {
+  MCP_SERVER_NAME,
+  mcpToolName,
+  type RunDeadline,
+  resolveMcpToken,
+} from '@ia-flow/provider-shared'
 import type { RunEndpoints } from './RunServer.js'
 
 /** Los hooks de Claude Code que se reenvían al runner: traza (`Pre`/`PostToolUse`), inbox
@@ -33,6 +38,8 @@ export interface SessionSpec {
   args: string[]
   /** La sesión del CLI: una nueva con ese id, o retomar la que tiene ese id. */
   session: { id: string; resume: boolean }
+  /** El límite de tiempo de la corrida: su brief va al final de la nota de sesión desatendida. */
+  deadline?: RunDeadline
 }
 
 export interface SessionFiles {
@@ -86,7 +93,9 @@ export async function writeSessionFiles(spec: SessionSpec): Promise<SessionFiles
   return { argv, dir, cleanup: () => rm(dir, { recursive: true, force: true }) }
 }
 
-export function unattendedNote(exits: string[]): string {
+/** Cómo corre la sesión: sin nadie que conteste, con qué tools termina y, si se sabe, hasta qué
+ *  hora corre (`deadline`). */
+export function unattendedNote(exits: string[], deadline?: RunDeadline): string {
   return [
     '## Sesión desatendida',
     '',
@@ -95,12 +104,13 @@ export function unattendedNote(exits: string[]): string {
     'Antes de terminar, dejá publicado todo lo que el flujo de trabajo requiera.',
     '',
     `Tu turno termina SÓLO llamando a una de estas tools del servidor \`${MCP_SERVER_NAME}\`: ${exits.map((exit) => `\`${exit}\``).join(', ')}, o \`${mcpToolName('fail_turn')}\` si no podés completar la tarea. Terminar sin llamarlas no cuenta.`,
+    ...(deadline ? ['', deadline.brief()] : []),
   ].join('\n')
 }
 
 function systemPrompt(spec: SessionSpec): string {
   const agent = spec.systemPrompts.filter((text) => text.trim()).join('\n\n')
-  const note = unattendedNote(spec.exits.map(mcpToolName))
+  const note = unattendedNote(spec.exits.map(mcpToolName), spec.deadline)
   return agent ? `${agent}\n\n${note}` : note
 }
 
