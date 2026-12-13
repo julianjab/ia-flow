@@ -30,6 +30,7 @@ import PipelineEvents from '@/features/canvas/PipelineEvents.vue';
 import { conditionFields, eventOptions, eventStatus, templateFields } from '@/features/canvas/labels';
 import StepList from '@/features/canvas/StepList.vue';
 import { leafSteps } from '@/features/canvas/steps';
+import ReposPicker from '@/features/canvas/ReposPicker.vue';
 import { useEventSchema } from '@/features/canvas/useEventSchema';
 import UsesPicker from '@/features/canvas/UsesPicker.vue';
 import ConditionRows from '@/ui/ConditionRows.vue';
@@ -49,6 +50,8 @@ const runnerBot = ref(props.bot);
 const actions = ref<CatalogAction[]>([]);
 /** Con qué puede correr un agente (el primero, el default) y con qué fuente firmar un request. */
 const providers = ref<string[]>([]);
+/** Los repos de la instalación: a cuáles se puede acotar (T45). */
+const repos = ref<string[]>([]);
 const sources = ref<string[]>([]);
 /** Las acciones compuestas de la instalación: un paso puede correr una. */
 const composites = ref<CompositeAction[]>([]);
@@ -85,6 +88,7 @@ async function load() {
     runnerBot.value = c.bot ?? props.bot;
     actions.value = a.actions;
     providers.value = a.providers;
+    repos.value = a.repos;
     const pipeline = pipelines.find((p) => p.id === props.id);
     notFound.value = !isNew.value && !pipeline;
     draft.value = pipeline ? toDraft(pipeline) : isNew.value ? newDraft(c.conditions) : null;
@@ -239,6 +243,7 @@ function addCondition() {
           <p class="ce__status" :title="statusLine" data-test="event-status">{{ statusLine }}</p>
           <p v-if="typeError" class="ff-error" role="alert">✕ {{ typeError }}</p>
         </div>
+        <ReposPicker v-if="repos.length" :model-value="draft.repos ?? []" :repos="repos" :on="draft.on" @update:model-value="draft.repos = $event" />
         <UsesPicker v-if="conditions.length" v-model="draft.uses" :conditions="conditions" :bot="runnerBot" />
         <div ref="whenBox" class="ce__field">
           <span class="uc-label">Si además</span>

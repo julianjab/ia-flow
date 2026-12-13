@@ -67,10 +67,10 @@ export async function getEventSamples(
  *  puede correr un agente (el primero es el default del runner). */
 export async function getCatalogActions(
   installation: string,
-): Promise<{ actions: CatalogAction[]; providers: string[] }> {
+): Promise<{ actions: CatalogAction[]; providers: string[]; repos: string[] }> {
   const { data } = await axios.get<unknown>(`${base(installation)}/catalog/actions`)
-  const { actions, providers } = CatalogActionsResponseSchema.parse(data)
-  return { actions, providers }
+  const { actions, providers, repos } = CatalogActionsResponseSchema.parse(data)
+  return { actions, providers, repos }
 }
 
 /** Los nombres de las fuentes de webhook de la instalación: con cuál firmar un paso `http`. El

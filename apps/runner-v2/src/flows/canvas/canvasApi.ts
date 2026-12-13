@@ -205,7 +205,11 @@ export function registerCanvasRoutes(router: ApiRouter, options: CanvasApiOption
     `${base}/catalog/actions`,
     async (req): Promise<CatalogActionsResponse> => {
       await admitted(req)
-      return { actions: options.actions(), providers: options.providers?.() ?? [] }
+      return {
+        actions: options.actions(),
+        providers: options.providers?.() ?? [],
+        repos: await github(() => options.access.repos(options.installation)),
+      }
     },
     PUBLIC,
   )

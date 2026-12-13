@@ -395,6 +395,8 @@ export const CatalogActionsResponseSchema = z.object({
   actions: z.array(CatalogActionSchema),
   /** Los providers con que puede correr un agente del lienzo; el primero es el default. */
   providers: z.array(z.string()).default([]),
+  /** Los repos (`owner/nombre`) de la instalación: a cuáles se puede acotar una pipeline (T45). */
+  repos: z.array(z.string()).default([]),
 })
 
 /** Un evento en el que el engine decidió sobre una pipeline del lienzo: si corrió o por qué no

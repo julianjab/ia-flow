@@ -15,6 +15,7 @@ export type CanvasDraft = Pick<
   CanvasPipeline,
   | 'name'
   | 'on'
+  | 'repos'
   | 'inputs'
   | 'uses'
   | 'when'
@@ -32,6 +33,7 @@ export function newDraft(conditions: readonly SavedCondition[]): CanvasDraft {
   return {
     name: '',
     on: '',
+    repos: [],
     inputs: {},
     uses: conditions.some((c) => c.id === 'not-echo') ? ['not-echo'] : [],
     when: [],
@@ -49,11 +51,14 @@ export function toDraft(pipeline: CanvasPipeline): CanvasDraft {
   // Un runner de antes de la salida «error» (o de `emits`) no la manda.
   const on_error = pipeline.on_error ?? []
   const emits = pipeline.emits ?? []
+  // Un runner de antes de T45 no acota a repos.
+  const repos = pipeline.repos ?? []
   // JSON y no structuredClone: lo que llega de un ref es un Proxy, que structuredClone rechaza.
   return JSON.parse(
     JSON.stringify({
       name,
       on,
+      repos,
       inputs,
       uses,
       when,
@@ -74,6 +79,8 @@ export function missing(draft: CanvasDraft, composites: readonly CompositeAction
   const out: string[] = []
   if (!draft.name.trim()) out.push('nombre')
   if (!draft.on) out.push('evento')
+  if (draft.repos?.length && !draft.on.startsWith('github.'))
+    out.push('un evento de GitHub para acotar a repos')
   if (!draft.steps.length) out.push('un paso')
   if (draft.when.some(lacksField)) out.push('campo de una condición')
   if (Object.entries(draft.inputs).some(([name, path]) => !INPUT_NAME.test(name) || !path.trim()))
