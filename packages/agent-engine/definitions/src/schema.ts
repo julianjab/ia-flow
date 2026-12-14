@@ -34,6 +34,36 @@ export const ConditionRows = z.array(
 
 export const StepNode = z.record(z.string(), z.unknown())
 
+const EventFieldType = z.enum(['string', 'number', 'boolean', 'list', 'object'])
+
+/**
+ * Un evento que la fuente declara (`events/`): su tipo y los campos de su payload, por ruta
+ * punteada. Con él, un `when` sobre ese evento se valida al cargar como los del catálogo de la app
+ * (`Catalogs.events`). `extends` suma los campos de otro evento ya conocido.
+ */
+export const EventDoc = z.strictObject({
+  id: z.string().min(1),
+  description: z.string().optional(),
+  extends: z.string().min(1).optional(),
+  /** El payload trae lo que sea (un webhook crudo): cualquier campo pasa. */
+  open: z.boolean().optional(),
+  fields: z
+    .record(
+      z.string().min(1),
+      z.union([
+        EventFieldType,
+        z.strictObject({
+          type: EventFieldType,
+          description: z.string().optional(),
+          values: z.array(z.string()).optional(),
+          optional: z.boolean().optional(),
+        }),
+      ]),
+    )
+    .optional(),
+})
+export type EventDoc = z.infer<typeof EventDoc>
+
 /**
  * El gate semántico (`whenText`): el criterio en lenguaje natural, o `{ text, systemPrompts }`.
  * El modelo que decide es el del agente que cumple la capacidad `whenText` (ver el engine).

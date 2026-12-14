@@ -9,6 +9,10 @@
   schema junto a su tipo (`z.infer`, el nombre sin sufijo `Schema`).
 - `src/improvements.ts` — las mejoras que propone un agente fuera de una conversación (la
   retrospectiva) y esperan en la bandeja: `GET /api/improvements`, abrirlas o descartarlas.
+- `src/events.ts` — los eventos de una task y sus campos (`TASK_EVENTS`, `TASK_FIELDS`), con los
+  valores que fija el payload y la señal del intake que los prende. Lo usa el loader para validar
+  los `when` (`apps/runner-v2/src/intake/taskEventCatalog.ts`) y lo amarra al payload real
+  `apps/runner-v2/src/intake/eventCatalog.test.ts`.
 - `src/cache.ts` — decorator `@memoize` (cache genérico por método/instancia). Ver más abajo.
 - `src/index.ts` — Re-export barrel.
 
