@@ -76,8 +76,8 @@ export const USAGE = `uso: bun run src/main.ts [--config <runner.yaml|dir>]
                          apps/runner-v2/.config)`
 
 /**
- * El issue o PR, en cualquiera de las formas que se copian a mano: `la-haus/eks#9575`,
- * `la-haus/eks/#9575`, `https://github.com/la-haus/eks/issues/9575` o `…/pull/9575`.
+ * El issue o PR, en cualquiera de las formas que se copian a mano: `acme/eks#9575`,
+ * `acme/eks/#9575`, `https://github.com/acme/eks/issues/9575` o `…/pull/9575`.
  */
 export function parseIssueTarget(
   target: string,

@@ -4,8 +4,8 @@
 
 Schema: `PipelineDoc` en `packages/agent-engine/definitions/src/schema.ts`. Semántica:
 `packages/agent-engine/core/CLAUDE.md` § "Salidas de un agente" y § "Ejecuciones"; la forma v3
-(`exits`, `outcomes`) en `packages/agent-engine/definitions/CLAUDE.md`. Ejemplos
-reales: la config de La Haus (`la-haus/claw-agents` → `agents/ai-development-flow/config/`, `projects/lahaus-ai-flow/pipelines/`).
+(`exits`, `outcomes`) en `packages/agent-engine/definitions/CLAUDE.md`. Ejemplos:
+`packages/agent-engine/datasources/yaml/src/tests/fixtures.ts`.
 
 ## Qué eventos hay (`on`)
 
@@ -43,7 +43,7 @@ del intake (`with.when` de `resolve_task` en runner.yaml: qué tasks toma este r
 
 `when` de varias filas se pliega de izquierda a derecha, **sin precedencia**: cada fila hace AND
 (o OR con `logic: or`) con el resultado acumulado hasta ahí — `[A, B, C(or), D]` es
-`((A∧B)∨C)∧D` (ver el paso `frontend-implementer` de `50-comment.yaml`; `Condition.ts`). Un campo
+`((A∧B)∨C)∧D` (ver `Condition.ts`). Un campo
 ausente vale `undefined`: `eq` falla, pero `neq`/`notIn`/`notContains` pasan.
 
 ## Quién gana
@@ -82,7 +82,7 @@ pipeline con agentes arranca por él.
 ```yaml
 - parallel:
     - { agent: reviewer, brief: … }
-    - { agent: e2e-visual-qa, when: [ { field: item.repos, op: contains, value: web-frontend } ] }
+    - { agent: e2e-visual-qa, when: [ { field: item.repos, op: contains, value: tienda-web } ] }
   id: gate
   until: { all: [ approved, passed ] }   # todos los que corrieron eligieron una de ésas
   exits:
@@ -143,6 +143,22 @@ maxRuns:
   onExhausted:                         # acciones; corren EN VEZ de la pipeline
     - { action: post_notice, with: { summary: … } }
     - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
+```
+
+`onExhausted` es opcional: al agotarse, el engine publica `pipeline.<id>.exhausted` con la task del
+evento que la agotó (`owner`, `repo`, `number`, `item`, `task`, `pr`), y en `trigger` el `type` y el
+`payload` de ese evento: lo que el aviso de `onExhausted` leía como `{{url}}` es
+`{{trigger.payload.url}}`. Un flujo que lo escucha hace lo mismo, y puede filtrar o tener sus propios
+pasos:
+
+```yaml
+id: review-loop-capped
+on: [ pipeline.review.exhausted ]
+when:
+  - { field: item.labels, op: notContains, value: blocked }
+do:
+  - { action: post_notice, with: { summary: … } }
+  - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
 ```
 
 Para destrabar a mano, la acción `reset_runs` (en una `taskActions`) pone la cuenta en cero.

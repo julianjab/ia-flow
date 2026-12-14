@@ -9,7 +9,7 @@ import type { ShellRunner } from '@ia-flow/workspace'
 import { mountWorkspace } from './mountWorkspace.js'
 
 const KEY = '/secrets/git-signing/id_ed25519'
-const repo = { name: 'roomie', githubOwner: 'la-haus', githubRepo: 'roomie' }
+const repo = { name: 'roomie', githubOwner: 'acme', githubRepo: 'roomie' }
 
 const roots: string[] = []
 afterEach(() => {
@@ -43,34 +43,34 @@ function mount(env: Record<string, string | undefined>) {
 describe('mountWorkspace', () => {
   it('pasa la identidad y la llave del entorno a los clones nuevos', async () => {
     const { workspace, lines, config } = mount({
-      IA_FLOW_GIT_AUTHOR_NAME: 'ai-agents-lahaus',
-      IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@lahaus.com',
+      IA_FLOW_GIT_AUTHOR_NAME: 'ai-agents-acme',
+      IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@acme.dev',
       IA_FLOW_GIT_SIGNING_KEY: KEY,
     })
 
     await workspace.ensureLocalClone(repo)
 
-    expect(config('user.name')).toEqual(['ai-agents-lahaus'])
-    expect(config('user.email')).toEqual(['ai-agents@lahaus.com'])
+    expect(config('user.name')).toEqual(['ai-agents-acme'])
+    expect(config('user.email')).toEqual(['ai-agents@acme.dev'])
     expect(config('gpg.format')).toEqual(['ssh'])
     expect(config('user.signingkey')).toEqual([KEY])
     expect(config('commit.gpgsign')).toEqual(['true'])
     expect(lines[0]).toBe(
-      `[workspace] git: commits como ai-agents-lahaus <ai-agents@lahaus.com>, firmados con la llave SSH ${KEY}`,
+      `[workspace] git: commits como ai-agents-acme <ai-agents@acme.dev>, firmados con la llave SSH ${KEY}`,
     )
   })
 
   it('y a los que ya estaban clonados (el host que ya tenía roomie)', async () => {
     const { root, workspace, config } = mount({
-      IA_FLOW_GIT_AUTHOR_NAME: 'ai-agents-lahaus',
-      IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@lahaus.com',
+      IA_FLOW_GIT_AUTHOR_NAME: 'ai-agents-acme',
+      IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@acme.dev',
       IA_FLOW_GIT_SIGNING_KEY: KEY,
     })
-    mkdirSync(join(root, 'repos', 'la-haus', 'roomie', '.git'), { recursive: true })
+    mkdirSync(join(root, 'repos', 'acme', 'roomie', '.git'), { recursive: true })
 
     await workspace.ensureLocalClone(repo)
 
-    expect(config('user.email')).toEqual(['ai-agents@lahaus.com'])
+    expect(config('user.email')).toEqual(['ai-agents@acme.dev'])
     expect(config('commit.gpgsign')).toEqual(['true'])
   })
 
@@ -86,7 +86,7 @@ describe('mountWorkspace', () => {
 
   it('con la llave ausente lo avisa como warn', () => {
     const { lines } = mount({
-      IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@lahaus.com',
+      IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@acme.dev',
       IA_FLOW_GIT_SIGNING_KEY: '/no/esta',
     })
     expect(lines[0]).toStartWith('[workspace warn] git:')

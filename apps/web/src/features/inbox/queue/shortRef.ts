@@ -1,7 +1,7 @@
 // El nombre corto de un repo para el link «seller#4281 ↗». Puro.
 //
 // La regla (sin un mapa por repo):
-// 1. Se toma el nombre del repo sin el owner (`la-haus/lh-seller-v2-frontend` → `lh-seller-v2-frontend`).
+// 1. Se toma el nombre del repo sin el owner (`acme/lh-seller-v2-frontend` → `lh-seller-v2-frontend`).
 // 2. Se parte en `-` y se quitan, al principio, los prefijos de organización (`lh`) y, al final,
 //    las versiones (`v2`) y las palabras de capa (`frontend`, `backend`, `web`, `app`…).
 //    Siempre queda al menos una palabra: `acme/api` sigue siendo `api`.
@@ -45,7 +45,7 @@ export function shortRepo(repo: string): string {
   return kept.join('-')
 }
 
-/** `la-haus/lh-seller-v2-frontend#4281` → `seller#4281`. Un ref sin `#` vuelve tal cual. */
+/** `acme/lh-seller-v2-frontend#4281` → `seller#4281`. Un ref sin `#` vuelve tal cual. */
 export function shortRef(ref: string): string {
   const hash = ref.lastIndexOf('#')
   if (hash < 0) return ref

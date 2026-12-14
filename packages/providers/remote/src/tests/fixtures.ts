@@ -93,7 +93,7 @@ export function runContext(overrides: Partial<ProviderRunContext> = {}): Provide
     mcpServers: [],
     tools: [],
     ctx: {
-      event: createEvent('issue.status_changed', { owner: 'la-haus', repo: 'eks', number: 7 }),
+      event: createEvent('issue.status_changed', { owner: 'acme', repo: 'eks', number: 7 }),
       steps: {},
       bus: new EventBus(),
       pipelineId: 'build',

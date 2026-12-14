@@ -14,13 +14,13 @@ function prPayload(overrides: Record<string, unknown> = {}) {
       state: 'closed',
       draft: false,
       merged: true,
-      html_url: 'https://github.com/la-haus/subscriptions/pull/12',
+      html_url: 'https://github.com/acme/subscriptions/pull/12',
       user: { login: 'ai-lh-developer[bot]' },
       head: { ref: 'ia-flow/7', sha: 'abc123' },
       base: { ref: 'main' },
       ...overrides,
     },
-    repository: { name: 'subscriptions', owner: { login: 'la-haus' } },
+    repository: { name: 'subscriptions', owner: { login: 'acme' } },
     sender: { login: 'julian' },
   }
 }
@@ -31,7 +31,7 @@ describe('parseGithubPullRequestPayload', () => {
       number: 12,
       title: 'feat: paginate leads',
       body: 'Closes #7',
-      owner: 'la-haus',
+      owner: 'acme',
       repo: 'subscriptions',
       state: 'closed',
       isDraft: false,
@@ -40,7 +40,7 @@ describe('parseGithubPullRequestPayload', () => {
       headRef: 'ia-flow/7',
       headSha: 'abc123',
       baseRef: 'main',
-      url: 'https://github.com/la-haus/subscriptions/pull/12',
+      url: 'https://github.com/acme/subscriptions/pull/12',
       sender: 'julian',
     })
   })

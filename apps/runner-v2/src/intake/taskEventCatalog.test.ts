@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { taskEventCatalog } from './taskEventCatalog.js'
+import { inheritedTaskFields, taskEventCatalog } from './taskEventCatalog.js'
 
 const catalog = taskEventCatalog()
 const paths = (on: string[], fields: string[]) =>
@@ -32,5 +32,14 @@ describe('taskEventCatalog', () => {
   it('los crudos no se declaran: una pipeline sobre github.* no se juzga', () => {
     expect(catalog.has('github.issues')).toBe(false)
     expect(paths(['github.issues'], ['issue.labels.0.name'])).toEqual([])
+  })
+
+  it('lo que hereda un evento del engine: la task (owner, repo, number, item, task) y el PR', () => {
+    const inherited = inheritedTaskFields().map((field) => field.path)
+    expect(inherited).toEqual(expect.arrayContaining(['owner', 'number', 'item.labels', 'task.ci']))
+    expect(inherited.some((path) => path.startsWith('pr.'))).toBe(true)
+    expect(inherited).not.toContain('eventType')
+    expect(inherited).not.toContain('message')
+    expect(new Set(inherited).size).toBe(inherited.length)
   })
 })

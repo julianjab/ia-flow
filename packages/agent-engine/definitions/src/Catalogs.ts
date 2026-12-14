@@ -7,7 +7,7 @@ import type {
   Tool,
   ToolInputSchema,
 } from '@ia-flow/agent-engine'
-import type { EventCatalog } from './EventCatalog.js'
+import type { EventCatalog, EventFieldSchema } from './EventCatalog.js'
 import type { StepFactory } from './StepFactory.js'
 
 /** Para quién se arma una acción que depende de dónde se usa. */
@@ -74,6 +74,10 @@ export interface Catalogs {
    *  evento de `on` trae no carga (o avisa, con `unknownWhenField: warn`). Sin catálogo, no se
    *  valida. Los `events/` de la fuente se suman encima. */
   events?: EventCatalog
+  /** Los campos que un evento del engine (`agent.<id>.<salida>`, `pipeline.<id>.exhausted`) hereda
+   *  del evento de la app que lo originó (`INHERITED_PAYLOAD_KEYS` de `deriveEvent`), con sus
+   *  tipos: con ellos, un `when` sobre `item.labels` en un flujo de una salida carga. */
+  inheritedFields?: readonly EventFieldSchema[]
   /** Qué hacer con un campo que el catálogo no conoce. Default: `error`. */
   unknownWhenField?: 'error' | 'warn'
 }

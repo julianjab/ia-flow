@@ -16,7 +16,7 @@ const ctx = (payload: Record<string, unknown>): PipelineExecutionContext => ({
 })
 /** La card que llega a Review: el intake trae el PR abierto de la task en `pr.*`. */
 const reviewEvent = {
-  owner: 'la-haus',
+  owner: 'acme',
   repo: 'subscriptions',
   pr: { number: 12, head: { sha: 'abc1234567' } },
 }
@@ -34,12 +34,12 @@ describe('ApprovePullRequestAction', () => {
       .mockResolvedValueOnce({ html_url: 'https://github.com/x/pull/12#review' })
     const action = new ApprovePullRequestAction({ requestJson } as unknown as GithubClient)
     const out = await action.run(ctx(reviewEvent), {})
-    expect(requestJson.mock.calls[0]?.[0]).toBe('/repos/la-haus/subscriptions/pulls/12')
+    expect(requestJson.mock.calls[0]?.[0]).toBe('/repos/acme/subscriptions/pulls/12')
     const [path, init] = requestJson.mock.calls[1] as unknown as [
       string,
       { method: string; body: string },
     ]
-    expect(path).toBe('/repos/la-haus/subscriptions/pulls/12/reviews')
+    expect(path).toBe('/repos/acme/subscriptions/pulls/12/reviews')
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body)).toEqual({
       commit_id: 'abc1234567',
@@ -103,7 +103,7 @@ describe('RequestChangesPullRequestAction', () => {
       string,
       { method: string; body: string },
     ]
-    expect(path).toBe('/repos/la-haus/subscriptions/pulls/12/reviews')
+    expect(path).toBe('/repos/acme/subscriptions/pulls/12/reviews')
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body)).toEqual({
       commit_id: 'abc1234567',
@@ -143,8 +143,8 @@ describe('DismissPullRequestApprovalAction', () => {
     await expect(action.run(ctx(reviewEvent), {})).resolves.toContain('retiré 1 veredicto')
     const calls = requestJson.mock.calls as unknown as Call[]
     expect(calls.map(([path, init]) => `${init?.method ?? 'GET'} ${path}`)).toEqual([
-      'GET /repos/la-haus/subscriptions/pulls/12/reviews?per_page=100',
-      'PUT /repos/la-haus/subscriptions/pulls/12/reviews/6/dismissals',
+      'GET /repos/acme/subscriptions/pulls/12/reviews?per_page=100',
+      'PUT /repos/acme/subscriptions/pulls/12/reviews/6/dismissals',
     ])
   })
 
@@ -163,8 +163,8 @@ describe('DismissPullRequestApprovalAction', () => {
     const out = await action.run(ctx(reviewEvent), {})
     const calls = requestJson.mock.calls as unknown as Call[]
     expect(calls.map(([path, init]) => `${init?.method ?? 'GET'} ${path}`)).toEqual([
-      'GET /repos/la-haus/subscriptions/pulls/12/reviews?per_page=100',
-      'PUT /repos/la-haus/subscriptions/pulls/12/reviews/1/dismissals',
+      'GET /repos/acme/subscriptions/pulls/12/reviews?per_page=100',
+      'PUT /repos/acme/subscriptions/pulls/12/reviews/1/dismissals',
     ])
     expect(JSON.parse(calls[1]?.[1]?.body ?? '{}')).toMatchObject({ event: 'DISMISS' })
     expect(out).toContain('retiré 1 veredicto')

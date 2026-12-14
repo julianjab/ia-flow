@@ -4,7 +4,7 @@ import type { GithubClient } from '@ia-flow/github-api'
 import { SlackClient } from '@ia-flow/slack-api'
 import { RequestSlackReviewAction } from './RequestSlackReviewAction.js'
 
-const TASK = { owner: 'la-haus', repo: 'subscriptions', number: 7, task: { branch: 'ia-flow/7' } }
+const TASK = { owner: 'acme', repo: 'subscriptions', number: 7, task: { branch: 'ia-flow/7' } }
 const THREAD = 'https://x.slack.com/archives/CREV1/p1699999999123456'
 const PROJECT = { slackReviewChannel: 'CREV1', slackReviewers: [{ id: 'U1' }] }
 
@@ -95,7 +95,7 @@ describe('request_slack_review', () => {
     expect(String(sl.posted[0]?.text)).toContain('<@U1>')
     expect(String(sl.posted[0]?.text)).toContain('https://github.com/pr/12')
     // El mensaje que abre el hilo trae el issue: una respuesta se resuelve a su task sin buscar.
-    expect(String(sl.posted[0]?.text)).toContain('la-haus/subscriptions#7')
+    expect(String(sl.posted[0]?.text)).toContain('acme/subscriptions#7')
     expect(sl.posted[0]?.thread_ts).toBeUndefined()
     expect(gh.patched[0]).toContain('El PRD')
     expect(gh.patched[0]).toContain(`<!-- ia-flow:slack -->\n## Slack\n\n${THREAD}`)
@@ -128,7 +128,7 @@ describe('request_slack_review', () => {
   })
 
   it('a cancelled run superseded by a later success of the same check is not red CI', async () => {
-    // lh-seller-v2-frontend#4377: el duplicado de "Semantic Pull Requests" que cancela
+    // tienda-web#4377: el duplicado de "Semantic Pull Requests" que cancela
     // `concurrency` quedaba en el commit y bloqueaba la card después del approved.
     const sl = slack()
     const gh = github({

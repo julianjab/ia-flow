@@ -963,6 +963,140 @@ describe('AnthropicProvider.run', () => {
     })
   })
 
+  describe('the agent sees its tool-round limit (maxToolRounds)', () => {
+    type Body = {
+      system: unknown
+      tools: unknown
+      messages: Array<{ role: string; content: unknown }>
+    }
+    const toolUse = () =>
+      jsonResponse({
+        content: [{ type: 'tool_use', id: 'tu_1', name: 'noop', input: {} }],
+        stop_reason: 'tool_use',
+      })
+    const done = () =>
+      jsonResponse({ content: [{ type: 'text', text: 'listo' }], stop_reason: 'end_turn' })
+    const noop: Tool = { name: 'noop', description: 'd', inputSchema: {}, handler: () => 'x' }
+    const submitDone: Tool = {
+      name: 'submit_done',
+      description: 'terminar',
+      inputSchema: { type: 'object' },
+      handler: () => 'ok',
+      terminal: true,
+    }
+    const failTurn: Tool = {
+      name: 'fail_turn',
+      description: 'fallar',
+      inputSchema: { type: 'object' },
+      handler: () => 'ok',
+      terminal: true,
+      failure: true,
+    }
+    const scripted = (responses: Array<() => Response>) => {
+      const bodies: Body[] = []
+      let call = 0
+      const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(init.body as string))
+        const next = responses[call++]
+        if (!next) throw new Error('sin más respuestas')
+        return next()
+      })
+      const provider = new AnthropicProvider({
+        id: 'x',
+        model: 'claude-x',
+        apiKey: 'sk',
+        stream: false,
+        maxToolRounds: 4,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      })
+      return { provider, bodies }
+    }
+    const lastUserContent = (body: Body | undefined) =>
+      body?.messages.at(-1)?.content as Array<{ type: string; text?: string }>
+    const noticeOf = (body: Body | undefined) =>
+      lastUserContent(body).find((block) => block.type === 'text')?.text
+
+    it('warns at 75 % and at the last round, after the tool results, and never before', async () => {
+      const { provider, bodies } = scripted([toolUse, toolUse, toolUse, toolUse, done])
+
+      const result = await provider.run(
+        ctxFor({ tools: [noop, submitDone, failTurn], systemPrompts: ['Sos un agente.'] }),
+      )
+
+      expect(result).toEqual({ outcome: 'success', summary: 'listo' })
+      expect(bodies).toHaveLength(5)
+      // bodies[k] es el request tras la vuelta k.
+      expect(noticeOf(bodies[1])).toBeUndefined()
+      expect(noticeOf(bodies[2])).toBeUndefined()
+      expect(lastUserContent(bodies[3]).map((block) => block.type)).toEqual(['tool_result', 'text'])
+      expect(noticeOf(bodies[3])).toMatch(/^\[ia-flow: vuelta 3\/4 de tools, te quedan 1\]/)
+      expect(noticeOf(bodies[3])).toContain('`submit_done` o `fail_turn`')
+      expect(lastUserContent(bodies[4]).map((block) => block.type)).toEqual(['tool_result', 'text'])
+      expect(noticeOf(bodies[4])).toMatch(/^\[ia-flow: vuelta 4\/4 de tools, te quedan 0\]/)
+      expect(noticeOf(bodies[4])).toContain('tu próxima respuesta tiene que cerrar el turno')
+    })
+
+    it('keeps the cached prefix: every request extends the previous one, same system and tools', async () => {
+      const { provider, bodies } = scripted([toolUse, toolUse, toolUse, toolUse, done])
+
+      await provider.run(
+        ctxFor({ tools: [noop, submitDone, failTurn], systemPrompts: ['Sos un agente.'] }),
+      )
+
+      for (let k = 0; k + 1 < bodies.length; k++) {
+        const current = bodies[k] as Body
+        const next = bodies[k + 1] as Body
+        expect(next.messages.slice(0, current.messages.length)).toEqual(current.messages)
+        expect(next.system).toEqual(current.system)
+        expect(next.tools).toEqual(current.tools)
+      }
+    })
+
+    it('saves the conversation with the warning in it', async () => {
+      const saved: Array<Array<{ role: string; content: unknown }>> = []
+      const { provider } = scripted([toolUse, toolUse, toolUse, done])
+
+      await provider.run(
+        ctxFor({
+          tools: [noop, submitDone, failTurn],
+          saveConversation: (conversation) =>
+            saved.push(conversation as Array<{ role: string; content: unknown }>),
+        }),
+      )
+
+      expect(saved).toHaveLength(3)
+      const turn = saved[2]?.at(-1)?.content as Array<{ type: string; text?: string }>
+      expect(turn.at(-1)?.text).toMatch(/^\[ia-flow: vuelta 3\/4/)
+      expect(saved[1]?.at(-1)?.content).toEqual([
+        { type: 'tool_result', tool_use_id: 'tu_1', content: 'x' },
+      ])
+    })
+
+    it('a successful submit_* adds no warning, even on the last round', async () => {
+      const submit = () =>
+        jsonResponse({
+          content: [{ type: 'tool_use', id: 'tu_9', name: 'submit_done', input: {} }],
+          stop_reason: 'tool_use',
+        })
+      const { provider } = scripted([toolUse, toolUse, toolUse, submit])
+
+      const result = await provider.run(ctxFor({ tools: [noop, submitDone, failTurn] }))
+
+      const conversation = result.conversation as Array<{ role: string; content: unknown }>
+      expect(conversation.at(-1)?.content).toEqual([
+        { type: 'tool_result', tool_use_id: 'tu_9', content: 'ok' },
+      ])
+    })
+
+    it('the hard limit does not change: one more tool after the last round is still an error', async () => {
+      const { provider } = scripted([toolUse, toolUse, toolUse, toolUse, toolUse])
+
+      await expect(provider.run(ctxFor({ tools: [noop, submitDone, failTurn] }))).rejects.toThrow(
+        'superó maxToolRounds (4) sin converger',
+      )
+    })
+  })
+
   describe('inbox (messages injected while the agent runs)', () => {
     const noop: Tool = { name: 'noop', description: 'd', inputSchema: {}, handler: () => 'x' }
     const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = []

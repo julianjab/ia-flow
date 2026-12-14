@@ -30,14 +30,12 @@ const pane = (id: string, gits: unknown[], owner = 'claude-code'): Pane => ({
 
 describe('el repo de un remote', () => {
   test('https, ssh y git@, con o sin .git', () => {
-    expect(repoOfRemote('https://github.com/la-haus/subscriptions.git')).toBe(
-      'la-haus/subscriptions',
+    expect(repoOfRemote('https://github.com/acme/subscriptions.git')).toBe('acme/subscriptions')
+    expect(repoOfRemote('https://x-access-token@github.com/acme/subscriptions')).toBe(
+      'acme/subscriptions',
     )
-    expect(repoOfRemote('https://x-access-token@github.com/la-haus/subscriptions')).toBe(
-      'la-haus/subscriptions',
-    )
-    expect(repoOfRemote('git@github.com:la-haus/subscriptions.git')).toBe('la-haus/subscriptions')
-    expect(repoOfRemote('ssh://git@github.com/la-haus/ia-flow.git')).toBe('la-haus/ia-flow')
+    expect(repoOfRemote('git@github.com:acme/subscriptions.git')).toBe('acme/subscriptions')
+    expect(repoOfRemote('ssh://git@github.com/acme/ia-flow.git')).toBe('acme/ia-flow')
   })
 
   test('lo que no es de GitHub no cuenta', () => {
@@ -50,19 +48,19 @@ describe('los checkouts de los paneles', () => {
   test('el de una sesión en el repo, no el de un worktree', () => {
     const panes = [
       pane('pulse-1', [
-        git('/dev/subs-wt', 'git@github.com:la-haus/subscriptions.git', { worktree: true }),
+        git('/dev/subs-wt', 'git@github.com:acme/subscriptions.git', { worktree: true }),
       ]),
-      pane('pulse-2', [git('/dev/subscriptions/', 'git@github.com:la-haus/subscriptions.git')]),
+      pane('pulse-2', [git('/dev/subscriptions/', 'git@github.com:acme/subscriptions.git')]),
     ]
-    expect(checkoutsOf(panes)).toEqual({ 'la-haus/subscriptions': '/dev/subscriptions' })
+    expect(checkoutsOf(panes)).toEqual({ 'acme/subscriptions': '/dev/subscriptions' })
   })
 
   test('de dos carpetas del mismo repo, la leída más tarde', () => {
     const panes = [
-      pane('pulse-1', [git('/a/subs', 'https://github.com/la-haus/subscriptions', { at: 5 })]),
-      pane('pulse-2', [git('/b/subs', 'https://github.com/la-haus/subscriptions', { at: 9 })]),
+      pane('pulse-1', [git('/a/subs', 'https://github.com/acme/subscriptions', { at: 5 })]),
+      pane('pulse-2', [git('/b/subs', 'https://github.com/acme/subscriptions', { at: 9 })]),
     ]
-    expect(checkoutsOf(panes)['la-haus/subscriptions']).toBe('/b/subs')
+    expect(checkoutsOf(panes)['acme/subscriptions']).toBe('/b/subs')
   })
 
   test('sin origin vale el único remote de GitHub; con dos, ninguno', () => {
@@ -86,8 +84,8 @@ describe('los checkouts de los paneles', () => {
 describe('de dónde sale la carpeta', () => {
   test('[github] work_dirs de la config de pulse-term', () => {
     const toml =
-      '[gui]\nfont = "x"\n\n[github.work_dirs]\n"La-Haus/Subscriptions" = "/dev/subs"\n"a/b" = "rel"\n'
-    expect(workDirsOf(toml)).toEqual({ 'la-haus/subscriptions': '/dev/subs' })
+      '[gui]\nfont = "x"\n\n[github.work_dirs]\n"Acme/Subscriptions" = "/dev/subs"\n"a/b" = "rel"\n'
+    expect(workDirsOf(toml)).toEqual({ 'acme/subscriptions': '/dev/subs' })
     expect(workDirsOf('no es [toml')).toEqual({})
   })
 
@@ -135,17 +133,13 @@ describe('la acción «⤓ Aquí»', () => {
   const card = (): Card => {
     const t = tasks()
     const cards = buildCards(t, inbox(), new Map(t.tasks.map((x) => [x.ref, detail(x.ref)])))
-    return cards.find((c) => c.repo === 'la-haus/subscriptions') as Card
+    return cards.find((c) => c.repo === 'acme/subscriptions') as Card
   }
   const ctx = (dirs?: Ctx['dirs']): Ctx => ({ now: NOW, cfg: DEFAULTS, explains: {}, dirs })
 
   test('en el checkout del repo si Claude confía en él', () => {
     const c = card()
-    const s = claimSpawn(
-      c,
-      ctx({ 'la-haus/subscriptions': { dir: '/dev/subs', trusted: true } }),
-      'n',
-    )
+    const s = claimSpawn(c, ctx({ 'acme/subscriptions': { dir: '/dev/subs', trusted: true } }), 'n')
     expect(s).toEqual({
       argv: ['claude', `/ai-development-flow:aiflow-orchestrate ${c.ref}`],
       cwd: '/dev/subs',
@@ -157,7 +151,7 @@ describe('la acción «⤓ Aquí»', () => {
     const c = card()
     const s = claimSpawn(
       c,
-      ctx({ 'la-haus/subscriptions': { dir: '/dev/subs', trusted: false } }),
+      ctx({ 'acme/subscriptions': { dir: '/dev/subs', trusted: false } }),
       'n',
     )
     expect(s).toEqual({ argv: [BIN, 'claim', c.ref, '/dev/subs'], cwd: '/dev/subs', name: 'n' })
@@ -187,23 +181,21 @@ describe('ClaimDirs', () => {
     const conf = join(tmp, 'config.toml')
     writeFileSync(
       conf,
-      `[github.work_dirs]\n"la-haus/lh-seller" = "${seller}"\n"a/gone" = "${join(tmp, 'gone')}"\n`,
+      `[github.work_dirs]\n"acme/lh-seller" = "${seller}"\n"a/gone" = "${join(tmp, 'gone')}"\n`,
     )
     const env = { CLAUDE_CONFIG_DIR: tmp, PULSE_TERM_CONFIG: conf }
     const file = join(tmp, 'dirs.json')
 
     const d = new ClaimDirs(file, env)
-    d.update([pane('pulse-1', [git(subs, 'git@github.com:la-haus/subscriptions.git')])])
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ 'la-haus/subscriptions': subs })
+    d.update([pane('pulse-1', [git(subs, 'git@github.com:acme/subscriptions.git')])])
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ 'acme/subscriptions': subs })
 
     // la sesión se cerró: lo recordado sigue valiendo, también tras reiniciar
     const again = new ClaimDirs(file, env)
     again.update([])
-    expect(
-      again.resolve(['la-haus/subscriptions', 'la-haus/lh-seller', 'a/gone', 'a/none']),
-    ).toEqual({
-      'la-haus/subscriptions': { dir: subs, trusted: true },
-      'la-haus/lh-seller': { dir: seller, trusted: false },
+    expect(again.resolve(['acme/subscriptions', 'acme/lh-seller', 'a/gone', 'a/none'])).toEqual({
+      'acme/subscriptions': { dir: subs, trusted: true },
+      'acme/lh-seller': { dir: seller, trusted: false },
     })
   })
 })

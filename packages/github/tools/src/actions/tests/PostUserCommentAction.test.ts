@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { REPORT_MARKER } from '../PostCommentAction.js'
 import { PostUserCommentAction } from '../PostUserCommentAction.js'
 
-const ISSUE = { owner: 'la-haus', repo: 'subscriptions', number: 42 }
+const ISSUE = { owner: 'acme', repo: 'subscriptions', number: 42 }
 
 const ctx = (): PipelineExecutionContext => ({
   event: createEvent('e', ISSUE),
@@ -52,7 +52,7 @@ describe('PostUserCommentAction', () => {
 
     expect(result).toBe('Comentario publicado: https://github.com/c/1')
     expect(calls).toHaveLength(1)
-    expect(calls[0]?.url).toContain('/repos/la-haus/subscriptions/issues/42/comments')
+    expect(calls[0]?.url).toContain('/repos/acme/subscriptions/issues/42/comments')
     expect(calls[0]?.auth).toBe('Bearer gho_person')
     expect(calls[0]?.body.body).toBe('Sólo upgrades.')
     expect(calls[0]?.body.body).not.toContain(REPORT_MARKER)

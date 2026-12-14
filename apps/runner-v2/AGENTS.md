@@ -47,8 +47,7 @@ bun run release:package                             # el bundle: dist/artifacts/
   sólo llega a `intake/`, `intake/` no conoce ninguna feature, nada importa `main.ts`.
 - **`--config` (o `RUNNER_CONFIG`) apunta al `runner.yaml` a correr**, o a una carpeta (su
   `runner.yaml`). En local, un `runner.local.yaml` junto al de un deploy (gitignoreado) que reusa
-  sus agentes y pipelines con las mismas rutas: para La Haus, `la-haus/claw-agents` →
-  `agents/ai-development-flow/config/runner.local.yaml`. `apps/runner-v2/.config/` (no versionada)
+  sus agentes y pipelines con las mismas rutas. `apps/runner-v2/.config/` (no versionada)
   sigue siendo el default si no se dice nada.
 - **Una config vive en cualquier carpeta**: sus acciones
   resuelven `@ia-flow/*` y `zod` por los módulos virtuales (`bundle/`). Si una config importa un

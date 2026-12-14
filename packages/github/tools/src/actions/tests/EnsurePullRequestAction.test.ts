@@ -4,7 +4,7 @@ import { GithubTokenAuth } from '@ia-flow/github-auth'
 import { describe, expect, it, vi } from 'vitest'
 import { closesIssue, EnsurePullRequestAction } from '../EnsurePullRequestAction.js'
 
-const ISSUE = { owner: 'la-haus', repo: 'subscriptions', number: 1640 }
+const ISSUE = { owner: 'acme', repo: 'subscriptions', number: 1640 }
 const TASK = { ...ISSUE, task: { branch: 'ia-flow-local/1640' } }
 
 function ctxFor(payload: Record<string, unknown> = TASK): PipelineExecutionContext {
@@ -93,7 +93,7 @@ describe('EnsurePullRequestAction', () => {
     const { client, calls } = fakeGithub({ pr: { body: 'Closes #1640' } })
     await new EnsurePullRequestAction({ client }).run(ctxFor(), {})
     expect(calls[0]?.path).toBe(
-      '/repos/la-haus/subscriptions/pulls?state=all&head=la-haus%3Aia-flow-local%2F1640',
+      '/repos/acme/subscriptions/pulls?state=all&head=acme%3Aia-flow-local%2F1640',
     )
   })
 
@@ -114,7 +114,7 @@ describe('EnsurePullRequestAction', () => {
     expect(writes()).toEqual([
       {
         method: 'PATCH',
-        path: '/repos/la-haus/subscriptions/pulls/1642',
+        path: '/repos/acme/subscriptions/pulls/1642',
         body: { body: 'Descripción del modelo.\n\nCloses #1640' },
       },
     ])
@@ -133,12 +133,12 @@ describe('EnsurePullRequestAction', () => {
     const result = await new EnsurePullRequestAction({ client }).run(ctxFor(), {})
 
     expect(calls.map((c) => c.path)).toContain(
-      '/repos/la-haus/subscriptions/compare/main...ia-flow-local%2F1640',
+      '/repos/acme/subscriptions/compare/main...ia-flow-local%2F1640',
     )
     expect(writes()).toEqual([
       {
         method: 'POST',
-        path: '/repos/la-haus/subscriptions/pulls',
+        path: '/repos/acme/subscriptions/pulls',
         body: {
           title: 'Bloquear reasignación',
           head: 'ia-flow-local/1640',
@@ -157,7 +157,7 @@ describe('EnsurePullRequestAction', () => {
     await new EnsurePullRequestAction({ client }).run(ctxFor(payload), {})
 
     expect(calls.map((c) => c.path)).toContain(
-      '/repos/la-haus/subscriptions/compare/feat%2Fa...ia-flow-local%2F1640',
+      '/repos/acme/subscriptions/compare/feat%2Fa...ia-flow-local%2F1640',
     )
     expect(writes()[0]?.body).toMatchObject({ head: 'ia-flow-local/1640', base: 'feat/a' })
   })
@@ -165,7 +165,7 @@ describe('EnsurePullRequestAction', () => {
   it('fails when the branch is not on the remote', async () => {
     const { client, writes } = fakeGithub({ compareStatus: 404 })
     await expect(new EnsurePullRequestAction({ client }).run(ctxFor(), {})).rejects.toThrow(
-      /no está en la-haus\/subscriptions/,
+      /no está en acme\/subscriptions/,
     )
     expect(writes()).toEqual([])
   })
@@ -203,7 +203,7 @@ describe('EnsurePullRequestAction', () => {
           number: 3522,
           url: 'https://github.com/x/pull/3522',
           headRefName: 'feat/add-crm-fields-to-profiling-prompt',
-          repository: { nameWithOwner: 'la-haus/subscriptions' },
+          repository: { nameWithOwner: 'acme/subscriptions' },
         },
       ],
     })
@@ -215,18 +215,18 @@ describe('EnsurePullRequestAction', () => {
   })
 
   it('ignores a closing PR from a fork, another repo, the same branch or already merged when deciding to open one', async () => {
-    const SAME = { nameWithOwner: 'la-haus/subscriptions' }
+    const SAME = { nameWithOwner: 'acme/subscriptions' }
     const { client, writes } = fakeGithub({
       closingPrs: [
         { number: 9, state: 'MERGED', url: 'u', headRefName: 'feat/old', repository: SAME },
         { number: 10, url: 'u', headRefName: 'feat/x', isCrossRepository: true, repository: SAME },
         { number: 11, url: 'u', headRefName: 'ia-flow-local/1640', repository: SAME },
-        // Otro repo que cierra el issue con `Closes la-haus/subscriptions#1640`.
+        // Otro repo que cierra el issue con `Closes acme/subscriptions#1640`.
         {
           number: 12,
           url: 'u',
           headRefName: 'feat/y',
-          repository: { nameWithOwner: 'la-haus/ims' },
+          repository: { nameWithOwner: 'acme/ims' },
         },
       ],
     })
@@ -252,7 +252,7 @@ describe('closesIssue', () => {
       'Closes #1640',
       'fixes #1640',
       'Resolved #1640',
-      'close la-haus/subscriptions#1640',
+      'close acme/subscriptions#1640',
     ]) {
       expect(closesIssue(body, ISSUE), body).toBe(true)
     }

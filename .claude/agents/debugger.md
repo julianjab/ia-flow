@@ -57,7 +57,7 @@ Eres un subagente de diagnóstico. Tu objetivo NO es "hacer que el error desapar
 - Un webhook crudo por el intake, sin servidor:
   ```bash
   bun run --cwd apps/runner-v2 src/main.ts --event github.issue_comment ./delivery.json
-  bun run --cwd apps/runner-v2 src/main.ts --replay-pr la-haus/subscriptions#45
+  bun run --cwd apps/runner-v2 src/main.ts --replay-pr acme/tienda-web#45
   ```
 - Endpoint HTTP:
   ```bash

@@ -5,14 +5,14 @@ import { blockersWait } from './blockersWait.js'
 import type { BoardCard } from './classify.js'
 
 const card = (patch: Partial<BoardCard> = {}): BoardCard => ({
-  ref: 'la-haus/subscriptions#2041',
-  projectId: 'lahaus-ai-flow',
+  ref: 'acme/subscriptions#2041',
+  projectId: 'acme-ai-flow',
   title: 'Un hijo de épica',
-  url: 'https://github.com/la-haus/subscriptions/issues/2041',
+  url: 'https://github.com/acme/subscriptions/issues/2041',
   status: 'Refine',
   labels: ['epic-hold'],
   updatedAt: '2026-10-22T23:31:00Z',
-  blockedBy: ['la-haus/subscriptions#2038'],
+  blockedBy: ['acme/subscriptions#2038'],
   ...patch,
 })
 
@@ -24,7 +24,7 @@ const last: StoredEvent = {
 const activity = (event: StoredEvent | undefined = last) => ({ lastDispatchedEvent: () => event })
 const decision = (patch: Partial<PipelineDecision>): PipelineDecision => ({
   pipeline_id: 'refine',
-  source_id: 'lahaus-ai-flow',
+  source_id: 'acme-ai-flow',
   verdict: 'ran',
   ...patch,
 })

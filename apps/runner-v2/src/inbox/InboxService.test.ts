@@ -58,9 +58,7 @@ function service(
 ) {
   const explained: StoredEvent[] = []
   const inbox = new InboxService({
-    projects: [
-      { projectId: 'p', board: { owner: 'la-haus', number: 1 }, ...(when ? { when } : {}) },
-    ],
+    projects: [{ projectId: 'p', board: { owner: 'acme', number: 1 }, ...(when ? { when } : {}) }],
     board: { cards: async () => cards, ...(meta ? { meta: async () => meta } : {}) },
     activity,
     waitingKeys: () => waiting,
@@ -92,7 +90,7 @@ describe('InboxService', () => {
       updatedAt: '2026-09-20T12:00:00Z',
     })
     const inbox = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'la-haus', number: 1 } }],
+      projects: [{ projectId: 'p', board: { owner: 'acme', number: 1 } }],
       board: { cards: async () => [child] },
       activity: fakeActivity([], {}, last),
       waitingKeys: () => [],
@@ -152,9 +150,9 @@ describe('InboxService', () => {
     ])
     expect(result.items[1]?.execution?.id).toBe('e1')
     // Sin `meta`, el link del Project se arma solo y el del board cae a él.
-    const url = 'https://github.com/orgs/la-haus/projects/1'
+    const url = 'https://github.com/orgs/acme/projects/1'
     expect(result.projects).toEqual([
-      { id: 'p', board: { owner: 'la-haus', number: 1 }, url, board_url: url },
+      { id: 'p', board: { owner: 'acme', number: 1 }, url, board_url: url },
     ])
   })
 
@@ -180,8 +178,8 @@ describe('InboxService', () => {
 
   it('the rest of the board: what the inbox does not show, by column in board order, newest first', async () => {
     const meta: BoardMeta = {
-      url: 'https://github.com/orgs/la-haus/projects/1',
-      boardUrl: 'https://github.com/orgs/la-haus/projects/1/views/2',
+      url: 'https://github.com/orgs/acme/projects/1',
+      boardUrl: 'https://github.com/orgs/acme/projects/1/views/2',
       statuses: ['Backlog', 'Todo', 'Refined', 'Done'],
     }
     const { inbox } = service(
@@ -365,7 +363,7 @@ describe('InboxService — la bandeja ya armada', () => {
     let reads = 0
     const activity = fakeActivity()
     const inbox = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'la-haus', number: 1 } }],
+      projects: [{ projectId: 'p', board: { owner: 'acme', number: 1 } }],
       board: {
         cards: async () => {
           reads += 1
@@ -405,7 +403,7 @@ describe('InboxService — la bandeja ya armada', () => {
   it('un armado que falla no queda guardado', async () => {
     let fail = true
     const inbox = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'la-haus', number: 1 } }],
+      projects: [{ projectId: 'p', board: { owner: 'acme', number: 1 } }],
       board: {
         cards: async () => {
           if (fail) throw new Error('GitHub caído')

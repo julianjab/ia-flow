@@ -1,4 +1,5 @@
 import {
+  FAIL_TOOL_NAME,
   type Provider,
   type ProviderRunContext,
   type ProviderRunOutput,
@@ -24,6 +25,7 @@ import {
   withAssistant,
   withAssistantThenUser,
 } from './conversation.js'
+import { toolRoundsNotice } from './limits.js'
 import { loadMcpTools, type McpEndpoint, mcpEndpoints } from './mcpTools.js'
 import {
   type AnthropicAgentProviderConfig,
@@ -284,6 +286,10 @@ export class AnthropicProvider implements Provider {
       pc.resumeMessages ?? [{ role: 'user', content: ctx.prompt }]
     // Las salidas; `fail_turn` (failure) también es terminal, pero no cuenta para insistir.
     const terminalTools = ctx.tools.filter((tool) => tool.terminal && !tool.failure)
+    // Las que nombra el aviso del tope de vueltas; `fail_turn` lo nombra aparte.
+    const exitNames = ctx.tools
+      .filter((tool) => tool.terminal && tool.name !== FAIL_TOOL_NAME)
+      .map((tool) => tool.name)
     let nudged = false
     // El texto en vivo (`ctx.onText`): sólo los deltas de texto, no el thinking. Sin streaming no
     // hay deltas — el caller ve el texto recién en el span de la llamada.
@@ -456,9 +462,14 @@ export class AnthropicProvider implements Provider {
           `AnthropicProvider(${opts.id}): superó maxToolRounds (${maxToolRounds}) sin converger`,
         )
       }
+      // Al cruzar un umbral del tope, el modelo lo ve: un bloque de texto detrás de los
+      // `tool_result` de esta vuelta. Queda en la conversación, así que el prefijo de los
+      // requests siguientes no cambia (ni `system` ni `tools` se tocan).
+      const notice = toolRoundsNotice({ used: toolRounds, max: maxToolRounds, exits: exitNames })
       // El turno tal cual —una llamada MCP sin result la corre la API al recibir esto— y detrás
-      // SÓLO los `tool_result`.
-      messages = [...withAssistant(messages, data.content), { role: 'user', content: toolResults }]
+      // los `tool_result` (más el aviso, si toca).
+      const content = notice ? [...toolResults, { type: 'text', text: notice }] : toolResults
+      messages = [...withAssistant(messages, data.content), { role: 'user', content }]
       // Si el proceso muere acá, se retoma desde esta vuelta.
       ctx.saveConversation?.(messages)
     }

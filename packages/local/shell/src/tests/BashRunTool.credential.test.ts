@@ -37,7 +37,7 @@ describe('BashRunTool — gitCredential', () => {
       'git fetch origin',
       'git pull --ff-only origin main',
       'git ls-remote origin',
-      'git clone --depth 1 https://github.com/la-haus/subscriptions.git /tmp/subs',
+      'git clone --depth 1 https://github.com/acme/subscriptions.git /tmp/subs',
     ]) {
       expect(await tool(async () => 'tok').handler({ command }), command).toContain('extraHeader')
     }

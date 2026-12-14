@@ -124,8 +124,8 @@ Cada span y cada log lleva el scope del evento (`ia.projectId`, `ia.repo`, `ia.i
 **Tempo (TraceQL)** — Explore → Tempo:
 
 ```
-{ span.ia.issue = "la-haus/lh-seller-v2-frontend#4190" }                  todo lo de un issue
-{ name =~ "event .*" && span.ia.repo = "la-haus/subscriptions" }          eventos de un repo
+{ span.ia.issue = "acme/tienda-web#4190" }                  todo lo de un issue
+{ name =~ "event .*" && span.ia.repo = "acme/subscriptions" }          eventos de un repo
 { span.ia.step.kind = "agent" && status = error }                         agentes que fallaron
 { span.ia.agent.exit = "to_functional" }                                  quién eligió qué salida
 { span.gen_ai.operation.name = "chat" } | select(span.gen_ai.usage.input_tokens)
@@ -134,7 +134,7 @@ Cada span y cada log lleva el scope del evento (`ia.projectId`, `ia.repo`, `ia.i
 **Loki (LogQL)** — los atributos llegan como structured metadata, con `_` en vez de `.`:
 
 ```
-{service_name="ai-development-flow-runner"} | ia_issue="la-haus/lh-seller-v2-frontend#4190"
+{service_name="ai-development-flow-runner"} | ia_issue="acme/tienda-web#4190"
 {service_name=~".+"} | ia_agent_id="frontend-refiner" | detected_level="warn"
 ```
 

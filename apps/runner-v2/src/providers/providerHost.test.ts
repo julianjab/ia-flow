@@ -37,7 +37,7 @@ const task = (over: Partial<HostTask> = {}): HostTask => ({
   event: {
     id: 'e1',
     type: 'issue.status_changed',
-    payload: { owner: 'la-haus', repo: 'eks', number: 7 },
+    payload: { owner: 'acme', repo: 'eks', number: 7 },
     occurredAt: '2026-09-30T00:00:00.000Z',
   },
   endpoints: {
@@ -96,8 +96,8 @@ function fakeSession(notice?: string) {
       return pathOf(ctx)
     },
     prepare: async (ctx: PipelineExecutionContext) => ({
-      target: { task: { id: 'la-haus/eks#7' } },
-      repoBasePath: '/repos/la-haus/eks',
+      target: { task: { id: 'acme/eks#7' } },
+      repoBasePath: '/repos/acme/eks',
       path: pathOf(ctx),
       branch: 'feat/x',
     }),

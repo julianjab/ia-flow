@@ -5,10 +5,10 @@ import type { BoardReader } from '../inbox/BoardReader.js'
 import { Boards } from './Boards.js'
 import { ProjectsV2Board } from './ProjectsV2Board.js'
 
-const ref = { owner: 'la-haus', number: 119, ownerKind: 'orgs' as const }
+const ref = { owner: 'acme', number: 119, ownerKind: 'orgs' as const }
 
 const card = (extra: Partial<BoardCard> = {}): BoardCard => ({
-  ref: 'la-haus/subscriptions#7',
+  ref: 'acme/subscriptions#7',
   itemId: 'PVTI_7',
   projectId: 'p',
   title: 't',
@@ -99,12 +99,12 @@ describe('ProjectsV2Board', () => {
     // El issue no está en el board: tira, pero sólo después de preguntarle a GitHub con ESE cliente.
     await expect(
       board.writerFor(person).setFields(
-        { owner: 'la-haus', repo: 'subscriptions', number: 7 },
+        { owner: 'acme', repo: 'subscriptions', number: 7 },
         {
           Status: 'Build',
         },
       ),
-    ).rejects.toThrow(/no está en el proyecto la-haus#119/)
+    ).rejects.toThrow(/no está en el proyecto acme#119/)
     expect(used).toEqual(['person'])
   })
 })

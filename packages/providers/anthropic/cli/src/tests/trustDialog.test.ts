@@ -4,7 +4,7 @@ import { acceptTrustDialog, isTrustDialog } from '../sessions/trustDialog.js'
 /** Lo que mostraba una sesión colgada (Claude Code 2.x) en el worktree de una task. */
 const DIALOG = `Accessing workspace:
 
-/Users/x/.local/state/ia-flow/runner/workspaces/worktrees/lh-seller-v2-frontend/.worktrees/task-4218
+/Users/x/.local/state/ia-flow/runner/workspaces/worktrees/tienda-web/.worktrees/task-4218
 
 Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this folder first.
 

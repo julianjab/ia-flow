@@ -74,6 +74,12 @@ default del paquete (`RUN_CONFIG_DEFAULTS`).
 | `maxToolResultChars` | Tope en caracteres del resultado de UNA tool que entra a la conversación; lo que sobra se recorta con un aviso que le pide al modelo un rango o una búsqueda. La traza y `onToolResult` lo ven entero | `100000` |
 | `clearToolUses` | Context editing (`clear_tool_uses_20250919`): la API borra los resultados viejos de tools cuando la entrada pasa un umbral. `true` con los defaults (`triggerTokens: 100000`, `keepToolUses: 5`, `clearAtLeastTokens: 20000`), un objeto para ajustarlos (más `excludeTools`), `false` lo apaga. Apagado por default: con la beta, `claude-opus-5` devolvió respuestas vacías | `false` |
 
+**El agente ve su tope de vueltas.** Al llegar al 75 %, al 90 % y a la última vuelta de
+`maxToolRounds`, el turno de resultados de esa vuelta trae, detrás de los `tool_result`, un bloque
+`[ia-flow: vuelta U/N de tools, te quedan K] …` que le pide dejar el trabajo guardado y cerrar con
+sus `submit_*` o `fail_turn` (en la última: su próxima respuesta tiene que cerrar el turno). Queda
+en la conversación, así que no invalida el prefijo cacheado. El tope duro no cambia.
+
 Los defaults del paquete sirven para el caso simple. Un agente que trabaja sobre un repo (leer,
 editar, correr tests, publicar) necesita bastante más: registrá el provider con sus propios
 defaults.

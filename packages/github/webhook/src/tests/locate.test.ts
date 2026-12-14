@@ -120,12 +120,12 @@ describe('mergedPullRequest', () => {
       head: { ref: 'feat/a', sha: 'abc' },
       base: { ref: 'main' },
     },
-    repository: { name: 'api', owner: { login: 'la-haus' } },
+    repository: { name: 'api', owner: { login: 'acme' } },
   })
 
   it('a merged PR, with its branch, its tip and the branch it went into', () => {
     expect(mergedPullRequest(closed(true))).toEqual({
-      owner: 'la-haus',
+      owner: 'acme',
       repo: 'api',
       pr: 10,
       head: 'feat/a',

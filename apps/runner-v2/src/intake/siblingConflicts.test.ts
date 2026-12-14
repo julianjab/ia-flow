@@ -10,7 +10,7 @@ import {
   type SiblingPort,
 } from './siblingConflicts.js'
 
-const ref = (repo: string, number: number): IssueRef => ({ owner: 'la-haus', repo, number })
+const ref = (repo: string, number: number): IssueRef => ({ owner: 'acme', repo, number })
 const ctx = {} as PipelineExecutionContext
 
 /** La épica #1991 con #1992 (el mergeado, PR #2000), #1993 (PR #2001) y #1994 (PR #2002) en
@@ -25,7 +25,7 @@ function portOf(mergeable: Record<number, Array<boolean | null>>, announced = ne
       ref('subscriptions', 1992),
       ref('subscriptions', 1993),
       ref('subscriptions', 1994),
-      ref('lh-seller-v2-frontend', 77),
+      ref('tienda-web', 77),
     ],
     openPullOf: async (task) =>
       ({ 1993: 2001, 1994: 2002, 77: 90 })[task.number as 1993 | 1994 | 77],
@@ -49,7 +49,7 @@ function portOf(mergeable: Record<number, Array<boolean | null>>, announced = ne
   return { port, published, asked }
 }
 
-const merged = { owner: 'la-haus', repo: 'subscriptions', pr: 2000, base: 'main' }
+const merged = { owner: 'acme', repo: 'subscriptions', pr: 2000, base: 'main' }
 
 describe('notifySiblingConflicts', () => {
   it('publica issue.pr_conflict sólo sobre el hermano del mismo repo que quedó en conflicto', async () => {
@@ -57,16 +57,16 @@ describe('notifySiblingConflicts', () => {
 
     const result = await notifySiblingConflicts(port, ctx, merged)
 
-    expect(result).toEqual({ emitted: ['la-haus/subscriptions#1993'] })
+    expect(result).toEqual({ emitted: ['acme/subscriptions#1993'] })
     expect(published).toEqual([
       {
         task: { ...ref('subscriptions', 1993), pr: 2001 },
         fields: {
           emit: PR_CONFLICT,
           extra: {
-            mergedPr: 'la-haus/subscriptions#2000',
-            mergedChild: 'la-haus/subscriptions#1992',
-            epic: 'la-haus/subscriptions#1991',
+            mergedPr: 'acme/subscriptions#2000',
+            mergedChild: 'acme/subscriptions#1992',
+            epic: 'acme/subscriptions#1991',
           },
         },
       },
@@ -109,7 +109,7 @@ describe('notifySiblingConflicts', () => {
     const result = await notifySiblingConflicts(port, ctx, merged)
 
     expect(published).toEqual([])
-    expect(result).toEqual({ skipped: 'la-haus/subscriptions#5 no es sub-issue de nada' })
+    expect(result).toEqual({ skipped: 'acme/subscriptions#5 no es sub-issue de nada' })
   })
 
   it('el mismo merge no avisa dos veces (un webhook repetido)', async () => {
@@ -123,7 +123,7 @@ describe('notifySiblingConflicts', () => {
     expect(first.published).toHaveLength(1)
     expect(again.published).toEqual([])
     expect(result).toMatchObject({
-      skipped: expect.stringContaining('ya avisé a la-haus/subscriptions#1993'),
+      skipped: expect.stringContaining('ya avisé a acme/subscriptions#1993'),
     })
   })
 
@@ -181,7 +181,7 @@ describe('notifySiblingConflicts', () => {
     const result = await notifySiblingConflicts(port, ctx, merged)
 
     expect(published.map((p) => p.task.number)).toEqual([1993])
-    expect(result).toEqual({ emitted: ['la-haus/subscriptions#1993'] })
+    expect(result).toEqual({ emitted: ['acme/subscriptions#1993'] })
   })
 
   it('un PR que no cierra ningún issue tampoco', async () => {
@@ -213,11 +213,11 @@ describe("notifySiblingConflicts con scope: 'board'", () => {
 
     const result = await notifySiblingConflicts(port, ctx, merged, 'board')
 
-    expect(result).toEqual({ emitted: ['la-haus/subscriptions#2242'] })
+    expect(result).toEqual({ emitted: ['acme/subscriptions#2242'] })
     expect(published).toEqual([
       {
         task: { ...ref('subscriptions', 2242), pr: 2261 },
-        fields: { emit: PR_CONFLICT, extra: { mergedPr: 'la-haus/subscriptions#2000' } },
+        fields: { emit: PR_CONFLICT, extra: { mergedPr: 'acme/subscriptions#2000' } },
       },
     ])
   })
@@ -229,9 +229,9 @@ describe("notifySiblingConflicts con scope: 'board'", () => {
 
     expect(published.map((p) => p.fields.extra)).toEqual([
       {
-        mergedPr: 'la-haus/subscriptions#2000',
-        mergedChild: 'la-haus/subscriptions#1992',
-        epic: 'la-haus/subscriptions#1991',
+        mergedPr: 'acme/subscriptions#2000',
+        mergedChild: 'acme/subscriptions#1992',
+        epic: 'acme/subscriptions#1991',
       },
     ])
     expect(asked.filter((pr) => pr === 2001)).toHaveLength(1)
@@ -243,7 +243,7 @@ describe("notifySiblingConflicts con scope: 'board'", () => {
 
     const result = await notifySiblingConflicts(port, ctx, merged, 'board')
 
-    expect(result).toEqual({ emitted: ['la-haus/subscriptions#2242'] })
+    expect(result).toEqual({ emitted: ['acme/subscriptions#2242'] })
     expect(published).toHaveLength(1)
   })
 
@@ -272,11 +272,11 @@ describe('boardTasksWithPr', () => {
 
   it('las cards del repo con PR', async () => {
     const tasks = boardTasksWithPr(async () => [
-      card('la-haus/subscriptions#2242', 2261),
-      card('la-haus/subscriptions#2250'),
-      card('la-haus/lh-seller-v2-frontend#77', 90),
+      card('acme/subscriptions#2242', 2261),
+      card('acme/subscriptions#2250'),
+      card('acme/tienda-web#77', 90),
     ])
 
-    expect(await tasks('La-Haus/subscriptions')).toEqual([ref('subscriptions', 2242)])
+    expect(await tasks('Acme/subscriptions')).toEqual([ref('subscriptions', 2242)])
   })
 })
