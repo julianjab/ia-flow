@@ -10,6 +10,7 @@ import {
 import {
   buildSlackReviewMessage,
   mapAssigneesToSlack,
+  parseSlackPermalink,
   resolveSlackReviewTarget,
   type SlackClient,
   type SlackReviewConfig,
@@ -18,6 +19,12 @@ import {
   threadTsOf,
 } from '@ia-flow/slack-api'
 import { z } from 'zod'
+
+/** Dónde se publica: en el canal del hilo si ya hay uno —puede no ser el de review: el hilo de un
+ *  pedido de Slack vive en el canal del pedido—, si no en el de review. */
+function postChannel(thread: string | undefined, reviewChannel: string): string {
+  return thread ? parseSlackPermalink(thread).channel : reviewChannel
+}
 
 /** El bloque del body del issue donde queda el link del hilo (`<!-- ia-flow:slack -->`). */
 export const SLACK_SECTION = 'slack'
@@ -122,7 +129,7 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
       .join('\n\n')
     const note = warning ? ` (${warning})` : ''
     const posted = await slack.postMessage({
-      channel: target.channel,
+      channel: postChannel(thread, target.channel),
       // El mensaje que abre el hilo lleva SIEMPRE el issue y el PR: con ellos una respuesta en el
       // hilo se resuelve a su task sin buscar (`src/intake/slack.ts`), aunque la plantilla no los
       // incluya.

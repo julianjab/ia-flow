@@ -36,6 +36,7 @@ import {
   ViewImageAction,
 } from '@ia-flow/github-tools'
 import { type ActionContext, defineAction } from '../defineAction.js'
+import { slackRequestIssueHooks } from '../slackRequestIssue.js'
 import { projectOf } from './project.js'
 
 /** El cliente, el board y el catálogo de repos del proyecto que la pide. */
@@ -145,9 +146,14 @@ export default [
     'resolve_pr_review_thread',
     (ctx) => new ResolvePrReviewThreadAction(ctx.services.github),
   ),
+  // Ante un pedido de Slack (`slack.request`), el issue nace vinculado al hilo del pedido.
   defineAction({
     id: 'create_github_issue',
-    create: (ctx) => new CreateGithubIssueAction(projectContext(ctx, 'create_github_issue')),
+    create: (ctx) =>
+      new CreateGithubIssueAction(
+        projectContext(ctx, 'create_github_issue'),
+        slackRequestIssueHooks(ctx.services.slack),
+      ),
   }),
   // Los dueños de un cambio (CODEOWNERS + blame) en un repo del catálogo: a quién asignar el issue.
   defineAction({
