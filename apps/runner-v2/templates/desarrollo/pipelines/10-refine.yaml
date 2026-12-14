@@ -1,0 +1,20 @@
+# Refine: una persona puso `status:refine` (o la card se destrabó en Refine) → el refiner.
+id: refine
+name: Refine → el refiner escribe el PRD
+on: [ issue.status_changed, issue.unblocked ]
+when:
+  - { field: item.status, op: eq, value: Refine }
+  - { field: item.blocked, op: neq, value: true }
+scope:
+  projectId: desarrollo
+position: 10
+exclusive: true
+ifRunning: interrupt
+interruptOn:
+  - on: [ issue.status_changed ]
+do:
+  - agent: refiner
+    brief: |-
+      La tarea está en `Refine`: producí el PRD accionable en el body del issue. Si ya trae uno,
+      tu aporte es verificarlo contra el código y aplicar los comentarios posteriores a tu último
+      reporte, no reescribirlo.

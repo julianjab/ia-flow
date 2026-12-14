@@ -1,0 +1,44 @@
+# CI rojo sobre el HEAD del PR de una task → el implementer. Tope de 2 intentos seguidos.
+id: ci-red
+name: CI · rojo sobre un PR → el implementer
+on: [ check_suite, workflow_run ]
+when:
+  - { field: action, op: eq, value: completed }
+  - { field: conclusion, op: eq, value: failure }
+  - { field: prNumber, op: exists }
+  - { field: item.blocked, op: neq, value: true }
+  - { field: sha, op: eq, valueFrom: task.pr.headSha }
+scope:
+  projectId: desarrollo
+position: 20
+exclusive: true
+maxRuns:
+  max: 2
+  counter: ci-red
+  resetOn:
+    - on: [ check_suite, workflow_run ]
+      when:
+        - { field: action, op: eq, value: completed }
+        - { field: conclusion, op: eq, value: success }
+    - on: [ issue_comment ]
+      when:
+        - { field: action, op: eq, value: created }
+        - { field: body, op: matches, value: '^(?![\s\S]*<!-- ia-flow:)' }
+        - { field: author, op: matches, value: '^(?!.*\[bot\]$)' }
+  onExhausted:
+    - action: post_notice
+      with:
+        target: pr-else-issue
+        summary: >-
+          ⛔ El CI del PR sigue en rojo después de dos intentos del implementer ({{name}} — {{url}}).
+          No lo relanzo: hace falta que alguien lo mire («Responder y destrabar»).
+        validations: []
+    - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
+do:
+  - agent: implementer
+    brief: |-
+      El CI del PR #{{event.payload.prNumber}} terminó en rojo: **{{event.payload.name}}** —
+      {{event.payload.url}} (commit `{{event.payload.sha}}`).
+      Leé el log del job que falló antes de abrir un archivo. Si falla por tu diff, arreglalo y
+      validá con la validación del repo. Si falla por infra o por algo ajeno al cambio, no lo fuerces:
+      decilo en tu reporte con el extracto del log.

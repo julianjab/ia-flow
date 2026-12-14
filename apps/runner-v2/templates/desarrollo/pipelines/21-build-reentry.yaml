@@ -1,0 +1,50 @@
+# Build · reentrada: la card volvió a Build (del reviewer o de una persona) o se destrabó ahí.
+# Tope de 3 vueltas Tests → Build hechas por el bot sin que una persona intervenga.
+id: build-reentry
+name: Build · volvió → el implementer atiende lo que llegó
+on: [ issue.status_changed, issue.unblocked ]
+when:
+  - { field: item.status, op: eq, value: Build }
+  - { field: item.blocked, op: neq, value: true }
+  - { field: eventType, op: eq, value: issue.unblocked }
+  - { field: from, op: eq, value: Tests, logic: or }
+scope:
+  projectId: desarrollo
+position: 20
+exclusive: true
+maxRuns:
+  max: 3
+  counter: review-loop
+  counts:
+    - on: [ issue.status_changed ]
+      when:
+        - { field: from, op: eq, value: Tests }
+        - { field: sender, op: matches, value: '\[bot\]$' }
+  resetOn:
+    - on: [ issue_comment ]
+      when:
+        - { field: action, op: eq, value: created }
+        - { field: body, op: matches, value: '^(?![\s\S]*<!-- ia-flow:)' }
+        - { field: author, op: matches, value: '^(?!.*\[bot\]$)' }
+    - on: [ pull_request_review ]
+      when:
+        - { field: reviewer, op: matches, value: '^(?!.*\[bot\]$)' }
+  onExhausted:
+    - action: post_notice
+      with:
+        target: pr-else-issue
+        summary: >-
+          ⛔ La tarea volvió de Tests a Build 3 veces sin pasar el reviewer. No la relanzo: hace
+          falta que alguien la mire («Responder y destrabar»).
+        validations: []
+    - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
+ifRunning: interrupt
+interruptOn:
+  - on: [ issue.status_changed ]
+do:
+  - agent: implementer
+    brief: |-
+      La tarea está en `Build` y ya hay trabajo tuyo: empezá por las novedades, no por el PRD —
+      los hilos de review sin resolver, el `## ❌ Handoff Reviewer → Build` si hay uno, y el
+      feedback humano. Arreglá exactamente eso; no rehagas lo que está bien. Si no hay novedades
+      ni commits tuyos en la rama, es tu primera corrida: implementá el PRD completo.
