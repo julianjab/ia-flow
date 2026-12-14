@@ -121,6 +121,22 @@ maxRuns:
     - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
 ```
 
+`onExhausted` es opcional: al agotarse, el engine publica `pipeline.<id>.exhausted` con la task del
+evento que la agotó (`owner`, `repo`, `number`, `item`, `task`, `pr`), y en `trigger` el `type` y el
+`payload` de ese evento: lo que el aviso de `onExhausted` leía como `{{url}}` es
+`{{trigger.payload.url}}`. Un flujo que lo escucha hace lo mismo, y puede filtrar o tener sus propios
+pasos:
+
+```yaml
+id: review-loop-capped
+on: [ pipeline.review.exhausted ]
+when:
+  - { field: item.labels, op: notContains, value: blocked }
+do:
+  - { action: post_notice, with: { summary: … } }
+  - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
+```
+
 Para destrabar a mano, la acción `reset_runs` (en una `taskActions`) pone la cuenta en cero.
 
 Una pipeline sobre `issue.status_changed` con `to: Build` cuyo agente termina moviendo la card

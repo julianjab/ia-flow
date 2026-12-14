@@ -89,6 +89,43 @@ describe('RunChannel hooks', () => {
     expect(await run.hook('PostToolUse', { tool_name: 'Bash', tool_use_id: 't2' })).toEqual({})
   })
 
+  it('PostToolUse hands over the run notice (the deadline warning) with the inbox, or alone', async () => {
+    const inbox: string[] = []
+    const notices: Array<string | undefined> = ['[ia-flow: te quedan ~15 min]']
+    const run = new RunChannel({
+      agentId: 'implementer',
+      tools: [tool('submit_done', { terminal: true })],
+      inbox: () => inbox.splice(0),
+      notice: () => notices.shift(),
+      parent: captureContext(),
+      maxStopNudges: 2,
+    })
+    const post = (id: string) => run.hook('PostToolUse', { tool_name: 'Bash', tool_use_id: id })
+
+    expect(await post('t1')).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PostToolUse',
+        additionalContext: '[ia-flow: te quedan ~15 min]',
+      },
+    })
+
+    inbox.push('un comentario nuevo')
+    notices.push('[ia-flow: te quedan ~5 min]')
+    expect(await post('t2')).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PostToolUse',
+        additionalContext:
+          '[Mensaje recibido mientras trabajabas]\nun comentario nuevo\n\n[ia-flow: te quedan ~5 min]',
+      },
+    })
+
+    expect(await post('t3')).toEqual({})
+    // `Stop` no entrega el aviso.
+    notices.push('[ia-flow: te quedan ~1 min]')
+    const stop = await run.hook('Stop', {})
+    expect(String(stop.reason)).not.toContain('te quedan')
+  })
+
   it('Stop blocks while the turn is open (a few times), and always delivers what arrived', async () => {
     const inbox: string[] = []
     const run = channel(inbox, 2)

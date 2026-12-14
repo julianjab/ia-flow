@@ -53,11 +53,20 @@ export function createEvent<TPayload = Record<string, unknown>>(
 }
 
 /**
+ * Los campos del payload que dicen sobre qué trata un evento (la task: su repo, su issue, su card,
+ * su PR) y que un derivado hereda del padre. Son los que lee una acción para saber dónde actuar
+ * (`update_issue`, `post_notice`) y un `when` para filtrar (`item.labels`): sin ellos, un flujo
+ * sobre `agent.<id>.<salida>` o `pipeline.<id>.exhausted` no sabría de qué task es.
+ */
+export const INHERITED_PAYLOAD_KEYS = ['owner', 'repo', 'number', 'item', 'task', 'pr'] as const
+
+/**
  * Evento derivado de otro (EmitAction, Agent con emitOn: 'exit') — hereda profundidad + 1
  * y, salvo que se pase un `scope` explícito, también el `scope` del padre. Sin esto, un
  * Pipeline con `scope: { repo: 'x' }` nunca reacciona a un evento derivado de otro Pipeline
  * sobre ESE mismo repo — encadenar pipelines con scope (el caso de uso central) se rompía en
- * silencio.
+ * silencio. Del payload del padre hereda sólo `INHERITED_PAYLOAD_KEYS`, y un campo propio del
+ * derivado gana siempre.
  */
 export function deriveEvent<TPayload = Record<string, unknown>>(
   parent: DomainEvent,
@@ -65,11 +74,24 @@ export function deriveEvent<TPayload = Record<string, unknown>>(
   payload: TPayload,
   opts: Omit<CreateEventOptions, 'depth' | 'parentId'> = {},
 ): DomainEvent<TPayload> {
-  return createEvent(type, payload, {
+  return createEvent(type, withInherited(parent.payload, payload), {
     ...opts,
     scope: opts.scope ?? parent.scope,
     depth: parent.depth + 1,
     parentId: parent.id,
     executionId: opts.executionId ?? parent.executionId,
   })
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** `payload` con los campos heredables de `parent` que no trae. Sólo entre objetos. */
+function withInherited<TPayload>(parent: unknown, payload: TPayload): TPayload {
+  if (!isRecord(parent) || !isRecord(payload)) return payload
+  const inherited: Record<string, unknown> = {}
+  for (const key of INHERITED_PAYLOAD_KEYS) {
+    if (parent[key] !== undefined && !(key in payload)) inherited[key] = parent[key]
+  }
+  return Object.keys(inherited).length > 0 ? ({ ...inherited, ...payload } as TPayload) : payload
 }

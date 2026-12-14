@@ -54,6 +54,9 @@ export interface RunChannelOptions {
   /** Cada señal de vida de la sesión (una tool, un hook): quien la espera de lejos mide el
    *  silencio con esto. */
   onActivity?: () => void
+  /** Un aviso de la corrida para el modelo (ej. que se acerca el corte por tiempo), si toca ahora:
+   *  `PostToolUse` lo entrega junto con el inbox. */
+  notice?: () => string | undefined
 }
 
 /**
@@ -203,12 +206,16 @@ export class RunChannel {
     this.finishDone()
   }
 
-  /** Lo que llegó al inbox, como contexto extra del próximo paso del modelo. */
+  /** Lo que llegó al inbox y el aviso de la corrida, si hay, como contexto extra del próximo paso
+   *  del modelo. */
   private async deliver(hookEventName: string): Promise<HookOutput> {
     const messages = await this.readInbox()
-    if (messages.length === 0) return {}
+    const parts = messages.length > 0 ? [received(messages)] : []
+    const notice = this.options.notice?.()
+    if (notice) parts.push(notice)
+    if (parts.length === 0) return {}
     return {
-      hookSpecificOutput: { hookEventName, additionalContext: received(messages) },
+      hookSpecificOutput: { hookEventName, additionalContext: parts.join('\n\n') },
     }
   }
 

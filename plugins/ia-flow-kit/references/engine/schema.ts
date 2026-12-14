@@ -271,7 +271,8 @@ const MaxRunsNode = z.strictObject({
   resetOn: z.array(EventFilterNode).optional(),
   /** Una cuenta cuya última corrida es más vieja que esto arranca de cero (`24h`). */
   window: Duration.optional(),
-  onExhausted: z.array(StepNode).min(1),
+  /** Sin pasos, lo atiende un flujo sobre `pipeline.<id>.exhausted`. */
+  onExhausted: z.array(StepNode).optional(),
 })
 
 export const PipelineDoc = z.strictObject({

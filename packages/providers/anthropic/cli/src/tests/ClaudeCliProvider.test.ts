@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { createEvent, EventBus, type ProviderRunContext, type Tool } from '@ia-flow/agent-engine'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { ClaudeCliProvider } from '../ClaudeCliProvider.js'
 import { RunServer } from '../RunServer.js'
 import type { CliSession, Launcher, LaunchSpec, SessionExit } from '../sessions/CliSession.js'
@@ -154,6 +154,89 @@ describe('ClaudeCliProvider', () => {
       type: 'http',
       url: 'https://static.example',
       headers: { Authorization: 'Bearer fijo' },
+    })
+  })
+
+  describe('the time limit the agent sees', () => {
+    const START = Date.UTC(2026, 11, 13, 10, 0, 0)
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+    const systemPromptOf = async (providerConfig: Record<string, unknown> = {}) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(START)
+      let sysprompt = ''
+      const cli = new FakeCli(async (url, spec) => {
+        sysprompt = readFileSync(flag(spec.argv, '--append-system-prompt-file'), 'utf-8')
+        await rpc(url, 'tools/call', { name: 'submit_done', arguments: {} })
+        return undefined
+      })
+      await provider(cli).run(runContext({ providerConfig }))
+      return sysprompt
+    }
+
+    it('the system prompt says the limit and the UTC cut-off time, 120 min by default', async () => {
+      const sysprompt = await systemPromptOf()
+      expect(sysprompt).toMatch(/^Sos un implementador\.\n\n## Sesión desatendida/)
+      expect(sysprompt).toContain('**120 min**: se corta a las 12:00 UTC (`2026-12-13T12:00:00Z`)')
+      // La nota desatendida sigue siendo lo último, con el brief al final.
+      expect(sysprompt.trimEnd()).toMatch(/La hora actual: `date -u`\.$/)
+    })
+
+    it('follows the effective timeoutMinutes of the agent', async () => {
+      const sysprompt = await systemPromptOf({ timeoutMinutes: 90 })
+      expect(sysprompt).toContain('**90 min**: se corta a las 11:30 UTC (`2026-12-13T11:30:00Z`)')
+    })
+
+    it('PostToolUse warns near the cut-off, once per threshold', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(START)
+      const hooks: unknown[] = []
+      const cli = new FakeCli(async (url, spec) => {
+        const settings = JSON.parse(readFileSync(flag(spec.argv, '--settings'), 'utf-8'))
+        const command = settings.hooks.PostToolUse[0].hooks[0].command as string
+        const hookUrl = command.match(/'(http[^']+)'/)?.[1] ?? ''
+        const postToolUse = () =>
+          fetch(hookUrl, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ tool_name: 'Bash', tool_use_id: 't1' }),
+          }).then((res) => res.json())
+        hooks.push(await postToolUse())
+        // Una corrida de 1 min avisa a ≤15 s (25 %) y a ≤6 s (10 %) del corte.
+        vi.setSystemTime(START + 50_000)
+        hooks.push(await postToolUse())
+        hooks.push(await postToolUse())
+        vi.setSystemTime(START + 56_000)
+        hooks.push(await postToolUse())
+        await rpc(url, 'tools/call', { name: 'submit_done', arguments: {} })
+        return undefined
+      })
+
+      const output = await provider(cli).run(runContext({ providerConfig: { timeoutMinutes: 1 } }))
+
+      expect(output.outcome).toBe('success')
+      const warning = {
+        hookSpecificOutput: {
+          hookEventName: 'PostToolUse',
+          additionalContext: expect.stringContaining('te quedan ~1 min (corte a las 10:01 UTC)'),
+        },
+      }
+      expect(hooks).toEqual([{}, warning, {}, warning])
+    })
+
+    it('the session is cut at the announced time, not timeoutMinutes after launching it', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(START)
+      // Lanzar la sesión "tardó" casi todo el plazo: el corte llega a la hora anunciada.
+      const cli = new FakeCli(async () => {
+        vi.setSystemTime(START + 60_000 - 100)
+        return undefined
+      })
+
+      const output = await provider(cli).run(runContext({ providerConfig: { timeoutMinutes: 1 } }))
+
+      expect(output).toEqual({ outcome: 'error', summary: 'la sesión del CLI superó 1 min' })
     })
   })
 

@@ -1,5 +1,7 @@
 export type { ChannelReply } from './ChannelRouter.js'
 export { ChannelRouter } from './ChannelRouter.js'
+export type { RunDeadlineOptions } from './deadline.js'
+export { RunDeadline } from './deadline.js'
 export type { McpReply } from './McpProtocol.js'
 export { handleMcp } from './McpProtocol.js'
 export type { McpTokenSource } from './mcpToken.js'
