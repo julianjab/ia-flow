@@ -41,7 +41,7 @@ import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
 import type { ProjectConfig, RunnerConfig } from './config/RunnerConfig.js'
 import { LocalClaims } from './engine/LocalClaims.js'
-import { mountEngine, type StoreDriver } from './engine/mountEngine.js'
+import { memoryDriver, mountEngine, type StoreDriver } from './engine/mountEngine.js'
 import { revalidateTask } from './engine/revalidateTask.js'
 import { withRepoPrompts } from './engine/withRepoPrompts.js'
 import { withScope } from './engine/withScope.js'
@@ -69,6 +69,9 @@ export interface MountOptions {
   /** Sólo tests: la API de GitHub la contesta `githubFetch` (con un token de prueba), no se
    *  resuelven los MCP y las ejecuciones van a `storeDriver` en vez del driver de runner.yaml. */
   testing?: { githubFetch: typeof fetch; storeDriver: StoreDriver }
+  /** Sin red ni base: identidad de GitHub de prueba, sin MCP, ejecuciones en memoria y un `fetch`
+   *  que tira. Para armar el engine de una config y preguntarle en seco (`--replay-events`). */
+  offline?: boolean
 }
 
 /** Una fuente montada: la global (`runner`) o la de un proyecto. */
@@ -159,8 +162,14 @@ function projectGroups(projects: ProjectConfig[]): ExecutionGroups {
   }
 }
 
+/** El `fetch` de un runner `offline`: nada sale a la red. */
+const offlineFetch = (async (input: string | URL | Request) => {
+  throw new Error(`offline: no hay red para ${typeof input === 'string' ? input : 'un request'}`)
+}) as unknown as typeof fetch
+
 async function githubIdentity(opts: MountOptions): Promise<{ auth: GithubAuth; mode: string }> {
   if (opts.testing) return { auth: { getToken: async () => 'test' }, mode: 'test' }
+  if (opts.offline) return { auth: { getToken: async () => 'offline' }, mode: 'offline' }
   const resolved = await resolveGithubAuth()
   await verifyGithubAuth(resolved)
   return { auth: resolved.auth, mode: resolved.mode }
@@ -182,10 +191,12 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
   const github = new GithubClient({
     auth,
     ...(opts.testing ? { fetchImpl: opts.testing.githubFetch } : {}),
+    ...(opts.offline ? { fetchImpl: offlineFetch } : {}),
   })
-  const mcpServers: Record<string, McpServerRef> = opts.testing
-    ? {}
-    : await resolveMcpCatalog(cfg.mcp, auth, warnings, (id) => opts.mcpHost?.upstreamOf(id))
+  const mcpServers: Record<string, McpServerRef> =
+    opts.testing || opts.offline
+      ? {}
+      : await resolveMcpCatalog(cfg.mcp, auth, warnings, (id) => opts.mcpHost?.upstreamOf(id))
 
   const { workspace, session } = mountWorkspace({
     ...(opts.workspaceDir ? { root: opts.workspaceDir } : {}),
@@ -237,7 +248,10 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
   const mounted = mountEngine(cfg.engine, {
     baseDir: cfg.dir,
     sources: sources.map((entry) => entry.source),
-    drivers: { 'bun-sqlite': opts.testing?.storeDriver ?? bunSqliteStoreDriver },
+    drivers: {
+      'bun-sqlite':
+        opts.testing?.storeDriver ?? (opts.offline ? memoryDriver : bunSqliteStoreDriver),
+    },
     groups: projectGroups(cfg.projects),
     // Las de la fuente global, en vivo: editar `sources.capabilities` recarga sin reiniciar.
     capabilities: (name) => globalSource.capabilities[name],
