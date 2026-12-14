@@ -23,7 +23,7 @@ pipelineSourceContract('StaticPipelineSource', () => ({
 pipelineSourceContract('StaticPipelineSource with an id and defaults', () => ({
   source: new StaticPipelineSource([new Pipeline({ id: 'build', on: ['build'], do: [noop()] })], {
     id: 'p',
-    defaults: { report: null },
+    defaults: { onError: null },
   }),
   matching: createEvent('build', {}),
   expected: ['build'],

@@ -364,7 +364,7 @@ describe('Pipeline routes', () => {
       ).toThrow(/routes.ghost sobrescribe un agente que la pipeline no corre/)
     })
 
-    it('rejects a cycle between agents', () => {
+    it('rejects a cycle between agents through the pipeline routes: it would run whole inside the execution', () => {
       const a = new Agent(
         { id: 'a', provider: 'fake', prompt: 'p', routes: { next: {} } },
         registry,

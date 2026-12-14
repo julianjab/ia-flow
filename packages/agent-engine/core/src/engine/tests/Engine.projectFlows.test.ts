@@ -110,6 +110,18 @@ describe('Engine — el onError y el onInterrupt del proyecto son flujos', () =>
     ])
   })
 
+  it('un onError: null del agente corta también el del proyecto: nadie lo atiende y la corrida falla', async () => {
+    const { log, events, bus, step } = journal()
+    const quiet = failing('quiet', { onError: null })
+    const source = new StaticPipelineSource([new Pipeline({ id: 'a', on: ['a'], do: [quiet] })], {
+      id: 'proj',
+      defaults: { onError: { to: step('project-handler') } },
+    })
+    await dispatchListening(new Engine({ bus, pipelines: source }), bus, event('a'))
+    expect(log).toEqual(['event:a', 'event:agent.quiet.failed'])
+    expect(events[1]?.payload).toMatchObject({ handledBy: null, origin: null })
+  })
+
   it('sin el engine escuchando, la ejecución corre el onError del proyecto como siempre', async () => {
     const { log, bus, step } = journal()
     const source = new StaticPipelineSource(
