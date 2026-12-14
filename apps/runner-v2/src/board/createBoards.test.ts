@@ -21,10 +21,18 @@ describe('createBoards', () => {
         issuesBoard: { statuses: ['Todo', 'Build'] },
         repos: [{ name: 'ia-flow', githubOwner: 'julianjab', githubRepo: 'ia-flow' }],
       },
+      {
+        id: 'native',
+        boardKind: 'issue-status',
+        board: { owner: 'acme', number: 0 },
+        issuesBoard: { statuses: ['Todo', 'Done'], statusMap: { Todo: 'Todo', Done: 'Done' } },
+        repos: [{ name: 'app', githubOwner: 'acme', githubRepo: 'app' }],
+      },
     ] as unknown as ProjectConfig[]
     const boards = createBoards(projects, github)
     expect(boards.of('org').kind).toBe('projects-v2')
     expect(boards.of('repo').kind).toBe('issues')
+    expect(boards.of('native').kind).toBe('issue-status')
     // Sólo el de issues trae su propio intake: el de un Project v2 es el default del intake.
     expect(boards.of('org').intake).toBeUndefined()
     expect(boards.of('repo').intake).toBeDefined()
