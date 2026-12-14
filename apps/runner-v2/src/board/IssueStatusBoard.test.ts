@@ -209,6 +209,22 @@ describe('IssueStatusBoard intake', () => {
     })
   })
 
+  it('the first Status of an issue comes with changes.status.from = null: a change with no from', () => {
+    // La forma de las entregas reales: GitHub manda `from: null` la primera vez que se pone Status.
+    const first = event('status_changed', 'In review', [], {
+      status: { category: 'started', id: 8, name: 'In review' },
+      changes: { status: { from: null } },
+    })
+    expect(board.locate('issues', first)).toEqual({
+      owner: 'acme',
+      repo: 'app',
+      number: 9,
+      emit: 'issue.status_changed',
+      status: 'Review',
+      extra: { action: 'status_changed', to: 'Review', sender: 'someone' },
+    })
+  })
+
   it('issues.status_changed to a Status out of the map changes no column', () => {
     expect(board.locate('issues', statusChanged('Not planned', 'Todo'))).toEqual({
       skip: 'Status "Not planned" no es una columna de p',
