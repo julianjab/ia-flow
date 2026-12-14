@@ -2,7 +2,7 @@
  * El resumen de la config que ven la web y el asistente: nunca un secreto de runner.yaml.
  */
 import { describe, expect, it } from 'bun:test'
-import { END } from '@ia-flow/agent-engine'
+import { Condition, END } from '@ia-flow/agent-engine'
 import { configSummary, PROMPT_PREVIEW_CHARS } from './configSummary.js'
 
 describe('configSummary', () => {
@@ -243,5 +243,37 @@ describe('configSummary', () => {
         system,
       )
     })
+  })
+
+  it('a pipeline when shows its groups and negations as written in the YAML', () => {
+    const pipeline = {
+      id: 'p',
+      on: 'item.changed',
+      trigger: {
+        when: Condition.fromRows([
+          { field: 'item.status', op: 'eq', value: 'Build' },
+          {
+            any: [
+              { field: 'item.type', op: 'eq', value: 'technical' },
+              { not: { field: 'item.labels', op: 'contains', value: 'blocked' } },
+            ],
+            logic: 'or',
+          },
+        ]),
+      },
+      exclusive: false,
+      position: 0,
+      do: [],
+    }
+    const withWhen = configSummary({
+      projects: [],
+      pipelines: () => [{ pipeline: pipeline as never, sourceId: 'runner' }],
+      routesOf: () => ({ exits: [] }) as never,
+    })
+
+    expect(withWhen.pipelines[0]?.when).toEqual([
+      'item.status eq "Build"',
+      'o any(item.type eq "technical"; not(item.labels contains "blocked"))',
+    ])
   })
 })

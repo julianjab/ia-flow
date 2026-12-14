@@ -35,6 +35,7 @@ src/
 ├── EventCatalog.ts          qué eventos existen y qué campos trae cada uno: valida los `when` al cargar
 ├── engineEvents.ts          los eventos que publica el engine (agent.*, pipeline.*.exhausted) para el catálogo
 ├── located.ts               anteponer dónde (archivo, fila…) y ruta a un error
+├── conditionRefs.ts         el catálogo de condiciones de una fuente y la pasada que resuelve sus `ref`
 └── tests/                   con un datasource en memoria (`tests/memory.ts`)
 ```
 
@@ -113,8 +114,19 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
 - **La fuente declara eventos propios en `events/`** (`EventDoc`: `id`, `fields` por ruta con tipo,
   `open`, `extends` de uno ya conocido): se suman al catálogo de la app para esa fuente. Un
   `extends` a un evento que no existe rompe la carga.
-- **`{ ref: <id> }`** reusa un paso declarado ANTES en el `do` de la misma pipeline (ej. como
-  destino de una ruta). Un agente (`{ agent: <id> }`) es uno por fuente, compartido.
+- **`{ ref: <id> }` es dos cosas según dónde va.** Como paso (en un `do` o un `to`) reusa un
+  paso declarado ANTES en el `do` de la misma pipeline (ej. como destino de una ruta). Como fila
+  de un `when` es una **condición con nombre** de `conditions:` (abajo). Un agente
+  (`{ agent: <id> }`) es uno por fuente, compartido.
+- **`conditions:`** (en `source.yaml`, o un documento por archivo en `SourceDocs.conditions`):
+  condiciones con nombre, `<id>: <nodo>` con `description` y `on` opcionales. `SourceBuilder.build`
+  arma el catálogo (`conditionCatalog`: un id repetido entre archivos o un `ref` roto tiran,
+  diciendo dónde) y, ANTES de todo lo demás, reemplaza cada `ref` de cada `when`
+  (`resolveConditionRefs`): el resto del armado, y quien valide los campos de cada fila, ve
+  árboles sin `ref`. Un `when` hereda el `on` del nodo más cercano que lo declara (la pipeline, un
+  filtro, una rama de una pausa); una condición con `on` que no lo cubre rompe la carga.
+- **`ConditionRowsWithoutRefs`** es el schema de los `when` que la app arma fuera de una fuente (el
+  `when` de un proyecto, sus `taskActions`): ahí un `ref` no carga, en vez de fallar al evaluar.
 - **Dos momentos de plantilla.** `{{vars.x}}` se sustituye AL CARGAR en cualquier archivo (también
   en un `when`, que no se resuelve al correr); una var que no existe rompe la carga. Las vars salen
   de `source.yaml` sobre `catalogs.sourceVars(sourceId)`. El resto de los `{{...}}` de `http`,

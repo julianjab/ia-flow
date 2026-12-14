@@ -5,6 +5,7 @@
  */
 import {
   type Agent,
+  type Condition,
   delegatesToFlow,
   END,
   isAgent,
@@ -33,10 +34,17 @@ export const PROMPT_PREVIEW_CHARS = 1_500
 const stepId = (step: { id?: string; constructor: { name: string } }) =>
   step.id ?? step.constructor.name
 
-/** Una condición como se escribe en el YAML: `item.status eq "Refine"`. */
-function conditionText(condition: { field: string; op: string; value?: unknown; logic: string }) {
+/** Una condición como se escribe en el YAML: `item.status eq "Refine"`; un grupo, `all(…; …)`, y
+ *  su negación, `not(…)`. */
+function conditionText(condition: Condition): string {
+  const prefix = condition.logic === 'or' ? 'o ' : ''
+  if (condition.negated) return `${prefix}not(${conditionText(condition.negated)})`
+  if (condition.group) {
+    const inner = condition.group.conditions.map(conditionText).join('; ')
+    return `${prefix}${condition.group.mode}(${inner})`
+  }
   const value = condition.value === undefined ? '' : ` ${JSON.stringify(condition.value)}`
-  return `${condition.logic === 'or' ? 'o ' : ''}${condition.field} ${condition.op}${value}`
+  return `${prefix}${condition.field} ${condition.op}${value}`
 }
 
 type ExitSummary = ConfigSummary['agents'][number]['exits'][number]
