@@ -483,7 +483,7 @@ describe('ParallelGroup — miembros consultivos (`advisory`)', () => {
           registry,
         ),
         new Agent(
-          { id: 'e2e', provider: 'fake', prompt: 'p', report, routes: { passed: {}, failed: {} } },
+          { id: 'e2e', provider: 'fake', prompt: 'p', report, routes: { passed: {}, broken: {} } },
           registry,
         ),
       ],
@@ -501,7 +501,7 @@ describe('ParallelGroup — miembros consultivos (`advisory`)', () => {
     const gate = advisoryGate(
       {
         reviewer: { submit: 'submit_approved', payload: { report: { summary: 'ok' } } },
-        e2e: { submit: 'submit_failed', payload: { report: { summary: 'rojo' } } },
+        e2e: { submit: 'submit_broken', payload: { report: { summary: 'rojo' } } },
       },
       log,
     )
@@ -509,7 +509,7 @@ describe('ParallelGroup — miembros consultivos (`advisory`)', () => {
     expect(log).toContain('report {"summary":"rojo"}')
     expect(log.at(-1)).toBe('slack-review')
     expect((steps.gate as { members: Record<string, unknown> }).members.e2e).toEqual({
-      exit: 'failed',
+      exit: 'broken',
       summary: undefined,
     })
   })

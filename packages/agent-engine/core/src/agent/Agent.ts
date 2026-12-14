@@ -3,6 +3,7 @@ import { Condition } from '../condition/Condition.js'
 import { EventFilter } from '../condition/EventFilter.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import { Pause, TIMEOUT_BRANCH } from '../pipeline/actions/Pause.js'
+import { RESERVED_AGENT_EXITS } from '../pipeline/ExitEvents.js'
 import type {
   ExecutionHandle,
   PipelineExecutionContext,
@@ -93,6 +94,7 @@ export class Agent extends Runnable {
     )
     this.renderer = new PromptRenderer(systemPrompts)
     this.injects = (definition.injects ?? []).map((filter) => new EventFilter(filter))
+    this.assertNoReservedExits()
     this.assertBaseRoutesTargetActions()
     this.toolset = new Toolset(definition.id, definition.tools, definition.actions)
   }
@@ -247,6 +249,19 @@ export class Agent extends Runnable {
   @taggedSync(inboxTag)
   private readInbox(execution: ExecutionHandle): string[] {
     return execution.drain(this)
+  }
+
+  /** `failed` e `interrupted` las publica el engine por el agente (`ExitEvents`): una declarada
+   *  con ese nombre sería dos cosas distintas bajo un mismo evento `agent.<id>.failed`. */
+  private assertNoReservedExits(): void {
+    const reserved = Object.keys(this.definition.routes ?? {}).find((name) =>
+      RESERVED_AGENT_EXITS.includes(name),
+    )
+    if (reserved) {
+      throw new Error(
+        `Agent(${this.definition.id}): la salida "${reserved}" está reservada — la publica el engine (agent.${this.definition.id}.${reserved})`,
+      )
+    }
   }
 
   /** Encadenar agentes lo decide la pipeline, donde se ve el grafo completo: una ruta BASE que

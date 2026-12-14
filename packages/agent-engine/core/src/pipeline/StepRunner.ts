@@ -2,6 +2,7 @@ import { createLogger, traced } from '@ia-flow/telemetry'
 import type { AgentRunResult } from '../agent/Agent.js'
 import { type ErrorRoute, type ExitDefaults, routeTargets } from '../routing/ExitRoutes.js'
 import type { Pause } from './actions/Pause.js'
+import type { ExitEvents } from './ExitEvents.js'
 import { GroupProgressTracker } from './groupProgress.js'
 import type { GroupResult, MemberVerdict, ParallelGroup } from './ParallelGroup.js'
 import type { StepRun, StepVia } from './Pipeline.js'
@@ -19,7 +20,9 @@ import { isTransient, markDeferred, retriesLeft } from './transient.js'
  * Corre UN paso de una pipeline y lo que su resultado pide: si eligió una salida, su `report`
  * (el cierre del turno, ANTES que los destinos: el siguiente agente tiene que ver ese comentario)
  * y sus destinos en orden; si tiró, el `onError` que le toca; si lo interrumpieron mientras
- * corría, su `onInterrupt` en vez de todo eso. Cada paso que corre abre su span.
+ * corría, su `onInterrupt` en vez de todo eso. Cada paso que corre abre su span. Cómo terminó un
+ * agente se publica además como evento (`ExitEvents`): la salida entre su `report` y sus
+ * destinos, el fallo y la interrupción antes de lo que corre por ellos.
  */
 export class StepRunner {
   readonly log = createLogger('agent-engine.pipeline')
@@ -31,6 +34,7 @@ export class StepRunner {
     private readonly pipelineId: string,
     private readonly graph: PipelineGraph,
     private readonly defaults: ExitDefaults,
+    private readonly events: ExitEvents,
   ) {}
 
   /**
@@ -106,6 +110,7 @@ export class StepRunner {
     let paused = exit.report
       ? await this.run(exit.report, payload.report, ctx, `report:${exit.name}`)
       : undefined
+    await this.events.exit(step, out, exit, payload, ctx)
     for (const target of exit.targets) {
       paused =
         (await this.run(
@@ -144,9 +149,16 @@ export class StepRunner {
       throw err
     }
     const handling = handleErrors ? this.errorHandling(step, ctx, error) : null
-    if (!handling && !step.continueOnError) throw err
-    if (!handling) return { error, handledBy: 'continueOnError' }
+    if (!handling && !step.continueOnError) {
+      await this.events.failed(step, error, null, ctx)
+      throw err
+    }
+    if (!handling) {
+      await this.events.failed(step, error, 'continueOnError', ctx)
+      return { error, handledBy: 'continueOnError' }
+    }
     if (step.id) ctx.steps[step.id] = { error: error.message }
+    await this.events.failed(step, error, 'onError', ctx)
     await this.runErrorRoute(handling.report, handling.route, error, ctx)
     return { error, handledBy: 'onError' }
   }
@@ -281,6 +293,7 @@ export class StepRunner {
     if (!interruption) throw new Error(`Pipeline(${this.pipelineId}): no hay interrupción`)
     const report: InterruptionReport = { ...interruption, agent: step.id ?? '', progress }
     ctx.steps[INTERRUPTION_STEP] = report
+    await this.events.interrupted(step, report, ctx)
     const route =
       step.exitRoutes !== undefined ? this.graph.resolve(step, ctx.defaults).onInterrupt : null
     for (const target of routeTargets(route?.route.to)) {

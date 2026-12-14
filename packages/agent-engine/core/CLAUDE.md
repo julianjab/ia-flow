@@ -54,6 +54,7 @@ src/
 │   ├── PipelineTrigger.ts   qué eventos la arrancan (EventFilter + scope + enabled)
 │   ├── PipelineGraph.ts     el grafo, analizado una vez: agentes, pausas, destinos, validación
 │   ├── StepRunner.ts        corre un paso, su salida (report + destinos) y su onError
+│   ├── ExitEvents.ts        publica cómo terminó un agente: agent.<id>.<salida|failed|interrupted>
 │   ├── Checkpoints.ts       guardar/retomar por dónde sigue una pausa
 │   ├── transient.ts         qué error es de infraestructura (`transient: true`) y cuántos reintentos
 │   ├── Runnable.ts          base de todo lo que vive en Pipeline.do[] (+ StepOutcome, Resumable)
@@ -268,6 +269,16 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
 - **Los loops no van por rutas.** `Pipeline` rechaza ciclos entre agentes; un "review → build"
   pasa por un evento (el cambio de status). El tope de profundidad del `Engine` NO lo frena: el eco
   de un webhook vuelve con `depth` 0. Lo que lo acota es `maxRuns` (ver "Ejecuciones").
+- **Cómo terminó un agente se publica como evento** (`pipeline/ExitEvents.ts`, core v3 pieza P1):
+  `agent.<id>.<salida>` entre el `report` y los destinos, con `{ agent, exit, pipeline, execution,
+  payload, summary, claimed }` — `claimed` es si la pipeline le puso destino (`routes.<agente>`) o
+  corre lo que el agente trae de base; `agent.<id>.failed` (con `error` y `handledBy`) antes del
+  `onError`, salvo un transitorio que el engine reintenta; `agent.<id>.interrupted` (con lo de
+  `steps.interruption`) antes del `onInterrupt`; `pipeline.<id>.exhausted` (`counter`, `max`)
+  antes del `onExhausted`. Nadie tiene que escucharlos: los destinos siguen corriendo en la misma
+  ejecución. Son derivados del evento de la corrida (`depth + 1`, su `executionId`: no la esperan)
+  y publicar nunca tumba la corrida. Sólo los agentes publican: un grupo transiciona, un miembro
+  vota. `failed` e `interrupted` están reservadas: un agente no las declara (`Agent` tira).
 
 `PipelineGraph` valida todo el cableado al construir la pipeline, llamando a `resolveRoutes` sin
 el nivel proyecto (que llega en runtime vía `ctx.defaults` y sólo aporta `onError`/`report`).
