@@ -50,6 +50,7 @@ describe('locateSlack', () => {
       extra: {
         action: 'created',
         source: 'slack',
+        authorLogin: 'julianjab',
         slack: {
           channel: 'CREV1',
           threadTs: '1700000000.000100',
@@ -65,9 +66,10 @@ describe('locateSlack', () => {
 
   it('falls back to the Slack display name when the author is not in slack.users', async () => {
     const { port } = thread()
-    expect(await locateSlack(reply(), { threads: port })).toMatchObject({
-      comment: { author: 'nombre-UJULI' },
-    })
+    const location = await locateSlack(reply(), { threads: port })
+    expect(location).toMatchObject({ comment: { author: 'nombre-UJULI' } })
+    // Un nombre de Slack no es un login: no puede pasar por un asignado.
+    expect((location as unknown as { extra: object }).extra).not.toHaveProperty('authorLogin')
   })
 
   it('asks the PR for the issue when the thread only carries the PR', async () => {
