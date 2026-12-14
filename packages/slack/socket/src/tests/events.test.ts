@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseMentions, parseSlackEvent, stripMention } from '../events.js'
+import { parseMentions, parseSlackEvent, parseSlackReaction, stripMention } from '../events.js'
 
 const payload = (event: Record<string, unknown>, eventId = 'Ev1') => ({
   event_id: eventId,
@@ -45,6 +45,42 @@ describe('parseSlackEvent', () => {
   it('drops the messages of the bot itself', () => {
     expect(parseSlackEvent(payload({ user: 'UBOT' }), { botUserId: 'UBOT' })).toBeUndefined()
     expect(parseSlackEvent(payload({ user: 'U1' }), { botUserId: 'UBOT' })).toBeDefined()
+  })
+})
+
+const reaction = (event: Record<string, unknown>, eventId = 'Ev9') => ({
+  event_id: eventId,
+  event: {
+    type: 'reaction_added',
+    user: 'U2',
+    reaction: 'white_check_mark',
+    item_user: 'UBOT',
+    item: { type: 'message', channel: 'C1', ts: '100.2' },
+    ...event,
+  },
+})
+
+describe('parseSlackReaction', () => {
+  it('normalizes a reaction to a message', () => {
+    expect(parseSlackReaction(reaction({}))).toEqual({
+      eventId: 'Ev9',
+      user: 'U2',
+      reaction: 'white_check_mark',
+      channel: 'C1',
+      ts: '100.2',
+      itemUser: 'UBOT',
+    })
+    expect(parseSlackReaction(reaction({ item_user: undefined }))).not.toHaveProperty('itemUser')
+  })
+
+  it('drops what is not a reaction to a message, and the reactions of the bot itself', () => {
+    expect(parseSlackReaction(reaction({ type: 'reaction_removed' }))).toBeUndefined()
+    expect(parseSlackReaction(reaction({ item: { type: 'file', file: 'F1' } }))).toBeUndefined()
+    expect(parseSlackReaction(reaction({ reaction: '' }))).toBeUndefined()
+    expect(parseSlackReaction(reaction({ user: undefined }))).toBeUndefined()
+    expect(parseSlackReaction(payload({}))).toBeUndefined()
+    expect(parseSlackReaction(null)).toBeUndefined()
+    expect(parseSlackReaction(reaction({ user: 'UBOT' }), { botUserId: 'UBOT' })).toBeUndefined()
   })
 })
 
