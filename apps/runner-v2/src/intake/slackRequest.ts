@@ -4,6 +4,10 @@
  * atiende una pipeline del proyecto (`on: [slack.request]`), que crea el issue y contesta en el
  * hilo del pedido. `resolve_task` no lo ubica.
  *
+ * Dentro de un canal de la lista, todo mensaje raíz es un pedido, mencione o no al bot: el ingreso
+ * sólo filtra por canal y `mentionsBot` va como dato, para que la pipeline del deploy decida con
+ * su `when` (p. ej. `{ field: mentionsBot, op: eq, value: true }`) si sólo atiende menciones.
+ *
  * Un pedido fuera de la lista se ignora: si le escribieron al bot, queda en debug (la mención dice
  * que alguien lo esperaba); un mensaje cualquiera de otro canal, ni eso.
  */
@@ -35,7 +39,22 @@ export function classifyRequest(
 /** El texto del pedido sin la mención al bot: lo que pidió la persona. */
 export function requestText(text: string, botUserId: string | undefined): string {
   if (!botUserId) return text.trim()
-  return text.replaceAll(`<@${botUserId}>`, ' ').replace(/\s+/g, ' ').trim()
+  const mention = `<@${botUserId}>`
+  // Sólo se tocan las líneas con la mención: el resto (listas, párrafos, código indentado) va al
+  // body del issue tal cual.
+  return text
+    .split('\n')
+    .map((line) =>
+      line.includes(mention)
+        ? line
+            .split(mention)
+            .map((part) => part.trim())
+            .filter((part) => part !== '')
+            .join(' ')
+        : line,
+    )
+    .join('\n')
+    .trim()
 }
 
 /** El `slack.request` de un mensaje raíz. El hilo del pedido es el del propio mensaje (`ts`). */
