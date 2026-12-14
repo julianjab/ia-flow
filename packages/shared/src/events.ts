@@ -27,6 +27,7 @@ export type CardTrigger =
   | 'base_merged'
   | 'child_status_changed'
   | 'child_labeled'
+  | 'approved'
 
 /** La opción del intake (`resolve_task` en `runner.yaml`) sin la cual el evento o el campo no
  *  existe: la web lo muestra apagado hasta que la señal se prende. */
@@ -154,6 +155,7 @@ export const TASK_EVENTS: readonly TaskEvent[] = [
       { path: 'body', type: 'string', label: 'Texto del comentario' },
       { path: 'author', type: 'string', label: 'Autor del comentario' },
       { path: 'commentId', type: 'number', label: 'Id del comentario' },
+      { path: 'isAssignee', type: 'boolean', label: 'Lo escribió un asignado del issue' },
       { path: 'pr.number', type: 'number', label: 'PR comentado', optional: true },
       { path: 'prNumber', type: 'number', label: 'PR comentado', optional: true },
     ],
@@ -302,6 +304,24 @@ export const TASK_EVENTS: readonly TaskEvent[] = [
     ],
   },
   {
+    type: 'task.approved',
+    trigger: 'approved',
+    label: 'Un asignado la aprueba con ✅ en Slack',
+    fields: [
+      { path: 'approvedBy', type: 'string', label: 'Quién aprobó (login de GitHub)' },
+      {
+        path: 'reaction',
+        type: 'string',
+        label: 'La reacción',
+        values: ['white_check_mark', 'heavy_check_mark'],
+      },
+      { path: 'source', type: 'string', label: 'De dónde vino', values: ['slack'] },
+      { path: 'slack.channel', type: 'string', label: 'Canal del hilo' },
+      { path: 'slack.threadTs', type: 'string', label: 'ts del hilo' },
+      { path: 'slack.thread', type: 'string', label: 'Link del hilo' },
+    ],
+  },
+  {
     type: 'issue.child_labeled',
     trigger: 'child_labeled',
     label: 'Un hijo recibe un label',
@@ -354,6 +374,7 @@ export const TASK_FIELDS: readonly EventField[] = [
   { path: 'item.repos', type: 'list', label: 'Repos de la task' },
   { path: 'item.labels', type: 'list', label: 'Labels' },
   { path: 'item.blocked', type: 'boolean', label: 'Tiene prerrequisitos abiertos' },
+  { path: 'item.assignees', type: 'list', label: 'Asignados del issue' },
   { path: 'item.kind', type: 'string', label: 'Es un issue o sólo un PR', values: ['issue', 'pr'] },
   {
     path: 'item.blockersRefined',

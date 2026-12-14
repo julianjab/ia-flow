@@ -4,17 +4,17 @@
  */
 import { describe, expect, it } from 'bun:test'
 import { withThreadRefs } from '../actions/RequestSlackReviewAction.js'
-import { locateSlack, type SlackThreadPort } from './slack.js'
+import { locateSlack, type SlackThreadMessage, type SlackThreadPort, taskMessage } from './slack.js'
 
 const ROOT =
-  '<@U1> porfavor revisar\nhttps://github.com/la-haus/subscriptions/pull/12\nIssue: la-haus/subscriptions#7'
+  '<@U1> porfavor revisar\nhttps://github.com/acme/tienda-web/pull/12\nIssue: acme/tienda-web#7'
 
-function thread(root: { text: string; fromBot: boolean } | null = { text: ROOT, fromBot: true }) {
+function thread(messages: SlackThreadMessage[] = [{ text: ROOT, fromBot: true }]) {
   const calls: string[] = []
   const port: SlackThreadPort = {
-    rootOf: async (channel, threadTs) => {
-      calls.push(`root ${channel} ${threadTs}`)
-      return root ?? undefined
+    messagesOf: async (channel, threadTs) => {
+      calls.push(`thread ${channel} ${threadTs}`)
+      return messages
     },
     permalink: async (channel, ts) =>
       `https://x.slack.com/archives/${channel}/p${ts.replace('.', '')}`,
@@ -41,8 +41,8 @@ describe('locateSlack', () => {
       users: { julianjab: { id: 'UJULI' } },
     })
     expect(location).toMatchObject({
-      owner: 'la-haus',
-      repo: 'subscriptions',
+      owner: 'acme',
+      repo: 'tienda-web',
       number: 7,
       pr: 12,
       emit: 'issue_comment',
@@ -50,6 +50,7 @@ describe('locateSlack', () => {
       extra: {
         action: 'created',
         source: 'slack',
+        authorLogin: 'julianjab',
         slack: {
           channel: 'CREV1',
           threadTs: '1700000000.000100',
@@ -65,16 +66,16 @@ describe('locateSlack', () => {
 
   it('falls back to the Slack display name when the author is not in slack.users', async () => {
     const { port } = thread()
-    expect(await locateSlack(reply(), { threads: port })).toMatchObject({
-      comment: { author: 'nombre-UJULI' },
-    })
+    const location = await locateSlack(reply(), { threads: port })
+    expect(location).toMatchObject({ comment: { author: 'nombre-UJULI' } })
+    // Un nombre de Slack no es un login: no puede pasar por un asignado.
+    expect((location as unknown as { extra: object }).extra).not.toHaveProperty('authorLogin')
   })
 
   it('asks the PR for the issue when the thread only carries the PR', async () => {
-    const { port } = thread({
-      text: 'revisar https://github.com/la-haus/subscriptions/pull/12',
-      fromBot: true,
-    })
+    const { port } = thread([
+      { text: 'revisar https://github.com/acme/tienda-web/pull/12', fromBot: true },
+    ])
     const location = await locateSlack(reply(), { threads: port })
     expect(location).toMatchObject({ pr: 12, inspect: 12 })
     expect(location).not.toHaveProperty('number')
@@ -94,31 +95,75 @@ describe('locateSlack', () => {
     }
     expect(calls).toEqual([])
 
-    const human = thread({ text: ROOT, fromBot: false })
+    const human = thread([{ text: ROOT, fromBot: false }])
     expect(await locateSlack(reply(), { threads: human.port })).toEqual({
-      skip: 'el hilo no es un pedido del bot',
+      skip: 'el hilo no es de una task del bot',
     })
-    const missing = thread(null)
+    const missing = thread([])
     expect(await locateSlack(reply(), { threads: missing.port })).toEqual({
-      skip: 'el hilo no es un pedido del bot',
+      skip: 'el hilo no es de una task del bot',
     })
-    const noRefs = thread({ text: 'hola a todos', fromBot: true })
+    const noRefs = thread([{ text: 'hola a todos', fromBot: true }])
     expect(await locateSlack(reply(), { threads: noRefs.port })).toEqual({
       skip: 'el mensaje que abrió el hilo no trae un issue ni un PR',
     })
   })
 })
 
+describe('locateSlack in the thread of a Slack request', () => {
+  const REQUEST = [
+    { text: '<@UBOT> el checkout de tienda-web no calcula el envío', fromBot: false },
+    { text: 'yo también lo vi', fromBot: false },
+    {
+      text: 'Issue: acme/tienda-web#42\nhttps://github.com/acme/tienda-web/issues/42',
+      fromBot: true,
+    },
+    { text: 'Issue: acme/tienda-web#43', fromBot: true },
+  ]
+
+  it('takes the task from the first answer of the bot that names an issue', async () => {
+    const { port } = thread(REQUEST)
+    expect(await locateSlack(reply({ channel: 'C0DEV' }), { threads: port })).toMatchObject({
+      owner: 'acme',
+      repo: 'tienda-web',
+      number: 42,
+      emit: 'issue_comment',
+      extra: { slack: { channel: 'C0DEV' } },
+    })
+  })
+
+  it('skips the thread of a request the bot has not answered with an issue yet', async () => {
+    const { port } = thread([
+      REQUEST[0] as SlackThreadMessage,
+      { text: 'lo estoy mirando', fromBot: true },
+    ])
+    expect(await locateSlack(reply(), { threads: port })).toEqual({
+      skip: 'el hilo no es de una task del bot',
+    })
+  })
+})
+
+describe('taskMessage', () => {
+  it('a person naming an issue in the thread does not make it a task', () => {
+    expect(
+      taskMessage([
+        { text: 'pedido', fromBot: false },
+        { text: 'es como acme/tienda-web#9', fromBot: false },
+      ]),
+    ).toBeUndefined()
+  })
+})
+
 describe('withThreadRefs', () => {
   it('adds the issue and the PR that the template left out', () => {
-    expect(withThreadRefs('revisar', 'la-haus/subscriptions#7', 'https://gh/pr/12')).toBe(
-      'revisar\nIssue: la-haus/subscriptions#7\nhttps://gh/pr/12',
+    expect(withThreadRefs('revisar', 'acme/tienda-web#7', 'https://gh/pr/12')).toBe(
+      'revisar\nIssue: acme/tienda-web#7\nhttps://gh/pr/12',
     )
   })
 
   it('leaves the text alone when it already carries both', () => {
-    const text = 'revisar https://gh/pr/12 de la-haus/subscriptions#7'
-    expect(withThreadRefs(text, 'la-haus/subscriptions#7', 'https://gh/pr/12')).toBe(text)
+    const text = 'revisar https://gh/pr/12 de acme/tienda-web#7'
+    expect(withThreadRefs(text, 'acme/tienda-web#7', 'https://gh/pr/12')).toBe(text)
   })
 
   it('adds only what is missing', () => {

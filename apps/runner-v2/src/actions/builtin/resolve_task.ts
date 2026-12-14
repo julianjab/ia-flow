@@ -39,17 +39,30 @@ export default defineAction({
       {
         users: ctx.services.slackUsers,
         threads: {
-          rootOf: async (channel, threadTs) => {
-            const [root] = await ctx.services.slack.replies({ channel, ts: threadTs })
-            if (!root) return undefined
+          messagesOf: async (channel, threadTs) => {
+            const messages = await ctx.services.slack.replies({ channel, ts: threadTs })
+            if (messages.length === 0) return []
             const botId = await ctx.services.slack.botUserId().catch(() => undefined)
-            return {
-              text: root.text ?? '',
-              fromBot: root.bot_id !== undefined || (botId !== undefined && root.user === botId),
-            }
+            return messages.map((message) => ({
+              text: message.text ?? '',
+              fromBot:
+                message.bot_id !== undefined || (botId !== undefined && message.user === botId),
+              ...(message.ts ? { ts: message.ts } : {}),
+            }))
           },
           permalink: (channel, ts) => ctx.services.slack.permalink(channel, ts),
           userName: (userId) => ctx.services.slack.userName(userId),
+        },
+        approvals: {
+          assigneesOf: async (owner, repo, number) => {
+            const issue = await ctx.services.github.requestJson<{
+              assignees?: Array<{ login: string }> | null
+            }>(`/repos/${owner}/${repo}/issues/${number}`)
+            return (issue.assignees ?? []).map((assignee) => assignee.login)
+          },
+          reply: async (channel, threadTs, text) => {
+            await ctx.services.slack.postMessage({ channel, threadTs, text })
+          },
         },
       },
       ctx.services.userComments,

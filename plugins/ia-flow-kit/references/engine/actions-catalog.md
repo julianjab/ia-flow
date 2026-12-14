@@ -24,6 +24,8 @@ confirmá en el archivo antes de nombrar uno. Las actions propias de un deploy v
 | `mark_blocked_by` | `apps/runner-v2/src/actions/builtin/github.ts` |
 | `mark_blocked_by` | `packages/github/tools/src/actions/MarkBlockedByAction.ts` |
 | `merge_pr` | `packages/github/tools/src/actions/MergePullRequestActions.ts` |
+| `open_slack_request` | `apps/runner-v2/src/actions/builtin/slack.ts` |
+| `open_slack_request` | `packages/slack/tools/src/actions/OpenSlackRequestAction.ts` |
 | `post_comment` | `apps/runner-v2/src/actions/builtin/github.ts` |
 | `post_notice` | `apps/runner-v2/src/actions/builtin/github.ts` |
 | `pr_checks` | `packages/github/tools/src/actions/PrChecksAction.ts` |

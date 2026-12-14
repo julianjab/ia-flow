@@ -1,4 +1,9 @@
-import { parseSlackEvent, type SlackSocketEvent } from './events.js'
+import {
+  parseSlackEvent,
+  parseSlackReaction,
+  type SlackReactionEvent,
+  type SlackSocketEvent,
+} from './events.js'
 
 /** Lo mínimo de un `WebSocket` (el global de Bun y Node ≥ 22) que este cliente usa. */
 export interface SocketLike {
@@ -15,6 +20,9 @@ export interface SlackSocketOptions {
   appToken: string | (() => string | undefined)
   /** Cada mensaje humano (mención o mensaje) una sola vez. Si tira o rechaza, se loguea y sigue. */
   onEvent: (event: SlackSocketEvent) => void | Promise<void>
+  /** Cada reacción de una persona (`reaction_added`, scope `reactions:read`) una sola vez. Sin
+   *  esto, las reacciones se confirman y se descartan sin leerlas. */
+  onReaction?: (event: SlackReactionEvent) => void | Promise<void>
   /** El id del bot (`U…`): sus propios mensajes se descartan. */
   botUserId?: string
   log?: (line: string) => void
@@ -149,15 +157,24 @@ export class SlackSocketClient {
     }
     if (message.envelope_id) socket.send(JSON.stringify({ envelope_id: message.envelope_id }))
     if (message.type !== 'events_api') return
-    const event = parseSlackEvent(message.payload, {
-      ...(this.options.botUserId ? { botUserId: this.options.botUserId } : {}),
-    })
-    if (event && !this.alreadySeen(event)) this.deliver(event)
+    const parseOptions = this.options.botUserId ? { botUserId: this.options.botUserId } : {}
+    const event = parseSlackEvent(message.payload, parseOptions)
+    if (event) {
+      const keys = [`event:${event.eventId}`, `message:${event.channel}:${event.ts}`]
+      if (!this.alreadySeen(keys)) this.deliver(event, () => this.options.onEvent(event))
+      return
+    }
+    const { onReaction } = this.options
+    if (!onReaction) return
+    const reaction = parseSlackReaction(message.payload, parseOptions)
+    // La misma reacción puesta de nuevo (tras quitarla) es otro evento: sólo un reintento se repite.
+    if (reaction && !this.alreadySeen([`event:${reaction.eventId}`])) {
+      this.deliver(reaction, () => onReaction(reaction))
+    }
   }
 
   /** La misma mención llega como `app_mention` y como `message`, y un reintento repite el evento. */
-  private alreadySeen(event: SlackSocketEvent): boolean {
-    const keys = [`event:${event.eventId}`, `message:${event.channel}:${event.ts}`]
+  private alreadySeen(keys: string[]): boolean {
     const duplicated = keys.some((key) => this.seen.has(key))
     for (const key of keys) this.seen.add(key)
     while (this.seen.size > SEEN_LIMIT) {
@@ -168,9 +185,12 @@ export class SlackSocketClient {
     return duplicated
   }
 
-  private deliver(event: SlackSocketEvent): void {
+  private deliver(
+    event: { channel: string; ts: string },
+    handler: () => void | Promise<void>,
+  ): void {
     Promise.resolve()
-      .then(() => this.options.onEvent(event))
+      .then(handler)
       .catch((error: unknown) => {
         this.log(
           `slack-socket: onEvent falló (${event.channel} ${event.ts}): ${error instanceof Error ? error.message : String(error)}`,

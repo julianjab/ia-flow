@@ -18,10 +18,11 @@
 import type { Action } from '@ia-flow/agent-engine'
 import type { GithubClient } from '@ia-flow/github-api'
 import type { SlackClient, SlackUserDirectory } from '@ia-flow/slack-api'
+import type { SlackRequestQuota } from '@ia-flow/slack-tools'
 import type { WorkspaceManager, WorkspaceSession } from '@ia-flow/workspace'
 import type { AssistantDesk } from '../assistant/AssistantDesk.js'
 import type { Boards } from '../board/Boards.js'
-import type { ProjectConfig } from '../config/RunnerConfig.js'
+import type { ProjectConfig, SlackRequestsConfig } from '../config/RunnerConfig.js'
 import type { LocalClaims } from '../engine/LocalClaims.js'
 import type { TaskDesk } from '../inbox/TaskDesk.js'
 import type { UserCommentLedger } from '../intake/heldComments.js'
@@ -61,6 +62,10 @@ export interface RunnerServices {
   slack: SlackClient
   /** `slack.users` de `runner.yaml`: login de GitHub → usuario de Slack. */
   slackUsers: SlackUserDirectory
+  /** `slack.requests` de `runner.yaml`: los canales de pedidos y el tope de los agentes. */
+  slackRequests: SlackRequestsConfig | undefined
+  /** Cuántos pedidos abrió cada agente hoy, por canal (`open_slack_request`). */
+  requestQuota: SlackRequestQuota
   /** Los pedidos abiertos al asistente de la web: las actions `assistant_*` encuentran el suyo. */
   assistant: AssistantDesk
   /** Lo que el runner hace sobre una task fuera de GitHub (relanzar, re-ejecutar el review). */

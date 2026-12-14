@@ -167,6 +167,7 @@ async function startServing(
     // Sin `SLACK_APP_TOKEN` no se levanta el ingreso de Slack.
     slack: {
       appToken: () => process.env.SLACK_APP_TOKEN,
+      ...(cfg.slack.requests ? { requests: cfg.slack.requests } : {}),
       log: (line) => {
         console.log(line)
         runnerLog.info(line)
@@ -386,6 +387,7 @@ async function main(): Promise<'serving' | 'done'> {
     workspaceDir: process.env.WORKSPACE_DIR,
     log,
     dispatchJournal: store.dispatchJournal,
+    requestQuota: store.requestQuota,
     ...(mcpHost ? { mcpHost } : {}),
   })
   reportBoot(mounted, envReport)

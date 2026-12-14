@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { SlackSocketEvent } from '../events.js'
+import type { SlackReactionEvent, SlackSocketEvent } from '../events.js'
 import { SlackSocketClient, type SocketLike } from '../SlackSocketClient.js'
 
 class FakeSocket implements SocketLike {
@@ -40,6 +40,7 @@ function setup(
   opts: {
     openResults?: Array<{ ok: boolean; url?: string; error?: string }>
     onEvent?: (event: SlackSocketEvent) => void | Promise<void>
+    onReaction?: (event: SlackReactionEvent) => void | Promise<void>
     token?: string | undefined
     botUserId?: string
   } = {},
@@ -56,6 +57,7 @@ function setup(
   const client = new SlackSocketClient({
     appToken: 'token' in opts ? (opts.token as string) : 'xapp-1',
     onEvent: opts.onEvent ?? ((event) => void events.push(event)),
+    ...(opts.onReaction ? { onReaction: opts.onReaction } : {}),
     ...(opts.botUserId ? { botUserId: opts.botUserId } : {}),
     log: (line) => logs.push(line),
     fetchImpl: fetchImpl as unknown as typeof fetch,
@@ -131,6 +133,55 @@ describe('SlackSocketClient', () => {
     socket.receive(eventsApi({ ts: '2.2' }, 'Ev3', 'd'))
     await vi.waitFor(() => expect(events).toHaveLength(2))
     expect(events.map((e) => e.ts)).toEqual(['1.1', '2.2'])
+  })
+
+  it('delivers each reaction once, and a reaction put again as a new one', async () => {
+    const reactions: SlackReactionEvent[] = []
+    const { start, events } = setup({
+      botUserId: 'UBOT',
+      onReaction: (event) => void reactions.push(event),
+    })
+    await start()
+    const socket = FakeSocket.all[0] as FakeSocket
+    const added = (eventId: string, user = 'U2') =>
+      eventsApi(
+        {
+          type: 'reaction_added',
+          user,
+          reaction: 'white_check_mark',
+          item: { type: 'message', channel: 'C1', ts: '1.1' },
+        },
+        eventId,
+        eventId,
+      )
+    socket.receive(eventsApi({}, 'Ev1', 'msg'))
+    socket.receive(added('Ev2'))
+    socket.receive(added('Ev2'))
+    socket.receive(added('Ev3'))
+    socket.receive(added('Ev4', 'UBOT'))
+    await vi.waitFor(() => expect(reactions.map((r) => r.eventId)).toEqual(['Ev2', 'Ev3']))
+    expect(events.map((e) => e.ts)).toEqual(['1.1'])
+    expect(socket.sent).toHaveLength(5)
+  })
+
+  it('acks reactions and drops them when nobody listens', async () => {
+    const { start, events } = setup()
+    await start()
+    const socket = FakeSocket.all[0] as FakeSocket
+    socket.receive(
+      eventsApi(
+        {
+          type: 'reaction_added',
+          reaction: 'eyes',
+          item: { type: 'message', channel: 'C1', ts: '1.1' },
+        },
+        'Ev1',
+        'a',
+      ),
+    )
+    expect(socket.sent).toEqual([{ envelope_id: 'a' }])
+    await Promise.resolve()
+    expect(events).toEqual([])
   })
 
   it('logs a failing onEvent and keeps delivering', async () => {

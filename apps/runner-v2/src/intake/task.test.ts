@@ -113,3 +113,43 @@ describe('taskPayload — repo_prompts', () => {
     expect(notes(taskPayload(base).payload)).toBe('')
   })
 })
+
+describe('taskPayload — assignees', () => {
+  const issue = {
+    title: 'A',
+    html_url: 'https://github.com/acme/tienda-web/issues/7',
+    labels: [],
+    assignees: [{ login: 'Ana' }, { login: 'beto' }],
+  }
+  const comment = (author: string, extra: Record<string, unknown> = { action: 'created' }) =>
+    taskPayload({
+      ...base,
+      owner: 'acme',
+      repo: 'tienda-web',
+      number: 7,
+      blockers: [],
+      issue,
+      emit: 'issue_comment',
+      extra,
+      comment: { body: 'aprobado', author, id: 1 },
+    }).payload
+
+  it('item.assignees trae los logins del issue, y un evento sin comentario no trae isAssignee', () => {
+    const { payload } = taskPayload({ ...base, issue })
+    expect((payload.item as { assignees: string[] }).assignees).toEqual(['Ana', 'beto'])
+    expect(payload).not.toHaveProperty('isAssignee')
+    expect((taskPayload(base).payload.item as { assignees: string[] }).assignees).toEqual([])
+  })
+
+  it('un comentario de GitHub es de un asignado si su autor lo es, sin mirar mayúsculas', () => {
+    expect(comment('ana').isAssignee).toBe(true)
+    expect(comment('carla').isAssignee).toBe(false)
+  })
+
+  it('una respuesta de Slack cuenta sólo con el login que mapea slack.users', () => {
+    const slack = { action: 'created', source: 'slack' }
+    expect(comment('beto', { ...slack, authorLogin: 'beto' }).isAssignee).toBe(true)
+    // Sin login, el nombre de Slack no se compara aunque coincida con uno.
+    expect(comment('beto', slack).isAssignee).toBe(false)
+  })
+})

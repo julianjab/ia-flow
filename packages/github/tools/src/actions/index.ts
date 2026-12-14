@@ -13,7 +13,11 @@ export {
 } from './ApprovePullRequestActions.js'
 export type { CheckSectionItemsActionOptions } from './CheckSectionItemsAction.js'
 export { CheckSectionItemsAction, CheckSectionItemsInput } from './CheckSectionItemsAction.js'
-export { CreateGithubIssueAction } from './CreateGithubIssueAction.js'
+export {
+  type CreatedIssue,
+  CreateGithubIssueAction,
+  type CreateGithubIssueHooks,
+} from './CreateGithubIssueAction.js'
 export type { SuggestedOwner } from './codeOwners.js'
 export { parseCodeOwners, rankOwners } from './codeOwners.js'
 export type { EnsurePullRequestActionOptions } from './EnsurePullRequestAction.js'

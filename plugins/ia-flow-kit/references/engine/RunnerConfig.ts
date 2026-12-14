@@ -158,6 +158,14 @@ export const RunnerFileSchema = z.strictObject({
           return new Set(ids).size === ids.length
         }, 'dos logins con el mismo id de Slack: la búsqueda inversa (Slack → GitHub) sería ambigua')
         .optional(),
+      /** Pedidos nuevos desde Slack (`slack.request`): los canales donde se aceptan y cuántos puede
+       *  abrir un agente por día en cada canal. Un pedido fuera de `channels` se ignora. */
+      requests: z
+        .strictObject({
+          channels: z.array(z.string().min(1)).min(1),
+          agents: z.strictObject({ perDay: z.number().int().nonnegative() }).optional(),
+        })
+        .optional(),
     })
     .optional(),
   settings: z
@@ -314,6 +322,14 @@ export interface ProjectConfig extends ProjectBoard {
   source: { spec: () => YamlSourceSpec; watch: string[] }
 }
 
+/** `slack.requests` de `runner.yaml`, ya con su default. */
+export interface SlackRequestsConfig {
+  /** Los ids de canal donde se aceptan pedidos; uno fuera de la lista se ignora. */
+  channels: string[]
+  /** Cuántos pedidos puede abrir cada agente por día y por canal. */
+  agentsPerDay: number
+}
+
 export interface RunnerConfig {
   /** La carpeta de la definición (`.config`). */
   dir: string
@@ -321,8 +337,9 @@ export interface RunnerConfig {
   runnerPath: string
   settings: NonNullable<RunnerFile['settings']>
   github: NonNullable<RunnerFile['github']>
-  /** `slack.users` de `runner.yaml`: login de GitHub → usuario de Slack. */
-  slack: { users: SlackUserDirectory }
+  /** `slack.users` de `runner.yaml`: login de GitHub → usuario de Slack. `requests`: los canales de
+   *  pedidos y el tope por día de los agentes (0 si la config no lo pone: no abren pedidos). */
+  slack: { users: SlackUserDirectory; requests?: SlackRequestsConfig }
   providers: Record<string, Record<string, unknown>>
   host: NonNullable<RunnerFile['host']>
   /** `systemPrompts` de `runner.yaml`: el catálogo que el engine resuelve por id. Se relee con la
@@ -507,7 +524,17 @@ export function loadRunnerConfig(path: string): RunnerConfig {
     runnerPath,
     settings: file.settings ?? {},
     github: withKeyPath(file.github ?? {}, dir),
-    slack: { users: file.slack?.users ?? {} },
+    slack: {
+      users: file.slack?.users ?? {},
+      ...(file.slack?.requests
+        ? {
+            requests: {
+              channels: file.slack.requests.channels,
+              agentsPerDay: file.slack.requests.agents?.perDay ?? 0,
+            },
+          }
+        : {}),
+    },
     providers: file.providers,
     host: file.host ?? {},
     systemPrompts: { resolve: (id) => prompts.get(id) },

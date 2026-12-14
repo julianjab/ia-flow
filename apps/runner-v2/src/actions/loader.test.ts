@@ -52,6 +52,8 @@ const services: RunnerServices = {
   gitCredential: async () => undefined,
   slack: new SlackClient({ token: 'test' }),
   slackUsers: {},
+  slackRequests: undefined,
+  requestQuota: { take: () => false },
   boards: new Boards([]),
   assistant: new AssistantDesk(),
   tasks: new TaskDesk(),

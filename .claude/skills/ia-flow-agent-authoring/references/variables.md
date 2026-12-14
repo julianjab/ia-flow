@@ -25,7 +25,7 @@ Lo arma el intake: `apps/runner-v2/src/intake/payload.ts` (`assemblePayload`) so
 | `task.ci` | el estado agregado del CI del PR abierto (vacío sin PR) |
 | `task.pr.*` | el PR abierto de la task, si hay (`number`, `url`, …) |
 | `task.blockers` | los bloqueadores abiertos, uno por línea |
-| `item.status`, `item.type`, `item.labels`, `item.repos`, `item.blocked` | la card: lo que filtran los `when` |
+| `item.status`, `item.type`, `item.labels`, `item.repos`, `item.blocked`, `item.assignees` | la card: lo que filtran los `when` (`item.assignees`: los logins asignados al issue) |
 | `task_type`, `repo`, `owner`, `number`, `eventType` | atajos en la raíz |
 | `project.repos` | el catálogo de repos del proyecto, en texto |
 | `task.repo_prompts` | las notas (`prompt` de `repos/*.yaml`) de los repos de la task, una sección `## Notas del repo \`<name>\`` por repo; vacío si ninguno trae. El runner ya la suma sola al final del prompt de todo agente del proyecto: nombrala sólo para ubicarla en otro lado (entonces no se suma otra vez) |

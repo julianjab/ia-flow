@@ -28,9 +28,11 @@ export class Toolset {
     return [...this.tools.map((tool) => tool.name), ...this.actions.map((action) => action.id)]
   }
 
-  /** Las tools de UNA corrida: las acciones capturan su `ctx`, y se suman las del turno. */
+  /** Las tools de UNA corrida: las acciones capturan su `ctx`, con el agente que las llama
+   *  (`agentId`), y se suman las del turno. */
   forRun(ctx: PipelineExecutionContext, turnTools: Tool[]): Tool[] {
-    const tools = [...this.tools, ...this.actions.map((action) => action.asTool(ctx)), ...turnTools]
+    const own = { ...ctx, agentId: this.agentId }
+    const tools = [...this.tools, ...this.actions.map((action) => action.asTool(own)), ...turnTools]
     const seen = new Set<string>()
     for (const tool of tools) {
       if (seen.has(tool.name)) {

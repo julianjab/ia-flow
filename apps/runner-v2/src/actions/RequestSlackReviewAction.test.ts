@@ -115,6 +115,18 @@ describe('request_slack_review', () => {
     expect(gh.patched).toEqual([])
   })
 
+  it('answers in the channel of the thread, not the review channel: the thread of a Slack request', async () => {
+    const request = 'https://acme.slack.com/archives/C0DEV/p1700000000000100'
+    const gh = github({
+      body: `El PRD\n\n<!-- ia-flow:slack -->\n## Slack\n\n${request}\n<!-- /ia-flow:slack -->`,
+    })
+    const sl = slack()
+
+    await action(gh, sl).run(ctx(), {})
+
+    expect(sl.posted[0]).toMatchObject({ channel: 'C0DEV', thread_ts: '1700000000.000100' })
+  })
+
   it('does not post while the CI runs, nor on red CI unless allowed', async () => {
     const sl = slack()
     await expect(
