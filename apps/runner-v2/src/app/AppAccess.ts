@@ -3,7 +3,8 @@
  * (`x-ia-flow-token`) puede todo. Una persona (`x-github-token`) ve las instalaciones de la App que
  * GitHub le lista (`/user/installations`) y administra las suyas o las de una organización de la que
  * es admin (`can_admin`). Lo que sabe de cada token se recuerda un rato (`ttlMs`), sin timers: se
- * valida al leer.
+ * valida al leer. Con lo mismo y por el mismo rato, los repos que ve en cada instalación
+ * (`visibleRepos`: qué muestras de eventos le llegan, T213).
  */
 import { createHash } from 'node:crypto'
 import { type ApiRequest, HttpError } from '../http/ApiRouter.js'
@@ -65,8 +66,15 @@ export interface AppAccessOptions {
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 
+/** Lo que se recuerda de un token: la sesión y, al pedirlos, los repos que ve por instalación. */
+interface CachedToken {
+  at: number
+  session: Promise<AppSession>
+  repos: Map<number, Promise<ReadonlySet<string>>>
+}
+
 export class AppAccess {
-  private readonly sessions = new Map<string, { at: number; session: Promise<AppSession> }>()
+  private readonly sessions = new Map<string, CachedToken>()
   private readonly ttlMs: number
   private readonly now: () => number
 
@@ -86,8 +94,30 @@ export class AppAccess {
       this.sessions.delete(key)
       throw githubFailure(error)
     })
-    this.sessions.set(key, { at: now, session })
+    this.sessions.set(key, { at: now, session, repos: new Map() })
     return session
+  }
+
+  /**
+   * Los repos de la instalación que ve quien pidió (`owner/repo` en minúsculas); `undefined` para
+   * el operador (ve todo). Se recuerdan junto con la sesión del token y vencen con ella.
+   */
+  async visibleRepos(actor: AppActor): Promise<ReadonlySet<string> | undefined> {
+    if (actor.kind === 'operator') return undefined
+    const { token, installation } = actor
+    await this.session(token)
+    const entry = this.sessions.get(digest(token))
+    const cached = entry?.repos.get(installation.id)
+    if (cached) return cached
+    const repos = this.options.github
+      .repos(token, installation.id)
+      .then((list) => new Set(list.map((repo) => repo.fullName.toLowerCase())))
+      .catch((error: unknown) => {
+        entry?.repos.delete(installation.id)
+        throw githubFailure(error)
+      })
+    entry?.repos.set(installation.id, repos)
+    return repos
   }
 
   /**

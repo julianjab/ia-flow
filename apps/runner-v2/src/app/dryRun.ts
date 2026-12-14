@@ -62,18 +62,24 @@ function buildSource(docs: SourceDocs, catalogs: Catalogs) {
   return new SourceBuilder(catalogs).build(scoped)
 }
 
+/** Un engine sólo con la fuente `docs`, sin store, sin capacidades y sin clasificador: para
+ *  `explain`/`select`, nunca para despachar. Lo usan el dry-run y el replay de un ámbito. */
+export function dryRunEngine(docs: SourceDocs, catalogs: Catalogs): Engine {
+  return new Engine({
+    bus: new EventBus(),
+    pipelines: buildSource(docs, catalogs),
+    textClassifier: NO_TEXT_CLASSIFIER,
+    limits: false,
+  })
+}
+
 /** Lo que harían los flujos de `docs` que escuchan `type` con este payload. */
 export async function dryRun(
   docs: SourceDocs,
   catalogs: Catalogs,
   event: { type: string; payload: Record<string, unknown> },
 ): Promise<DryRunDecision[]> {
-  const engine = new Engine({
-    bus: new EventBus(),
-    pipelines: buildSource(docs, catalogs),
-    textClassifier: NO_TEXT_CLASSIFIER,
-    limits: false,
-  })
+  const engine = dryRunEngine(docs, catalogs)
   const domainEvent = createEvent(event.type, event.payload, { scope: { projectId: docs.id } })
   const decisions = await engine.explain(domainEvent)
   const running = new Map((await engine.select(domainEvent)).map((p) => [p.id, p]))

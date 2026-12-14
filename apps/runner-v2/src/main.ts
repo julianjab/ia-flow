@@ -23,6 +23,8 @@ import { join, resolve } from 'node:path'
 import { createLogger, type TraceJournal } from '@ia-flow/telemetry'
 import { NodeShellRunner } from '@ia-flow/workspace'
 import type { AppLoginConfig } from './app/GithubUserApi.js'
+import { OwnRunnerClient } from './app/OwnRunnerClient.js'
+import { OwnRunners } from './app/OwnRunners.js'
 import { type MountedRunner, type MountOptions, mountRunner } from './boot.js'
 import { registerVirtualModules } from './bundle/register.js'
 import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
@@ -107,6 +109,7 @@ function appOptions(appStore: AppStore | undefined): Pick<MountOptions, 'app'> {
           definitions: appStore.definitions,
           scopes: appStore.scopes,
           samples: appStore.samples,
+          events: appStore.events,
         },
       }
     : {}
@@ -150,6 +153,24 @@ function appLoginFromEnv(): AppLoginConfig | undefined {
   return { clientId, clientSecret, ...(slug ? { slug } : {}) }
 }
 
+/** Los runners propios que este registra, a los que reenvía (B7) y a los que les emite el token de
+ *  su instalación (B7b). `IA_FLOW_APP_ALLOW_LOOPBACK_RUNNERS=1` (sólo desarrollo) acepta
+ *  `http://127.0.0.1|localhost`. */
+function ownRunnersOf(
+  appStore: AppStore | undefined,
+  mounted: MountedRunner,
+): OwnRunners | undefined {
+  if (!appStore) return undefined
+  const allowLoopback = process.env.IA_FLOW_APP_ALLOW_LOOPBACK_RUNNERS?.trim() === '1'
+  if (allowLoopback) console.log('→ aviso: runners propios en loopback habilitados (sólo dev)')
+  return new OwnRunners({
+    store: appStore.runners,
+    client: new OwnRunnerClient({ allowLoopback }),
+    // El token de cada instalación para su runner propio (B7b): sólo si este es la App.
+    tokens: (installationId) => mounted.installationToken(installationId),
+  })
+}
+
 /** El servidor de webhooks. Un servidor no termina solo: al salir cierra la base y exporta lo
  *  pendiente. */
 async function startServing(
@@ -179,10 +200,12 @@ async function startServing(
   // telemetría, que se anota y reexporta como la del runner.
   const hosts = mountRemoteHosts(hostIngest(journal))
   const appLogin = cfg.app ? appLoginFromEnv() : undefined
+  const ownRunners = ownRunnersOf(appStore, mounted)
   const inbox = mountInbox(mounted, cfg, store, {
     version: VERSION,
     log,
     ...(appLogin ? { appLogin } : {}),
+    ...(ownRunners ? { ownRunners } : {}),
     resources: () => ({
       runner: machineResources({
         diskPath: runnerHome(),
@@ -200,6 +223,9 @@ async function startServing(
     // `applyRunnerEnv` ya volcó settings.port a este env var.
     port: positiveInt(process.env.IA_FLOW_SERVER_PORT, 3001),
     secret: process.env.IA_FLOW_WEBHOOK_SECRET,
+    // El runner propio de una instalación: el secreto que le dio el compartido al registrarlo.
+    forwardSecret: process.env.IA_FLOW_APP_FORWARD_SECRET,
+    ...(ownRunners ? { forward: (delivery, raw) => ownRunners.forward(delivery, raw) } : {}),
     log: (line) => {
       console.log(line)
       runnerLog.info(line)
@@ -258,7 +284,8 @@ function sweepClosedPrWorktrees(mounted: MountedRunner, log: (line: string) => v
     shell: new NodeShellRunner(),
     workspace: mounted.services.workspace,
     reposBase: join(process.env.WORKSPACE_DIR || defaultWorkspaceRoot(), 'repos'),
-    pullRequests: githubPullRequests(mounted.services.github),
+    // Los PRs de cada repo, con el cliente de su instalación.
+    pullRequests: githubPullRequests((owner, repo) => mounted.githubForRepo(owner, repo)),
     log: { info: log, warn: log },
   })
   const sweep = () => {

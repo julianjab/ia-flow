@@ -16,7 +16,8 @@
   exportar. Paridad con los schemas estrictos del engine: `apps/runner-v2/src/app/blocksParity.test.ts`.
 - `src/appEvents.ts` — probar el flujo de un ámbito en seco: el catálogo de eventos de su fuente
   (`EventTypeInfo`, proyección del `EventCatalog`), las muestras (`EventSample`), las acciones con su
-  JSON Schema (`ActionInfo`) y el dry-run (`DryRunRequest`/`DryRunResult`).
+  JSON Schema (`ActionInfo`), el dry-run (`DryRunRequest`/`DryRunResult`) y el replay de los eventos
+  guardados del ámbito (`ReplayRequest`/`ReplayResult`).
 - `src/improvements.ts` — las mejoras que propone un agente fuera de una conversación (la
   retrospectiva) y esperan en la bandeja: `GET /api/improvements`, abrirlas o descartarlas.
 - `src/events.ts` — los eventos de una task y sus campos (`TASK_EVENTS`, `TASK_FIELDS`), con los

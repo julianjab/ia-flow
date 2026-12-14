@@ -7,6 +7,7 @@
  *   GET  …/events/types/:type/samples  sus últimos payloads de la instalación (`EventSampleList`)
  *   GET  …/catalog/actions             las acciones que la fuente puede usar (`ActionCatalog`)
  *   POST …/dry-run                     un evento contra la fuente o un borrador (`DryRunResult`)
+ *   POST …/replay                      los eventos guardados del ámbito, otra vez (`ReplayResult`)
  *
  * El catálogo es una proyección del `EventCatalog` que valida los `when` de esa fuente: ningún
  * tipo aparece acá sin estar allá, ni al revés. Lo que suma (`label`, `phrase`, `origin`, las
@@ -122,6 +123,61 @@ export const DryRunResultSchema = z.object({
   decisions: z.array(DryRunDecisionSchema),
 })
 
+/** El tope de eventos de un replay. */
+export const REPLAY_MAX_EVENTS = 1000
+
+/** `POST …/replay`: los eventos guardados del ámbito desde `since` (default: hace 7 días), los
+ *  `limit` más nuevos (default 200, tope `REPLAY_MAX_EVENTS`), contra un borrador si viene. */
+export const ReplayRequestSchema = z.object({
+  since: z.string().datetime({ offset: true }).optional(),
+  limit: z.number().int().positive().optional(),
+  draft: Draft.optional(),
+})
+
+const Verdict = DryRunDecisionSchema.shape.verdict
+
+/** Un flujo que decide otra cosa con el mismo evento. Sin `before`, no escuchaba el evento (o no
+ *  existía); sin `after`, ya no lo escucha. `reason` es el motivo de lo que cambia. */
+export const ReplayFlowChangeSchema = z.object({
+  flow_id: z.string(),
+  before: Verdict.optional(),
+  after: Verdict.optional(),
+  reason: z.string().optional(),
+})
+
+/** Un evento guardado, reproducido: qué flujos corrían (`before`) y cuáles correrían (`after`). */
+export const ReplayEventSchema = z.object({
+  event_id: z.string(),
+  type: z.string(),
+  task_ref: z.string().optional(),
+  occurred_at: z.string(),
+  before: z.array(z.string()),
+  after: z.array(z.string()),
+  changed: z.boolean(),
+  changes: z.array(ReplayFlowChangeSchema),
+  /** Decisiones que dependen de un `whenText`: en seco no se juzgan, no cuentan como cambio. */
+  indeterminate: z.number().int().nonnegative(),
+})
+
+/** Lo que cambia en los eventos guardados del ámbito. Con `against: 'saved'`, `before` es lo que
+ *  se decidió de verdad y `after` la fuente guardada hoy; con `'draft'`, la guardada contra el
+ *  borrador. Del más nuevo al más viejo. */
+export const ReplayResultSchema = z.object({
+  against: z.enum(['saved', 'draft']),
+  since: z.string(),
+  /** La instalación está en «pausar todo»: hoy no correría nada. */
+  paused: z.boolean(),
+  summary: z.object({
+    /** Los reproducidos (con payload). */
+    events: z.number().int().nonnegative(),
+    changed: z.number().int().nonnegative(),
+    unchanged: z.number().int().nonnegative(),
+    /** Los que no guardaron su payload (un webhook crudo): no se pueden reproducir. */
+    skipped: z.number().int().nonnegative(),
+  }),
+  events: z.array(ReplayEventSchema),
+})
+
 export type EventOrigin = z.infer<typeof EventOriginSchema>
 export type EventFieldInfo = z.infer<typeof EventFieldInfoSchema>
 export type EventTypeInfo = z.infer<typeof EventTypeInfoSchema>
@@ -134,3 +190,7 @@ export type DryRunRequest = z.infer<typeof DryRunRequestSchema>
 export type DryRunStep = z.infer<typeof DryRunStepSchema>
 export type DryRunDecision = z.infer<typeof DryRunDecisionSchema>
 export type DryRunResult = z.infer<typeof DryRunResultSchema>
+export type ReplayRequest = z.infer<typeof ReplayRequestSchema>
+export type ReplayFlowChange = z.infer<typeof ReplayFlowChangeSchema>
+export type ReplayEvent = z.infer<typeof ReplayEventSchema>
+export type ReplayResult = z.infer<typeof ReplayResultSchema>
