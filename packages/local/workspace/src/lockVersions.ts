@@ -5,7 +5,7 @@
  * El hash del lockfile no alcanza para reusar un `node_modules`: un worktree que cambia de
  * lockfile (un merge de `main` que sube una dependencia) sin reinstalar sigue con el árbol viejo,
  * y al borrarse lo deja como semilla del lockfile NUEVO. Las corridas siguientes copiaban esa
- * semilla creyendo que estaba al día (lh-seller-v2-frontend#5035: `@lahaus-roomie/roomie` 1.171.0
+ * semilla creyendo que estaba al día (tienda-web#5035: `@acme-roomie/roomie` 1.171.0
  * instalada con un lock que pide 1.173.0). Acá se compara lo instalado contra el lock.
  *
  * Se verifican las dependencias directas (`dependencies` y `devDependencies` del `package.json`;

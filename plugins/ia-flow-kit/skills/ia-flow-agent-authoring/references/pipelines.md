@@ -3,8 +3,8 @@
 # Pipelines — el disparo
 
 Schema: `PipelineDoc` en `packages/agent-engine/definitions/src/schema.ts`. Semántica:
-`packages/agent-engine/core/CLAUDE.md` § "Salidas de un agente" y § "Ejecuciones". Ejemplos
-reales: la config de La Haus (`la-haus/claw-agents` → `agents/ai-development-flow/config/`, `projects/lahaus-ai-flow/pipelines/`).
+`packages/agent-engine/core/CLAUDE.md` § "Salidas de un agente" y § "Ejecuciones". Ejemplos:
+`packages/agent-engine/datasources/yaml/src/tests/fixtures.ts`.
 
 ## Qué eventos hay (`on`)
 
@@ -39,7 +39,7 @@ del intake (`with.when` de `resolve_task` en runner.yaml: qué tasks toma este r
 
 `when` de varias filas se pliega de izquierda a derecha, **sin precedencia**: cada fila hace AND
 (o OR con `logic: or`) con el resultado acumulado hasta ahí — `[A, B, C(or), D]` es
-`((A∧B)∨C)∧D` (ver el paso `frontend-implementer` de `50-comment.yaml`; `Condition.ts`). Un campo
+`((A∧B)∨C)∧D` (ver `Condition.ts`). Un campo
 ausente vale `undefined`: `eq` falla, pero `neq`/`notIn`/`notContains` pasan.
 
 ## Quién gana
@@ -78,7 +78,7 @@ pipeline con agentes arranca por él.
 ```yaml
 - parallel:
     - { agent: reviewer, brief: … }
-    - { agent: e2e-visual-qa, when: [ { field: item.repos, op: contains, value: lh-seller-v2-frontend } ] }
+    - { agent: e2e-visual-qa, when: [ { field: item.repos, op: contains, value: tienda-web } ] }
   id: gate
   until: { all: [ approved, passed ] }   # todos los que corrieron eligieron una de ésas
   routes:

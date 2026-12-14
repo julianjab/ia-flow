@@ -17,7 +17,7 @@ Fuentes de verdad — leelas, no las copies:
 | Reglas de la definición (brief, `ref`, `{{vars}}`, `allowWrites`, `whenText`, `http`) | `packages/agent-engine/definitions/CLAUDE.md` |
 | Semántica de ejecución (salidas, cascada de rutas, `injects`, pausas, `ifRunning`, `ifQueued`, topes) | `packages/agent-engine/core/CLAUDE.md` |
 | Forma de `runner.yaml` / `project.yaml` | `apps/runner-v2/src/config/RunnerConfig.ts`, `apps/runner-v2/README.md` |
-| Config real de referencia (producción de La Haus) | `la-haus/claw-agents` → `agents/ai-development-flow/config/` |
+| Configs de ejemplo (agentes y pipelines en YAML) | `packages/agent-engine/datasources/yaml/src/tests/fixtures.ts`, y los agentes que trae el runner en `apps/runner-v2/src/capabilities/*.yaml` |
 
 Si el código contradice este skill, gana el código.
 
@@ -97,7 +97,7 @@ Un error de schema sale con archivo y campo. Con el runner en `--serve`,
 - **No le expliques mecánica del engine** (cascada de rutas, `ifRunning`, providers): no la
   puede verificar ni la necesita.
 - **Si recibe inyecciones** (`injects`), un system prompt le dice qué forma tienen y que tienen
-  prioridad (ver `20-implementer.yaml`).
+  prioridad.
 - Lo transversal del proyecto va en `systemPrompts` de `project.yaml`, no copiado en cada agente.
 
 ## Checklist (todo agente o pipeline nuevo o editado)

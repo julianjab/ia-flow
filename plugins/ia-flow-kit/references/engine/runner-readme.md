@@ -28,8 +28,8 @@ con la definición del pipeline como datos y las ejecuciones en SQLite.
 ## La config (`--config`)
 
 `--config` (o `RUNNER_CONFIG`) es el `runner.yaml` a correr, o una carpeta (su `runner.yaml`); sus
-rutas relativas se resuelven contra la carpeta del archivo. La de producción de La Haus vive en
-`la-haus/claw-agents` → `agents/ai-development-flow/config/`. Para correr en local, un
+rutas relativas se resuelven contra la carpeta del archivo. La de un deploy suele vivir en su
+propio repo. Para correr en local, un
 `runner.local.yaml` junto a ella (gitignoreado) reusa sus agentes, pipelines y repos con las mismas
 rutas y cambia lo de la máquina:
 
@@ -56,10 +56,10 @@ sources:                            # QUÉ corre: la composición del runner
     whenText: { agent: my-classifier }
   actions: ./actions                # actions globales
   projects:
-    lahaus-ai-flow: ./projects/lahaus-ai-flow/project.yaml   # o el proyecto inline
+    acme-ai-flow: ./projects/acme-ai-flow/project.yaml   # o el proyecto inline
 
-# projects/lahaus-ai-flow/project.yaml
-board: https://github.com/orgs/la-haus/projects/119
+# projects/acme-ai-flow/project.yaml
+board: https://github.com/orgs/acme/projects/119
 branchPrefix: ia-flow-local/
 systemPrompts: [ … ]                # los defaults de su fuente (antes source.yaml)
 onError: { … }
@@ -93,7 +93,7 @@ lo que reconoce el intake (`githubOwner`/`githubRepo`), lo que ven los prompts e
 # repos/subscriptions.yaml
 name: subscriptions
 description: Monorepo de suscripciones (FastAPI)
-githubOwner: la-haus
+githubOwner: acme
 githubRepo: subscriptions
 prompt: |                     # opcional, markdown
   Tres paquetes con su propio `uv`: core/, app/subscriptions/, app/client-api/.
@@ -252,9 +252,9 @@ bun install                                       # desde la raíz del repo
 cd apps/runner-v2
 bun run start                                     # verifica GitHub, carga y valida la definición
 bun run src/main.ts --event github.issue_comment ./delivery.json   # un webhook crudo, por el intake
-bun run src/main.ts --replay-pr la-haus/subscriptions#45           # un PR real, como `opened`
-bun run src/main.ts --issue la-haus/subscriptions#1625 --status Review    # su card "llegó" a Review
-bun run src/main.ts --issue la-haus/subscriptions#1625 --label e2e-test   # "le pusieron" el label
+bun run src/main.ts --replay-pr acme/subscriptions#45           # un PR real, como `opened`
+bun run src/main.ts --issue acme/subscriptions#1625 --status Review    # su card "llegó" a Review
+bun run src/main.ts --issue acme/subscriptions#1625 --label e2e-test   # "le pusieron" el label
 bun run src/main.ts --replay-events ./copia-runner.sqlite --since 2026-12-01T00:00:00Z  # en seco
 IA_FLOW_WEBHOOK_SECRET=... bun run serve         # servidor de webhooks
 bun run host:serve                               # corre agentes para un runner con su provider (se suscribe),
@@ -305,19 +305,19 @@ Sin ninguna, todo queda como antes —identidad por defecto, sin llave propia—
 
 **Para que GitHub los dé por _Verified_** la firma tiene que ser de una llave registrada como
 **Signing key** en una cuenta, y `IA_FLOW_GIT_AUTHOR_EMAIL` un email **verificado de esa misma
-cuenta**. Con la cuenta del bot (`ai-agents-lahaus`):
+cuenta**. Con la cuenta del bot (`ai-agents-acme`):
 
 ```bash
 ssh-keygen -t ed25519 -N '' -C 'ia-flow <host>' -f id_ed25519_signing
-# GitHub, logueado como ai-agents-lahaus → Settings → SSH and GPG keys → New SSH key →
+# GitHub, logueado como ai-agents-acme → Settings → SSH and GPG keys → New SSH key →
 # Key type: «Signing Key», pegando id_ed25519_signing.pub
 # (o: gh ssh-key add id_ed25519_signing.pub --type signing, con un token de esa cuenta
 #  con el scope admin:ssh_signing_key)
 ```
 
 y en la máquina: la privada montada (p. ej. un Secret en `/secrets/git-signing/id_ed25519`, modo
-`0400`), `IA_FLOW_GIT_SIGNING_KEY` apuntando ahí, `IA_FLOW_GIT_AUTHOR_NAME=ai-agents-lahaus` e
-`IA_FLOW_GIT_AUTHOR_EMAIL=ai-agents@lahaus.com`. Una llave por máquina: se revoca sola, sin tocar las
+`0400`), `IA_FLOW_GIT_SIGNING_KEY` apuntando ahí, `IA_FLOW_GIT_AUTHOR_NAME=ai-agents-acme` e
+`IA_FLOW_GIT_AUTHOR_EMAIL=ai-agents@acme.dev`. Una llave por máquina: se revoca sola, sin tocar las
 demás. Ojo: el código del PR corre con el mismo uid y puede leerla (como el PEM de la App).
 git firma con `ssh-keygen` (git ≥ 2.34 y `openssh-client` en la imagen: la del e2e-host lo trae;
 una `-slim` con `--no-install-recommends git`, no).
@@ -326,8 +326,8 @@ una `-slim` con `--no-install-recommends git`, no).
 entrypoint del pod importa `GPG_PRIVATE_KEY` y prende `commit.gpgsign`), y el workspace no la pisa
 mientras `IA_FLOW_GIT_SIGNING_KEY` esté vacía. Lo que sí pisa es la identidad: sin
 `IA_FLOW_GIT_AUTHOR_EMAIL` igual al email de la llave GPG, el commit sale firmado pero _Unverified_.
-Es lo que usan los deploys de La Haus (la-haus/claw-agents: el runner y `front-end-developer`, con
-la key del bot de `claw-agents-shared-secrets`): ahí sólo van las dos `IA_FLOW_GIT_AUTHOR_*`.
+Es lo que usa un deploy en un pod con la key del bot montada como secreto: ahí sólo van las dos
+`IA_FLOW_GIT_AUTHOR_*`.
 
 ## La bandeja, el asistente y lo que pasó (`--serve`)
 
@@ -467,7 +467,7 @@ retrospective:
   enabled: true                      # false la apaga (la pipeline y su agente)
   repos:
     engine: julianjab/ia-flow
-    # config: la-haus/claw-agents    # sin esto, no propone cambios a la config
+    # config: acme/claw-agents    # sin esto, no propone cambios a la config
 ```
 
 Un deploy que quiere otro agente la apaga y declara su propia pipeline, con otro id.
@@ -708,7 +708,7 @@ Ejemplo, el e2e de un issue contra un host local (`IA_FLOW_HOST_TOKEN` igual en 
 ```bash
 bun run host:serve                      # o la imagen del e2e-host apuntando a este runner
 bun run src/main.ts --config <runner.local.yaml> \
-  --issue la-haus/subscriptions#1625 --label e2e-test   # card en Review: corre el e2e a pedido
+  --issue acme/subscriptions#1625 --label e2e-test   # card en Review: corre el e2e a pedido
 ```
 
 **Reproducir lo guardado contra el engine (`--replay-events`).** La red de seguridad para cambiar

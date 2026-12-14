@@ -3,8 +3,9 @@
 # Agentes — campos, actions y salidas
 
 Schema: `AgentDoc` en `packages/agent-engine/definitions/src/schema.ts` (strict: una clave que no
-existe rompe la carga). Ejemplo completo y comentado:
-`projects/lahaus-ai-flow/agents/20-implementer.yaml` de la config de La Haus (`la-haus/claw-agents` → `agents/ai-development-flow/config/`).
+existe rompe la carga). Ejemplos: el `implementer` de
+`packages/agent-engine/datasources/yaml/src/tests/fixtures.ts` y los agentes del runner en
+`apps/runner-v2/src/capabilities/*.yaml`.
 
 Un archivo por agente, `id` adentro. Un agente global (en `agents/` junto a `runner.yaml`) lo ve
 la fuente global; los de un proyecto, su proyecto.

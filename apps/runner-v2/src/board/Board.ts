@@ -66,7 +66,7 @@ export interface Board extends BoardView, BoardRouting, BoardWriter, BoardAdder 
   readonly kind: BoardKind
   readonly projectId: string
   readonly ref: BoardRef
-  /** Cómo se nombra en un log o en un estado: `la-haus#119`, o `issues de julianjab`. */
+  /** Cómo se nombra en un log o en un estado: `acme#119`, o `issues de julianjab`. */
   describe(): string
   /** Escribir con otra identidad: las acciones de la bandeja actúan con el token de la persona. */
   writerFor(client: GithubClient): BoardWriter
