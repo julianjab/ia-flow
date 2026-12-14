@@ -2,10 +2,12 @@ import {
   END,
   type ExitDefaults,
   type ExitRoutes,
+  type ProjectDefaults,
   type ResolvedRoutes,
   resolveRoutes,
   routeTargets,
   submitSchemaFor,
+  withProject,
 } from '../routing/ExitRoutes.js'
 import type { Resumable, Runnable } from './Runnable.js'
 
@@ -51,22 +53,20 @@ export class PipelineGraph {
     this.pauses = this.findPauses()
   }
 
-  /** Si cada corrida tiene que ser una ejecución: corre agentes, o puede pausarse (una pausa
-   *  sólo existe dentro de una ejecución). */
   /** Los pasos que eligen salidas, en orden de aparición. */
   get agents(): Runnable[] {
     return [...this.agentSteps.values()]
   }
 
+  /** Si cada corrida tiene que ser una ejecución: corre agentes, o puede pausarse (una pausa
+   *  sólo existe dentro de una ejecución). */
   get needsExecution(): boolean {
     return this.agentSteps.size > 0 || this.pauses.size > 0
   }
 
-  /** Las rutas efectivas de un paso que elige salidas, en esta pipeline. Con `project`, incluye
-   *  los defaults del proyecto — lo que efectivamente va a correr. */
-  resolve(step: Runnable, project?: ExitDefaults): ResolvedRoutes {
+  /** Las rutas de un paso que elige salidas en esta pipeline: la cascada paso > pipeline > agente. */
+  resolve(step: Runnable): ResolvedRoutes {
     return resolveRoutes(step.id as string, step.exitRoutes ?? {}, {
-      project,
       pipeline: this.defaults,
       step: this.groupOf.has(step) ? this.memberLayer(step) : this.stepRoutes[step.id as string],
     })
@@ -91,13 +91,14 @@ export class PipelineGraph {
     }
   }
 
-  /** Las rutas efectivas del agente `agentId` en esta pipeline. */
-  routesOf(agentId: string, project?: ExitDefaults): ResolvedRoutes {
+  /** Las rutas efectivas del agente `agentId` en esta pipeline. Con `project`, el `onError` y el
+   *  `onInterrupt` que nadie de la cascada define son los del proyecto (`withProject`). */
+  routesOf(agentId: string, project?: ProjectDefaults): ResolvedRoutes {
     const agent = this.agentSteps.get(agentId)
     if (!agent) {
       throw new Error(`Pipeline(${this.pipelineId}): no corre ningún agente "${agentId}"`)
     }
-    return this.resolve(agent, project)
+    return withProject(this.resolve(agent), project)
   }
 
   /** La pausa con ese id, en `do[]` o como destino de alguna salida. */

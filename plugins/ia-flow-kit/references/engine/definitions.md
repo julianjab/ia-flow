@@ -59,6 +59,9 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   reporte; `withoutActions` le saca esas tools, y nombrar una que no tiene no carga). Sin ellos,
   el agente es uno por fuente, compartido.
 - **`systemPrompts` de la fuente** van antes de los de cada agente: el prefijo compartido.
+- **El proyecto (`source.yaml`/`project.yaml`) define `onError` y `onInterrupt`, no `report`**
+  (core v3, P5): atienden lo que nadie de la pipeline atiende. Un `report` del proyecto no carga:
+  el reporte de cierre es del agente o de la pipeline.
 - **Las salidas de un agente van en `exits`** (core v3, P4): `exits.<salida>: { description, input,
   default, report }` — `description` es lo que el modelo lee para elegirla, `input` los campos
   propios que entrega (en la raíz de `submit_<salida>`; viajan en el payload de
@@ -109,7 +112,7 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
 - **`parallel`** (`ParallelStepFactory`): `{ parallel: [pasos], id, until: { all|any: salida o
   [salidas] }, advisory?: [ids], routes: { passed?: { to, report? }, failed?: { to, report? } },
   report? }`. El `id` es obligatorio. `advisory` nombra miembros consultivos: reportan pero no
-  votan ni hacen fallar al grupo. Su `onError`/`onInterrupt` son los de la cascada (pipeline > proyecto) — el YAML del
+  votan ni hacen fallar al grupo. Su `onError`/`onInterrupt` son los de la pipeline o, si no, los del proyecto — el YAML del
   grupo no los declara. Ver "grupo `parallel`" en el CLAUDE.md del core.
 - **`maxRuns`** en una pipeline: `{ max, counter?, counts?: [{ on, when }], resetOn?: [{ on, when }],
   window?: 24h, onExhausted: [pasos] }`. Los filtros se arman como `interruptOn`; `onExhausted`, como

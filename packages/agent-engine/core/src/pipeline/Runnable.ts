@@ -6,7 +6,12 @@ import type { TextClassifier } from '../condition/TextClassifier.js'
 import type { ConcurrencyLimits } from '../engine/ConcurrencyLimits.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type { EventBus } from '../events/EventBus.js'
-import type { ErrorRoute, ExitDefaults, ExitRoutes, ResolvedRoutes } from '../routing/ExitRoutes.js'
+import type {
+  ErrorRoute,
+  ExitRoutes,
+  ProjectDefaults,
+  ResolvedRoutes,
+} from '../routing/ExitRoutes.js'
 import type { Pause } from './actions/Pause.js'
 import type { Checkpoint } from './Pipeline.js'
 
@@ -16,12 +21,12 @@ export interface PipelineExecutionContext {
   steps: Record<string, unknown>
   bus: EventBus
   pipelineId: string
-  /** Defaults del proyecto (`onError`, `report`) — el nivel más general de la cascada de rutas.
-   *  Lo pone el `Engine` a partir de `PipelineSource.defaults`. */
-  defaults?: ExitDefaults
+  /** El `onError`/`onInterrupt` del proyecto: atienden un fallo o una interrupción que nadie de
+   *  la pipeline atiende (`withProject`). Lo pone el `Engine` a partir de `PipelineSource.defaults`. */
+  defaults?: ProjectDefaults
   /** El id de la fuente (`PipelineSource.id`) de esta pipeline — lo guarda una pausa. */
   sourceId?: string
-  /** Las rutas efectivas de un agente DENTRO de esta pipeline (sus overrides + los defaults).
+  /** Las rutas de un agente DENTRO de esta pipeline (la cascada paso > pipeline > agente).
    *  Lo pone `Pipeline.execute`; un agente corriendo suelto usa sólo sus rutas base. */
   routesFor?: (step: Runnable) => ResolvedRoutes | undefined
   /** La ejecución de esta corrida, si el `Engine` lleva ejecuciones (ver `ExecutionHandle`). */

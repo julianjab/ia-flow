@@ -9,6 +9,7 @@ import {
   resolveRoutes,
   routeTargets,
   submitSchemaFor,
+  withProject,
 } from '../ExitRoutes.js'
 
 const UpdateIssueInput = z.strictObject({
@@ -170,52 +171,59 @@ describe('resolveRoutes', () => {
     )
   })
 
-  describe('onInterrupt cascade (step > pipeline > agent > project)', () => {
+  describe('onInterrupt: cascade (step > pipeline > agent), then the project', () => {
     const projectInterrupt = { to: commentOnPr }
     const agentInterrupt = { to: commentOnIssue }
 
-    it('the agent beats the project, and the step beats the agent', () => {
+    it('the step beats the agent; the project only applies when no level defines it', () => {
       const agent: ExitRoutes = { routes: { done: { to: END } }, onInterrupt: agentInterrupt }
       expect(
-        resolveRoutes('x', agent, { project: { onInterrupt: projectInterrupt } }).onInterrupt,
+        withProject(resolveRoutes('x', agent), { onInterrupt: projectInterrupt }).onInterrupt,
       ).toEqual({ route: agentInterrupt, origin: 'agent' })
       expect(
         resolveRoutes('x', agent, { step: { onInterrupt: projectInterrupt } }).onInterrupt,
       ).toEqual({ route: projectInterrupt, origin: 'step' })
+      expect(
+        withProject(resolveRoutes('x', { routes: { done: { to: END } } }), {
+          onInterrupt: projectInterrupt,
+        }).onInterrupt,
+      ).toEqual({ route: projectInterrupt, origin: 'project' })
     })
 
-    it('null cancels the levels below, and nobody defining it means none', () => {
+    it('null cancels the project too, and nobody defining it means none', () => {
       expect(
-        resolveRoutes(
-          'x',
-          { routes: { done: { to: END } }, onInterrupt: null },
-          { project: { onInterrupt: projectInterrupt } },
-        ).onInterrupt,
+        withProject(resolveRoutes('x', { routes: { done: { to: END } }, onInterrupt: null }), {
+          onInterrupt: projectInterrupt,
+        }).onInterrupt,
       ).toBeNull()
-      expect(resolveRoutes('x', { routes: { done: { to: END } } }).onInterrupt).toBeNull()
+      expect(
+        withProject(resolveRoutes('x', { routes: { done: { to: END } } })).onInterrupt,
+      ).toBeNull()
     })
   })
 
-  describe('report and onError cascade (step > pipeline > agent > project)', () => {
+  describe('report and onError: cascade (step > pipeline > agent), then the project', () => {
     const projectError = { to: blocked }
 
-    it('falls back to the project when nobody else defines them', () => {
-      const resolved = resolveRoutes(
-        'x',
-        { routes: { done: { to: END } } },
-        { project: { report: commentOnPr, onError: projectError } },
-      )
+    it('the project only handles errors: its onError when nobody defines one, never a report', () => {
+      const resolved = withProject(resolveRoutes('x', { routes: { done: { to: END } } }), {
+        onError: projectError,
+      })
 
-      expect(resolved.report).toEqual({ target: commentOnPr, origin: 'project' })
       expect(resolved.onError).toEqual({ route: projectError, origin: 'project' })
-      expect(resolved.exits[0]?.report).toBe(commentOnPr)
-      expect(resolved.exits[0]?.reportOrigin).toBe('project')
+      expect(resolved.report).toBeNull()
+      expect(resolved.exits[0]?.report).toBeNull()
+      expect(resolved.exits[0]?.reportOrigin).toBeNull()
     })
 
     it('the agent beats the project', () => {
-      const resolved = resolveRoutes('refiner', refiner, { project: { report: commentOnPr } })
+      const agentError = { to: commentOnIssue }
+      const resolved = withProject(resolveRoutes('refiner', { ...refiner, onError: agentError }), {
+        onError: projectError,
+      })
 
       expect(resolved.report).toEqual({ target: commentOnIssue, origin: 'agent' })
+      expect(resolved.onError).toEqual({ route: agentError, origin: 'agent' })
     })
 
     it('the pipeline beats the agent, and the step beats the pipeline', () => {
@@ -229,11 +237,10 @@ describe('resolveRoutes', () => {
       expect(onStep.report).toEqual({ target: commentOnIssue, origin: 'step' })
     })
 
-    it('null at a level means "none", even if a more general level defines one', () => {
-      const resolved = resolveRoutes(
-        'triage',
-        { routes: { done: { to: END } }, report: null, onError: null },
-        { project: { report: commentOnPr, onError: projectError } },
+    it('null at a level means "none", even if the project defines one', () => {
+      const resolved = withProject(
+        resolveRoutes('triage', { routes: { done: { to: END } }, report: null, onError: null }),
+        { onError: projectError },
       )
 
       expect(resolved.report).toBeNull()

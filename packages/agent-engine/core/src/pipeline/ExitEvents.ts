@@ -1,7 +1,7 @@
 import { createLogger } from '@ia-flow/telemetry'
 import type { AgentRunResult } from '../agent/Agent.js'
 import { deriveEvent } from '../events/DomainEvent.js'
-import type { ResolvedExit, RouteOrigin } from '../routing/ExitRoutes.js'
+import type { HandlerOrigin, ResolvedExit } from '../routing/ExitRoutes.js'
 import { rememberOuterRun } from './ExitDelegation.js'
 import type { MaxRuns } from './MaxRuns.js'
 import type { InterruptionReport, PipelineExecutionContext, Runnable } from './Runnable.js'
@@ -55,7 +55,7 @@ export interface AgentFailedPayload extends EventBase {
   handledBy: 'onError' | 'continueOnError' | null
   /** De qué nivel salió el `onError` que lo cubre (paso, pipeline, agente, proyecto); `null` si
    *  ninguno. Con `project`, lo corre el flujo implícito del proyecto (`projectFlowsOf`). */
-  origin: RouteOrigin | null
+  origin: HandlerOrigin | null
 }
 
 /** `agent.<id>.interrupted`: lo interrumpieron mientras corría (`ifRunning: 'interrupt'`). */
@@ -64,7 +64,7 @@ export interface AgentInterruptedPayload extends EventBase {
   exit: typeof INTERRUPTED_EXIT
   interruption: InterruptionReport
   /** De qué nivel salió su `onInterrupt`; `null` si ninguno. */
-  origin: RouteOrigin | null
+  origin: HandlerOrigin | null
 }
 
 /** `pipeline.<id>.exhausted`: la task agotó el tope de corridas de la pipeline. */
@@ -124,7 +124,7 @@ export class ExitEvents {
     step: Runnable,
     error: Error,
     handledBy: AgentFailedPayload['handledBy'],
-    origin: RouteOrigin | null,
+    origin: HandlerOrigin | null,
     ctx: PipelineExecutionContext,
   ): Promise<void> {
     if (step.kind !== 'agent') return
@@ -147,7 +147,7 @@ export class ExitEvents {
   async interrupted(
     step: Runnable,
     interruption: InterruptionReport,
-    origin: RouteOrigin | null,
+    origin: HandlerOrigin | null,
     ctx: PipelineExecutionContext,
   ): Promise<void> {
     if (step.kind !== 'agent') return

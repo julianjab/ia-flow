@@ -8,19 +8,19 @@ import { Engine } from '../Engine.js'
 import { type PipelineSource, StaticPipelineSource } from '../PipelineSource.js'
 
 describe('StaticPipelineSource', () => {
-  it('lists its pipelines and exposes its id and its onError/report as defaults', () => {
-    const report = new FunctionAction({ id: 'report', fn: () => null })
+  it('lists its pipelines and exposes its id and its onError/onInterrupt as defaults', () => {
+    const onInterrupt = { to: new FunctionAction({ id: 'notice', fn: () => null }) }
     const onError = { to: new FunctionAction({ id: 'blocked', fn: () => null }) }
     const pipeline = new Pipeline({ id: 'p', on: ['a'], do: [] })
 
     const source = new StaticPipelineSource([pipeline], {
       id: 'lahaus',
-      defaults: { report, onError },
+      defaults: { onInterrupt, onError },
     })
 
     expect(source.list()).toEqual([pipeline])
     expect(source.id).toBe('lahaus')
-    expect(source.defaults).toEqual({ report, onError })
+    expect(source.defaults).toEqual({ onInterrupt, onError })
     expect(new StaticPipelineSource([pipeline]).defaults).toBeUndefined()
   })
 
@@ -34,7 +34,7 @@ describe('StaticPipelineSource', () => {
   })
 
   it('the Engine passes the source defaults into every pipeline run', async () => {
-    const report = new FunctionAction({ id: 'report', fn: () => null })
+    const onError = { to: new FunctionAction({ id: 'blocked', fn: () => null }) }
     let seen: PipelineExecutionContext['defaults']
     const pipeline = new Pipeline({
       id: 'p',
@@ -49,22 +49,22 @@ describe('StaticPipelineSource', () => {
     })
     const engine = new Engine({
       bus: new EventBus(),
-      pipelines: new StaticPipelineSource([pipeline], { id: 'lahaus', defaults: { report } }),
+      pipelines: new StaticPipelineSource([pipeline], { id: 'lahaus', defaults: { onError } }),
     })
 
     await engine.dispatch(createEvent('a', {}))
 
-    expect(seen).toEqual({ report })
+    expect(seen).toEqual({ onError })
   })
 
   it('with several sources, each runs its pipelines with its own defaults', async () => {
-    const localReport = new FunctionAction({ id: 'local-report', fn: () => null })
+    const localError = { to: new FunctionAction({ id: 'local-blocked', fn: () => null }) }
     const ran: Array<[string, unknown]> = []
     const pipeline = (id: string) =>
       new Pipeline({
         id,
         on: ['a'],
-        do: [new FunctionAction({ fn: (ctx) => void ran.push([id, ctx.defaults?.report]) })],
+        do: [new FunctionAction({ fn: (ctx) => void ran.push([id, ctx.defaults?.onError]) })],
       })
     const engine = new Engine({
       bus: new EventBus(),
@@ -72,7 +72,7 @@ describe('StaticPipelineSource', () => {
         new StaticPipelineSource([pipeline('prod-refine')], { id: 'prod' }),
         new StaticPipelineSource([pipeline('local-refine')], {
           id: 'local',
-          defaults: { report: localReport },
+          defaults: { onError: localError },
         }),
       ],
     })
@@ -80,7 +80,7 @@ describe('StaticPipelineSource', () => {
     await engine.dispatch(createEvent('a', {}))
 
     expect(ran.sort()).toEqual([
-      ['local-refine', localReport],
+      ['local-refine', localError],
       ['prod-refine', undefined],
     ])
   })

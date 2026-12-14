@@ -7,6 +7,7 @@ import type { DomainEvent } from '../events/DomainEvent.js'
 import type {
   ExitDefaults,
   ExitRoutes,
+  ProjectDefaults,
   ResolvedExit,
   ResolvedRoutes,
 } from '../routing/ExitRoutes.js'
@@ -324,8 +325,8 @@ export class Pipeline {
   }
 
   /** Las rutas efectivas de un agente en esta pipeline, con el origen de cada una. Con
-   *  `project`, incluye los defaults del proyecto — lo que efectivamente va a correr. */
-  routesOf(agentId: string, project?: ExitDefaults): ResolvedRoutes {
+   *  `project`, el `onError`/`onInterrupt` que nadie de la cascada define son los del proyecto. */
+  routesOf(agentId: string, project?: ProjectDefaults): ResolvedRoutes {
     return this.graph.routesOf(agentId, project)
   }
 
@@ -358,8 +359,7 @@ export class Pipeline {
       ...ctx,
       ...(from ? { steps: { ...from.checkpoint.steps, ...ctx.steps }, resumed: true } : {}),
       pipelineId: this.id,
-      routesFor: (step) =>
-        step.exitRoutes !== undefined ? this.graph.resolve(step, ctx.defaults) : undefined,
+      routesFor: (step) => (step.exitRoutes !== undefined ? this.graph.resolve(step) : undefined),
     }
     runCtx.runStep = async (step, via, options = {}) => {
       const ctx = options.as ?? runCtx

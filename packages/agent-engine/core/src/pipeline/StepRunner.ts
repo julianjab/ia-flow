@@ -3,8 +3,9 @@ import type { AgentRunResult } from '../agent/Agent.js'
 import {
   type ErrorRoute,
   type ExitDefaults,
-  type RouteOrigin,
+  type HandlerOrigin,
   routeTargets,
+  withProject,
 } from '../routing/ExitRoutes.js'
 import type { Pause } from './actions/Pause.js'
 import { delegatesToFlow } from './ExitDelegation.js'
@@ -110,7 +111,7 @@ export class StepRunner {
     if (step.id) ctx.steps[step.id] = out
     if (outcome.kind === 'output') return { output: out }
 
-    const exit = this.graph.resolve(step, ctx.defaults).exits.find((e) => e.name === outcome.exit)
+    const exit = this.graph.resolve(step).exits.find((e) => e.name === outcome.exit)
     if (!exit) return { output: out }
     const { payload } = outcome
     let paused = exit.report
@@ -274,7 +275,7 @@ export class StepRunner {
       throw new Error(`${member.id}: un miembro de un grupo no puede pausar`)
     }
     if (outcome.kind === 'output' || ctx.execution?.interruption) return { output: out }
-    const exit = this.graph.resolve(member, ctx.defaults).exits.find((e) => e.name === outcome.exit)
+    const exit = this.graph.resolve(member).exits.find((e) => e.name === outcome.exit)
     if (!exit) return { output: out }
     if (exit.report) {
       await this.run(exit.report, outcome.payload.report, ctx, `report:${exit.name}`)
@@ -307,7 +308,9 @@ export class StepRunner {
     const report: InterruptionReport = { ...interruption, agent: step.id ?? '', progress }
     ctx.steps[INTERRUPTION_STEP] = report
     const route =
-      step.exitRoutes !== undefined ? this.graph.resolve(step, ctx.defaults).onInterrupt : null
+      step.exitRoutes !== undefined
+        ? withProject(this.graph.resolve(step), ctx.defaults).onInterrupt
+        : null
     await this.events.interrupted(step, report, route?.origin ?? null, ctx)
     // El `onInterrupt` del proyecto ya corrió: su flujo implícito, anidado en ese despacho.
     if (this.delegated(step, route?.origin ?? null, ctx)) return report
@@ -326,28 +329,28 @@ export class StepRunner {
    *  escuchando el bus, y sólo para un agente. */
   private delegated(
     step: Runnable,
-    origin: RouteOrigin | null,
+    origin: HandlerOrigin | null | undefined,
     ctx: PipelineExecutionContext,
   ): boolean {
     return ctx.defaultFlows === true && step.kind === 'agent' && origin === 'project'
   }
 
   /** El `onError` que aplica a un paso, de qué nivel sale, y el `report` con el que se anuncia.
-   *  Un paso que elige salidas usa su cascada completa; cualquier otro: el suyo > el de la
-   *  pipeline > el del proyecto. Un grupo sin `report` en esos niveles se anuncia con el del
-   *  miembro que falló. */
+   *  Un paso que elige salidas usa su cascada (paso > pipeline > agente); cualquier otro: el suyo
+   *  > el de la pipeline. Si nadie lo define, el del proyecto. Un grupo sin `report` se anuncia
+   *  con el del miembro que falló. */
   private errorHandling(
     step: Runnable,
     ctx: PipelineExecutionContext,
     error: Error,
-  ): { route: ErrorRoute; origin: RouteOrigin; report: Runnable | null } | null {
+  ): { route: ErrorRoute; origin: HandlerOrigin; report: Runnable | null } | null {
     if (step.exitRoutes !== undefined) {
-      const resolved = this.graph.resolve(step, ctx.defaults)
+      const resolved = withProject(this.graph.resolve(step), ctx.defaults)
       return resolved.onError
         ? {
             route: resolved.onError.route,
             origin: resolved.onError.origin,
-            report: resolved.report?.target ?? this.failedMemberReport(error, ctx),
+            report: resolved.report?.target ?? this.failedMemberReport(error),
           }
         : null
     }
@@ -357,18 +360,17 @@ export class StepRunner {
       ['project', ctx.defaults?.onError],
     ])
     if (!found) return null
-    const report = firstSet(this.defaults.report, ctx.defaults?.report)
-    return { ...found, report: report ?? this.failedMemberReport(error, ctx) }
+    return { ...found, report: this.defaults.report ?? this.failedMemberReport(error) }
   }
 
   /** El `report` del primer miembro que hizo fallar al grupo y tiene uno (el comentario de un
    *  agente). Sin esto, un grupo cuyo reporte vive en cada agente fallaba sin decir por qué: la
    *  card quedaba `blocked` y el motivo sólo en la traza (subscriptions#1892). */
-  private failedMemberReport(error: Error, ctx: PipelineExecutionContext): Runnable | null {
+  private failedMemberReport(error: Error): Runnable | null {
     if (!(error instanceof GroupFailure)) return null
     for (const member of error.failed) {
       if (member.exitRoutes === undefined) continue
-      const report = this.graph.resolve(member, ctx.defaults).report?.target
+      const report = this.graph.resolve(member).report?.target
       if (report) return report
     }
     return null
@@ -393,18 +395,11 @@ export class StepRunner {
   }
 }
 
-/** El primer valor definido, del nivel más específico al más general. `null` corta: "ninguno". */
-function firstSet<T>(...values: Array<T | null | undefined>): T | null {
-  for (const value of values) {
-    if (value !== undefined) return value
-  }
-  return null
-}
-
-/** Como `firstSet`, diciendo de qué nivel salió. */
+/** El primer nivel que lo define, del más específico al más general, y cuál. `null` corta:
+ *  "ninguno". */
 function firstSetWithOrigin<T>(
-  layers: Array<[RouteOrigin, T | null | undefined]>,
-): { route: T; origin: RouteOrigin } | null {
+  layers: Array<[HandlerOrigin, T | null | undefined]>,
+): { route: T; origin: HandlerOrigin } | null {
   for (const [origin, value] of layers) {
     if (value === undefined) continue
     return value === null ? null : { route: value, origin }

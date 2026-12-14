@@ -143,8 +143,7 @@ export class Agent extends Runnable {
   async run(ctx: PipelineExecutionContext, input?: unknown): Promise<AgentRunResult> {
     const def = this.definition
     const parsedInput = this.parseInput(def.input, input) ?? {}
-    const routes =
-      ctx.routesFor?.(this) ?? resolveRoutes(def.id, this.exitRoutes, { project: ctx.defaults })
+    const routes = ctx.routesFor?.(this) ?? resolveRoutes(def.id, this.exitRoutes)
     // Retoma su propia conversación (esperaba un evento, o el proceso murió mientras corría): el
     // `onStart` ya corrió la primera vez.
     const resume = ctx.resume?.step === def.id ? ctx.resume : undefined

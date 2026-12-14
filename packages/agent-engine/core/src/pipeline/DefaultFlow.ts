@@ -1,8 +1,8 @@
 import { Condition } from '../condition/Condition.js'
 import {
   type ErrorRoute,
-  type ExitDefaults,
   type InterruptRoute,
+  type ProjectDefaults,
   routeTargets,
 } from '../routing/ExitRoutes.js'
 import {
@@ -125,7 +125,7 @@ export class ProjectInterruptFlowStep extends Runnable {
  */
 export function projectFlowsOf(
   sourceId: string | undefined,
-  defaults: ExitDefaults | undefined,
+  defaults: ProjectDefaults | undefined,
   agentIds: readonly string[],
 ): Pipeline[] {
   if (!sourceId || !defaults || agentIds.length === 0) return []

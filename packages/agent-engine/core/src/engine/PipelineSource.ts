@@ -1,7 +1,7 @@
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type { Pipeline } from '../pipeline/Pipeline.js'
 import type { Runnable } from '../pipeline/Runnable.js'
-import type { ExitDefaults } from '../routing/ExitRoutes.js'
+import type { ProjectDefaults } from '../routing/ExitRoutes.js'
 
 /**
  * Fuente en vivo del roster de Pipeline — el Engine la consulta en CADA evento, nunca la
@@ -14,7 +14,7 @@ export interface PipelineSource {
    *  reanudarla ahí aunque otra fuente tenga una pipeline con el mismo id. */
   readonly id?: string
   /** Defaults de rutas para todas sus pipelines — el nivel "proyecto" de la cascada. */
-  readonly defaults?: ExitDefaults
+  readonly defaults?: ProjectDefaults
   /** Quién cumple cada capacidad según esta fuente (`EngineOptions.capabilities` decide cuál
    *  usa el engine: típicamente las de la fuente global). */
   readonly capabilities?: Record<string, Runnable>
@@ -29,7 +29,7 @@ export interface StaticPipelineSourceOptions {
   /** Ver `PipelineSource.id`. */
   id?: string
   /** Ver `PipelineSource.defaults`: el `onError`/`report` de todas sus pipelines. */
-  defaults?: ExitDefaults
+  defaults?: ProjectDefaults
   /** Ver `PipelineSource.capabilities`. */
   capabilities?: Record<string, Runnable>
 }
@@ -41,7 +41,7 @@ export interface StaticPipelineSourceOptions {
  */
 export class StaticPipelineSource implements PipelineSource {
   readonly id?: string
-  readonly defaults?: ExitDefaults
+  readonly defaults?: ProjectDefaults
   readonly capabilities?: Record<string, Runnable>
 
   constructor(
