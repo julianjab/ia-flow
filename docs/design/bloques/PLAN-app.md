@@ -174,7 +174,7 @@ portar tal cual, PA = portar adaptado, R = rehacer sobre v3 y D = descartar.
 
 | Pieza | | Nota |
 | --- | --- | --- |
-| `packages/rules` (`all`/`any`), `definitions/schema.ts` `ConditionRows` en árbol | — | **No se porta desde #409**: llega con T179 (#417, con `not` y `ref`) |
+| `packages/rules` (`all`/`any`), `definitions/schema.ts` `ConditionRows` en árbol | — | **No se porta desde #409**: llega con T179 (#445, con `not` y `ref`) |
 | `Limits.ts`, `DomainEvent` (`originId`, `lineage`, `dedupeKey`), `SqliteActivityReader.*ForOrigin` | R (F7) | Topes por cadena (profundidad, costo y ciclos). Hacen falta en cuanto haya hooks y cadenas de `agent.*`; hoy `maxEventDepth` cubre lo básico. Es donde más chocaría un cherry-pick: se reimplementa sobre v3. Los topes van en la política (como campo nuevo sobre #444, que no los trae), no en `canvas_settings` |
 | `ConcurrencyKey.ts`, `Pipeline.key` | R (F7) | Sólo para flujos sin task (hooks). #444 no la trae: si hace falta, va como campo de la política |
 | `NoteStep` (`ignore`, `log`), veredicto `exhausted` en el journal | R (F6) | `ignore`/`log` como bloques. `exhausted` se alinea con `pipeline.<id>.exhausted` de `main` (#441) |
@@ -261,11 +261,13 @@ T178/T179) · F6 3 · F7 4. Unas cinco semanas. F0–F4 no esperan a nadie.
   #444, F4 muestra los topes sueltos de la pipeline (`maxRuns`, `ifRunning`) en sólo lectura.
   Necesito de T178 el schema de `PolicyDoc` y dónde vive (`policies/` en la fuente) para que el store
   lo guarde como un `kind` más. El plan supone que #444 y #443 entran en `main`.
-- **T179** (ia-flow-exits-groups-07, engine de #417: condiciones con árbol `all`/`any`/`not`/`ref`).
-  Bloquea «Solo si» con grupos y negación, y las condiciones con nombre. Mientras no esté, F4 usa las
-  filas planas con `logic` de `main` y el `ConditionRows` portado con los grupos apagados. Necesito de
-  T179 el tipo `ConditionRow` exportado por `@ia-flow/rules` (lo importa la web) y el `kind`
-  `conditions/` de la fuente.
+- **T179** (ia-flow-exits-groups-07, **#445** sobre `main`, que porta el engine de #417:
+  condiciones con nombre y árbol `all`/`any`/`not`/`ref` en rules, core, definitions, YAML y runner,
+  sin el lienzo). Bloquea «Solo si» con grupos y negación, y las condiciones con nombre. Mientras no
+  esté, F4 usa las filas planas con `logic` de `main` y el `ConditionRows` portado con los grupos
+  apagados. #445 no trae el tipo que cruza a la web (`CardCondition` vivía en el `flows.ts` del
+  lienzo): **lo define esta rama** en `shared/blocks.ts` (`ConditionBlock` y la fila en árbol). Para
+  eso tomo de #445 el `ConditionRow` de `@ia-flow/rules` y el `kind` `conditions/` de la fuente.
 - **#436, #439 y #443** (exits en `parallel`, exits por paso y salidas `optional`) cambian lo que
   muestra WfPaso. Si se mergean antes de F3, WfPaso los incluye; si no, entran después sin cambiar el
   contrato (son campos del documento).
@@ -322,6 +324,5 @@ T178/T179) · F6 3 · F7 4. Unas cinco semanas. F0–F4 no esperan a nadie.
   de fábrica de la App (`apps/runner-v2/templates/desarrollo/`), revisada para que sea genérica.
 - No pude leer las decisiones ya tomadas en la página de aprobación (su base no es accesible desde
   esta sesión): el plan las da todas por pendientes.
-- #417 está armada sobre #409, así que T179 también porta pieza por pieza. Si se lleva
-  `packages/rules` con grupos, esta rama no los porta (§4). #444 (T178) ya dejó afuera `key` y
-  `limits`.
+- T179 (#445) se lleva `packages/rules` con el árbol, así que esta rama no lo porta (§4). #444
+  (T178) ya dejó afuera `key` y `limits`.
