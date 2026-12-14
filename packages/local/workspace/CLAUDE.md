@@ -10,6 +10,7 @@ src/
 ├── layout.ts             nombres y paths (task-<n>, <base>/<repo>/.worktrees/<name>) — puro
 ├── nodeDeps.ts           node_modules de un worktree: copia de la semilla del repo o de un hermano
 │                         con el mismo lockfile, y la semilla al borrar — nunca instala
+├── repoCredentials.ts    la credencial de cada comando de red, por repo (`githubToken`)
 ├── shell.ts              ShellRunner (interfaz) + NodeShellRunner
 ├── logger.ts             WorkspaceLogger + noopLogger
 ├── actions/              lo que se enchufa a agent-engine
