@@ -7,7 +7,7 @@
  * entonces (`execution_trace`). Puro: recibe lo guardado y el engine, devuelve el informe.
  */
 import type { DispatchDecision, DomainEvent, Pipeline, ResolvedRoutes } from '@ia-flow/agent-engine'
-import { createEvent } from '@ia-flow/agent-engine'
+import { agentEventType, createEvent, defaultFlowId } from '@ia-flow/agent-engine'
 import type { StoredEvent, StoredTraceRecord } from '@ia-flow/agent-engine-datasource-sqlite'
 
 /** Lo que el replay necesita del runner montado. */
@@ -130,17 +130,35 @@ function decisionDiff(
   }
 }
 
+/** Una salida elegida en la corrida guardada: de qué agente, en qué pipeline, en qué traza (la del
+ *  evento que la despachó) y a dónde llevó. */
+export interface StoredRoute {
+  agentId: string
+  exit: string
+  route: Route
+  /** `ia.pipeline.id` del span del agente: la pipeline que de verdad lo corrió. */
+  pipelineId?: string
+  traceId?: string
+}
+
 /** Qué agentes eligieron salida en la corrida guardada, y a dónde llevó: los spans `agent <id>` con
- *  `ia.agent.exit`, y sus hijos que corrieron por esa salida (`ia.step.via`: `exit:<x>` / `report:<x>`). */
-export function storedRoutes(
-  records: readonly StoredTraceRecord[],
-): Array<{ agentId: string; exit: string; route: Route }> {
+ *  `ia.agent.exit`, y lo que corrió por esa salida (ver `routeOf`). */
+export function storedRoutes(records: readonly StoredTraceRecord[]): StoredRoute[] {
   const spans = finalSpans(records)
   return [...spans.values()].flatMap((span) => {
     const exit = span.attributes['ia.agent.exit']
     if (typeof exit !== 'string' || !span.name.startsWith('agent ')) return []
     const agentId = String(span.attributes['ia.step.id'] ?? span.name.slice('agent '.length))
-    return [{ agentId, exit, route: routeOf(span, exit, spans) }]
+    const pipelineId = span.attributes['ia.pipeline.id']
+    return [
+      {
+        agentId,
+        exit,
+        route: routeOf(span, agentId, exit, spans),
+        ...(typeof pipelineId === 'string' ? { pipelineId } : {}),
+        ...(span.traceId ? { traceId: span.traceId } : {}),
+      },
+    ]
   })
 }
 
@@ -154,20 +172,70 @@ function finalSpans(records: readonly StoredTraceRecord[]): Map<string, StoredTr
   return spans
 }
 
-/** Lo que corrió por la salida `exit` de `agent`: sus hijos directos con ese `ia.step.via`. */
+/**
+ * Lo que corrió por la salida `exit` de `agent`, como lo guardó la traza:
+ *
+ * - en la ejecución (una salida que la pipeline reclama, o un runner sin el core v3): los hijos
+ *   del agente con `ia.step.via` `exit:<x>`, y su reporte, `report:<x>`;
+ * - en su flujo default (core v3, salida no reclamada): el evento `agent.<id>.<x>` cuelga del
+ *   agente, la pipeline `agent-default/<id>/<x>` de ese evento, y los destinos, con
+ *   `default:<x>`, del único paso de esa pipeline. Todo en la misma ejecución.
+ */
 function routeOf(
   agent: StoredTraceRecord,
+  agentId: string,
   exit: string,
   spans: Map<string, StoredTraceRecord>,
 ): Route {
+  const tree = new SpanTree(spans)
   const route: Route = { targets: [] }
-  for (const child of spans.values()) {
-    if (child.parentSpanId !== agent.spanId) continue
-    const id = String(child.attributes['ia.step.id'] ?? child.name.replace(/^\w+ /, ''))
-    if (child.attributes['ia.step.via'] === `exit:${exit}`) route.targets.push(id)
-    else if (child.attributes['ia.step.via'] === `report:${exit}`) route.report = id
+  for (const child of tree.children(agent)) {
+    if (child.attributes['ia.step.via'] === `exit:${exit}`) route.targets.push(stepId(child))
+    else if (child.attributes['ia.step.via'] === `report:${exit}`) route.report = stepId(child)
   }
+  route.targets.push(...defaultFlowTargets(tree, agent, agentId, exit))
   return route
+}
+
+/** Los destinos que corrió el flujo default de la salida: evento → pipeline → su paso → destinos. */
+function defaultFlowTargets(
+  tree: SpanTree,
+  agent: StoredTraceRecord,
+  agentId: string,
+  exit: string,
+): string[] {
+  const event = `event ${agentEventType(agentId, exit)}`
+  const flow = defaultFlowId(agentId, exit)
+  return tree
+    .children(agent)
+    .filter((span) => span.name === event)
+    .flatMap((span) => tree.children(span))
+    .filter((span) => span.attributes['ia.pipeline.id'] === flow)
+    .flatMap((span) => tree.children(span))
+    .flatMap((span) => tree.children(span))
+    .filter((span) => span.attributes['ia.step.via'] === `default:${exit}`)
+    .map(stepId)
+}
+
+class SpanTree {
+  private readonly byParent = new Map<string, StoredTraceRecord[]>()
+
+  constructor(spans: Map<string, StoredTraceRecord>) {
+    for (const span of spans.values()) {
+      if (!span.parentSpanId) continue
+      const siblings = this.byParent.get(span.parentSpanId) ?? []
+      siblings.push(span)
+      this.byParent.set(span.parentSpanId, siblings)
+    }
+  }
+
+  children(span: StoredTraceRecord): StoredTraceRecord[] {
+    return this.byParent.get(span.spanId) ?? []
+  }
+}
+
+function stepId(span: StoredTraceRecord): string {
+  return String(span.attributes['ia.step.id'] ?? span.name.replace(/^\w+ /, ''))
 }
 
 function compareRoutes(
@@ -178,9 +246,15 @@ function compareRoutes(
   report: ReplayReport,
 ) {
   const ran = stored.decisions.filter((d) => d.verdict === 'ran').map((d) => d.pipelineId)
-  for (const { agentId, exit, route: before } of storedRoutes(trace(executionId))) {
+  // Sólo las salidas de la traza de ESTE evento: uno que retomó una ejecución pausada (`resumed`)
+  // no repite las que eligieron los agentes de antes de la pausa, que ya comparó su evento.
+  const own = storedRoutes(trace(executionId)).filter(
+    (entry) => !stored.traceId || !entry.traceId || entry.traceId === stored.traceId,
+  )
+  for (const { agentId, exit, route: before, pipelineId } of own) {
     report.exits++
-    const now = routeNow(engine, ran, agentId, exit)
+    // La pipeline que lo corrió, de su span; sin ella (una traza vieja), la que decidió `ran`.
+    const now = routeNow(engine, pipelineId ? [pipelineId] : ran, agentId, exit)
     if (now.after && sameRoute(before, now.after)) continue
     report.routeDiffs.push({
       eventId: stored.id,
@@ -194,16 +268,16 @@ function compareRoutes(
   }
 }
 
-/** A dónde llevaría hoy la salida `exit` de `agentId`, en la pipeline que corrió entonces (la
- *  primera de las que decidieron `ran` y hoy corren a ese agente). */
+/** A dónde llevaría hoy la salida `exit` de `agentId`, en la pipeline que la corrió entonces (la
+ *  primera de `candidates` que hoy corre a ese agente). */
 function routeNow(
   engine: ReplayEngine,
-  ran: string[],
+  candidates: string[],
   agentId: string,
   exit: string,
 ): { pipeline?: string; after?: Route } {
   for (const pipeline of engine.pipelines()) {
-    if (!ran.includes(pipeline.id)) continue
+    if (!candidates.includes(pipeline.id)) continue
     const routes = safeRoutes(engine, pipeline, agentId)
     if (!routes) continue
     const resolved = routes.exits.find((e) => e.name === exit)

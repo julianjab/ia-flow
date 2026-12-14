@@ -716,8 +716,12 @@ del pod en producción: `kubectl cp` a una carpeta aparte), monta el engine de e
 guardado con su payload (los derivados de una task; un webhook crudo no guarda el suyo), pide el
 plan en seco (`Engine.explain`) y lo compara con lo que se decidió entonces (`event_log`): qué
 pipeline corrió, cuál no y por qué. Por cada agente que eligió una salida en esa corrida compara,
-con la traza (`execution_trace`), a dónde llevaría hoy esa salida (reporte y destinos). No corre
-nada ni escribe nada. Sale con 1 si hay diferencias; `--json <archivo>` deja el informe completo.
+con la traza (`execution_trace`), a dónde llevaría hoy esa salida (reporte y destinos). Lo que
+corrió por la salida se lee de la ejecución (`ia.step.via: exit:<x>`) y, con el core v3, de su
+flujo default cuando la pipeline no la reclamó (evento `agent.<id>.<x>` → `agent-default/<id>/<x>`
+→ destinos con `default:<x>`). Cada evento compara sólo las salidas de su traza, en la pipeline
+del span del agente: uno que retomó una ejecución pausada no repite las de antes de la pausa. No
+corre nada ni escribe nada. Sale con 1 si hay diferencias; `--json <archivo>` deja el informe completo.
 Un veredicto que cambia por un `whenText` cuenta como indeterminado (en seco no hay modelo), no
 como diferencia. Con la misma config y el mismo engine el diff es cero: ése es el punto de partida
 para enchufar otro engine.

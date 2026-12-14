@@ -176,6 +176,91 @@ describe('replayEvents: salidas', () => {
         agentId: 'reviewer',
         exit: 'approved',
         route: { report: 'post_comment', targets: ['update_issue', 'move_card'] },
+        traceId: 't',
+      },
+    ])
+  })
+
+  it('con el core v3, una salida no reclamada corre en su flujo default: también la lee', () => {
+    // El árbol que deja la telemetría real del runner (agente → evento → flujo → su paso →
+    // destinos), en la misma ejecución.
+    const v3: StoredTraceRecord[] = [
+      span({
+        spanId: 'a',
+        name: 'agent fix',
+        attributes: { 'ia.step.id': 'fix', 'ia.agent.exit': 'done' },
+      }),
+      span({
+        spanId: 'r',
+        name: 'action comment',
+        parentSpanId: 'a',
+        attributes: {
+          'ia.step.id': 'comment',
+          'ia.step.via': 'report:done',
+        },
+      }),
+      span({ spanId: 'e', name: 'event agent.fix.done', parentSpanId: 'a' }),
+      span({
+        spanId: 'p',
+        name: 'pipeline agent-default/fix/done',
+        parentSpanId: 'e',
+        attributes: {
+          'ia.pipeline.id': 'agent-default/fix/done',
+        },
+      }),
+      span({
+        spanId: 'd',
+        name: 'action default',
+        parentSpanId: 'p',
+        attributes: {
+          'ia.step.id': 'default',
+          'ia.step.via': 'do',
+        },
+      }),
+      span({
+        spanId: 'n',
+        name: 'action notify',
+        parentSpanId: 'd',
+        attributes: {
+          'ia.step.id': 'notify',
+          'ia.step.via': 'default:done',
+        },
+      }),
+      span({
+        spanId: 'c',
+        name: 'action close',
+        parentSpanId: 'd',
+        attributes: {
+          'ia.step.id': 'close',
+          'ia.step.via': 'default:done',
+        },
+      }),
+      // El flujo de OTRA salida u otro agente que colgara del mismo evento no cuenta.
+      span({
+        spanId: 'p2',
+        name: 'pipeline agent-default/fix/other',
+        parentSpanId: 'e',
+        attributes: {
+          'ia.pipeline.id': 'agent-default/fix/other',
+        },
+      }),
+      span({ spanId: 'd2', name: 'action default', parentSpanId: 'p2' }),
+      span({
+        spanId: 'x',
+        name: 'action stray',
+        parentSpanId: 'd2',
+        attributes: {
+          'ia.step.id': 'stray',
+          'ia.step.via': 'default:done',
+        },
+      }),
+    ]
+    expect(storedRoutes(v3)).toEqual([
+      {
+        agentId: 'fix',
+        exit: 'done',
+        route: { report: 'comment', targets: ['notify', 'close'] },
+        traceId: 't',
       },
     ])
   })
@@ -220,5 +305,81 @@ describe('replayEvents: salidas', () => {
         after: { targets: ['move_card'] },
       },
     ])
+  })
+  it('un evento que retomó una ejecución pausada no repite las salidas de antes de la pausa', async () => {
+    // La traza de la ejecución trae al implementer de `build-arrival`, con la traza del evento
+    // que la empezó (t); el workflow_run que la retomó (t2) no decidió `ran` para nadie.
+    const build = new Pipeline({ id: 'build-arrival', on: ['issue.status_changed'], do: [noop()] })
+    const implementer: StoredTraceRecord[] = [
+      span({
+        spanId: 'i',
+        name: 'agent implementer',
+        attributes: {
+          'ia.step.id': 'implementer',
+          'ia.agent.exit': 'done',
+          'ia.pipeline.id': 'build-arrival',
+        },
+      }),
+      span({
+        spanId: 'w',
+        name: 'pause wait-ci',
+        parentSpanId: 'i',
+        attributes: { 'ia.step.id': 'wait-ci', 'ia.step.via': 'exit:done' },
+      }),
+    ]
+    const routes = () =>
+      ({
+        exits: [{ name: 'done', targets: [{ id: 'wait-ci' }], report: null }],
+      }) as unknown as ResolvedRoutes
+    const started = stored({
+      id: 'e-start',
+      executionId: 'x1',
+      traceId: 't',
+      decisions: [{ pipelineId: 'build-arrival', sourceId: 'p', verdict: 'ran' }],
+    })
+    const resumed = stored({
+      id: 'e-resume',
+      type: 'workflow_run',
+      outcome: 'resumed',
+      executionId: 'x1',
+      traceId: 't2',
+      decisions: [{ pipelineId: 'ci-red', sourceId: 'p', verdict: 'mismatch' }],
+    })
+    const report = await replayEvents(
+      engineOf([build], routes),
+      [started, resumed],
+      () => implementer,
+    )
+    expect(report.exits).toBe(1)
+    expect(report.routeDiffs).toEqual([])
+  })
+
+  it('la pipeline sale del span del agente, aunque el evento no haya decidido ran para ella', async () => {
+    const build = new Pipeline({ id: 'build-arrival', on: ['issue.status_changed'], do: [noop()] })
+    const seen: string[] = []
+    const routes: ReplayEngine['routesOf'] = (pipeline) => {
+      seen.push(pipeline.id)
+      return {
+        exits: [
+          {
+            name: 'approved',
+            targets: [{ id: 'update_issue' }, { id: 'move_card' }],
+            report: { id: 'post_comment' },
+          },
+        ],
+      } as unknown as ResolvedRoutes
+    }
+    const withPipeline = trace.map((record) =>
+      record.spanId === 'a'
+        ? { ...record, attributes: { ...record.attributes, 'ia.pipeline.id': 'build-arrival' } }
+        : record,
+    )
+    const report = await replayEvents(
+      engineOf([build], routes),
+      [stored({ executionId: 'x1', traceId: 't', decisions: [] })],
+      () => withPipeline,
+    )
+    expect(seen).toEqual(['build-arrival'])
+    expect(report.routeDiffs).toEqual([])
   })
 })
