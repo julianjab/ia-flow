@@ -186,7 +186,7 @@ for (const backend of backends) {
         () => runner.seen.find((s) => s.method === 'POST' && s.body?.action === 'approve_prd'),
         'el POST de approve_prd',
       )
-      expect(post.path).toBe('/api/tasks/la-haus/subscriptions/2452/actions')
+      expect(post.path).toBe('/api/tasks/acme/subscriptions/2452/actions')
       expect(post.headers['x-github-token']).toBe(GH_TOKEN)
       const notices = await waitFor(async () => {
         const n = ((await t.request('notices')).notices as any[]).filter(
@@ -237,19 +237,19 @@ for (const backend of backends) {
       })
       // la card del merge sale del tablero: el stream avisa y el daemon publica que terminó
       runner.state.tasks.tasks = runner.state.tasks.tasks.filter(
-        (x) => x.ref !== 'la-haus/lh-seller#4861',
+        (x) => x.ref !== 'acme/lh-seller#4861',
       )
       runner.state.inbox.items = runner.state.inbox.items.filter(
-        (x) => x.ref !== 'la-haus/lh-seller#4861',
+        (x) => x.ref !== 'acme/lh-seller#4861',
       )
-      runner.push({ type: 'inbox', refs: ['la-haus/lh-seller#4861'] })
+      runner.push({ type: 'inbox', refs: ['acme/lh-seller#4861'] })
       const done = await waitFor(
         () => got.find((e) => e.type === 'ia-flow.card.done'),
         'ia-flow.card.done',
       )
       expect(done).toMatchObject({
         source: 'ia-flow',
-        ref: 'la-haus/lh-seller#4861',
+        ref: 'acme/lh-seller#4861',
         subscription: sub.subscription,
       })
       await c.request('ack', { subscription: sub.subscription, seq: done.seq })
@@ -262,7 +262,7 @@ for (const backend of backends) {
       // y la vista ya no la tiene, pero sí en «Hoy»
       const c3 = await ControlClient.connect(join(dir, 'c.sock'))
       const hoy = await c3.request('view', { segment: 'hoy' })
-      expect(hoy.sections[0].rows.map((x: any) => x.id)).toContain('la-haus/lh-seller#4861')
+      expect(hoy.sections[0].rows.map((x: any) => x.id)).toContain('acme/lh-seller#4861')
       // y la cuenta de la semana para «Cuándo pasa» de Ajustes › Flujo (T608)
       const seen = await c3.request('seen', { hours: 168 })
       expect(seen.hours).toBeGreaterThanOrEqual(1)

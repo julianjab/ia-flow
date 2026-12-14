@@ -24,10 +24,10 @@ function project(
 ): GithubProjectContext {
   return {
     client: client as unknown as GithubClient,
-    board: { owner: 'la-haus', number: 119 },
+    board: { owner: 'acme', number: 119 },
     repos: [
       { name: 'subscriptions' },
-      { name: 'front', githubOwner: 'la-haus', githubRepo: 'lh-seller-v2-frontend' },
+      { name: 'front', githubOwner: 'acme', githubRepo: 'tienda-web' },
     ],
   }
 }
@@ -47,7 +47,7 @@ describe('CreateGithubIssueAction', () => {
       body: 'b',
       labels: ['frontend'],
     })
-    expect(requestJson.mock.calls[0]?.[0]).toBe('/repos/la-haus/lh-seller-v2-frontend/issues')
+    expect(requestJson.mock.calls[0]?.[0]).toBe('/repos/acme/tienda-web/issues')
     expect(bodyOf(requestJson.mock.calls[0] as unknown[])).toEqual({
       title: 'widget',
       body: 'b',
@@ -57,8 +57,8 @@ describe('CreateGithubIssueAction', () => {
       issueId: 'I_1',
       issueNumber: 42,
       numericId: 9001,
-      owner: 'la-haus',
-      repo: 'lh-seller-v2-frontend',
+      owner: 'acme',
+      repo: 'tienda-web',
     })
   })
 
@@ -104,7 +104,7 @@ describe('AddToProjectAction', () => {
         return {
           node: {
             number: 1911,
-            repository: { name: 'subscriptions', owner: { login: 'la-haus' } },
+            repository: { name: 'subscriptions', owner: { login: 'acme' } },
           },
         }
       }
@@ -119,7 +119,7 @@ describe('AddToProjectAction', () => {
 
     expect(out).toEqual({ itemId: 'PVTI_new', status: 'Refine' })
     expect(setFields).toHaveBeenCalledWith(
-      { owner: 'la-haus', repo: 'subscriptions', number: 1911 },
+      { owner: 'acme', repo: 'subscriptions', number: 1911 },
       { Status: 'Refine' },
     )
   })
@@ -160,7 +160,7 @@ describe('AddToProjectAction', () => {
         return { repositoryOwner: { projectV2: { id: 'PVT' } } }
       if (query.includes('node(id')) {
         return {
-          node: { number: 77, repository: { name: 'subscriptions', owner: { login: 'la-haus' } } },
+          node: { number: 77, repository: { name: 'subscriptions', owner: { login: 'acme' } } },
         }
       }
       return { addProjectV2ItemById: { item: { id: 'PVTI_new', fieldValueByName: null } } }
@@ -181,12 +181,12 @@ describe('AddToProjectAction', () => {
     )
 
     expect(out).toEqual({ itemId: 'PVTI_new', status: 'Refine', labels: ['epic-hold'] })
-    expect(requestJson).toHaveBeenCalledWith('/repos/la-haus/subscriptions/issues/77/labels', {
+    expect(requestJson).toHaveBeenCalledWith('/repos/acme/subscriptions/issues/77/labels', {
       method: 'POST',
       body: JSON.stringify({ labels: ['epic-hold'] }),
     })
     expect(setFields).toHaveBeenCalledWith(
-      { owner: 'la-haus', repo: 'subscriptions', number: 77 },
+      { owner: 'acme', repo: 'subscriptions', number: 77 },
       { Status: 'Refine' },
     )
   })
@@ -239,7 +239,7 @@ describe('AddSubIssueAction', () => {
       parent_issue_number: 7,
       child_numeric_id: 9001,
     })
-    expect(requestJson.mock.calls[0]?.[0]).toBe('/repos/la-haus/subscriptions/issues/7/sub_issues')
+    expect(requestJson.mock.calls[0]?.[0]).toBe('/repos/acme/subscriptions/issues/7/sub_issues')
     expect(bodyOf(requestJson.mock.calls[0] as unknown[])).toEqual({ sub_issue_id: 9001 })
   })
 })

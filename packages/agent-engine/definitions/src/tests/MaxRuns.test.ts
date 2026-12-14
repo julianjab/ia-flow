@@ -55,4 +55,9 @@ describe('maxRuns (YAML)', () => {
       /sólo lleva acciones/,
     )
   })
+
+  it('sin onExhausted carga: el tope lo atiende un flujo sobre pipeline.<id>.exhausted', () => {
+    const [pipeline] = source({ max: 1 }).list()
+    expect(pipeline?.maxRuns?.onExhausted).toEqual([])
+  })
 })

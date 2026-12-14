@@ -70,7 +70,7 @@ export interface BashRunToolOptions {
 const GITHUB_URL_SCOPE = 'https://github.com/'
 
 /** Los subcomandos de git que hablan con el remoto — los únicos que reciben la credencial.
- *  `clone` entra (la-haus/crm-claude-agents#133: `git clone https://github.com/<org>/<repo>` daba
+ *  `clone` entra (acme/crm-claude-agents#133: `git clone https://github.com/<org>/<repo>` daba
  *  "could not read Username" y no había otra forma obvia de traer un repo), con los chequeos
  *  propios de `cloneCredentialRisk`. */
 const GIT_NETWORK_SUBCOMMANDS = new Set(['push', 'fetch', 'pull', 'ls-remote', 'clone'])

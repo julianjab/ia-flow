@@ -22,17 +22,17 @@ const memory = (prompts: Record<string, string>): DefinitionSource => ({
 function rendered(prompt: string, repo: string): string {
   const { payload } = taskPayload({
     emit: 'issue.status_changed',
-    owner: 'la-haus',
+    owner: 'acme',
     repo,
     number: 1,
     card: { itemId: 'PVTI_1', type: 'technical', status: 'Build' },
-    issue: { title: 'T', html_url: `https://github.com/la-haus/${repo}/issues/1`, labels: [] },
+    issue: { title: 'T', html_url: `https://github.com/acme/${repo}/issues/1`, labels: [] },
     projectId: 'p',
     branch: 'feat/t',
     repos: '',
     repoPrompts: [
-      { name: 'api', githubOwner: 'la-haus', githubRepo: 'api', prompt: 'Notas de A.' },
-      { name: 'web', githubOwner: 'la-haus', githubRepo: 'web', prompt: 'Notas de B.' },
+      { name: 'api', githubOwner: 'acme', githubRepo: 'api', prompt: 'Notas de A.' },
+      { name: 'web', githubOwner: 'acme', githubRepo: 'web', prompt: 'Notas de B.' },
     ],
   })
   const ctx = {

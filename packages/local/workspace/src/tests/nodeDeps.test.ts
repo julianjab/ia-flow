@@ -39,7 +39,7 @@ function clone(root: string) {
   return dir
 }
 
-const ROOMIE = '@lahaus-roomie/roomie'
+const ROOMIE = '@acme-roomie/roomie'
 
 /** Un checkout cuyo yarn.lock pide `roomie@lock` y, si se pide, con `roomie@installed` instalada. */
 function roomieCheckout(root: string, name: string, lock: string, installed?: string) {
@@ -154,7 +154,7 @@ describe('NodeDependencies.ensure', () => {
 })
 
 describe('NodeDependencies: lo instalado contra el lockfile', () => {
-  // lh-seller-v2-frontend#5035: la semilla del lock que pide roomie 1.173.0 traía la 1.171.0.
+  // tienda-web#5035: la semilla del lock que pide roomie 1.173.0 traía la 1.171.0.
   it('no copia una semilla con otras versiones que las del lock, y la borra', async () => {
     const root = tmp()
     const repo = clone(root)

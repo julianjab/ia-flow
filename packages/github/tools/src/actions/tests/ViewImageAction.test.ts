@@ -37,16 +37,15 @@ function fakeGithub(files: Record<string, Uint8Array>) {
   return { client, urls }
 }
 
-const allowLaHaus = (owner: string, repo: string) => owner === 'la-haus' && repo === 'ai-mobile-app'
+const allowAcme = (owner: string, repo: string) => owner === 'acme' && repo === 'ai-mobile-app'
 
 describe('ViewImageAction', () => {
   it('baja una captura de una rama con `/` y la devuelve como imagen', async () => {
     const { client, urls } = fakeGithub({
-      'ia-flow/issue-12:/repos/la-haus/ai-mobile-app/contents/design/baseline/lista@mobile.png':
-        PNG,
+      'ia-flow/issue-12:/repos/acme/ai-mobile-app/contents/design/baseline/lista@mobile.png': PNG,
     })
-    const out = await new ViewImageAction({ client, allowRepo: allowLaHaus }).run(ctx(), {
-      url: 'https://github.com/la-haus/ai-mobile-app/blob/ia-flow/issue-12/design/baseline/lista@mobile.png?raw=true',
+    const out = await new ViewImageAction({ client, allowRepo: allowAcme }).run(ctx(), {
+      url: 'https://github.com/acme/ai-mobile-app/blob/ia-flow/issue-12/design/baseline/lista@mobile.png?raw=true',
     })
     const blocks = parseToolContent(out as string)
     expect(blocks?.[1]).toEqual({
@@ -61,7 +60,7 @@ describe('ViewImageAction', () => {
   it('rechaza un repo que no es de los proyectos', async () => {
     const { client } = fakeGithub({})
     await expect(
-      new ViewImageAction({ client, allowRepo: allowLaHaus }).run(ctx(), {
+      new ViewImageAction({ client, allowRepo: allowAcme }).run(ctx(), {
         url: 'https://github.com/otro/repo/blob/main/x.png',
       }),
     ).rejects.toThrow('no es un repo de los proyectos')
@@ -70,7 +69,7 @@ describe('ViewImageAction', () => {
   it('rechaza un host que no es GitHub ni Figma', async () => {
     const { client } = fakeGithub({})
     await expect(
-      new ViewImageAction({ client, allowRepo: allowLaHaus }).run(ctx(), {
+      new ViewImageAction({ client, allowRepo: allowAcme }).run(ctx(), {
         url: 'https://169.254.169.254/latest/meta-data',
       }),
     ).rejects.toThrow('no es GitHub ni un host permitido')
@@ -85,7 +84,7 @@ describe('ViewImageAction', () => {
     })
     const out = await new ViewImageAction({
       client,
-      allowRepo: allowLaHaus,
+      allowRepo: allowAcme,
       fetchImpl: fetchImpl as unknown as typeof fetch,
     }).run(ctx(), { url: 'https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/abc' })
     expect(parseToolContent(out as string)?.[1]).toMatchObject({
@@ -99,16 +98,16 @@ describe('ViewImageAction', () => {
     const big = new Uint8Array(MAX_IMAGE_BYTES + 1)
     big.set(PNG)
     const { client } = fakeGithub({
-      'main:/repos/la-haus/ai-mobile-app/contents/a.svg': svg,
-      'main:/repos/la-haus/ai-mobile-app/contents/big.png': big,
+      'main:/repos/acme/ai-mobile-app/contents/a.svg': svg,
+      'main:/repos/acme/ai-mobile-app/contents/big.png': big,
     })
-    const action = new ViewImageAction({ client, allowRepo: allowLaHaus })
+    const action = new ViewImageAction({ client, allowRepo: allowAcme })
     await expect(
-      action.run(ctx(), { url: 'https://github.com/la-haus/ai-mobile-app/blob/main/a.svg' }),
+      action.run(ctx(), { url: 'https://github.com/acme/ai-mobile-app/blob/main/a.svg' }),
     ).rejects.toThrow('un SVG no se puede ver')
     await expect(
       action.run(ctx(), {
-        url: 'https://raw.githubusercontent.com/la-haus/ai-mobile-app/main/big.png',
+        url: 'https://raw.githubusercontent.com/acme/ai-mobile-app/main/big.png',
       }),
     ).rejects.toThrow('el tope es')
   })

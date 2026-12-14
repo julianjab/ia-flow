@@ -12,8 +12,8 @@ const snap = {
   at: NOW,
   runner: { url: 'http://runner', live: true, slow: false, version: '0.41.2' },
   cards: buildCards(t, inbox(), new Map(t.tasks.map((x) => [x.ref, detail(x.ref)]))),
-  epics: { 'la-haus/subscriptions#2440': epic() },
-  explains: { 'la-haus/lh-seller#4858': 'El implementer salió con ci_failed 3 veces seguidas.' },
+  epics: { 'acme/subscriptions#2440': epic() },
+  explains: { 'acme/lh-seller#4858': 'El implementer salió con ci_failed 3 veces seguidas.' },
 }
 const [query, width] = process.argv.slice(2)
 console.log(

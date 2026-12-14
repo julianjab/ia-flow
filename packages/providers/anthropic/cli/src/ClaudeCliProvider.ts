@@ -5,7 +5,14 @@ import type {
   ProviderRunContext,
   ProviderRunOutput,
 } from '@ia-flow/agent-engine'
-import { exitsOf, labelOf, RunChannel, runParent, turnPrompt } from '@ia-flow/provider-shared'
+import {
+  exitsOf,
+  labelOf,
+  RunChannel,
+  RunDeadline,
+  runParent,
+  turnPrompt,
+} from '@ia-flow/provider-shared'
 import { createLogger } from '@ia-flow/telemetry'
 import { launchCli } from './CliLauncher.js'
 import {
@@ -91,6 +98,9 @@ export class ClaudeCliProvider implements Provider {
     const cfg = mergeClaudeCliConfig(this.defaults, parseClaudeCliConfig(ctx.providerConfig))
     const mode = cfg.mode ?? 'print'
     const cwd = await this.options.cwd(ctx.ctx)
+    // El límite de tiempo de ESTA corrida (una retomada arranca el suyo): lo anuncia el system
+    // prompt, lo recuerda `PostToolUse` cuando falta poco y con él corta `race`.
+    const deadline = new RunDeadline({ minutes: cfg.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES })
     const channel = new RunChannel({
       agentId: ctx.agentId,
       tools: ctx.tools,
@@ -99,6 +109,7 @@ export class ClaudeCliProvider implements Provider {
       maxStopNudges: cfg.maxStopNudges ?? DEFAULT_STOP_NUDGES,
       ...(ctx.onText ? { onText: ctx.onText } : {}),
       since: new Date(),
+      notice: () => deadline.warning(),
     })
     const server = this.server()
     const endpoints = await server.open(channel, ctx.mcpServers)
@@ -127,6 +138,7 @@ export class ClaudeCliProvider implements Provider {
         mcpServers: ctx.mcpServers,
         config: cfg,
         session: { id: sessionId, resume: resumed !== undefined },
+        deadline,
         ...(this.options.bin ? { bin: this.options.bin } : {}),
         ...(this.options.launchers ? { launchers: this.options.launchers } : {}),
       })
@@ -137,12 +149,7 @@ export class ClaudeCliProvider implements Provider {
         conversation = { sessionId, session: session.ref }
         ctx.saveConversation?.(conversation)
       }
-      const ended = await this.race(
-        channel,
-        session,
-        cfg.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES,
-        ctx.signal,
-      )
+      const ended = await this.race(channel, session, deadline, ctx.signal)
       if (ended.kind === 'done') return { outcome: 'success', conversation }
       if (ended.kind === 'timeout') {
         return { outcome: 'error', summary: `la sesión del CLI superó ${ended.minutes} min` }
@@ -171,7 +178,7 @@ export class ClaudeCliProvider implements Provider {
   private async race(
     channel: RunChannel,
     session: CliSession,
-    minutes: number,
+    deadline: RunDeadline,
     signal: AbortSignal | undefined,
   ): Promise<
     | { kind: 'done' }
@@ -180,8 +187,11 @@ export class ClaudeCliProvider implements Provider {
     | { kind: 'aborted'; reason: string }
   > {
     let timer: ReturnType<typeof setTimeout> | undefined
+    // El corte es a la hora que anunció el brief, no `minutes` desde ahora: el deadline arrancó
+    // antes de lanzar la sesión.
+    const minutes = deadline.minutes
     const timeout = new Promise<{ kind: 'timeout'; minutes: number }>((resolve) => {
-      timer = setTimeout(() => resolve({ kind: 'timeout', minutes }), minutes * 60_000)
+      timer = setTimeout(() => resolve({ kind: 'timeout', minutes }), deadline.remainingMs())
       timer.unref?.()
     })
     try {

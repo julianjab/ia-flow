@@ -12,8 +12,8 @@ import {
 
 const ctx = {} as PipelineExecutionContext
 const REFINED = ['Refined', 'Build', 'Review', 'Done']
-const ref = (repo: string, number: number): IssueRef => ({ owner: 'la-haus', repo, number })
-const url = (repo: string, number: number) => `https://github.com/la-haus/${repo}/issues/${number}`
+const ref = (repo: string, number: number): IssueRef => ({ owner: 'acme', repo, number })
+const url = (repo: string, number: number) => `https://github.com/acme/${repo}/issues/${number}`
 const key = (r: IssueRef) => `${r.owner}/${r.repo}#${r.number}`
 
 /** Un board en memoria: el status de cada card y lo que bloquea cada issue. */
@@ -51,32 +51,32 @@ describe('blockersRefined', () => {
   })
 
   it('espera mientras un prerrequisito sigue en Refine', async () => {
-    const port = board({ 'la-haus/api#1': 'Refined', 'la-haus/api#2': 'Refine' })
+    const port = board({ 'acme/api#1': 'Refined', 'acme/api#2': 'Refine' })
     const result = await blockersRefined(port, task, [url('api', 1), url('api', 2)], REFINED)
-    expect(result).toEqual({ refined: false, waiting: ['la-haus/api#2'], cycles: [] })
+    expect(result).toEqual({ refined: false, waiting: ['acme/api#2'], cycles: [] })
   })
 
   it('un prerrequisito ya construido o en Review cuenta como refinado', async () => {
-    const port = board({ 'la-haus/api#1': 'Build', 'la-haus/api#2': 'Review' })
+    const port = board({ 'acme/api#1': 'Build', 'acme/api#2': 'Review' })
     const result = await blockersRefined(port, task, [url('api', 1), url('api', 2)], REFINED)
     expect(result.refined).toBe(true)
   })
 
   it('un prerrequisito sin card en el board no está refinado', async () => {
     const result = await blockersRefined(board({}), task, [url('api', 1)], REFINED)
-    expect(result).toEqual({ refined: false, waiting: ['la-haus/api#1'], cycles: [] })
+    expect(result).toEqual({ refined: false, waiting: ['acme/api#1'], cycles: [] })
   })
 
   it('el que se acaba de mover cuenta como refinado aunque el board no lo refleje', async () => {
-    const port = board({ 'la-haus/api#1': 'Refine' })
+    const port = board({ 'acme/api#1': 'Refine' })
     const result = await blockersRefined(port, task, [url('api', 1)], REFINED, ref('api', 1))
     expect(result.refined).toBe(true)
   })
 
   it('un ciclo directo no traba: el blocker que también espera a la task no cuenta', async () => {
-    const port = board({ 'la-haus/api#1': 'Refine' }, { 'la-haus/web#10': [ref('api', 1)] })
+    const port = board({ 'acme/api#1': 'Refine' }, { 'acme/web#10': [ref('api', 1)] })
     const result = await blockersRefined(port, task, [url('api', 1)], REFINED)
-    expect(result).toEqual({ refined: true, waiting: [], cycles: ['la-haus/api#1'] })
+    expect(result).toEqual({ refined: true, waiting: [], cycles: ['acme/api#1'] })
   })
 
   it('una URL que no es de un issue sigue esperando', async () => {
@@ -88,7 +88,7 @@ describe('blockersRefined', () => {
 
 describe('notifyBlockersRefined', () => {
   const statusChange = (to: string): Location => ({
-    owner: 'la-haus',
+    owner: 'acme',
     repo: 'api',
     number: 1,
     emit: 'issue.status_changed',
@@ -112,17 +112,17 @@ describe('notifyBlockersRefined', () => {
   const movedOf = async () => ref('api', 1)
 
   it('al llegar a Refined, avisa a cada dependiente que ya no espera a otro', async () => {
-    const { p, published } = port([ref('web', 10), ref('web', 11)], ['la-haus/web#11'])
+    const { p, published } = port([ref('web', 10), ref('web', 11)], ['acme/web#11'])
     const result = await notifyBlockersRefined(p, ctx, statusChange('Refined'), movedOf, REFINED)
-    expect(result).toEqual({ emitted: ['la-haus/web#10'] })
+    expect(result).toEqual({ emitted: ['acme/web#10'] })
     expect(published).toEqual([
       {
-        task: 'la-haus/web#10',
+        task: 'acme/web#10',
         fields: {
           emit: 'issue.blockers_refined',
-          extra: { blocker: 'la-haus/api#1', to: 'Refined' },
+          extra: { blocker: 'acme/api#1', to: 'Refined' },
         },
-        blocker: 'la-haus/api#1',
+        blocker: 'acme/api#1',
       },
     ])
   })
@@ -145,7 +145,7 @@ describe('notifyBlockersRefined', () => {
     const { p } = port([])
     const result = await notifyBlockersRefined(p, ctx, statusChange('Build'), movedOf, REFINED)
     expect(result).toEqual({
-      skipped: 'la-haus/api#1 no deja ninguna task con sus prerrequisitos refinados',
+      skipped: 'acme/api#1 no deja ninguna task con sus prerrequisitos refinados',
     })
   })
 })

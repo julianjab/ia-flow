@@ -13,11 +13,11 @@ vi.mock('@/features/inbox/api', () => ({
   getTaskDetail: (...a: unknown[]) => getTaskDetail(...a),
 }))
 
-const issue = (repo: string, n: number) => `https://github.com/la-haus/${repo}/issues/${n}`
+const issue = (repo: string, n: number) => `https://github.com/acme/${repo}/issues/${n}`
 
 const EPIC: EpicDetail = {
   epic: {
-    ref: 'la-haus/subscriptions#2012',
+    ref: 'acme/subscriptions#2012',
     title: 'Épica: embudo y lead management',
     url: issue('subscriptions', 2012),
     done: 1,
@@ -25,24 +25,24 @@ const EPIC: EpicDetail = {
   },
   children: [
     {
-      ref: 'la-haus/subscriptions#2013',
+      ref: 'acme/subscriptions#2013',
       title: 'Tarea editada',
       url: issue('subscriptions', 2013),
       state: 'closed',
     },
     {
-      ref: 'la-haus/subscriptions#2014',
+      ref: 'acme/subscriptions#2014',
       title: 'Tarea eliminada',
       url: issue('subscriptions', 2014),
       state: 'open',
       status: 'Build',
-      blocked_by: ['la-haus/subscriptions#2013'],
-      pr: { number: 40, url: 'https://github.com/la-haus/subscriptions/pull/40' },
+      blocked_by: ['acme/subscriptions#2013'],
+      pr: { number: 40, url: 'https://github.com/acme/subscriptions/pull/40' },
     },
     {
-      ref: 'la-haus/lh-seller-v2-frontend#77',
+      ref: 'acme/tienda-web#77',
       title: 'La vista',
-      url: issue('lh-seller-v2-frontend', 77),
+      url: issue('tienda-web', 77),
       state: 'open',
     },
   ],
@@ -78,7 +78,7 @@ describe('el chip de la épica', () => {
           { text: 'destraba 1' },
           {
             text: 'épica #2012 Embudo 1/3',
-            full: 'épica la-haus/subscriptions#2012 Embudo 1/3',
+            full: 'épica acme/subscriptions#2012 Embudo 1/3',
             epic: EPIC.epic.ref,
           },
         ],
@@ -120,7 +120,7 @@ describe('EpicDetailDrawer', () => {
     expect(child).toBeTruthy()
     child?.click()
     expect(store.epicRef).toBeNull()
-    expect(store.openRef).toBe('la-haus/subscriptions#2014')
+    expect(store.openRef).toBe('acme/subscriptions#2014')
     expect(store.expanded).toBe(true)
   })
 

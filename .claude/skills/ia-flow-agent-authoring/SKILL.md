@@ -14,10 +14,10 @@ Fuentes de verdad — leelas, no las copies:
 | Qué | Dónde |
 | --- | --- |
 | Forma de agente, pipeline y fuente (zod) | `packages/agent-engine/definitions/src/schema.ts` |
-| Reglas de la definición (brief, `ref`, `{{vars}}`, `allowWrites`, `whenText`, `http`) | `packages/agent-engine/definitions/CLAUDE.md` |
-| Semántica de ejecución (salidas, cascada de rutas, `injects`, pausas, `ifRunning`, `ifQueued`, topes) | `packages/agent-engine/core/CLAUDE.md` |
+| Reglas de la definición (`exits`, `outcomes`, brief, `ref`, `{{vars}}`, `allowWrites`, `whenText`, `http`) | `packages/agent-engine/definitions/CLAUDE.md` |
+| Semántica de ejecución (salidas, eventos `agent.*`, flujos default, `injects`, pausas, `ifRunning`, `ifQueued`, topes) | `packages/agent-engine/core/CLAUDE.md` |
 | Forma de `runner.yaml` / `project.yaml` | `apps/runner-v2/src/config/RunnerConfig.ts`, `apps/runner-v2/README.md` |
-| Config real de referencia (producción de La Haus) | `la-haus/claw-agents` → `agents/ai-development-flow/config/` |
+| Configs de ejemplo (agentes y pipelines en YAML) | `packages/agent-engine/datasources/yaml/src/tests/fixtures.ts`, y los agentes que trae el runner en `apps/runner-v2/src/capabilities/*.yaml` |
 
 Si el código contradice este skill, gana el código.
 
@@ -29,7 +29,8 @@ webhook github.<evento> ─► intake (resolve_task, en runner.yaml) ─► even
   ─► cada pipeline: on → scope(projectId) → when → whenText ─► exclusive/position eligen
   ─► do[]: pasos en orden (firstMatch: el primero cuyo when pasa)
   ─► paso agent: onStart → prompt(brief + prompt) → provider → UNA salida (submit_<salida>)
-  ─► report (comentario) → destinos de la salida (update_issue, pause, …)
+  ─► report (comentario) → evento agent.<id>.<salida> → outcomes de la pipeline o default de la
+      salida (update_issue, pause, …)
   ─► el cambio que hizo la salida vuelve como webhook → otra pipeline
 ```
 
@@ -42,18 +43,24 @@ Hechos que gobiernan todo diseño:
    lista de alternativas (un agente por tipo o repo) y el orden es la prioridad. Un mismo agente
    no puede ser dos pasos de una pipeline: dos momentos distintos son dos pipelines
    (`20-build-arrival` / `21-build-reentry`).
-3. **Un agente termina eligiendo UNA salida** con `submit_<salida>` (sin `routes`, hay una
+3. **Un agente termina eligiendo UNA salida** con `submit_<salida>` (sin `exits`, hay una
    implícita: `done`), o `fail_turn` (→ `onError`), o `yield_turn` si lo interrumpieron
-   (→ `onInterrupt`). El `when` de cada salida es texto para el modelo: cuándo elegirla.
+   (→ `onInterrupt`). Las salidas van en `exits` (core v3); la `description` de cada una es
+   texto para el modelo: cuándo elegirla. `routes` es la forma vieja: carga con un aviso.
 4. **Las salidas cierran el ciclo.** El destino (típicamente `update_issue` con otro `status`)
    saca a la task del `when` que la disparó. Si no, la próxima vuelta del webhook la vuelve a
-   disparar: loop. Encadenar agentes va en `routes.<agentId>` de la pipeline, nunca con ciclos;
-   un "review → build" pasa por un evento (el cambio de status).
-5. **Sin `actions` no hay actions.** El agente sólo ve lo que lista (más las tools de cierre y,
+   disparar: loop. El agente trae un `default` por salida; la pipeline la reclama con
+   `outcomes.<agente>.<salida>` (encadenar agentes va ahí, nunca con ciclos). Un "review →
+   build" pasa por un evento (el cambio de status).
+5. **Cómo terminó un agente es un evento**: `agent.<id>.<salida>` (y `agent.<id>.failed`,
+   `agent.<id>.interrupted`, `pipeline.<id>.exhausted`). El `default` de una salida corre como un
+   flujo que lo escucha; otra pipeline puede escucharlo con `on: [agent.<id>.<salida>]` en vez de
+   que el agente la conozca.
+6. **Sin `actions` no hay actions.** El agente sólo ve lo que lista (más las tools de cierre y,
    si declara `waits`, `wait_for_event`). Las que escriben necesitan `allowWrite: true` en su
    entrada o `allowWrites: true` en el agente. Un provider CLI trae además sus tools nativas, que
    `actions` no gobierna.
-6. **Una task corre un agente a la vez.** Un evento para una task ocupada: si el agente lo acepta
+7. **Una task corre un agente a la vez.** Un evento para una task ocupada: si el agente lo acepta
    (`injects`), se le inyecta; si no, la pipeline decide con `ifRunning` (`wait`/`skip`/
    `interrupt`) e `ifQueued` (`replace`/`keep`).
 
@@ -73,8 +80,9 @@ Hechos que gobiernan todo diseño:
 5. **Escribí el prompt** con variables reales del payload. El método va en `systemPrompts`
    (cacheable); en `prompt`, sólo lo que tiene `{{`; lo del momento, en el `brief` del paso.
    → `references/variables.md`
-6. **Declará las salidas** (`routes`), su `report`, y confirmá `onError`/`onInterrupt` (los del
-   proyecto aplican si el agente no los pisa). → `references/agents.md` § Salidas
+6. **Declará las salidas** (`exits`: `description`, `default`, `input`, `report`) y, en la
+   pipeline, las que reclama (`outcomes`); confirmá `onError`/`onInterrupt` (los del proyecto
+   aplican si el agente no los pisa). → `references/agents.md` § Salidas
 7. **Validá cargando** (abajo) y pasá el checklist.
 
 ## Validar
@@ -94,10 +102,10 @@ Un error de schema sale con archivo y campo. Con el runner en `--serve`,
   `actions`/`mcpServers`; pedírselo al modelo es ruido o una instrucción que puede ignorar.
 - **Nombrá cada salida y `fail_turn`** con cuándo usarla. Una salida declarada que el prompt no
   menciona casi nunca se elige.
-- **No le expliques mecánica del engine** (cascada de rutas, `ifRunning`, providers): no la
+- **No le expliques mecánica del engine** (`outcomes`, eventos, `ifRunning`, providers): no la
   puede verificar ni la necesita.
 - **Si recibe inyecciones** (`injects`), un system prompt le dice qué forma tienen y que tienen
-  prioridad (ver `20-implementer.yaml`).
+  prioridad.
 - Lo transversal del proyecto va en `systemPrompts` de `project.yaml`, no copiado en cada agente.
 
 ## Checklist (todo agente o pipeline nuevo o editado)
@@ -111,8 +119,9 @@ Un error de schema sale con archivo y campo. Con el runner en `--serve`,
       movió), `wait` si no. `ifQueued: keep` donde cada evento cuenta (comentarios).
 - [ ] Si acepta `injects`, su `when` también excluye lo que publica el propio engine
       (`<!-- ia-flow:`): los injects son todo el filtro.
-- [ ] Cada salida de `routes` tiene `when` claro y destino (en el agente o en la pipeline), y
-      está nombrada en el prompt. Una `pause` va última en su lista y tiene `timeout`.
+- [ ] Cada salida de `exits` tiene `description` clara y destino (`default` en el agente u
+      `outcomes` en la pipeline), y está nombrada en el prompt. Nada nuevo en `routes` (la forma
+      vieja). Una `pause` va última en su lista y tiene `timeout`.
 - [ ] `actions` es el mínimo; las que escriben tienen `allowWrite`/`allowWrites`; `bash_run`
       con `deny` de lo destructivo.
 - [ ] `providerConfig`/`providers[].config` sólo trae claves del schema de ese provider.
@@ -125,7 +134,7 @@ Un error de schema sale con archivo y campo. Con el runner en `--serve`,
 
 | Archivo | Cuándo leerlo |
 | --- | --- |
-| `references/pipelines.md` | Disparo: eventos, `when`/`whenText`, `scope`, prioridad, `firstMatch`, `ifRunning`/`ifQueued`/`ifPaused`, overrides de rutas |
-| `references/agents.md` | Campos del agente: actions, `injects`, `waits`, `onStart`, salidas (`routes`, `pause`), `report`/`onError`/`onInterrupt` |
+| `references/pipelines.md` | Disparo: eventos, `when`/`whenText`, `scope`, prioridad, `firstMatch`, `ifRunning`/`ifQueued`/`ifPaused`, `outcomes`, grupos `parallel` |
+| `references/agents.md` | Campos del agente: actions, `injects`, `waits`, `onStart`, salidas (`exits`, `pause`), `report`/`onError`/`onInterrupt` |
 | `references/variables.md` | Qué hay en el payload (`item.*`, `task.*`, `event.payload.*`, `input.*`, `steps.*`, `vars.*`) |
 | `references/providers-and-mcp.md` | Providers de `runner.yaml`, candidatos en orden, `remote:*`, `providerConfig`, catálogo `mcp`, `mcpHost` |

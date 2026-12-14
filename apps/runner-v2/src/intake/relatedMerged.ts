@@ -3,7 +3,7 @@
  * cada task del mismo repo que todavía no tiene PR, y cuyo PRD nombra en su zona de impacto un
  * archivo que el PR cambió, recibe `issue.related_merged` con el PR y los archivos en común. Así
  * un PRD refinado antes de ese merge se revisa antes de que el implementer duplique lo que ya está
- * en `main` (lh-seller-v2-frontend#4507, #4504 y #4508 frente a #4502).
+ * en `main` (tienda-web#4507, #4504 y #4508 frente a #4502).
  *
  * El cruce es determinístico: la zona de impacto del PRD es una lista de rutas entre las marcas
  * `<!-- ia-flow:prd.zona_de_impacto -->` y su cierre.

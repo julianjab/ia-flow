@@ -20,7 +20,7 @@ describe('parseArgs', () => {
       type: 'github.issue_comment',
       payloadPath: './d.json',
     })
-    expect(parseArgs(['--replay-pr', 'la-haus/x#3'])).toMatchObject({ replayPr: 'la-haus/x#3' })
+    expect(parseArgs(['--replay-pr', 'acme/x#3'])).toMatchObject({ replayPr: 'acme/x#3' })
     for (const gone of ['--live', '--dry-run']) {
       expect(() => parseArgs([gone])).toThrow(/argumento desconocido/)
     }
@@ -28,21 +28,21 @@ describe('parseArgs', () => {
 
   it('does not build events: no event names without github., no event flags', () => {
     expect(() => parseArgs(['--event', 'issue.created', './d.json'])).toThrow(/github\.<evento>/)
-    expect(() => parseArgs(['issue.created', 'la-haus/x#3'])).toThrow(/argumento desconocido/)
+    expect(() => parseArgs(['issue.created', 'acme/x#3'])).toThrow(/argumento desconocido/)
     // `--status`/`--label` sólo simulan sobre un issue real (`--issue`): el webhook crudo.
     expect(() => parseArgs(['--status', 'Build'])).toThrow(/van con --issue/)
     expect(() => parseArgs(['--label', 'e2e-test'])).toThrow(/van con --issue/)
   })
 
   it('--issue simulates a column or a label on a real issue, as someone', () => {
-    expect(parseArgs(['--issue', 'la-haus/x#3', '--status', 'Review']).issue).toEqual({
-      ref: 'la-haus/x#3',
+    expect(parseArgs(['--issue', 'acme/x#3', '--status', 'Review']).issue).toEqual({
+      ref: 'acme/x#3',
       change: { status: 'Review' },
       as: 'ia-flow-cli',
     })
     expect(
-      parseArgs(['--issue', 'la-haus/x#3', '--label', 'e2e-test', '--as', 'julian']).issue,
-    ).toEqual({ ref: 'la-haus/x#3', change: { label: 'e2e-test' }, as: 'julian' })
+      parseArgs(['--issue', 'acme/x#3', '--label', 'e2e-test', '--as', 'julian']).issue,
+    ).toEqual({ ref: 'acme/x#3', change: { label: 'e2e-test' }, as: 'julian' })
     // Sin `--issue`, la clave ni aparece.
     expect(parseArgs([])).not.toHaveProperty('issue')
   })
@@ -51,9 +51,9 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--issue', 'no-es-un-ref', '--status', 'Review'])).toThrow(
       /no es <owner>\/<repo>#<n>/,
     )
-    expect(() => parseArgs(['--issue', 'la-haus/x#3'])).toThrow(/uno de los dos/)
+    expect(() => parseArgs(['--issue', 'acme/x#3'])).toThrow(/uno de los dos/)
     expect(() =>
-      parseArgs(['--issue', 'la-haus/x#3', '--status', 'Review', '--label', 'e2e-test']),
+      parseArgs(['--issue', 'acme/x#3', '--status', 'Review', '--label', 'e2e-test']),
     ).toThrow(/uno de los dos/)
   })
 
@@ -68,10 +68,10 @@ describe('parseArgs', () => {
 
 describe('parseIssueTarget', () => {
   it('reads the usual ways to paste an issue or PR', () => {
-    const target = { owner: 'la-haus', repo: 'eks', number: 9575 }
-    expect(parseIssueTarget('la-haus/eks#9575')).toEqual(target)
-    expect(parseIssueTarget('https://github.com/la-haus/eks/issues/9575')).toEqual(target)
-    expect(parseIssueTarget('https://github.com/la-haus/eks/pull/9575')).toEqual(target)
+    const target = { owner: 'acme', repo: 'eks', number: 9575 }
+    expect(parseIssueTarget('acme/eks#9575')).toEqual(target)
+    expect(parseIssueTarget('https://github.com/acme/eks/issues/9575')).toEqual(target)
+    expect(parseIssueTarget('https://github.com/acme/eks/pull/9575')).toEqual(target)
     expect(parseIssueTarget('eks')).toBeUndefined()
   })
 })

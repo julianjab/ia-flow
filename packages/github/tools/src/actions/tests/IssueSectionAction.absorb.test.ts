@@ -6,8 +6,8 @@ import { z } from 'zod'
 import { IssueSectionAction, ORIGINAL_BODY_MARKER } from '../IssueSectionAction.js'
 import { wrapSection } from '../issueSection.js'
 
-const ISSUE = { owner: 'la-haus', repo: 'subscriptions', number: 1727 }
-const URL = 'https://api.github.com/repos/la-haus/subscriptions/issues/1727'
+const ISSUE = { owner: 'acme', repo: 'subscriptions', number: 1727 }
+const URL = 'https://api.github.com/repos/acme/subscriptions/issues/1727'
 
 const ctx = (): PipelineExecutionContext => ({
   event: createEvent('e', ISSUE),

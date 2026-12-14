@@ -151,10 +151,10 @@ describe('stackBlockers (con GithubTaskReader)', () => {
     const reader = routedReader(
       { 1: 10, 2: undefined },
       {
-        '/repos/la-haus/api/pulls/10': {
+        '/repos/acme/api/pulls/10': {
           number: 10,
           state: 'open',
-          html_url: 'https://github.com/la-haus/api/pull/10',
+          html_url: 'https://github.com/acme/api/pull/10',
           head: { ref: 'feat/a', sha: 'abc' },
           base: { ref: 'main' },
         },
@@ -163,18 +163,18 @@ describe('stackBlockers (con GithubTaskReader)', () => {
 
     expect(
       await stackBlockers(reader, [
-        { state: 'open', html_url: 'https://github.com/la-haus/api/issues/1' },
-        { state: 'open', html_url: 'https://github.com/la-haus/web/issues/2' },
-        { state: 'closed', html_url: 'https://github.com/la-haus/api/issues/3' },
+        { state: 'open', html_url: 'https://github.com/acme/api/issues/1' },
+        { state: 'open', html_url: 'https://github.com/acme/web/issues/2' },
+        { state: 'closed', html_url: 'https://github.com/acme/api/issues/3' },
       ]),
     ).toEqual([
       {
-        owner: 'la-haus',
+        owner: 'acme',
         repo: 'api',
         number: 1,
         pr: { number: 10, headRef: 'feat/a', baseRef: 'main' },
       },
-      { owner: 'la-haus', repo: 'web', number: 2 },
+      { owner: 'acme', repo: 'web', number: 2 },
     ])
   })
 })

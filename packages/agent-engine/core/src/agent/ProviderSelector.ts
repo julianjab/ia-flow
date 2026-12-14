@@ -116,7 +116,7 @@ export class ProviderSelector {
    * Lo que el agente prefería y no estaba registrado — un `remote:*` o un `remote:<host>` antes
    * del candidato elegido —, para la traza: `concrete()` los deja afuera sin decir nada, así que
    * un `remote:*` que caía a la API sólo nombraba a los hosts que dijeron que no, nunca al que
-   * faltaba (lh-seller-v2-frontend#4470: `remote:front-end-developer` redesplegándose).
+   * faltaba (tienda-web#4470: `remote:front-end-developer` redesplegándose).
    */
   private absentBefore(picked: ProviderCandidate): string[] {
     const index = this.candidates.findIndex((candidate) => candidate.covers(picked.id))

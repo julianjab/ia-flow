@@ -11,6 +11,12 @@ import {
 } from '../routing/ExitRoutes.js'
 import type { Resumable, Runnable } from './Runnable.js'
 
+/** `step` y, si es un `choose`, sus alternativas (recursivo): los pasos de `do[]` que pueden
+ *  correr de verdad en ese lugar. */
+function withAlternatives(step: Runnable): Runnable[] {
+  return [step, ...(step.alternatives ?? []).flatMap(withAlternatives)]
+}
+
 export interface PipelineGraphProps {
   pipelineId: string
   do: Runnable[]
@@ -125,6 +131,7 @@ export class PipelineGraph {
         this.groupOf.set(member, step)
         visit(member)
       }
+      for (const alternative of step.alternatives ?? []) visit(alternative)
       if (step.exitRoutes === undefined) return
       const existing = agents.get(step.id as string)
       if (existing === step) return
@@ -154,6 +161,7 @@ export class PipelineGraph {
           pauses.set(pause.id, pause)
           walk(pause.allTargets)
         }
+        if (step.alternatives) walk(step.alternatives)
         // Un agente que espera es una pausa Y elige salidas.
         if (step.exitRoutes !== undefined) {
           walk(this.resolve(step).exits.flatMap((exit) => exit.targets))
@@ -189,7 +197,7 @@ export class PipelineGraph {
       for (const target of routeTargets(resolved.onError?.route.to)) routed.add(target)
       next.set(agent, children)
     }
-    for (const step of this.steps) {
+    for (const step of this.steps.flatMap(withAlternatives)) {
       for (const target of routeTargets(step.onError?.to)) routed.add(target)
     }
     for (const target of routeTargets(this.defaults.onError?.to)) routed.add(target)
@@ -213,6 +221,7 @@ export class PipelineGraph {
       known.set(step, false)
       const result =
         step.asResumable() !== undefined ||
+        (step.alternatives ?? []).some(canPause) ||
         (step.exitRoutes !== undefined &&
           this.resolve(step).exits.some((exit) => exit.targets.some(canPause)))
       known.set(step, result)
@@ -253,7 +262,7 @@ export class PipelineGraph {
       }
       assertNoPause(routeTargets(resolved.onError?.route.to), `${agent.id}.onError`)
     }
-    for (const step of this.steps) {
+    for (const step of this.steps.flatMap(withAlternatives)) {
       assertNoPause(routeTargets(step.onError?.to), `${step.id ?? 'paso'}.onError`)
       checkPause(step)
     }

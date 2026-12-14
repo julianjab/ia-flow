@@ -517,7 +517,7 @@ describe('Engine with pauses', () => {
       pipelines: { list: () => [pipeline] },
       executions: store,
     })
-    await engine.dispatch(event('build', { owner: 'la-haus', repo: 'subscriptions', number: 7 }))
+    await engine.dispatch(event('build', { owner: 'acme', repo: 'subscriptions', number: 7 }))
     const execution = store.current(KEY)
 
     engine.tick(Date.now() + 2_000)
@@ -525,7 +525,7 @@ describe('Engine with pauses', () => {
 
     expect(seen).toEqual([
       {
-        owner: 'la-haus',
+        owner: 'acme',
         repo: 'subscriptions',
         number: 7,
         executionId: execution?.id,

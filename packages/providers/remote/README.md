@@ -98,5 +98,12 @@ runner-v2 (memoria, disco, carga, worktrees)—. El hub guarda el último con su
 - **El provider del host decide qué MCP sabe usar.** La Messages API sólo habla con MCP remotos
   por HTTP (el MCP connector); un MCP stdio (Playwright) necesita el CLI.
 - **`run_agent` no corre en un host**: delega en un provider del runner.
+- **El límite de tiempo que ve el agente es el del host.** Con `claude-cli` en el host, el brief y
+  los avisos de vencimiento salen del `timeoutMinutes` efectivo allá (el `providerConfig` del
+  agente, si no el default del provider en el `runner.yaml` del host, si no 120). El runner corta
+  2 min después de SU plazo (`timeoutMinutes` del agente o 120, más `TIMEOUT_GRACE_MINUTES`), para
+  que llegue antes el corte del host. Si el agente no fija `timeoutMinutes` y el default del host
+  pasa de 120, corta el runner antes y la hora anunciada queda tarde (ya pasaba sin el aviso); pasarle el deadline del runner al host es un cambio
+  de cable (`protocol.ts`) que no está hecho.
 - **Un host, un runner.** Un `HostClient` se suscribe a una base; para trabajar para dos runners,
   dos hosts.

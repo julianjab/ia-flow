@@ -14,10 +14,10 @@ const now = new Date('2026-09-29T12:00:00Z')
 const options = { settings, now }
 
 const card = (patch: Partial<BoardCard> = {}): BoardCard => ({
-  ref: 'la-haus/subscriptions#1',
+  ref: 'acme/subscriptions#1',
   projectId: 'p',
   title: 'Una tarea',
-  url: 'https://github.com/la-haus/subscriptions/issues/1',
+  url: 'https://github.com/acme/subscriptions/issues/1',
   status: 'Build',
   labels: [],
   updatedAt: '2026-09-29T11:00:00Z',
@@ -148,16 +148,18 @@ describe('classify', () => {
   })
 
   it('open blockers queue the task behind them', () => {
-    expect(classify(card({ blockedBy: ['la-haus/subscriptions#2'] }), idle, options)).toMatchObject(
-      { group: 'queue', kind: 'dep', why: 'Bloqueada por la-haus/subscriptions#2' },
-    )
+    expect(classify(card({ blockedBy: ['acme/subscriptions#2'] }), idle, options)).toMatchObject({
+      group: 'queue',
+      kind: 'dep',
+      why: 'Bloqueada por acme/subscriptions#2',
+    })
   })
 
   it('blockers its column does not wait for are not a queue: an idle card is stale (subscriptions#2041)', () => {
     const child = card({
       status: 'Refine',
       labels: ['epic-hold'],
-      blockedBy: ['la-haus/subscriptions#2038'],
+      blockedBy: ['acme/subscriptions#2038'],
       updatedAt: '2026-09-24T12:00:00Z',
     })
     expect(classify(child, { ...idle, blockersWait: false }, options)).toMatchObject({
@@ -173,7 +175,7 @@ describe('classify', () => {
 
   it("an epic steward's escalation is a question to answer, not a crash (subscriptions#2028)", () => {
     const escalated = classify(
-      card({ labels: ['blocked'], blockedBy: ['la-haus/subscriptions#2030'] }),
+      card({ labels: ['blocked'], blockedBy: ['acme/subscriptions#2030'] }),
       {
         waiting: false,
         lastClosed: run({
@@ -249,7 +251,7 @@ describe('classify', () => {
   })
 
   it('a doubt of the agent wins over waiting for another issue: it has to be answerable', () => {
-    const waiting = card({ labels: ['blocked'], blockedBy: ['la-haus/subscriptions#1912'] })
+    const waiting = card({ labels: ['blocked'], blockedBy: ['acme/subscriptions#1912'] })
     const asked = classify(
       waiting,
       {
@@ -263,14 +265,14 @@ describe('classify', () => {
       kind: 'doubt',
       actions: ['answer_and_unblock', 'comment'],
     })
-    expect(asked?.why).toContain('además espera a la-haus/subscriptions#1912')
+    expect(asked?.why).toContain('además espera a acme/subscriptions#1912')
     // Sin duda, sigue en la cola detrás de su prerrequisito.
-    expect(
-      classify(card({ blockedBy: ['la-haus/subscriptions#1912'] }), idle, options),
-    ).toMatchObject({
-      group: 'queue',
-      kind: 'dep',
-    })
+    expect(classify(card({ blockedBy: ['acme/subscriptions#1912'] }), idle, options)).toMatchObject(
+      {
+        group: 'queue',
+        kind: 'dep',
+      },
+    )
   })
 
   it('a clean exit with blocked set but no doubt/prerequisite exit is not an agent question', () => {

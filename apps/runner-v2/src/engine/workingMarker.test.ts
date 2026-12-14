@@ -16,7 +16,7 @@ import {
   trackWorking,
 } from './workingMarker.js'
 
-const SCOPE = { projectId: 'p1', repo: 'la-haus/subscriptions', issue: 'la-haus/subscriptions#7' }
+const SCOPE = { projectId: 'p1', repo: 'acme/subscriptions', issue: 'acme/subscriptions#7' }
 const KEY = scopeExecutionKey(createEvent('x', {}, { scope: SCOPE })) as string
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
 
@@ -31,7 +31,7 @@ function github() {
             issue: {
               projectItems: {
                 nodes: [
-                  { id: 'ITEM', project: { id: 'P', number: 119, owner: { login: 'la-haus' } } },
+                  { id: 'ITEM', project: { id: 'P', number: 119, owner: { login: 'acme' } } },
                 ],
               },
             },
@@ -76,13 +76,13 @@ function timers() {
 }
 
 const project = (workingMarker: ProjectConfig['workingMarker']) =>
-  ({ id: 'p1', board: { owner: 'la-haus', number: 119 }, workingMarker }) as ProjectConfig
+  ({ id: 'p1', board: { owner: 'acme', number: 119 }, workingMarker }) as ProjectConfig
 
 describe('workingMarker', () => {
   it('reads the task out of the execution key', () => {
     expect(taskOfKey(KEY)).toEqual({
       projectId: 'p1',
-      owner: 'la-haus',
+      owner: 'acme',
       repo: 'subscriptions',
       number: 7,
     })
@@ -92,8 +92,8 @@ describe('workingMarker', () => {
   it('a task that is only a PR has no card to mark', () => {
     const pr = JSON.stringify([
       ['projectId', 'p1'],
-      ['repo', 'la-haus/subscriptions'],
-      ['issue', 'la-haus/subscriptions#12'],
+      ['repo', 'acme/subscriptions'],
+      ['issue', 'acme/subscriptions#12'],
       ['kind', 'pr'],
     ])
     expect(taskOfKey(pr)).toBeUndefined()
@@ -118,8 +118,8 @@ describe('workingMarker', () => {
 
     expect(writes).toEqual(['set O_YES', 'clear F_W'])
     expect(lines).toEqual([
-      '[working] la-haus/subscriptions#7: Yes (running)',
-      '[working] la-haus/subscriptions#7: ∅ (done)',
+      '[working] acme/subscriptions#7: Yes (running)',
+      '[working] acme/subscriptions#7: ∅ (done)',
     ])
   })
 

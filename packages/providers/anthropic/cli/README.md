@@ -24,7 +24,8 @@ providerRegistry.register(
     el runner, con el `ctx` de la corrida.
   - `POST /hooks/<token>/<Evento>` — los hooks de Claude Code (`curl` desde el `--settings`):
     `Pre`/`PostToolUse` abren y cierran un span `execute_tool` por tool nativa (colgado del span
-    del agente, sale por OTLP); `PostToolUse` entrega el inbox como `additionalContext`; `Stop`
+    del agente, sale por OTLP); `PostToolUse` entrega el inbox como `additionalContext`, junto
+    con el aviso de vencimiento cuando toca (ver «Límite de tiempo»); `Stop`
     no deja terminar sin cerrar el turno (insiste `maxStopNudges` veces) y entrega lo que llegó.
     Se reenvían también `SubagentStop`, `SessionStart` y `UserPromptSubmit`.
 - **La traza, a medida que pasa** (nada acumulado al final):
@@ -43,7 +44,7 @@ providerRegistry.register(
     transcripción falta o no se lee, la corrida sigue igual.
 - **Archivos de la sesión** (carpeta 0700, archivos 0600, se borran al terminar):
   `--append-system-prompt-file` (los `systemPrompts` del agente + la nota de sesión
-  desatendida), `--settings` (`env` con `CLAUDE_CODE_OAUTH_TOKEN` + hooks), `--mcp-config`
+  desatendida, que termina con el límite de tiempo), `--settings` (`env` con `CLAUDE_CODE_OAUTH_TOKEN` + hooks), `--mcp-config`
   (`ia-flow` + los MCP externos del agente). Uno con token fijo va con su header; uno con token
   renovable (una función, como el installation token de GitHub, que vence a la hora) va por el
   servidor local (`/upstream/<corrida>/<id>`, `McpUpstream.ts`): cada request sale con el token del
@@ -52,6 +53,12 @@ providerRegistry.register(
 - **Fin del turno:** cuando el modelo llama una tool terminal por MCP, el provider corta la
   sesión y el engine lee la salida elegida. Si la sesión termina sin cerrar el turno, o supera
   `timeoutMinutes`, el resultado es `error`.
+- **Límite de tiempo, visible para el agente** (`RunDeadline` de `@ia-flow/provider-shared`): al
+  arrancar la corrida se fija la hora de corte (`timeoutMinutes` efectivo, default 120). La nota
+  de sesión desatendida termina con el brief —el límite en minutos y la hora de corte en UTC— y
+  `PostToolUse` agrega un aviso a ≤15 min y otro a ≤5 min del corte (25 % y 10 % del total en
+  timeouts cortos), una vez cada uno. El timer que corta la sesión usa esa misma hora. Una
+  corrida retomada (tras `wait_for_event`) arranca su propio plazo.
 - **Conversación:** la sesión del CLI. Arranca con `--session-id <uuid>` (guardado apenas
   empieza: sobrevive a un reinicio del runner) y se retoma con `--resume <id>` — tras
   `wait_for_event` o un reinicio —, con lo que pasó como prompt.
@@ -63,6 +70,10 @@ Por provider (`runner.yaml`, `providers.<id>` con `type: claude-cli`) y por agen
 (`providerConfig`, gana clave por clave): `mode`, `model`, `args`, `env`, `surface`,
 `timeoutMinutes`, `maxStopNudges`, `disallowedTools`. Estricta: una clave de otro provider es un
 error al montar.
+
+`timeoutMinutes` (default 120) es cuánto dura una corrida antes de cortar la sesión: el agente lo
+ve en su system prompt, con la hora de corte en UTC, y recibe los avisos de vencimiento (ver «Cómo
+corre una corrida»).
 
 `disallowedTools` va a `--disallowedTools`. Sin fijarlo, depende del modo: `print` esconde las
 tools de background (`Monitor`, `ScheduleWakeup`, `Cron*`) —devuelven al instante, nadie despierta

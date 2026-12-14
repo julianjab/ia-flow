@@ -129,4 +129,80 @@ describe('parallel (YAML)', () => {
     })
     expect(() => new DefinitionPipelineSource(broken)).toThrow(/parallel inválido/)
   })
+
+  it('`exits` (la forma v3): `default` es el destino de cada veredicto, igual que `routes.to`', async () => {
+    const exits = {
+      routes: undefined,
+      exits: {
+        passed: { default: { function: 'slack-review' } },
+        failed: { default: { function: 'to-build' } },
+      },
+    }
+    const passedLog: string[] = []
+    await run(reviewSource({ reviewer: 'approved', e2e: 'passed' }, passedLog, exits), {
+      repo: 'frontend',
+    })
+    expect(passedLog).toEqual(['slack-review'])
+    const failedLog: string[] = []
+    await run(reviewSource({ reviewer: 'approved', e2e: 'back_to_build' }, failedLog, exits), {
+      repo: 'frontend',
+    })
+    expect(failedLog).toEqual(['to-build'])
+  })
+
+  it('`exits` sin `default`: el veredicto termina ahí', async () => {
+    const log: string[] = []
+    const source = reviewSource({ reviewer: 'approved', e2e: 'passed' }, log, {
+      routes: undefined,
+      exits: { passed: {}, failed: { default: { function: 'to-build' } } },
+    })
+    await run(source, { repo: 'frontend' })
+    expect(log).toEqual([])
+  })
+
+  it('la pipeline reclama un veredicto del grupo en `outcomes.<grupo>.<veredicto>`', async () => {
+    const log: string[] = []
+    const claimed = new DefinitionPipelineSource(
+      new MemorySource({
+        id: 's',
+        agents: [agentDoc('reviewer', { approved: {} }), agentDoc('e2e', { passed: {} })],
+        pipelines: [
+          pipelineDoc({
+            id: 'review',
+            on: ['review'],
+            do: [
+              {
+                parallel: [{ agent: 'reviewer' }, { agent: 'e2e' }],
+                id: 'gate',
+                until: { all: ['approved', 'passed'] },
+                exits: { passed: {} },
+              },
+            ],
+            outcomes: { 'gate.passed': { function: 'slack-review' } },
+          }),
+        ],
+      }),
+      {
+        providers: providers({ reviewer: 'approved', e2e: 'passed' }),
+        functions: { 'slack-review': () => log.push('slack-review') },
+      } as never,
+    )
+    await run(claimed, {})
+    expect(log).toEqual(['slack-review'])
+  })
+
+  it('`exits` y `routes` a la vez no carga; `exits` sólo tiene passed/failed, sin `description`', () => {
+    expect(() => reviewSource({}, [], { exits: { passed: { default: 'end' } } })).toThrow(
+      /exits y routes a la vez — las salidas van en exits/,
+    )
+    expect(() =>
+      reviewSource({}, [], {
+        routes: undefined,
+        exits: { passed: { description: 'pasó', default: 'end' } },
+      }),
+    ).toThrow(/parallel inválido/)
+    expect(() =>
+      reviewSource({}, [], { routes: undefined, exits: { approved: { default: 'end' } } }),
+    ).toThrow(/parallel inválido/)
+  })
 })

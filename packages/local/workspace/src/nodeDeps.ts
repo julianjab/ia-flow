@@ -4,12 +4,12 @@
  * Un worktree nuevo —el de una task, o el de un carril `task-N--e2e-visual-qa`— nace sin
  * `node_modules` (está ignorado por git), y el agente gastaba su sesión en `yarn install`: contra
  * un registry privado y lento terminaba en `ESOCKETTIMEDOUT` y la corrida se iba sin probar nada
- * (lh-seller-v2-frontend#4381, #4392). Acá se REUSA lo que ya está en disco, nunca se baja nada:
+ * (tienda-web#4381, #4392). Acá se REUSA lo que ya está en disco, nunca se baja nada:
  *
  * - **De dónde**: la semilla del repo para ese lockfile (`<repo>/.git/ia-flow-deps/<hash>`), o el
  *   `node_modules` de otro worktree del MISMO repo con el MISMO lockfile (sha256 del archivo), y
  *   sólo si lo instalado es lo que pide el lock ({@link staleDependencies}): un worktree que cambió
- *   de lockfile sin reinstalar tiene el hash nuevo y el árbol viejo (lh-seller-v2-frontend#5035).
+ *   de lockfile sin reinstalar tiene el hash nuevo y el árbol viejo (tienda-web#5035).
  *   Una semilla desfasada se borra; un hermano desfasado se saltea.
  * - **Cómo**: una COPIA propia, no un symlink ni hardlinks. Un symlink compartiría `.vite`,
  *   `.cache` y lo que vitest/nuxt regeneran adentro entre corridas paralelas (el reviewer y el e2e

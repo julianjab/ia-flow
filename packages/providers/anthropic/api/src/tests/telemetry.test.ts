@@ -165,7 +165,7 @@ describe('AnthropicProvider telemetry', () => {
   })
 
   it('hangs under the step that ran the agent and inherits the event scope', async () => {
-    await withInheritedAttributes({ 'ia.issue': 'la-haus/front#1' }, () =>
+    await withInheritedAttributes({ 'ia.issue': 'acme/front#1' }, () =>
       withSpan('agent refiner', {}, () =>
         provider(twoRounds()).run(
           ctxFor([tool('lookup', async () => 'ok'), tool('broken', async () => 'x')]),
@@ -176,7 +176,7 @@ describe('AnthropicProvider telemetry', () => {
     const [step] = byName('agent refiner')
     const chat = byName('chat claude-x')[0]
     expect(chat?.parentSpanContext?.spanId).toBe(step?.spanContext().spanId)
-    expect(chat?.attributes['ia.issue']).toBe('la-haus/front#1')
-    expect(byName('execute_tool lookup')[0]?.attributes['ia.issue']).toBe('la-haus/front#1')
+    expect(chat?.attributes['ia.issue']).toBe('acme/front#1')
+    expect(byName('execute_tool lookup')[0]?.attributes['ia.issue']).toBe('acme/front#1')
   })
 })

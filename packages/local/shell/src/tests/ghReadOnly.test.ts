@@ -11,9 +11,9 @@ const risk = (command: string) => ghReadOnlyRisk(tokenize(command))
 describe('ghReadOnlyRisk', () => {
   it.each([
     'gh run view 123 --log-failed',
-    'gh run view 123 --log --job 456 --repo la-haus/subscriptions',
+    'gh run view 123 --log --job 456 --repo acme/subscriptions',
     'gh run view 123 --json conclusion,jobs --jq .jobs',
-    'gh run list --branch refactor/migrate-ims-gates-to-core --limit 5 -R la-haus/subscriptions',
+    'gh run list --branch refactor/migrate-ims-gates-to-core --limit 5 -R acme/subscriptions',
     'gh pr checks 1765 --required',
     'gh pr view 1765 --comments',
   ])('allows %s', (command) => expect(risk(command)).toBeUndefined())
@@ -21,7 +21,7 @@ describe('ghReadOnlyRisk', () => {
   it.each([
     'gh auth token',
     'gh auth status',
-    'gh api repos/la-haus/subscriptions/issues -X POST',
+    'gh api repos/acme/subscriptions/issues -X POST',
     'gh run rerun 123',
     'gh run delete 123',
     'gh run download 123',

@@ -61,6 +61,7 @@ src/
 │   ├── transient.ts         qué error es de infraestructura (`transient: true`) y cuántos reintentos
 │   ├── Runnable.ts          base de todo lo que vive en Pipeline.do[] (+ StepOutcome, Resumable)
 │   ├── ParallelGroup.ts     varios pasos a la vez + veredicto combinado (`passed`/`failed`)
+│   ├── ChooseStep.ts        alternativas de las que corre la primera cuyo `when` pasa
 │   ├── MaxRuns.ts           el tope de corridas por task (`counts`, `resetOn`, `onExhausted`)
 │   ├── tracing.ts           qué deja la Pipeline en la traza (opciones de @traced)
 │   ├── tests/
@@ -247,6 +248,15 @@ el `onInterrupt` que nadie de la cascada define ni corta con `null` (`withProjec
   `when`/`whenText` pasa, y al reanudar una pausa de ese paso no sigue con los demás (el checkpoint
   guarda `resumeAt = do.length`). Sin esto, los pasos corren en orden y una pausa reanudada sigue
   con los siguientes — con condiciones evaluadas contra el evento que la despertó.
+- **Un `ChooseStep` es lo mismo como un paso más** (`alternatives` es su señal, como `members` la
+  de un grupo): `StepRunner.runChoice` corre la primera alternativa que pasa con `attempt`, así que
+  ésa corre como cualquier paso (su span, sus salidas y destinos, su `onError`, su pausa) y en
+  `steps.<id>` queda `{ chose }` (`null` si ninguna pasó). A diferencia de `firstMatch`, lo que
+  sigue en `do[]` corre, también al reanudar la pausa de la alternativa elegida: el checkpoint
+  guarda el índice del `choose` + 1, y `anchor` deja que la alternativa guarde su progreso como si
+  fuera el paso. `PipelineGraph` recorre las alternativas (agentes, pausas, `onError`, qué puede
+  pausar) y `Checkpoints.shape` las nombra: cambiar una cambia por dónde se sigue. Un `choose` no
+  es un agente ni un grupo: no se interrumpe él, se interrumpe la alternativa que corre.
 - **`whenText` es un gate impuro, aparte del `when`.** Un modelo decide si el evento cumple el
   criterio: el `TextClassifier` del engine pide la capacidad `whenText` (ver "Capacidades"). Lo evalúan el
   `DispatchPlanner` (el de una pipeline, sólo si ya pasó todo lo barato y ANTES de elegir la
@@ -281,10 +291,10 @@ el `onInterrupt` que nadie de la cascada define ni corta con `null` (`withProjec
   payload, summary, claimed }` — `claimed` es si la pipeline le puso destino (`routes.<agente>`) o
   corre lo que el agente trae de base; `agent.<id>.failed` (con `error` y `handledBy`) antes del
   `onError`, salvo un transitorio que el engine reintenta; `agent.<id>.interrupted` (con lo de
-  `steps.interruption`) antes del `onInterrupt`; `pipeline.<id>.exhausted` (`counter`, `max`)
+  `steps.interruption`) antes del `onInterrupt`; `pipeline.<id>.exhausted` (`counter`, `max` y `trigger`: el `type` y el `payload` del evento que agotó el tope)
   antes del `onExhausted`. Nadie tiene que escucharlos: los destinos siguen corriendo en la misma
-  ejecución. Son derivados del evento de la corrida (`depth + 1`, su `executionId`: no la esperan)
-  y publicar nunca tumba la corrida. Sólo los agentes publican: un grupo transiciona, un miembro
+  ejecución. Son derivados del evento de la corrida (`depth + 1`, su `executionId`: no la esperan;
+  del payload heredan la task, `INHERITED_PAYLOAD_KEYS`) y publicar nunca tumba la corrida. Sólo los agentes publican: un grupo transiciona, un miembro
   vota. `failed` e `interrupted` están reservadas: un agente no las declara (`Agent` tira).
 - **El default de una salida es un flujo** (`pipeline/DefaultFlow.ts`, core v3 pieza P3): por cada
   salida cuyos destinos base (los del agente) no pausan, el engine arma una pipeline implícita
@@ -585,8 +595,11 @@ Reglas que no son obvias al leer el código:
     lee el board, que puede no reflejar todavía lo que la corrida anterior movió hace un segundo.
 - **`maxRuns`: el tope de corridas de una pipeline por task** (`MaxRuns`). Lo cuenta el engine en
   el `ExecutionStore` (`admitRun`), por clave de ejecución y contador (`counter`, default el id de la
-  pipeline; dos pipelines con el mismo nombre comparten la cuenta). Pasado `max`, corre
-  `onExhausted` (sólo acciones) en vez de la pipeline. Reglas no obvias:
+  pipeline; dos pipelines con el mismo nombre comparten la cuenta). Pasado `max`, publica
+  `pipeline.<id>.exhausted` y corre `onExhausted` (sólo acciones, opcional) en vez de la pipeline.
+  Sin `onExhausted`, lo atiende un flujo `on: [pipeline.<id>.exhausted]`: el evento trae la task del
+  que la agotó (`deriveEvent`), así que una acción que lee la task del payload sabe dónde actuar. Reglas no
+  obvias:
   - **Se cuenta al arrancar, con el turno tomado** (`ExecutionCoordinator`, después de
     `executions.start`): una corrida reemplazada (`ifQueued`), salteada (`ifRunning: skip`) o una
     reanudación de una pausa no cuenta.

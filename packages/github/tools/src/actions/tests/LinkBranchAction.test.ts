@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { LinkBranchAction } from '../LinkBranchAction.js'
 
 const TASK = {
-  owner: 'la-haus',
+  owner: 'acme',
   repo: 'subscriptions',
   number: 1640,
   task: { branch: 'ia-flow-local/1640' },
@@ -73,7 +73,7 @@ describe('LinkBranchAction', () => {
     const result = await new LinkBranchAction({ client }).run(ctxFor(), {})
 
     expect(queries[0]?.variables).toEqual({
-      owner: 'la-haus',
+      owner: 'acme',
       repo: 'subscriptions',
       number: 1640,
       ref: 'refs/heads/ia-flow-local/1640',

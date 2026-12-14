@@ -4,7 +4,7 @@ import { GithubTokenAuth } from '@ia-flow/github-auth'
 import { describe, expect, it, vi } from 'vitest'
 import { ListSubIssuesBriefAction } from '../ListSubIssuesBriefAction.js'
 
-const ISSUE = { owner: 'la-haus', repo: 'subscriptions', number: 42 }
+const ISSUE = { owner: 'acme', repo: 'subscriptions', number: 42 }
 
 function ctxFor(payload: Record<string, unknown> = ISSUE): PipelineExecutionContext {
   return { event: createEvent('e', payload), steps: {}, bus: new EventBus(), pipelineId: 'p' }
@@ -15,7 +15,7 @@ function subIssue(number: number) {
     number,
     title: `hijo ${number}`,
     state: 'open',
-    html_url: `https://github.com/la-haus/x/issues/${number}`,
+    html_url: `https://github.com/acme/x/issues/${number}`,
     node_id: `I_${number}`,
     body: 'un body enorme que NO tiene que llegar al modelo',
   }
@@ -53,20 +53,20 @@ describe('ListSubIssuesBriefAction', () => {
           number: 7,
           title: 'hijo 7',
           state: 'open',
-          url: 'https://github.com/la-haus/x/issues/7',
+          url: 'https://github.com/acme/x/issues/7',
           issueId: 'I_7',
         },
         {
           number: 8,
           title: 'hijo 8',
           state: 'open',
-          url: 'https://github.com/la-haus/x/issues/8',
+          url: 'https://github.com/acme/x/issues/8',
           issueId: 'I_8',
         },
       ],
     })
     expect(urls).toEqual([
-      'https://api.github.com/repos/la-haus/subscriptions/issues/42/sub_issues?per_page=100&page=1',
+      'https://api.github.com/repos/acme/subscriptions/issues/42/sub_issues?per_page=100&page=1',
     ])
   })
 

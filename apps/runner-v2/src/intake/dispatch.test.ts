@@ -3,7 +3,7 @@ import type { DomainEvent } from '@ia-flow/agent-engine'
 import type { MountedRunner } from '../boot.js'
 import { simulateIssue } from './dispatch.js'
 
-const target = { owner: 'la-haus', repo: 'subscriptions', number: 1625 }
+const target = { owner: 'acme', repo: 'subscriptions', number: 1625 }
 
 /** Lo mínimo del runner que usa `simulateIssue`: los boards, GitHub y el engine. */
 function fakeRunner(cards: { ref: string; projectId: string }[] = []) {
@@ -39,11 +39,11 @@ function fakeRunner(cards: { ref: string; projectId: string }[] = []) {
 
 describe('simulateIssue (--issue)', () => {
   it('--status: el board de la card arma el webhook de "llegó a esa columna" y entra por el intake', async () => {
-    const runner = fakeRunner([{ ref: 'la-haus/subscriptions#1625', projectId: 'lahaus-ai-flow' }])
+    const runner = fakeRunner([{ ref: 'acme/subscriptions#1625', projectId: 'acme-ai-flow' }])
     await simulateIssue(runner.mounted, target, { status: 'Review' }, 'julian', () => {})
 
     expect(runner.moved).toEqual([
-      { ref: 'la-haus/subscriptions#1625', status: 'Review', sender: 'julian' },
+      { ref: 'acme/subscriptions#1625', status: 'Review', sender: 'julian' },
     ])
     expect(runner.dispatched).toHaveLength(1)
     // Crudo, como un delivery: el intake decide la task y qué pipeline corre.
@@ -65,8 +65,8 @@ describe('simulateIssue (--issue)', () => {
 
     // Sólo lee: el label no se pone.
     expect(runner.requested.sort()).toEqual([
-      '/repos/la-haus/subscriptions',
-      '/repos/la-haus/subscriptions/issues/1625',
+      '/repos/acme/subscriptions',
+      '/repos/acme/subscriptions/issues/1625',
     ])
     expect(runner.dispatched).toHaveLength(1)
     expect(runner.dispatched[0]?.type).toBe('github.issues')

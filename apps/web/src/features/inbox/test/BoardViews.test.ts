@@ -266,7 +266,7 @@ describe('InboxBoard', () => {
 
   it('en el detalle grande el error crudo sale una vez y los bloqueantes son links cortos', async () => {
     const message = '{"status":502,"message":"presupuesto agotado"}'
-    const broken = { ...fail, why: message, blocked_by: ['la-haus/subscriptions#1187'] }
+    const broken = { ...fail, why: message, blocked_by: ['acme/subscriptions#1187'] }
     getInbox.mockResolvedValue(inbox([broken]))
     getTaskDetail.mockResolvedValue(
       detail(broken, {
@@ -279,7 +279,7 @@ describe('InboxBoard', () => {
     const panel = document.body.querySelector('[role="dialog"]') as HTMLElement
     expect(panel.textContent?.split(message)).toHaveLength(2)
     const blocker = panel.querySelector(
-      'a[href="https://github.com/la-haus/subscriptions/issues/1187"]',
+      'a[href="https://github.com/acme/subscriptions/issues/1187"]',
     )
     expect(blocker?.textContent).toBe('subs#1187 ↗')
     wrapper.unmount()

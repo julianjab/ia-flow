@@ -25,7 +25,7 @@ import { useGithubSessionStore } from '@/stores/githubSession'
 
 const NOW = Date.parse('2026-01-01T10:12:00.000Z')
 const running = item({
-  ref: 'la-haus/subscriptions#1195',
+  ref: 'acme/subscriptions#1195',
   group: 'run',
   kind: 'agent',
   title: 'Cache de tarifas',
@@ -37,7 +37,7 @@ const feed = {
   title: 'Qué le das al pipeline',
   entries: [
     {
-      ref: 'la-haus/subscriptions#1203',
+      ref: 'acme/subscriptions#1203',
       title: 'Auditoría de cambios de precio por unidad',
       url: 'https://github.com/x/1203',
       action: { id: 'start_refine', label: 'Refine' },
@@ -169,13 +169,13 @@ describe('Qué le das al pipeline', () => {
     expect(row.text()).toContain('● lista')
     expect(row.get('a.ref').text()).toBe('subs#1203 ↗')
     // El título abre la tarea en grande.
-    await row.get('[data-test="feed-open-la-haus/subscriptions#1203"]').trigger('click')
-    expect(useInboxStore().openRef).toBe('la-haus/subscriptions#1203')
+    await row.get('[data-test="feed-open-acme/subscriptions#1203"]').trigger('click')
+    expect(useInboxStore().openRef).toBe('acme/subscriptions#1203')
     useInboxStore().collapse()
     await row.get('.btn').trigger('click')
     await flushPromises()
     expect(postTaskAction).toHaveBeenCalledWith(
-      'la-haus/subscriptions#1203',
+      'acme/subscriptions#1203',
       { action: 'start_refine' },
       'gho_1',
     )
@@ -209,18 +209,18 @@ describe('Qué le das al pipeline', () => {
 describe('el pipeline con los datos del :3011', () => {
   const dep = (n: number, blocker: number) =>
     item({
-      ref: `la-haus/subscriptions#${n}`,
-      url: `https://github.com/la-haus/subscriptions/issues/${n}`,
+      ref: `acme/subscriptions#${n}`,
+      url: `https://github.com/acme/subscriptions/issues/${n}`,
       title: `Espera a #${blocker}`,
       group: 'queue',
       kind: 'dep',
-      blocked_by: [`la-haus/subscriptions#${blocker}`],
+      blocked_by: [`acme/subscriptions#${blocker}`],
     })
   const idle = { running: 0, waiting: 0, paused: 0, max_concurrent: 5, free: 5 }
   const ready = (n: number) => ({
-    ref: `la-haus/subscriptions#${n}`,
+    ref: `acme/subscriptions#${n}`,
     title: `Lista ${n}`,
-    url: `https://github.com/la-haus/subscriptions/issues/${n}`,
+    url: `https://github.com/acme/subscriptions/issues/${n}`,
   })
 
   it('«en cola» dice 0 y no lista las que esperan a otra tarea: van en su propia línea', () => {
@@ -239,8 +239,8 @@ describe('el pipeline con los datos del :3011', () => {
     const rows = blocked.findAll('.bl__row')
     expect(rows[0]?.text()).toContain('○ espera')
     expect(rows[0]?.findAll('a.ref').map((a) => [a.text(), a.attributes('href')])).toEqual([
-      ['subs#1580 ↗', 'https://github.com/la-haus/subscriptions/issues/1580'],
-      ['subs#1579 ↗', 'https://github.com/la-haus/subscriptions/issues/1579'],
+      ['subs#1580 ↗', 'https://github.com/acme/subscriptions/issues/1580'],
+      ['subs#1579 ↗', 'https://github.com/acme/subscriptions/issues/1579'],
     ])
   })
 
@@ -251,8 +251,8 @@ describe('el pipeline con los datos del :3011', () => {
       props: { pipeline: q.pipeline, running: q.running, queued: q.queued, blocked: q.blocked },
       global: { plugins: [pinia] },
     })
-    await w.get('[data-test="open-la-haus/subscriptions#1776"]').trigger('click')
-    expect(useInboxStore().openRef).toBe('la-haus/subscriptions#1776')
+    await w.get('[data-test="open-acme/subscriptions#1776"]').trigger('click')
+    expect(useInboxStore().openRef).toBe('acme/subscriptions#1776')
     expect(useInboxStore().expanded).toBe(true)
   })
 
@@ -301,7 +301,7 @@ describe('el pipeline con los datos del :3011', () => {
   it('una fila sin agente ni antigüedad no deja un «·» colgando', () => {
     const pinia = setup()
     const bare = item({
-      ref: 'la-haus/subscriptions#1580',
+      ref: 'acme/subscriptions#1580',
       group: 'queue',
       kind: 'turn',
       since: 'sin fecha',
@@ -330,7 +330,7 @@ describe('el pipeline con los datos del :3011', () => {
               project_id: 'p',
               labels: [],
               updated_at: 'x',
-              blocked_by: ['la-haus/subscriptions#1579'],
+              blocked_by: ['acme/subscriptions#1579'],
             },
           ],
         },

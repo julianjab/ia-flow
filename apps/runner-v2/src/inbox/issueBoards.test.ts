@@ -2,17 +2,17 @@ import { describe, expect, it } from 'bun:test'
 import { issueBoards, placement } from './issueBoards.js'
 
 const resolve = issueBoards({
-  projects: [{ projectId: 'p', repos: ['la-haus/subscriptions'] }],
+  projects: [{ projectId: 'p', repos: ['acme/subscriptions'] }],
   statuses: async () => ['Todo', 'Refine', 'Done'],
   labelBoards: {
     'julianjab/ia-flow': { Todo: 'status:todo', Refine: 'status:refine' },
-    'la-haus/subscriptions': { Todo: 'status:todo' },
+    'acme/subscriptions': { Todo: 'status:todo' },
   },
 })
 
 describe('the board an improvement issue goes to', () => {
   it('a repo of a project goes to its board, before any label board', async () => {
-    expect(await resolve('la-haus/subscriptions')).toEqual({
+    expect(await resolve('acme/subscriptions')).toEqual({
       kind: 'project',
       project_id: 'p',
       columns: ['Todo', 'Refine', 'Done'],

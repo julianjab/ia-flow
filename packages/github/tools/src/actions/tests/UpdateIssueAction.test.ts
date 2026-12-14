@@ -10,13 +10,13 @@ interface Call {
   body?: { query?: string; variables?: Record<string, unknown>; [key: string]: unknown }
 }
 
-const ISSUE = { owner: 'la-haus', repo: 'subscriptions', number: 42 }
+const ISSUE = { owner: 'acme', repo: 'subscriptions', number: 42 }
 
 function ctxFor(payload: Record<string, unknown> = ISSUE): PipelineExecutionContext {
   return { event: createEvent('e', payload), steps: {}, bus: new EventBus(), pipelineId: 'p' }
 }
 
-/** Un GitHub falso: el proyecto la-haus#7 con los campos Status y Task Type. */
+/** Un GitHub falso: el proyecto acme#7 con los campos Status y Task Type. */
 function fakeGithub(options: { inProject?: boolean; labelDeleteStatus?: number } = {}) {
   const calls: Call[] = []
   const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
@@ -29,7 +29,7 @@ function fakeGithub(options: { inProject?: boolean; labelDeleteStatus?: number }
         const nodes =
           options.inProject === false
             ? []
-            : [{ id: 'ITEM', project: { id: 'PROJ', number: 7, owner: { login: 'La-Haus' } } }]
+            : [{ id: 'ITEM', project: { id: 'PROJ', number: 7, owner: { login: 'Acme' } } }]
         return json({ data: { repository: { issue: { projectItems: { nodes } } } } })
       }
       if (body.query.includes('fields(')) {
@@ -78,11 +78,11 @@ const mutations = (calls: Call[]) =>
 describe('UpdateIssueAction', () => {
   it('clears a project field (clearFields), e.g. the Working marker', async () => {
     const { client, calls } = fakeGithub()
-    const action = new UpdateIssueAction({ client, project: { owner: 'la-haus', number: 7 } })
+    const action = new UpdateIssueAction({ client, project: { owner: 'acme', number: 7 } })
 
     const result = await action.run(ctxFor(), { clearFields: ['task type'] })
 
-    expect(result).toBe('la-haus/subscriptions#42: task type=∅')
+    expect(result).toBe('acme/subscriptions#42: task type=∅')
     const cleared = calls.filter((call) =>
       call.body?.query?.includes('clearProjectV2ItemFieldValue'),
     )
@@ -93,16 +93,16 @@ describe('UpdateIssueAction', () => {
 
   it('moves the issue to a board column through the Project v2 Status field', async () => {
     const { client, calls } = fakeGithub()
-    const action = new UpdateIssueAction({ client, project: { owner: 'la-haus', number: 7 } })
+    const action = new UpdateIssueAction({ client, project: { owner: 'acme', number: 7 } })
 
     const result = await action.run(ctxFor(), { status: 'build' })
 
-    expect(result).toBe('la-haus/subscriptions#42: Status=build')
+    expect(result).toBe('acme/subscriptions#42: Status=build')
     expect(mutations(calls).map((call) => call.body?.variables)).toEqual([
       { projectId: 'PROJ', itemId: 'ITEM', fieldId: 'F_STATUS', optionId: 'O_BUILD' },
     ])
     expect(calls[0]?.body?.variables).toEqual({
-      owner: 'la-haus',
+      owner: 'acme',
       repo: 'subscriptions',
       number: 42,
     })
@@ -110,7 +110,7 @@ describe('UpdateIssueAction', () => {
 
   it('sets other single-select fields by name, case-insensitively', async () => {
     const { client, calls } = fakeGithub()
-    const action = new UpdateIssueAction({ client, project: { owner: 'la-haus', number: 7 } })
+    const action = new UpdateIssueAction({ client, project: { owner: 'acme', number: 7 } })
 
     await action.run(ctxFor(), { fields: { 'task type': 'TECHNICAL' } })
 
@@ -129,10 +129,10 @@ describe('UpdateIssueAction', () => {
       removeLabels: ['ci checked'],
     })
 
-    expect(result).toBe('la-haus/subscriptions#42: +blocked, -ci checked')
+    expect(result).toBe('acme/subscriptions#42: +blocked, -ci checked')
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
-      'POST https://api.github.com/repos/la-haus/subscriptions/issues/42/labels',
-      'DELETE https://api.github.com/repos/la-haus/subscriptions/issues/42/labels/ci%20checked',
+      'POST https://api.github.com/repos/acme/subscriptions/issues/42/labels',
+      'DELETE https://api.github.com/repos/acme/subscriptions/issues/42/labels/ci%20checked',
     ])
     expect(calls[0]?.body).toEqual({ labels: ['blocked'] })
   })
@@ -152,7 +152,7 @@ describe('UpdateIssueAction', () => {
 
     expect(calls[0]).toMatchObject({
       method: 'PATCH',
-      url: 'https://api.github.com/repos/la-haus/subscriptions/issues/42',
+      url: 'https://api.github.com/repos/acme/subscriptions/issues/42',
       body: { state: 'closed' },
     })
   })
@@ -161,7 +161,7 @@ describe('UpdateIssueAction', () => {
     const { client, calls } = fakeGithub()
 
     expect(await new UpdateIssueAction({ client }).run(ctxFor(), {})).toBe(
-      'la-haus/subscriptions#42: sin cambios',
+      'acme/subscriptions#42: sin cambios',
     )
     expect(calls).toEqual([])
   })
@@ -176,16 +176,16 @@ describe('UpdateIssueAction', () => {
 
   it('fails clearly when the issue is not in the project', async () => {
     const { client } = fakeGithub({ inProject: false })
-    const action = new UpdateIssueAction({ client, project: { owner: 'la-haus', number: 7 } })
+    const action = new UpdateIssueAction({ client, project: { owner: 'acme', number: 7 } })
 
     await expect(action.run(ctxFor(), { status: 'Build' })).rejects.toThrow(
-      'la-haus/subscriptions#42 no está en el proyecto la-haus#7',
+      'acme/subscriptions#42 no está en el proyecto acme#7',
     )
   })
 
   it('lists the valid options when the value does not exist', async () => {
     const { client } = fakeGithub()
-    const action = new UpdateIssueAction({ client, project: { owner: 'la-haus', number: 7 } })
+    const action = new UpdateIssueAction({ client, project: { owner: 'acme', number: 7 } })
 
     await expect(action.run(ctxFor(), { status: 'Shipped' })).rejects.toThrow(
       '"Shipped" no es una opción de "Status" — opciones: Build, Review',
@@ -194,7 +194,7 @@ describe('UpdateIssueAction', () => {
 
   it('fails for a field the project does not have', async () => {
     const { client } = fakeGithub()
-    const action = new UpdateIssueAction({ client, project: { owner: 'la-haus', number: 7 } })
+    const action = new UpdateIssueAction({ client, project: { owner: 'acme', number: 7 } })
 
     await expect(action.run(ctxFor(), { fields: { Priority: 'High' } })).rejects.toThrow(
       'no tiene un campo single-select "Priority"',
@@ -248,7 +248,7 @@ describe('UpdateIssueAction', () => {
       const result = await action.run(ctxFor(), { status: 'Build', addLabels: ['x'] })
 
       expect(order).toEqual(['board {"Status":"Build"} []'])
-      expect(result).toBe('la-haus/subscriptions#42: Status=Build, +x')
+      expect(result).toBe('acme/subscriptions#42: Status=Build, +x')
       // El board se llamó primero: el POST de labels es lo único que le sigue.
       expect(calls.map((call) => call.method)).toEqual(['POST'])
     })

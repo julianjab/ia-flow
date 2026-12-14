@@ -217,9 +217,9 @@ describe('proposing to change labels', () => {
 })
 
 describe('drafting a new issue for the board', () => {
-  const withRepos: InboxProject = { ...p, repos: ['la-haus/subscriptions', 'la-haus/web'] }
+  const withRepos: InboxProject = { ...p, repos: ['acme/subscriptions', 'acme/web'] }
   const draft = {
-    repo: 'la-haus/subscriptions',
+    repo: 'acme/subscriptions',
     title: 'Exportar leads a CSV',
     body: '## Contexto\nlo pidió ventas',
     reason: 'lo pediste',
@@ -228,20 +228,20 @@ describe('drafting a new issue for the board', () => {
   it('proposes the issue in a catalog repo, headed to the board (Todo unless asked)', async () => {
     const { board, proposals } = session({ kind: 'general' }, { projects: [withRepos] })
     await expect(board.draftIssue(draft)).resolves.toContain('NO está hecha')
-    await board.draftIssue({ ...draft, repo: 'La-Haus/Subscriptions', status: 'Refine' })
+    await board.draftIssue({ ...draft, repo: 'Acme/Subscriptions', status: 'Refine' })
     expect(proposals()).toEqual([
       {
         id: expect.any(String),
         kind: 'issue',
-        repo: 'la-haus/subscriptions',
+        repo: 'acme/subscriptions',
         title: 'Exportar leads a CSV',
         body: '## Contexto\nlo pidió ventas',
-        label: 'Crear en la-haus/subscriptions y sumarlo al board',
+        label: 'Crear en acme/subscriptions y sumarlo al board',
         reason: 'lo pediste',
         board: { project_id: 'p' },
       },
       expect.objectContaining({
-        repo: 'la-haus/subscriptions',
+        repo: 'acme/subscriptions',
         board: { project_id: 'p', status: 'Refine' },
       }),
     ])
@@ -250,7 +250,7 @@ describe('drafting a new issue for the board', () => {
   it('refuses a repo outside the catalog (listing it), a column the board lacks and an empty body', async () => {
     const { board, proposals } = session({ kind: 'general' }, { projects: [withRepos] })
     await expect(board.draftIssue({ ...draft, repo: 'otro/repo' })).rejects.toThrow(
-      'la-haus/subscriptions, la-haus/web',
+      'acme/subscriptions, acme/web',
     )
     await expect(board.draftIssue({ ...draft, status: 'Done' })).rejects.toThrow(
       'no es una columna',

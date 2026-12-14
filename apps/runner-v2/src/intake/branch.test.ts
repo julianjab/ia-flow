@@ -37,7 +37,7 @@ function ctx(branch?: string | Error): PipelineExecutionContext {
 }
 
 let n = 100
-const task = () => ({ owner: 'la-haus', repo: 'subscriptions', number: n++ })
+const task = () => ({ owner: 'acme', repo: 'subscriptions', number: n++ })
 
 describe('TaskBranches', () => {
   it('with a prefix, the branch is <prefix><number> and GitHub is not asked', async () => {

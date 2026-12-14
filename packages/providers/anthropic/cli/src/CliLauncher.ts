@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { McpServerRef } from '@ia-flow/agent-engine'
+import type { RunDeadline } from '@ia-flow/provider-shared'
 import { type ClaudeCliConfig, type ClaudeCliMode, disallowedToolsOf } from './config.js'
 import type { RunEndpoints } from './RunServer.js'
 import { writeSessionFiles } from './SessionFiles.js'
@@ -28,6 +29,9 @@ export interface CliLaunchSpec {
   config: ClaudeCliConfig
   /** Una sesión nueva con ese id, o retomar la que tiene ese id. */
   session: { id: string; resume: boolean }
+  /** El límite de tiempo de la corrida, para el brief del system prompt. Tiene que ser el mismo
+   *  con el que se corta la sesión: la hora anunciada es la del corte. */
+  deadline?: RunDeadline
   /** Default: `claude`. */
   bin?: string
   /** Cómo se lanza cada modo (tests). */
@@ -56,6 +60,7 @@ export async function launchCli(spec: CliLaunchSpec): Promise<LaunchedCli> {
     disallowedTools: disallowedToolsOf(spec.config),
     args: spec.config.args ?? [],
     session: spec.session,
+    ...(spec.deadline ? { deadline: spec.deadline } : {}),
   })
   try {
     const promptFile = join(files.dir, 'prompt.md')

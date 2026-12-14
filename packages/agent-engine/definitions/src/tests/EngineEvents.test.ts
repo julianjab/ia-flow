@@ -125,4 +125,39 @@ describe('los eventos del engine están en el catálogo', () => {
       ),
     ).not.toThrow()
   })
+
+  it('con inheritedFields, un flujo filtra por la task que el evento del engine hereda', () => {
+    const inherited: Catalogs = {
+      ...app,
+      inheritedFields: [{ path: 'item.labels', type: 'list' }],
+    }
+    const capped = pipelineDoc({
+      id: 'review',
+      on: ['build'],
+      do: [{ agent: 'reviewer' }],
+      maxRuns: { max: 1 },
+    })
+    const flow = (on: string) =>
+      listening(on, [{ field: 'item.labels', op: 'contains', value: 'ai-flow' }])
+    for (const on of ['agent.reviewer.approved', 'pipeline.review.exhausted']) {
+      expect(() => load({ pipelines: [capped, flow(on)] }, inherited)).not.toThrow()
+      expect(() => load({ pipelines: [capped, flow(on)] })).toThrow(/item\.labels/)
+    }
+  })
+
+  it('exhausted trae el evento que agotó el tope en trigger: un when sobre su payload carga', () => {
+    const capped = pipelineDoc({
+      id: 'review',
+      on: ['build'],
+      do: [{ agent: 'reviewer' }],
+      maxRuns: { max: 1 },
+    })
+    const flow = listening('pipeline.review.exhausted', [
+      eq('trigger.type', 'build'),
+      eq('trigger.payload.conclusion', 'failure'),
+    ])
+    expect(() => load({ pipelines: [capped, flow] })).not.toThrow()
+    const typo = listening('pipeline.review.exhausted', [eq('triger.type', 'build')])
+    expect(() => load({ pipelines: [capped, typo] })).toThrow(/triger\.type/)
+  })
 })

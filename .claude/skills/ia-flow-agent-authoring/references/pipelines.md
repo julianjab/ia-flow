@@ -1,8 +1,9 @@
 # Pipelines — el disparo
 
 Schema: `PipelineDoc` en `packages/agent-engine/definitions/src/schema.ts`. Semántica:
-`packages/agent-engine/core/CLAUDE.md` § "Salidas de un agente" y § "Ejecuciones". Ejemplos
-reales: la config de La Haus (`la-haus/claw-agents` → `agents/ai-development-flow/config/`, `projects/lahaus-ai-flow/pipelines/`).
+`packages/agent-engine/core/CLAUDE.md` § "Salidas de un agente" y § "Ejecuciones"; la forma v3
+(`exits`, `outcomes`) en `packages/agent-engine/definitions/CLAUDE.md`. Ejemplos:
+`packages/agent-engine/datasources/yaml/src/tests/fixtures.ts`.
 
 ## Qué eventos hay (`on`)
 
@@ -19,6 +20,9 @@ un evento de task. El mapeo está en `packages/github/webhook/src/locate.ts`:
 | `pull_request`, `pull_request_review` | un PR que cierra un issue de la task | `action`, `pr.*`; en review: `state`, `reviewer`, `body` |
 | `check_suite`, `workflow_run` | CI `completed` de un PR de la task | `conclusion`, `status`, `name`, `branch`, `sha`, `url`, `prNumber` |
 | `issue.unblocked` | se mergeó el PR del último bloqueador (`intake-unblock`) | — |
+| `agent.<id>.<salida>` | un agente terminó eligiendo esa salida (lo publica el engine) | `agent`, `exit`, `pipeline`, `execution`, `payload` (lo que entregó en `submit_<salida>`), `summary`, `claimed` |
+| `agent.<id>.failed`, `agent.<id>.interrupted` | un agente falló o lo interrumpieron | `error`, `handledBy`, `origin` / `interruption`, `origin` |
+| `pipeline.<id>.exhausted` | la pipeline agotó su `maxRuns` | `counter`, `max` |
 
 Todos llevan además `item.*` y `task.*` (ver `variables.md`). El intake no publica nada para un
 repo fuera del catálogo (`repos/`), una card de otro board, ni una task que no cumple el `when`
@@ -37,7 +41,7 @@ del intake (`with.when` de `resolve_task` en runner.yaml: qué tasks toma este r
 
 `when` de varias filas se pliega de izquierda a derecha, **sin precedencia**: cada fila hace AND
 (o OR con `logic: or`) con el resultado acumulado hasta ahí — `[A, B, C(or), D]` es
-`((A∧B)∨C)∧D` (ver el paso `frontend-implementer` de `50-comment.yaml`; `Condition.ts`). Un campo
+`((A∧B)∨C)∧D` (ver `Condition.ts`). Un campo
 ausente vale `undefined`: `eq` falla, pero `neq`/`notIn`/`notContains` pasan.
 
 ## Quién gana
@@ -69,25 +73,27 @@ pipeline con agentes arranca por él.
 | pausa | `{ pause: <id>, branches: { <nombre>: { on, when?, to? } }, timeout: { after: 30m, to? } }` |
 | otros | `emit`, `http`, `function` — ver `packages/agent-engine/definitions/src/factories/` |
 | reuso | `{ ref: <id> }` — un paso declarado antes en el mismo `do` |
-| grupo | `{ parallel: [<pasos>], id, until: { all\|any: <salida(s)> }, advisory?: [<ids>], routes: { passed?: { to }, failed?: { to } } }` — ver abajo |
+| grupo | `{ parallel: [<pasos>], id, until: { all\|any: <salida(s)> }, advisory?: [<ids>], exits: { passed?: { default }, failed?: { default } } }` — ver abajo |
 
 ### Grupo `parallel` — varios agentes a la vez
 
 ```yaml
 - parallel:
     - { agent: reviewer, brief: … }
-    - { agent: e2e-visual-qa, when: [ { field: item.repos, op: contains, value: lh-seller-v2-frontend } ] }
+    - { agent: e2e-visual-qa, when: [ { field: item.repos, op: contains, value: tienda-web } ] }
   id: gate
   until: { all: [ approved, passed ] }   # todos los que corrieron eligieron una de ésas
-  routes:
-    passed: { to: [ … ] }
-    failed: { to: { action: update_issue, with: { status: Build } } }
+  exits:
+    passed: { default: [ … ] }
+    failed: { default: { action: update_issue, with: { status: Build } } }
 ```
 
 - Los miembros corren a la vez en la misma ejecución; cada uno con su `when` y su reporte.
 - **Las salidas de un miembro no tienen destino**: son veredicto y reporte. Sus `to` (los del
   agente) no corren dentro del grupo, y `routes.<miembro>` con `to` no carga. La transición es del
-  grupo (`passed` / `failed`).
+  grupo (`passed` / `failed`): `exits.<veredicto>.default` (sin él, termina ahí) o
+  `outcomes.<grupo>.<veredicto>` en la pipeline. `routes: { passed: { to } }` es la forma vieja:
+  carga con un aviso.
 - Un miembro saltado por su `when` no cuenta. Uno que falla, o termina sin salida, hace fallar al
   grupo: corre el `onError` de la pipeline/proyecto UNA vez.
 - `advisory: [<ids>]` marca miembros **consultivos**: corren y publican su reporte, pero no votan
@@ -95,12 +101,28 @@ pipeline con agentes arranca por él.
   confiable). `until` nombra salidas de los que votan, y al menos uno tiene que votar.
 - Un miembro no puede pausar (ni `waits`). Cada miembro lee sólo lo que SUS `injects` aceptan.
 
-## Rutas por pipeline
+## Qué hace la pipeline con cada salida (`outcomes`)
 
-`routes.<agentId>.routes.<salida>: { to }` cambia el destino de una salida que el agente declaró
-(hereda su `when`); `null` la elimina; nunca crea salidas. También `onError`, `onInterrupt` y
-`report` por agente o para toda la pipeline. Encadenar agentes va acá; los ciclos entre agentes
-se rechazan al cargar: un "vuelve a build" es un cambio de status que dispara otra pipeline.
+```yaml
+outcomes:
+  triage.actionable: { ref: refiner }        # <agente>.<salida>: pasos (refiner, un paso del do)
+  not_actionable: end                         # <salida> a secas si un solo paso del do la declara
+  gate.failed: { action: update_issue, with: { status: Build } }   # el veredicto de un grupo
+```
+
+`outcomes` reclama una salida que el agente (o un grupo) declaró: corre eso en vez de su
+`default`. Nunca crea salidas: una que nadie declara, ambigua, o de un paso que no está, no carga
+y el error dice qué hay. Encadenar agentes va acá; los ciclos entre agentes se rechazan al cargar:
+un "vuelve a build" es un cambio de status que dispara otra pipeline.
+
+`routes.<agentId>` sigue para lo que no es un destino: su `onError`, `onInterrupt` y `report` en
+esta pipeline (y `onError`/`onInterrupt`/`report` sueltos, para toda la pipeline).
+`routes.<agentId>.routes.<salida>: { to }` es la forma vieja de `outcomes` (carga con un aviso) y
+`null` (eliminar la salida) no existe en v3: si una salida no debe llevar a nada en esta pipeline,
+`outcomes.<agente>.<salida>: end`. La misma salida en `routes` y en `outcomes` no carga.
+
+Reaccionar a cómo terminó un agente sin que la pipeline del agente lo sepa es otra pipeline:
+`on: [agent.reviewer.approved]` (con `when` sobre `payload.*`, `claimed`, …).
 
 ## Loops — la trampa de siempre
 
@@ -119,6 +141,22 @@ maxRuns:
   onExhausted:                         # acciones; corren EN VEZ de la pipeline
     - { action: post_notice, with: { summary: … } }
     - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
+```
+
+`onExhausted` es opcional: al agotarse, el engine publica `pipeline.<id>.exhausted` con la task del
+evento que la agotó (`owner`, `repo`, `number`, `item`, `task`, `pr`), y en `trigger` el `type` y el
+`payload` de ese evento: lo que el aviso de `onExhausted` leía como `{{url}}` es
+`{{trigger.payload.url}}`. Un flujo que lo escucha hace lo mismo, y puede filtrar o tener sus propios
+pasos:
+
+```yaml
+id: review-loop-capped
+on: [ pipeline.review.exhausted ]
+when:
+  - { field: item.labels, op: notContains, value: blocked }
+do:
+  - { action: post_notice, with: { summary: … } }
+  - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
 ```
 
 Para destrabar a mano, la acción `reset_runs` (en una `taskActions`) pone la cuenta en cero.

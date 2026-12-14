@@ -14,12 +14,12 @@ describe('StaticPipelineSource', () => {
     const pipeline = new Pipeline({ id: 'p', on: ['a'], do: [] })
 
     const source = new StaticPipelineSource([pipeline], {
-      id: 'lahaus',
+      id: 'acme',
       defaults: { onInterrupt, onError },
     })
 
     expect(source.list()).toEqual([pipeline])
-    expect(source.id).toBe('lahaus')
+    expect(source.id).toBe('acme')
     expect(source.defaults).toEqual({ onInterrupt, onError })
     expect(new StaticPipelineSource([pipeline]).defaults).toBeUndefined()
   })
@@ -28,8 +28,8 @@ describe('StaticPipelineSource', () => {
     const one = new Pipeline({ id: 'p', on: ['a'], do: [] })
     const two = new Pipeline({ id: 'p', on: ['b'], do: [] })
 
-    expect(() => new StaticPipelineSource([one, two], { id: 'lahaus' })).toThrow(
-      /lahaus: dos pipelines con el id "p"/,
+    expect(() => new StaticPipelineSource([one, two], { id: 'acme' })).toThrow(
+      /acme: dos pipelines con el id "p"/,
     )
   })
 
@@ -49,7 +49,7 @@ describe('StaticPipelineSource', () => {
     })
     const engine = new Engine({
       bus: new EventBus(),
-      pipelines: new StaticPipelineSource([pipeline], { id: 'lahaus', defaults: { onError } }),
+      pipelines: new StaticPipelineSource([pipeline], { id: 'acme', defaults: { onError } }),
     })
 
     await engine.dispatch(createEvent('a', {}))

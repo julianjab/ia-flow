@@ -25,8 +25,8 @@ function snapshot(): Snapshot {
     at: NOW,
     runner: { url: 'http://runner', live: true, slow: false, version: '0.41.2' },
     cards: buildCards(t, inbox(), details),
-    epics: { 'la-haus/subscriptions#2440': epic() },
-    explains: { 'la-haus/lh-seller#4858': 'El implementer salió con ci_failed 3 veces seguidas.' },
+    epics: { 'acme/subscriptions#2440': epic() },
+    explains: { 'acme/lh-seller#4858': 'El implementer salió con ci_failed 3 veces seguidas.' },
   }
 }
 
@@ -35,21 +35,21 @@ const card = (s: Snapshot, ref: string) => s.cards.find((c) => c.ref === ref)!
 describe('la pelota', () => {
   test('cada card dice quién la tiene', () => {
     const s = snapshot()
-    expect(ballOf(card(s, 'la-haus/subscriptions#2452')).text).toBe('tú: PRD')
-    expect(ballOf(card(s, 'la-haus/lh-seller#4861')).text).toBe('tú: merge')
+    expect(ballOf(card(s, 'acme/subscriptions#2452')).text).toBe('tú: PRD')
+    expect(ballOf(card(s, 'acme/lh-seller#4861')).text).toBe('tú: merge')
     expect(ballOf(card(s, 'julianjab/ia-flow#88')).text).toBe('tú: duda implementer')
-    expect(ballOf(card(s, 'la-haus/lh-seller#4858')).text).toBe('nadie · ci_failed sin reintento')
-    expect(ballOf(card(s, 'la-haus/ai-mobile-app#917')).text).toBe('runner: refiner')
+    expect(ballOf(card(s, 'acme/lh-seller#4858')).text).toBe('nadie · ci_failed sin reintento')
+    expect(ballOf(card(s, 'acme/ai-mobile-app#917')).text).toBe('runner: refiner')
   })
 
   test('el costo de una card suma sus ejecuciones', () => {
-    expect(usd(card(snapshot(), 'la-haus/lh-seller#4858').cost_usd)).toBe('US$ 4,45')
+    expect(usd(card(snapshot(), 'acme/lh-seller#4858').cost_usd)).toBe('US$ 4,45')
   })
 
   test('el orden de merge de la épica respeta blocked_by', () => {
     const order = mergeOrder(epic()).map((c) => c.ref)
-    expect(order.indexOf('la-haus/lh-seller#4858')).toBeLessThan(
-      order.indexOf('la-haus/ai-mobile-app#917'),
+    expect(order.indexOf('acme/lh-seller#4858')).toBeLessThan(
+      order.indexOf('acme/ai-mobile-app#917'),
     )
   })
 })
@@ -61,22 +61,20 @@ describe('los eventos', () => {
 
   test('una card que pasa a esperar un merge publica needs_you y pr_ready; una que se va, done', () => {
     const before = snapshot().cards.map((c) =>
-      c.ref === 'la-haus/lh-seller#4861'
+      c.ref === 'acme/lh-seller#4861'
         ? { ...c, kind: 'review' as const, group: 'run' as const }
         : c,
     )
-    const after = snapshot().cards.filter((c) => c.ref !== 'la-haus/subscriptions#2452')
+    const after = snapshot().cards.filter((c) => c.ref !== 'acme/subscriptions#2452')
     const types = diff(before, after, { card_usd: 5 }).map((e) => `${e.type} ${e.ref}`)
-    expect(types).toContain('ia-flow.card.needs_you la-haus/lh-seller#4861')
-    expect(types).toContain('ia-flow.card.pr_ready la-haus/lh-seller#4861')
-    expect(types).toContain('ia-flow.card.done la-haus/subscriptions#2452')
+    expect(types).toContain('ia-flow.card.needs_you acme/lh-seller#4861')
+    expect(types).toContain('ia-flow.card.pr_ready acme/lh-seller#4861')
+    expect(types).toContain('ia-flow.card.done acme/subscriptions#2452')
   })
 
   test('pasar el tope de costo publica ia-flow.cost una vez', () => {
     const before = snapshot().cards
-    const after = before.map((c) =>
-      c.ref === 'la-haus/lh-seller#4861' ? { ...c, cost_usd: 6 } : c,
-    )
+    const after = before.map((c) => (c.ref === 'acme/lh-seller#4861' ? { ...c, cost_usd: 6 } : c))
     expect(diff(before, after, { card_usd: 5 }).map((e) => e.type)).toEqual(['ia-flow.cost'])
     expect(diff(after, after, { card_usd: 5 })).toEqual([])
   })
@@ -84,7 +82,7 @@ describe('los eventos', () => {
   test('un CI rojo nuevo publica ci_red', () => {
     const before = snapshot().cards
     const after = before.map((c) =>
-      c.ref === 'la-haus/lh-seller#4858' ? { ...c, last: { ...c.last!, id: 'otro' } } : c,
+      c.ref === 'acme/lh-seller#4858' ? { ...c, last: { ...c.last!, id: 'otro' } } : c,
     )
     expect(diff(before, after, { card_usd: 5 }).map((e) => e.type)).toContain('ia-flow.card.ci_red')
   })
@@ -99,7 +97,7 @@ describe('las preguntas', () => {
     const prd = asks.find((a) => a.kind === 'prd')!
     expect(prd.options).toEqual(['Aprobar', 'Pedir cambios…', 'Lo veo después'])
     expect(prd.recommended).toBe(0)
-    expect(prd.key).toStartWith('iaflow:prd:la-haus/subscriptions#2452:')
+    expect(prd.key).toStartWith('iaflow:prd:acme/subscriptions#2452:')
     const req = askRequest(prd)
     expect(req.owner).toBe('iaflow')
     expect(req.lane).toBe('now')
@@ -199,18 +197,16 @@ describe('las preguntas', () => {
   })
 
   test('comentar avisa qué pasó', () => {
-    expect(
-      noticeFor('comment', 'la-haus/subscriptions#2452', { ok: true, message: '' }).title,
-    ).toBe('Comentado · subscriptions#2452')
+    expect(noticeFor('comment', 'acme/subscriptions#2452', { ok: true, message: '' }).title).toBe(
+      'Comentado · subscriptions#2452',
+    )
   })
 
   test('aprobar avisa qué pasó', () => {
     expect(
-      noticeFor('approve_prd', 'la-haus/subscriptions#2452', { ok: true, message: '' }).title,
+      noticeFor('approve_prd', 'acme/subscriptions#2452', { ok: true, message: '' }).title,
     ).toBe('Aprobado · subscriptions#2452 pasa a Build')
-    expect(
-      noticeFor('merge', 'la-haus/lh-seller#4861', { ok: false, message: 'conflicto' }),
-    ).toEqual({
+    expect(noticeFor('merge', 'acme/lh-seller#4861', { ok: false, message: 'conflicto' })).toEqual({
       title: 'No se pudo mergear lh-seller#4861: conflicto',
       tone: 'bad',
     })
@@ -266,7 +262,7 @@ describe('la vista', () => {
     expect(build.rows[0].id).toBe('julianjab/ia-flow#88') // lo tuyo primero
     const merge = v.sections.find((s: any) => s.label === 'Review').rows[0]
     expect(merge.actions[0]).toMatchObject({ id: 'merge', confirm: { button: 'Mergear' } })
-    const stuck = build.rows.find((r: any) => r.id === 'la-haus/lh-seller#4858')
+    const stuck = build.rows.find((r: any) => r.id === 'acme/lh-seller#4858')
     expect(stuck.detail.md).toContain('Por qué no corrió:')
     expect(stuck.detail.md).toContain('Ejecuciones · 4 · US$ 4,45:')
     expect(stuck.chips.map((c: any) => c.text)).toContain('épica 4/5')
@@ -280,7 +276,7 @@ describe('la vista', () => {
       cfg: DEFAULTS,
       now: NOW,
     }) as any
-    expect(fallo.sections[0].rows.map((r: any) => r.id)).toEqual(['la-haus/lh-seller#4858'])
+    expect(fallo.sections[0].rows.map((r: any) => r.id)).toEqual(['acme/lh-seller#4858'])
     expect(fallo.sections[0].rows[0].sub).toStartWith('✗ ci_failed ×3 · Build')
     const s = {
       ...snapshot(),
