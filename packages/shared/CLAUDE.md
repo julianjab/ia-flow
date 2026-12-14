@@ -7,6 +7,8 @@
 - `src/inbox.ts` — el contrato entre `apps/runner-v2` y `apps/web`: la bandeja, el detalle de una
   tarea, las acciones, el device flow, el asistente y sus conversaciones, el stream. Cada Zod
   schema junto a su tipo (`z.infer`, el nombre sin sufijo `Schema`).
+- `src/appScopes.ts` — la App de configuración: los ámbitos de una instalación (repo o Project v2),
+  prender o apagar su flujo (separar un repo de su Project, volver) y «pausar todo».
 - `src/improvements.ts` — las mejoras que propone un agente fuera de una conversación (la
   retrospectiva) y esperan en la bandeja: `GET /api/improvements`, abrirlas o descartarlas.
 - `src/events.ts` — los eventos de una task y sus campos (`TASK_EVENTS`, `TASK_FIELDS`), con los

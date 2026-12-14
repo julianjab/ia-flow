@@ -1,3 +1,4 @@
+export * from './appScopes.js'
 export * from './cache.js'
 export * from './epics.js'
 export * from './events.js'
