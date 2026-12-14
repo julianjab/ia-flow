@@ -6,8 +6,9 @@
 import { createEvent } from '@ia-flow/agent-engine'
 import type { RunnerCapacity, RunnerResources, RunnerStreamEvent } from '@ia-flow/shared'
 import { addLogSink } from '@ia-flow/telemetry'
-import { createAppApi } from '../app/appApi.js'
+import { type AppApiOptions, createAppApi } from '../app/appApi.js'
 import type { AppLoginConfig } from '../app/GithubUserApi.js'
+import type { OwnRunnersApi } from '../app/ownRunnerApi.js'
 import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
 import type { MountedRunner } from '../boot.js'
@@ -82,6 +83,20 @@ const RESUME_EVENTS = 50
 /** Cada cuánto se borra lo viejo de la base de actividad. */
 const PRUNE_EVERY_MS = 3_600_000
 
+/** Lo de la App que depende de qué runner es este: su URL, la instalación que atiende si es un
+ *  runner propio, y los runners propios registrados si es el compartido. */
+function appRunnerOptions(
+  cfg: RunnerConfig,
+  runners: OwnRunnersApi | undefined,
+): Pick<AppApiOptions, 'publicUrl' | 'ownInstallation' | 'runners'> {
+  const app = cfg.app
+  return {
+    ...(app?.publicUrl ? { publicUrl: app.publicUrl } : {}),
+    ...(app?.ownInstallation !== undefined ? { ownInstallation: app.ownInstallation } : {}),
+    ...(runners ? { runners } : {}),
+  }
+}
+
 export function mountInbox(
   mounted: MountedRunner,
   cfg: RunnerConfig,
@@ -93,6 +108,8 @@ export function mountInbox(
     resources?: () => RunnerResources
     /** El OAuth de personas de la App (`IA_FLOW_APP_CLIENT_ID`/`_SECRET`, lo lee `main.ts`). */
     appLogin?: AppLoginConfig
+    /** Los runners propios registrados en este (lo arma `main.ts`: los usa también el servidor). */
+    ownRunners?: OwnRunnersApi
   },
 ): MountedInbox {
   // En vivo: los proyectos pueden entrar o salir con el runner andando.
@@ -388,7 +405,7 @@ export function mountInbox(
             ...(mounted.blocks ? { blocks: mounted.blocks } : {}),
             ...(mounted.catalog ? { catalog: mounted.catalog } : {}),
             ...(options.appLogin ? { login: options.appLogin } : {}),
-            ...(cfg.app?.publicUrl ? { publicUrl: cfg.app.publicUrl } : {}),
+            ...appRunnerOptions(cfg, options.ownRunners),
           }),
         }
       : {}),

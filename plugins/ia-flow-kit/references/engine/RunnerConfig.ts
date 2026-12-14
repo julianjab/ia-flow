@@ -274,6 +274,9 @@ export const RunnerFileSchema = z.strictObject({
       /** La URL con la que la web le habla a este runner: va en `runner.url` de cada instalación
        *  (`GET /api/app/installations`). */
       publicUrl: z.url().optional(),
+      /** Este es el runner propio de una instalación (B7): lo declara en `GET /api/app/info`
+       *  (`serves_installation`), que el compartido pide antes de registrarlo. */
+      ownInstallation: z.number().int().positive().optional(),
     })
     .optional(),
   /** Qué corre: la composición del runner, que el engine sólo ve como fuentes ya armadas. */
@@ -386,7 +389,7 @@ export interface RunnerConfig {
   projects: ProjectConfig[]
   repos: RepoDef[]
   /** `app:` de runner.yaml, con sus plantillas ya leídas. Sin esto, no hay App. */
-  app?: { templates: ProjectTemplate[]; publicUrl?: string }
+  app?: { templates: ProjectTemplate[]; publicUrl?: string; ownInstallation?: number }
 }
 
 function readYaml(path: string): unknown {
@@ -630,6 +633,9 @@ export function loadRunnerConfig(path: string): RunnerConfig {
           app: {
             templates: appTemplates(file.app.templates),
             ...(file.app.publicUrl ? { publicUrl: file.app.publicUrl } : {}),
+            ...(file.app.ownInstallation !== undefined
+              ? { ownInstallation: file.app.ownInstallation }
+              : {}),
           },
         }
       : {}),

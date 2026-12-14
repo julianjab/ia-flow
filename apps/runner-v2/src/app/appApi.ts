@@ -5,6 +5,7 @@
  *   GET  …/scopes                    los ámbitos con el flujo prendido
  *   POST …/scopes/:kind/:id/flow     prender o apagar el flujo (separar un repo / volver al proyecto)
  *   POST …/pause                     «pausar todo» la instalación
+ *   PUT|DELETE …/runner              registrar o quitar su runner propio (`ownRunnerApi.ts`)
  *   …/scopes/:kind/:id/{blocks,…}    los bloques de la fuente de un ámbito (`blocksApi.ts`)
  *   …/scopes/:kind/:id/{events,catalog,dry-run}  probarla en seco (`catalogApi.ts`)
  *
@@ -31,6 +32,7 @@ import { type AppAccessApi, appAccessApi } from './appAccessApi.js'
 import { blocksApi, type ScopeBlocksApi } from './blocksApi.js'
 import { catalogApi, type ScopeCatalogApi } from './catalogApi.js'
 import { type AppLoginConfig, GithubUserApi } from './GithubUserApi.js'
+import { type OwnRunnersApi, ownRunnerApi } from './ownRunnerApi.js'
 
 /** Lo que la API usa de `AppScopes`. */
 export type AppScopesApi = Pick<
@@ -45,6 +47,8 @@ export interface AppApi extends AppAccessApi {
   blocks?: ScopeBlocksApi
   /** Probar la fuente de cada ámbito en seco (`catalogApi.ts`); sin él, sus rutas dan 404. */
   catalog?: ScopeCatalogApi
+  /** Los runners propios de las instalaciones (`ownRunnerApi.ts`); sin ellos, sus rutas dan 404. */
+  runners?: OwnRunnersApi
 }
 
 export interface AppApiOptions {
@@ -55,6 +59,10 @@ export interface AppApiOptions {
   login?: AppLoginConfig
   /** `app.publicUrl` de runner.yaml. */
   publicUrl?: string
+  /** `app.ownInstallation` de runner.yaml: este es el runner propio de esa instalación. */
+  ownInstallation?: number
+  /** El registro de runners propios (el compartido). */
+  runners?: OwnRunnersApi
   fetchImpl?: typeof fetch
 }
 
@@ -75,6 +83,8 @@ export function createAppApi(options: AppApiOptions): AppApi {
       ? { login: { clientId: login.clientId, ...(login.slug ? { slug: login.slug } : {}) } }
       : {}),
     ...(options.publicUrl ? { publicUrl: options.publicUrl } : {}),
+    ...(options.ownInstallation !== undefined ? { ownInstallation: options.ownInstallation } : {}),
+    ...(options.runners ? { runners: options.runners } : {}),
   }
 }
 
@@ -178,6 +188,15 @@ export function appApi(router: ApiRouter, app: AppApi | undefined): void {
     return app
   }
   appAccessApi(router, appOf, installationOf)
+  ownRunnerApi(router, {
+    access: () => appOf().access,
+    runners: () => {
+      const { runners } = appOf()
+      if (!runners) throw new HttpError(404, 'este runner no registra runners propios')
+      return runners
+    },
+    installationOf,
+  })
   const scope = async (req: ApiRequest, need: AccessNeed) => {
     const installationId = installationOf(req)
     await appOf().access.authorize(req, installationId, need)

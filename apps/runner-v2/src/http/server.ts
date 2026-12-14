@@ -6,6 +6,11 @@
  *                               en background. Sin secreto configurado responde 503: la ruta está
  *                               pensada para quedar expuesta a internet y dispara agentes, así
  *                               que falla CERRADA, nunca abierta.
+ *   POST /api/app/forwarded     un webhook que el runner compartido le reenvía a este, el runner
+ *                               propio de una instalación (B7): firma HMAC con el secreto de
+ *                               registro (`IA_FLOW_APP_FORWARD_SECRET`) en
+ *                               `x-ia-flow-forward-signature`, mismo esquema que GitHub. Después,
+ *                               el mismo camino que un webhook. Sin secreto, 503; firma mala, 401.
  *   GET  /api/webhooks/status   qué escucha el runner — sólo lectura, sin datos sensibles.
  *   GET  /health                el proceso contesta: la probe de k8s y el healthcheck del
  *                               balanceador. No mira GitHub ni la base — un 200 es "sigo vivo".
@@ -24,6 +29,10 @@ import type { Delivery } from '../intake/dispatch.js'
 export type { Delivery }
 
 export const GITHUB_WEBHOOK_PATH = '/api/webhooks/github'
+/** Donde el runner propio recibe los webhooks que le reenvía el compartido. */
+export const FORWARDED_PATH = '/api/app/forwarded'
+/** La firma de un reenvío: `sha256=<hex>` del HMAC-SHA256 del cuerpo con el secreto de registro. */
+export const FORWARD_SIGNATURE_HEADER = 'x-ia-flow-forward-signature'
 const STATUS_PATH = '/api/webhooks/status'
 export const HEALTH_PATH = '/health'
 export const METRICS_PATH = '/metrics'
@@ -35,8 +44,15 @@ const DEDUPE_WINDOW = 1000
 export interface WebhookServerOptions {
   /** `undefined` o vacío: POST responde 503. */
   secret: string | undefined
+  /** El secreto de registro de un runner propio (`IA_FLOW_APP_FORWARD_SECRET`). Sin él,
+   *  `POST /api/app/forwarded` responde 503. */
+  forwardSecret?: string | undefined
   /** Sigue en background después del 202 — sus errores sólo se loguean. */
   onDelivery: (delivery: Delivery) => Promise<void>
+  /** Antes de `onDelivery`, sólo para los que llegan de GitHub (no los reenviados): `true` si otro
+   *  se hizo cargo (el compartido lo reenvió al runner propio) y este no lo procesa. `raw`: los
+   *  bytes firmados. */
+  divert?: (delivery: Delivery, raw: Buffer) => boolean
   /** Lo que `GET /api/webhooks/status` agrega a la respuesta. */
   status?: () => Record<string, unknown>
   /** El texto de `GET /metrics` (Prometheus). Sin esto, la ruta no existe. Es pública como
@@ -45,6 +61,27 @@ export interface WebhookServerOptions {
   /** La API de la web (`http/ApiRouter.ts`): si atiende la ruta, el webhook no la ve. */
   api?: { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> }
   log: (line: string) => void
+}
+
+/** De dónde llegó un delivery: de GitHub, o reenviado por el runner compartido. */
+export type DeliveryOrigin = 'github' | 'forwarded'
+
+/** Qué ruta recibe deliveries, y de dónde vienen. */
+function deliveryOrigin(
+  method: string | undefined,
+  path: string | undefined,
+): DeliveryOrigin | undefined {
+  if (method !== 'POST') return undefined
+  if (path === GITHUB_WEBHOOK_PATH) return 'github'
+  if (path === FORWARDED_PATH) return 'forwarded'
+  return undefined
+}
+
+/** Quién firma una ruta de deliveries: con qué secreto, en qué header y qué falta sin él. */
+interface Gate {
+  verifier: GithubWebhookVerifier | undefined
+  header: string
+  missing: string
 }
 
 function send(res: ServerResponse, status: number, body: Record<string, unknown>): void {
@@ -72,6 +109,15 @@ const header = (req: IncomingMessage, name: string): string | undefined => {
 export function createWebhookServer(opts: WebhookServerOptions): Server {
   const secret = opts.secret?.trim() || undefined
   const verifier = secret ? new GithubWebhookVerifier(secret) : undefined
+  const forwardSecret = opts.forwardSecret?.trim() || undefined
+  const gates: Record<DeliveryOrigin, Gate> = {
+    github: { verifier, header: 'x-hub-signature-256', missing: 'IA_FLOW_WEBHOOK_SECRET' },
+    forwarded: {
+      verifier: forwardSecret ? new GithubWebhookVerifier(forwardSecret) : undefined,
+      header: FORWARD_SIGNATURE_HEADER,
+      missing: 'IA_FLOW_APP_FORWARD_SECRET',
+    },
+  }
   const seen = new Set<string>()
 
   /** El body, si está firmado por GitHub — o `undefined` si ya se respondió el rechazo (sin
@@ -81,10 +127,12 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
     req: IncomingMessage,
     res: ServerResponse,
     deliveryId: string | undefined,
+    gate: Gate,
   ): Promise<Buffer | undefined> {
+    const { verifier } = gate
     if (!verifier) {
-      opts.log('webhook rechazado: IA_FLOW_WEBHOOK_SECRET no está configurado')
-      send(res, 503, { error: 'IA_FLOW_WEBHOOK_SECRET no está configurado' })
+      opts.log(`webhook rechazado: ${gate.missing} no está configurado`)
+      send(res, 503, { error: `${gate.missing} no está configurado` })
       return undefined
     }
     let raw: Buffer
@@ -95,7 +143,7 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
       send(res, 413, { error: 'payload demasiado grande' })
       return undefined
     }
-    if (!verifier.verify(raw, header(req, 'x-hub-signature-256'))) {
+    if (!verifier.verify(raw, header(req, gate.header))) {
       opts.log(`webhook rechazado: firma inválida (delivery ${deliveryId ?? '?'})`)
       send(res, 401, { error: 'firma inválida' })
       return undefined
@@ -113,9 +161,13 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
     return false
   }
 
-  async function github(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async function github(
+    req: IncomingMessage,
+    res: ServerResponse,
+    origin: DeliveryOrigin,
+  ): Promise<void> {
     const deliveryId = header(req, 'x-github-delivery')
-    const raw = await signedBody(req, res, deliveryId)
+    const raw = await signedBody(req, res, deliveryId, gates[origin])
     if (!raw) return
 
     const event = header(req, 'x-github-event') ?? 'unknown'
@@ -132,7 +184,9 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
     }
 
     send(res, 202, { ok: true, accepted: true, event, delivery: deliveryId })
-    opts.onDelivery({ event, id: deliveryId, payload }).catch((err: unknown) => {
+    const delivery: Delivery = { event, id: deliveryId, payload }
+    if (origin === 'github' && opts.divert?.(delivery, raw)) return
+    opts.onDelivery(delivery).catch((err: unknown) => {
       // Que un "Redeliver" manual desde GitHub (mismo id) pueda reintentarlo.
       if (deliveryId) seen.delete(deliveryId)
       opts.log(
@@ -157,7 +211,8 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
   return createServer((req, res) => {
     const path = (req.url ?? '').split('?')[0]
     const handle = async () => {
-      if (req.method === 'POST' && path === GITHUB_WEBHOOK_PATH) return github(req, res)
+      const origin = deliveryOrigin(req.method, path)
+      if (origin) return github(req, res, origin)
       if (req.method === 'GET' && probe(path, res)) return
       if (await opts.api?.handle(req, res)) return
       if (req.method === 'GET' && path === STATUS_PATH) {
