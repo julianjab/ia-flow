@@ -8,14 +8,14 @@ const paths = (on: string[], fields: string[]) =>
 describe('taskEventCatalog', () => {
   it('conoce cada evento de una task, con los campos de toda task y los suyos', () => {
     expect(catalog.has('issue.status_changed')).toBe(true)
-    expect(catalog.has('issue.child_closed')).toBe(true)
+    expect(catalog.has('issue.child_labeled')).toBe(true)
     expect(
       paths(
         ['issue.status_changed'],
         ['to', 'from', 'sender', 'item.labels', 'item.blocked', 'task.pr.number', 'eventType'],
       ),
     ).toEqual([])
-    expect(paths(['issue.child_closed'], ['stateReason', 'builtDependents.0', 'child'])).toEqual([])
+    expect(paths(['issue.child_labeled'], ['label', 'child', 'childUrl'])).toEqual([])
   })
 
   it('lo que el intake suma al publicar también cuenta', () => {
