@@ -18,6 +18,7 @@ import { addLogSink } from '@ia-flow/telemetry'
 import { type AppScopesApi, appApi, createAppApi } from '../app/appApi.js'
 import { OwnRunnerClient } from '../app/OwnRunnerClient.js'
 import { forwardSignature, OwnRunners } from '../app/OwnRunners.js'
+import { TokenRateLimit } from '../app/TokenRateLimit.js'
 import { mountRunner } from '../boot.js'
 import { loadRunnerConfig } from '../config/RunnerConfig.js'
 import { memoryDriver } from '../engine/mountEngine.js'
@@ -103,7 +104,7 @@ const noScopes: AppScopesApi = {
 }
 
 /** El compartido: la 42 y la 77 registradas (cada una con su secreto); con o sin la App. */
-async function sharedRunner(options: { app?: boolean } = {}) {
+async function sharedRunner(options: { app?: boolean; rate?: TokenRateLimit } = {}) {
   const github = fakeGithub()
   const database = new Database(':memory:')
   cleanups.push(() => database.close())
@@ -124,6 +125,7 @@ async function sharedRunner(options: { app?: boolean } = {}) {
     store,
     client: new OwnRunnerClient({ resolve: async () => ['203.0.113.10'] }),
     tokens: (installationId) => clients.tokenFor(installationId),
+    ...(options.rate ? { tokenRateLimit: options.rate } : {}),
   })
   const routerLog: string[] = []
   const router = new ApiRouter({ token: 'shared-token', log: (line) => routerLog.push(line) })
@@ -327,6 +329,33 @@ function configWith(appLines: string[]) {
   )
   return loadRunnerConfig(dir)
 }
+
+describe('the token route is rate limited per installation', () => {
+  it('above the quota an authenticated request is 429 and no token is issued', async () => {
+    const { ask } = await sharedRunner({ rate: new TokenRateLimit(2, 60_000) })
+    expect((await ask(42, { secret: 'secret-42' })).status).toBe(200)
+    expect((await ask(42, { secret: 'secret-42' })).status).toBe(200)
+    const limited = await ask(42, { secret: 'secret-42' })
+    expect(limited.status).toBe(429)
+    const body = (await limited.json()) as Record<string, unknown>
+    expect(body.code).toBe('rate_limited')
+    expect(JSON.stringify(body)).not.toContain('ghs_')
+  })
+
+  it('requests without the secret do not use up the quota of the legitimate runner', async () => {
+    const { ask } = await sharedRunner({ rate: new TokenRateLimit(2, 60_000) })
+    for (let i = 0; i < 5; i++) expect((await ask(42, { secret: 'wrong' })).status).toBe(401)
+    expect((await ask(42, { secret: 'secret-42' })).status).toBe(200)
+    expect((await ask(42, { secret: 'secret-42' })).status).toBe(200)
+  })
+
+  it('each installation has its own quota', async () => {
+    const { ask } = await sharedRunner({ rate: new TokenRateLimit(1, 60_000) })
+    expect((await ask(42, { secret: 'secret-42' })).status).toBe(200)
+    expect((await ask(42, { secret: 'secret-42' })).status).toBe(429)
+    expect((await ask(77, { secret: 'secret-77' })).status).toBe(200)
+  })
+})
 
 describe('a shared and an own runner on 127.0.0.1', () => {
   it('a GitHub call of the own runner goes out with the token the shared one issued for its installation', async () => {
