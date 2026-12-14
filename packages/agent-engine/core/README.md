@@ -50,16 +50,17 @@ Action        Runnable con input tipado (zod) — paso de pipeline Y tool de un 
 Agent         Runnable respaldado por un LLM, que termina eligiendo una salida
 Condition     { field, op, value, logic }                    — un `when` puro sobre un payload
 Pipeline      { on, when?, scope?, exclusive?, do, routes? } — matchea eventos, recorre su grafo
-Project       { when?, pipelines, onError?, report? }         — primer filtro + defaults del proyecto
+PipelineSource { list, id?, defaults?, explainMismatch? }    — un roster de pipelines (ej. un proyecto)
 Engine        dispatch(event) / select(event) contra 1..N fuentes — el orquestador
 EventBus      publish/subscribe in-process                    — pega todo
 ```
 
-Un evento pasa por tres `when`, de lo general a lo particular: el del **proyecto** (si no lo
-cumple, ninguna de sus pipelines se evalúa), el de cada **pipeline** (junto con `on` y `scope`) y
-el de cada **paso** (al correr). Así una regla transversal — "nada sobre cards con `blocked`" — se
-declara una vez en el `Project`. El `Engine` acepta varias fuentes (un `Project` por proyecto, más
-las pipelines sin proyecto): cada una aplica su `when` y sus defaults, y la prioridad
+Un evento pasa por tres filtros, de lo general a lo particular: el de la **fuente**
+(`explainMismatch`: si no lo cumple, ninguna de sus pipelines se evalúa), el `when` de cada
+**pipeline** (junto con `on` y `scope`) y el de cada **paso** (al correr). El engine no sabe de
+proyectos, sabe de fuentes: "un proyecto" es una `StaticPipelineSource` con `id` y `defaults`. El
+`Engine` acepta varias fuentes (una por proyecto, más las pipelines sin proyecto): cada una aplica
+su filtro y sus defaults, y la prioridad
 `exclusive`/`position` se decide entre todas. `engine.select(event)` devuelve lo que correría, con
 el mismo criterio, sin correrlo.
 
@@ -76,7 +77,7 @@ interface PipelineExecutionContext {
   steps: Record<string, unknown>;   // outputs de pasos anteriores, por su `id`
   bus: EventBus;
   pipelineId: string;
-  defaults?: ExitDefaults;           // onError/report del Project
+  defaults?: ProjectDefaults;        // onError/onInterrupt de la fuente
 }
 ```
 
@@ -107,14 +108,29 @@ Un agente termina eligiendo una **salida**. Por cada una, el modelo recibe una t
 `bind`): elegir la salida y producir el input del siguiente paso son una sola llamada validada.
 Un agente sin salidas declaradas tiene una implícita, `done`.
 
-Las salidas son una cascada de cuatro niveles — **paso > pipeline > agente > proyecto** —
-resuelta por `resolveRoutes`:
+Las salidas se resuelven en cascada — **paso > pipeline > agente** — con `resolveRoutes`:
 
 - **Agente:** declara el vocabulario (qué salidas existen y su `when`) y destinos base, que
   sólo pueden ser acciones. Una salida sin `to` es sólo vocabulario: la pipeline le pone destino.
-- **Pipeline (`routes.<agentId>`):** cambia el `to` de una salida (hereda el `when`), la elimina
-  con `null`, o cambia su `onError`/`onInterrupt`/`report`. Nunca crea salidas. Encadenar agentes va acá.
-- **Pipeline y proyecto:** sólo `onError`, `onInterrupt` y `report` por defecto.
+- **Pipeline (`routes.<agentId>`):** cambia el `to` de una salida (hereda el `when`), o cambia su
+  `onError`/`onInterrupt`/`report`. Nunca crea salidas. Encadenar agentes va acá.
+- **La fuente (el proyecto) no es un nivel:** sólo atiende el `onError` y el `onInterrupt` que
+  nadie de la cascada define (`ProjectDefaults`), nunca las salidas ni su reporte.
+
+**Cómo terminó un agente es un evento** (core v3): entre el `report` y los destinos, el engine
+publica `agent.<id>.<salida>` (`{ agent, exit, pipeline, execution, payload, summary, claimed }`),
+`agent.<id>.failed` o `agent.<id>.interrupted`; con `maxRuns`, `pipeline.<id>.exhausted`. El
+destino base de una salida que la pipeline no reclama (`claimed: false`) corre como un flujo
+implícito, `agent-default/<id>/<salida>`, que escucha ese evento: cualquier otra pipeline puede
+escucharlo igual (`on: [agent.reviewer.approved]`). Un destino que pausa no puede ser flujo: se
+queda en la ejecución.
+
+**En el YAML** (`@ia-flow/agent-engine-definitions`) las salidas se escriben en la forma v3, que
+se compila a estas rutas: el agente declara `exits.<salida>: { description, input?, default?,
+report? }` (`description` → `when`, `default` → `to`) y la pipeline reclama una salida con
+`outcomes: { <agente>.<salida>: pasos | end }`. Un grupo `parallel` declara sus veredictos en
+`exits: { passed?, failed? }`. `routes` (agente, grupo o `routes.<agente>.routes` de la pipeline)
+es la forma vieja: sigue cargando, con un aviso de deprecación.
 
 `onInterrupt` es lo que corre en vez de las salidas cuando interrumpen al agente (una regla con
 `ifRunning: 'interrupt'` llegó mientras trabajaba): sus pasos leen `steps.interruption` (por qué
@@ -127,7 +143,7 @@ las rutas efectivas con el origen de cada una.
 ## Ejemplo mínimo
 
 ```ts
-import { Agent, END, Engine, EventBus, Pipeline, Project, createEvent,
+import { Agent, END, Engine, EventBus, Pipeline, StaticPipelineSource, createEvent,
          providerRegistry } from '@ia-flow/agent-engine';
 import { z } from 'zod';
 
@@ -138,7 +154,6 @@ const triage = new Agent({
   id: 'triage',
   provider: 'anthropic-api',
   prompt: 'Comentario: {{body}}',
-  report: null,
   routes: {
     actionable: { when: 'Pide un cambio de código o de PRD' },   // destino: lo pone la pipeline
     not_actionable: { when: 'Pregunta, agradecimiento o ruido', to: END },
@@ -150,6 +165,7 @@ const refiner = new Agent({
   provider: 'anthropic-api',
   prompt: 'Ajustá el PRD: {{input.summary}}',
   input: z.strictObject({ summary: z.string().optional() }),
+  report: postComment.bind({ target: 'pr-else-issue' }),   // el cierre del turno, antes del destino
   routes: {
     done: { when: 'El PRD quedó listo', to: updateIssue.bind({ status: 'Refined' }) },
     back_to_build: { when: 'Lo que falla es la implementación', to: updateIssue.bind({ status: 'Build' }) },
@@ -166,11 +182,10 @@ const pipeline = new Pipeline({
 const bus = new EventBus();
 const engine = new Engine({
   bus,
-  pipelines: new Project({
-    id: 'lahaus',
-    pipelines: [pipeline],
-    report: postComment.bind({ target: 'pr-else-issue' }),
-    onError: { to: updateIssue.bind({ labels: ['blocked'] }) },
+  // "Un proyecto": una fuente con id y lo que atiende cuando nadie de la cascada lo hace.
+  pipelines: new StaticPipelineSource([pipeline], {
+    id: 'demo',
+    defaults: { onError: { to: updateIssue.bind({ labels: ['blocked'] }) } },
   }),
 });
 engine.start();
