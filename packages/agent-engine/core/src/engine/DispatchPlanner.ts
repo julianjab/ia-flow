@@ -27,11 +27,17 @@ export interface DispatchPlan {
 export class DispatchPlanner {
   readonly log = createLogger('agent-engine.engine')
 
+  private readonly current: () => PipelineSource[]
+
   constructor(
-    private readonly sources: PipelineSource[],
+    /** Las fuentes, o quién las da: una función se consulta en cada llamada (fuentes que se suman
+     *  o se quitan con el proceso corriendo). */
+    sources: PipelineSource[] | (() => PipelineSource[]),
     /** Quién evalúa el `whenText` de una pipeline. */
     private readonly classifier?: TextClassifier,
-  ) {}
+  ) {
+    this.current = typeof sources === 'function' ? sources : () => sources
+  }
 
   /**
    * Las pipelines que corren para `event`, en el mismo orden y con el mismo criterio que
@@ -59,7 +65,7 @@ export class DispatchPlanner {
    */
   async plan(event: DomainEvent<any>): Promise<DispatchPlan> {
     const candidates: Candidate[] = []
-    for (const source of this.sources) {
+    for (const source of this.current()) {
       const sourceMismatch = source.explainMismatch?.(event)
       for (const pipeline of await source.list()) {
         const mismatch = sourceMismatch ?? pipeline.explainMismatch(event)
@@ -105,7 +111,7 @@ export class DispatchPlanner {
    *  mismo id. Sin id de fuente, sólo si no es ambigua. */
   async findCandidate({ pipelineId, sourceId }: Checkpoint): Promise<Candidate> {
     const found: Candidate[] = []
-    for (const source of this.sources) {
+    for (const source of this.current()) {
       if (sourceId !== undefined && source.id !== sourceId) continue
       for (const pipeline of await source.list()) {
         if (pipeline.id === pipelineId) found.push({ pipeline, source })

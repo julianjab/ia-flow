@@ -17,16 +17,18 @@ function fakeRunner(cards: { ref: string; projectId: string }[] = []) {
       return { event: 'projects_v2_item', id: 'sim', payload: { simulated: status } }
     },
   }
+  const github = {
+    requestJson: async (path: string) => {
+      requested.push(path)
+      return path.endsWith('/issues/1625')
+        ? { number: 1625, title: 'el issue' }
+        : { name: 'subscriptions' }
+    },
+  }
   const mounted = {
     boards: { all: () => [board] },
-    github: {
-      requestJson: async (path: string) => {
-        requested.push(path)
-        return path.endsWith('/issues/1625')
-          ? { number: 1625, title: 'el issue' }
-          : { name: 'subscriptions' }
-      },
-    },
+    github,
+    githubForRepo: () => github,
     engine: {
       dispatch: async (event: DomainEvent) => {
         dispatched.push(event)

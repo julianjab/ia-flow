@@ -72,6 +72,17 @@ export interface ResolveTaskProject {
   /** Cómo se traduce un webhook crudo a la task y al evento de este proyecto. Sin esto, el `locate`
    *  de `@ia-flow/github-webhook`. */
   locate?: (type: string, raw: Record<string, unknown>) => Location
+  /** La instalación de la GitHub App de la que es el proyecto (un ámbito de la App): sólo toma
+   *  los webhooks cuyo `installation.id` es éste. Sin esto (los del YAML), todos. */
+  installationId?: number
+  /** Con qué identidad se lee su task (la de su instalación). Sin esto, el lector del intake. */
+  reader?: GithubTaskReader
+}
+
+/** El `installation.id` de un webhook de una GitHub App, o `undefined`. */
+function installationOf(payload: unknown): number | undefined {
+  const installation = (payload as { installation?: { id?: unknown } } | undefined)?.installation
+  return typeof installation?.id === 'number' ? installation.id : undefined
 }
 
 const Input = z.strictObject({
@@ -219,8 +230,18 @@ export class ResolveTaskAction extends Action<typeof Input, Resolved> {
     if (input.notifyBlockersRefined && !input.refinedStatuses) {
       throw new Error('resolve_task: `notifyBlockersRefined` necesita `refinedStatuses`')
     }
-    const projects = this.projects()
-    if (projects.length === 0) return { skipped: 'no hay proyectos montados' }
+    // Un proyecto de una instalación sólo ve los webhooks de esa instalación.
+    const mounted = this.projects()
+    if (mounted.length === 0) return { skipped: 'no hay proyectos montados' }
+    const installation = installationOf(ctx.event.payload)
+    const projects = mounted.filter(
+      (project) => project.installationId === undefined || project.installationId === installation,
+    )
+    if (projects.length === 0) {
+      return {
+        skipped: `ningún proyecto es de la instalación ${installation ?? '(sin installation)'}`,
+      }
+    }
     // Slack se lee una vez, aunque haya varios proyectos: dice de qué repo y PR es el hilo.
     let slackLocation: Location | undefined
     if (ctx.event.type.startsWith('slack.')) {
@@ -231,13 +252,23 @@ export class ResolveTaskAction extends Action<typeof Input, Resolved> {
       )
       if ('skip' in slackLocation) return { skipped: slackLocation.skip }
     }
-    // Un item del board se lee una vez aunque haya varios proyectos.
-    const reader = this.reader.withItemCache()
+    // Un item del board se lee una vez aunque haya varios proyectos (por identidad: cada lector
+    // lee con la suya).
+    const cached = new Map<GithubTaskReader, GithubTaskReader>()
+    const readerOf = (project: ResolveTaskProject) => {
+      const base = project.reader ?? this.reader
+      let reader = cached.get(base)
+      if (!reader) {
+        reader = base.withItemCache()
+        cached.set(base, reader)
+      }
+      return project.stacking ? reader.withStacking() : reader
+    }
     const results = await Promise.all(
       projects.map((project) =>
         new ProjectResolver(
           project,
-          project.stacking ? reader.withStacking() : reader,
+          readerOf(project),
           this.userComments,
           this.announced,
           this.localClaims,

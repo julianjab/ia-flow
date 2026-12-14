@@ -6,6 +6,9 @@
 import { createEvent } from '@ia-flow/agent-engine'
 import type { RunnerCapacity, RunnerResources, RunnerStreamEvent } from '@ia-flow/shared'
 import { addLogSink } from '@ia-flow/telemetry'
+import { type AppApiOptions, createAppApi } from '../app/appApi.js'
+import type { AppLoginConfig } from '../app/GithubUserApi.js'
+import type { OwnRunnersApi } from '../app/ownRunnerApi.js'
 import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
 import type { MountedRunner } from '../boot.js'
@@ -80,6 +83,20 @@ const RESUME_EVENTS = 50
 /** Cada cuánto se borra lo viejo de la base de actividad. */
 const PRUNE_EVERY_MS = 3_600_000
 
+/** Lo de la App que depende de qué runner es este: su URL, la instalación que atiende si es un
+ *  runner propio, y los runners propios registrados si es el compartido. */
+function appRunnerOptions(
+  cfg: RunnerConfig,
+  runners: OwnRunnersApi | undefined,
+): Pick<AppApiOptions, 'publicUrl' | 'ownInstallation' | 'runners'> {
+  const app = cfg.app
+  return {
+    ...(app?.publicUrl ? { publicUrl: app.publicUrl } : {}),
+    ...(app?.ownInstallation !== undefined ? { ownInstallation: app.ownInstallation } : {}),
+    ...(runners ? { runners } : {}),
+  }
+}
+
 export function mountInbox(
   mounted: MountedRunner,
   cfg: RunnerConfig,
@@ -89,13 +106,18 @@ export function mountInbox(
     log: (line: string) => void
     /** `GET /api/resources` (lo arma `main.ts`: necesita los hosts). */
     resources?: () => RunnerResources
+    /** El OAuth de personas de la App (`IA_FLOW_APP_CLIENT_ID`/`_SECRET`, lo lee `main.ts`). */
+    appLogin?: AppLoginConfig
+    /** Los runners propios registrados en este (lo arma `main.ts`: los usa también el servidor). */
+    ownRunners?: OwnRunnersApi
   },
 ): MountedInbox {
   // En vivo: los proyectos pueden entrar o salir con el runner andando.
   const specs = () => boardSpecs(mounted)
   const projectBoards = () => specs().map((spec) => ({ id: spec.projectId, board: spec.board }))
   const boards = mounted.boards
-  const repoIssues = new RepoIssuesReader(mounted.github)
+  // Cada repo, con el cliente de su instalación.
+  const repoIssues = new RepoIssuesReader((owner, repo) => mounted.githubForRepo(owner, repo))
   const inbox = new InboxService({
     projects: specs,
     board: boards,
@@ -330,8 +352,9 @@ export function mountInbox(
     inbox,
     actions,
     moves,
-    epics: new EpicReader(mounted.github, async () =>
-      (await Promise.all(specs().map((spec) => boards.cards(spec)))).flat(),
+    epics: new EpicReader(
+      (owner, repo) => mounted.githubForRepo(owner, repo),
+      async () => (await Promise.all(specs().map((spec) => boards.cards(spec)))).flat(),
     ),
     assistant,
     conversations: store.conversations,
@@ -375,6 +398,17 @@ export function mountInbox(
         }
       : {}),
     config,
+    ...(mounted.app
+      ? {
+          app: createAppApi({
+            scopes: mounted.app,
+            ...(mounted.blocks ? { blocks: mounted.blocks } : {}),
+            ...(mounted.catalog ? { catalog: mounted.catalog } : {}),
+            ...(options.appLogin ? { login: options.appLogin } : {}),
+            ...appRunnerOptions(cfg, options.ownRunners),
+          }),
+        }
+      : {}),
     hub,
     log: options.log,
   })

@@ -61,7 +61,9 @@ export async function replayPullRequest(
   target: { owner: string; repo: string; number: number },
   log: (line: string) => void,
 ): Promise<void> {
-  const pr = await mounted.github.requestJson<
+  // Con el cliente de la instalación del repo (la del runner si no es de ninguna).
+  const github = mounted.githubForRepo(target.owner, target.repo)
+  const pr = await github.requestJson<
     Record<string, unknown> & { base: { repo: unknown }; user: unknown }
   >(`/repos/${target.owner}/${target.repo}/pulls/${target.number}`)
   const delivery: Delivery = {
@@ -129,9 +131,10 @@ async function labelDelivery(
   sender: string,
 ): Promise<RawDelivery> {
   const base = `/repos/${target.owner}/${target.repo}`
+  const github = mounted.githubForRepo(target.owner, target.repo)
   const [issue, repository] = await Promise.all([
-    mounted.github.requestJson<Record<string, unknown>>(`${base}/issues/${target.number}`),
-    mounted.github.requestJson<Record<string, unknown>>(base),
+    github.requestJson<Record<string, unknown>>(`${base}/issues/${target.number}`),
+    github.requestJson<Record<string, unknown>>(base),
   ])
   return {
     event: 'issues',

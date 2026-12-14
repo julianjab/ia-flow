@@ -1,0 +1,21 @@
+# Build · recién llegado: el refiner dejó el PRD (Refine → Build, sin aprobación humana) → el
+# implementer desde cero.
+id: build-arrival
+name: Build · recién llegado → el implementer construye el PRD
+on: [ issue.status_changed ]
+when:
+  - { field: to, op: eq, value: Build }
+  - { field: from, op: neq, value: Tests }
+  - { field: item.blocked, op: neq, value: true }
+scope:
+  projectId: desarrollo
+position: 10
+exclusive: true
+ifRunning: interrupt
+do:
+  - agent: implementer
+    brief: |-
+      La tarea acaba de pasar de `{{event.payload.from}}` a `Build`: el refiner dejó el PRD (nadie lo
+      aprobó todavía: lo que no cuadre con el código, decilo) y esta es la primera corrida sobre él. Validá la base, explorá, implementá el PRD completo y validá.
+      Los comentarios del issue son contexto del refinamiento, no pedidos sobre código que
+      todavía no existe.

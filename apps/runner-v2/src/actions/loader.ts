@@ -1,8 +1,10 @@
 /**
- * Registra las actions que declaran `runner.yaml` (globales) y cada `project.yaml` (del proyecto),
- * respetando la jerarquía. Una fuente de proyecto ve primero las suyas y después
- * las globales; la global, sólo las globales. Un id repetido dentro del mismo scope rompe el
- * arranque.
+ * Registra las actions que declaran `runner.yaml` (globales), cada `project.yaml` (del proyecto) y
+ * cada plantilla de la App (`templates/<nombre>/actions/`), respetando la jerarquía. Una fuente de
+ * proyecto ve primero las suyas, después las de su plantilla (si se sembró de una) y después las
+ * globales; la global, sólo las globales. Un id repetido dentro del mismo scope rompe el arranque.
+ * El código nunca va al store de definiciones: un proyecto de la App nombra sus actions, y las
+ * trae su plantilla.
  */
 import { pathToFileURL } from 'node:url'
 import type { Action } from '@ia-flow/agent-engine'
@@ -17,6 +19,9 @@ import type {
 
 /** El id de la fuente global (la raíz de `.config`). */
 export const GLOBAL_SOURCE = 'runner'
+
+/** La clave en `registered` de las actions de una plantilla. */
+export const templateScope = (name: string): string => `template:${name}`
 
 interface Scope {
   actions: Map<string, { definition: ActionDefinition; file: string }>
@@ -75,18 +80,29 @@ async function loadScope(files: string[], builtin: Definition[] = []): Promise<S
   return scope
 }
 
+/** Los servicios con que se arma una action para la fuente de `project` (la global: ninguno). */
+export type ServicesOf = (project: ProjectConfig | undefined) => RunnerServices
+
 export async function loadActions(
   globalFiles: string[],
   /** Los proyectos de ahora (en vivo). Los que están al cargar traen sus actions propias; uno que
    *  entra después, sin scope propio, usa las globales. */
   projects: () => ProjectConfig[],
-  services: RunnerServices,
+  /** Los mismos para todas, o según el proyecto de la fuente que la pide: uno de una instalación
+   *  de la App actúa con el GitHub de SU instalación (`github/InstallationClients.ts`). */
+  services: RunnerServices | ServicesOf,
   /** Las del runner (`BUILTIN_ACTIONS`): entran al scope global antes que las de la config. */
   builtin: Definition[] = [],
+  /** Las plantillas de la App: nombre → los módulos de sus actions. */
+  templates: Record<string, string[]> = {},
 ): Promise<LoadedActions> {
   const global = await loadScope(globalFiles, builtin)
   const own = new Map<string, Scope>()
   for (const project of projects()) own.set(project.id, await loadScope(project.actions))
+  const ofTemplate = new Map<string, Scope>()
+  for (const [name, files] of Object.entries(templates)) {
+    ofTemplate.set(name, await loadScope(files))
+  }
 
   const create = (
     name: string,
@@ -94,7 +110,12 @@ export async function loadActions(
     withServices: RunnerServices,
   ): Action | Action[] => {
     const project = projects().find((candidate) => candidate.id === request.sourceId)
-    const found = (project && own.get(project.id)?.actions.get(name)) ?? global.actions.get(name)
+    const found =
+      (project && own.get(project.id)?.actions.get(name)) ??
+      (project?.template !== undefined
+        ? ofTemplate.get(project.template)?.actions.get(name)
+        : undefined) ??
+      global.actions.get(name)
     if (!found) {
       throw new Error(`la action "${name}" no está en ${request.sourceId} ni entre las globales`)
     }
@@ -112,17 +133,22 @@ export async function loadActions(
     }
     return made
   }
+  const servicesOf: ServicesOf = typeof services === 'function' ? services : () => services
   const provider =
     (name: string): ActionProvider =>
     (request: ActionRequest): Action | Action[] =>
-      create(name, request, services)
+      create(
+        name,
+        request,
+        servicesOf(projects().find((candidate) => candidate.id === request.sourceId)),
+      )
 
   const names = new Set([
     ...global.actions.keys(),
-    ...[...own.values()].flatMap((scope) => [...scope.actions.keys()]),
+    ...[...own.values(), ...ofTemplate.values()].flatMap((scope) => [...scope.actions.keys()]),
   ])
   const mappers: Record<string, (err: Error) => unknown> = {}
-  for (const scope of [global, ...own.values()]) {
+  for (const scope of [global, ...own.values(), ...ofTemplate.values()]) {
     for (const [id, { definition, file }] of scope.mappers) {
       if (id in mappers)
         throw new Error(`${file}: el mapper "${id}" ya está definido en otro scope`)
@@ -147,6 +173,12 @@ export async function loadActions(
       ...Object.fromEntries(
         [...own].map(([id, scope]) => [
           id,
+          [...scope.actions.keys(), ...scope.mappers.keys()].sort(),
+        ]),
+      ),
+      ...Object.fromEntries(
+        [...ofTemplate].map(([name, scope]) => [
+          templateScope(name),
           [...scope.actions.keys(), ...scope.mappers.keys()].sort(),
         ]),
       ),

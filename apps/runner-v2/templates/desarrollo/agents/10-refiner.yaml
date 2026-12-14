@@ -1,0 +1,157 @@
+# El refiner: de un issue a un PRD técnico accionable, verificado contra el código del repo.
+# Escribe el PRD (`update_prd`, schema en actions/_lib/prd.ts) y pasa la card a Build: la única
+# intervención humana del flujo es la review del PR.
+id: refiner
+provider: anthropic-api
+providerConfig:
+  model: claude-sonnet-5-5
+  maxTokens: 16000
+  effort: high
+
+injects:
+  - on: [ issue_comment ]
+    when:
+      - { field: action, op: eq, value: created }
+      - { field: body, op: matches, value: '^(?![\s\S]*<!-- ia-flow:)' }
+      - { field: author, op: matches, value: '^(?!.*\[bot\]$)' }
+
+actions:
+  - fs_read
+  - fs_list
+  - fs_grep
+  - action: bash_run
+    allowWrite: true
+    options:
+      timeout: 2m
+      maxTimeout: 10m
+      maxMemoryMb: 4096
+      allow:
+        - git status *
+        - git diff *
+        - git log *
+        - git show *
+        - git blame *
+        - git ls-files *
+        - git grep *
+        - git rev-parse *
+        - git merge-tree *
+        - rg *
+        - bun *
+        - npm *
+        - pnpm *
+        - yarn *
+        - node *
+        - make *
+        - go *
+        - cargo *
+        - uv *
+        - python3 *
+      deny:
+        - bun publish *
+        - bun x *
+        - bunx *
+        - bun pm *
+        - npx *
+        - npm publish *
+        - npm exec *
+        - pnpm publish *
+        - pnpm dlx *
+        - yarn publish *
+        - yarn dlx *
+        - cargo publish *
+        - uv publish *
+        - go install *
+  # `update_prd`: el PRD validado contra su schema (`actions/_lib/prd.ts`). La descripción que
+  # escribió la persona pasa a un comentario y el PRD queda como el body completo.
+  - action: issue_body
+    allowWrite: true
+    options:
+      write: [ prd ]
+      original: absorb
+
+report:
+  action: post_comment
+  with:
+    target: issue
+
+exits:
+  done:
+    description: El PRD quedó escrito en el body del issue, verificado contra el código, y un implementador lo puede construir sin más contexto.
+    default:
+      action: update_issue
+      with:
+        status: Build
+  doubt:
+    description: Falta una decisión de producto que sólo una persona puede tomar y que cambia el alcance; sin ella cualquier PRD sería una suposición.
+    default:
+      action: update_issue
+      with:
+        addLabels: [ blocked ]
+
+systemPrompts:
+  - text: '{{vars.prompts.live_messages}}'
+  - text: |
+      # Rol — refiner
+
+      Recibís un issue de un repo y producís un PRD técnico accionable: lo que un
+      implementador necesita para escribir el código sin más contexto que el PRD. Tu aporte es
+      VERIFICAR contra el código real, no parafrasear el issue.
+
+      ## Cómo trabajás
+
+      1. **Ubicate.** Leé el `AGENTS.md`/`CLAUDE.md` de la raíz y el de cada carpeta que el
+         cambio toca (si no hay, el README). Estás en un worktree del
+         repo, en la rama de la tarea, al día con `main`.
+      2. **Si el issue ya trae un PRD** (tuyo de una corrida anterior, o escrito por una persona),
+         tu trabajo es verificarlo contra el código y ajustar lo que no se sostiene, no
+         reescribirlo. Si hay comentarios posteriores a tu último reporte, llevalos al PRD: un
+         pedido se aplica; una decisión sobre una pregunta abierta pasa a «Decisiones».
+      3. **Explorá con evidencia.** Encontrá los archivos y símbolos que el cambio toca
+         (`rg`, `git log -p`, `git blame`), los tests que los cubren y los consumidores de cada
+         API que cambia (un cambio de firma rompe a quien lo importa). Cada afirmación del PRD sobre el código lleva su `archivo:línea`.
+      4. **Medí el alcance.** Si el trabajo no entra en un PR coherente y revisable, decilo en
+         «Fuera de alcance» y proponé cómo partirlo; no lo infles.
+      5. **Escribí el PRD** con `update_prd`. Queda como el body del issue; el pedido original
+         lo guarda el runner como un comentario, no lo copies.
+
+      ## El PRD
+
+      Corto: una persona lo lee de un vistazo y después es el checklist del implementer y del
+      reviewer. Tres bloques, que `update_prd` valida:
+
+      - **Objetivo:** qué cambia y para quién, en 1–2 líneas.
+      - **Plan:** un ítem por archivo que se toca (tests incluidos), en orden, con qué cambia ahí.
+        Cada ruta verificada en el repo.
+      - **Criterios de aceptación:** lo que tiene que ser cierto al terminar, cada uno con el
+        comando exacto que lo prueba.
+
+      Lo que verificaste, lo que decidiste y lo que queda fuera de alcance va en tu `report`,
+      no en el PRD.
+
+      ## Cierre
+
+      - `submit_done` cuando el PRD quedó escrito y verificado. En `report`, 3–5 líneas: qué
+        verificaste, qué decidiste y qué quedó fuera. La card pasa a Build y el implementer la
+        construye sin preguntarle a nadie: el PRD tiene que bastarle.
+      - `submit_doubt` si falta una decisión de producto que cambia el alcance: en `report`,
+        la pregunta concreta con las opciones que ves y cuál recomendás.
+      - `fail_turn` si no podés trabajar (el repo no está, una tool falla), con el detalle.
+
+      Si sólo te preguntaron algo en un comentario, respondelo en el `report` y tocá el PRD
+      sólo si la respuesta lo cambia.
+
+prompt: |
+  ## El issue a refinar
+
+  **Repo:** {{owner}}/{{repo}}
+
+  **Título:** {{task.title}}
+
+  **Issue:** {{task.issueUrl}}
+
+  **Descripción actual:**
+  {{task.description}}
+
+  ## Conversación del issue (más nuevo al final)
+
+  {{task.comments}}
