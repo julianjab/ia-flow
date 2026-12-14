@@ -7,7 +7,7 @@ import { withThreadRefs } from '../actions/RequestSlackReviewAction.js'
 import { locateSlack, type SlackThreadMessage, type SlackThreadPort, taskMessage } from './slack.js'
 
 const ROOT =
-  '<@U1> porfavor revisar\nhttps://github.com/la-haus/subscriptions/pull/12\nIssue: la-haus/subscriptions#7'
+  '<@U1> porfavor revisar\nhttps://github.com/acme/tienda-web/pull/12\nIssue: acme/tienda-web#7'
 
 function thread(messages: SlackThreadMessage[] = [{ text: ROOT, fromBot: true }]) {
   const calls: string[] = []
@@ -41,8 +41,8 @@ describe('locateSlack', () => {
       users: { julianjab: { id: 'UJULI' } },
     })
     expect(location).toMatchObject({
-      owner: 'la-haus',
-      repo: 'subscriptions',
+      owner: 'acme',
+      repo: 'tienda-web',
       number: 7,
       pr: 12,
       emit: 'issue_comment',
@@ -72,7 +72,7 @@ describe('locateSlack', () => {
 
   it('asks the PR for the issue when the thread only carries the PR', async () => {
     const { port } = thread([
-      { text: 'revisar https://github.com/la-haus/subscriptions/pull/12', fromBot: true },
+      { text: 'revisar https://github.com/acme/tienda-web/pull/12', fromBot: true },
     ])
     const location = await locateSlack(reply(), { threads: port })
     expect(location).toMatchObject({ pr: 12, inspect: 12 })
@@ -154,14 +154,14 @@ describe('taskMessage', () => {
 
 describe('withThreadRefs', () => {
   it('adds the issue and the PR that the template left out', () => {
-    expect(withThreadRefs('revisar', 'la-haus/subscriptions#7', 'https://gh/pr/12')).toBe(
-      'revisar\nIssue: la-haus/subscriptions#7\nhttps://gh/pr/12',
+    expect(withThreadRefs('revisar', 'acme/tienda-web#7', 'https://gh/pr/12')).toBe(
+      'revisar\nIssue: acme/tienda-web#7\nhttps://gh/pr/12',
     )
   })
 
   it('leaves the text alone when it already carries both', () => {
-    const text = 'revisar https://gh/pr/12 de la-haus/subscriptions#7'
-    expect(withThreadRefs(text, 'la-haus/subscriptions#7', 'https://gh/pr/12')).toBe(text)
+    const text = 'revisar https://gh/pr/12 de acme/tienda-web#7'
+    expect(withThreadRefs(text, 'acme/tienda-web#7', 'https://gh/pr/12')).toBe(text)
   })
 
   it('adds only what is missing', () => {
