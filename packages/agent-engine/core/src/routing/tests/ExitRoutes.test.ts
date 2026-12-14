@@ -326,6 +326,42 @@ describe('submitSchemaFor', () => {
     expect(Object.keys(submitSchemaFor('a', exit).shape)).toEqual([])
   })
 
+  it("puts the exit's own input fields at the root, next to the destinations, and reserves report", () => {
+    const exit = exitOf(
+      {
+        routes: {
+          ready: {
+            to: [toBuild, new Notify()],
+            input: z.strictObject({ reason: z.string(), risky: z.boolean().optional() }) as never,
+          },
+        },
+        report: commentOnIssue,
+      },
+      'ready',
+    )
+    const schema = submitSchemaFor('a', exit)
+    expect(Object.keys(schema.shape)).toEqual(['reason', 'risky', 'report', 'notify'])
+    expect(
+      schema.safeParse({
+        reason: 'ok',
+        report: { summary: 's', validations: [] },
+        notify: { summary: 'x' },
+      }).success,
+    ).toBe(true)
+    expect(
+      schema.safeParse({ report: { summary: 's', validations: [] }, notify: { summary: 'x' } })
+        .success,
+    ).toBe(false)
+
+    const reserved = exitOf(
+      {
+        routes: { ready: { to: toBuild, input: z.strictObject({ report: z.string() }) as never } },
+      },
+      'ready',
+    )
+    expect(() => submitSchemaFor('a', reserved)).toThrow(/campo "report": está reservado/)
+  })
+
   it('rejects two destinations under the same id', () => {
     const exit = exitOf({ routes: { done: { to: [new Notify(), new Notify()] } } }, 'done')
 

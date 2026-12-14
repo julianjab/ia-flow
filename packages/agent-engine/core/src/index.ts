@@ -71,6 +71,7 @@ export { EventFilter } from './condition/EventFilter.js'
 export type { TextClassifier, TextVerdict, WhenText } from './condition/TextClassifier.js'
 export type { Slot } from './engine/ConcurrencyLimits.js'
 export { ConcurrencyLimits } from './engine/ConcurrencyLimits.js'
+export { DefaultFlowsSource } from './engine/DefaultFlowsSource.js'
 export type {
   DispatchDecision,
   DispatchJournal,
@@ -134,6 +135,42 @@ export type { PauseJSON } from './pipeline/actions/Pause.js'
 export { Pause, TIMEOUT_BRANCH } from './pipeline/actions/Pause.js'
 export type { PauseActionProps, PauseBranchProps } from './pipeline/actions/PauseAction.js'
 export { PauseAction } from './pipeline/actions/PauseAction.js'
+export type { DefaultFlowStepProps } from './pipeline/DefaultFlow.js'
+export {
+  DefaultFlowStep,
+  defaultFlowsOf,
+  ProjectErrorFlowStep,
+  ProjectInterruptFlowStep,
+  projectFlowsOf,
+} from './pipeline/DefaultFlow.js'
+export type { ImplicitFlow, OuterRun } from './pipeline/ExitDelegation.js'
+export {
+  DEFAULT_FLOW_PREFIX,
+  defaultFlowId,
+  delegatesToFlow,
+  outerRunOf,
+  PROJECT_FLOW_PREFIX,
+  projectFlowId,
+  rememberOuterRun,
+  runsByFlow,
+} from './pipeline/ExitDelegation.js'
+export type {
+  AgentExitPayload,
+  AgentFailedPayload,
+  AgentInterruptedPayload,
+  PipelineExhaustedPayload,
+} from './pipeline/ExitEvents.js'
+export {
+  AGENT_EVENT_PREFIX,
+  agentEventType,
+  EXHAUSTED,
+  ExitEvents,
+  exhaustedEventType,
+  FAILED_EXIT,
+  INTERRUPTED_EXIT,
+  PIPELINE_EVENT_PREFIX,
+  RESERVED_AGENT_EXITS,
+} from './pipeline/ExitEvents.js'
 export type { MaxRunsProps } from './pipeline/MaxRuns.js'
 export { MaxRuns } from './pipeline/MaxRuns.js'
 export type {

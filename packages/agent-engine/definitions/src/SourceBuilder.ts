@@ -3,10 +3,12 @@ import {
   Agent,
   AllowedAction,
   Condition,
+  DONE_EXIT,
   END,
   type ErrorRoute,
   type ExitDefaults,
   type ExitRoute,
+  type ExitRoutes,
   type InterruptRoute,
   type MaxRunsProps,
   type McpServerRef,
@@ -18,6 +20,7 @@ import {
   type Tool,
   type ToolInputSchema,
   type WhenText,
+  withMembers,
 } from '@ia-flow/agent-engine'
 import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
@@ -177,10 +180,7 @@ export class SourceBuilder {
             ...(variant.whenText
               ? { whenText: variant.whenText }
               : located(where('whenText'), () => this.whenText(doc.whenText))),
-            routes: this.exitRoutes(doc.routes, context, where('routes')) as Record<
-              string,
-              ExitRoute
-            >,
+            routes: this.agentExits(doc, context, path),
             ...this.defaults(doc, context, path),
             ...(variant.withoutReport ? { report: null } : {}),
           },
@@ -190,15 +190,80 @@ export class SourceBuilder {
     )
   }
 
+  /**
+   * Las salidas del agente como rutas base del core: de `exits` (la forma v3: `description` →
+   * `when`, `default` → `to`, `input`, `report`), o de `routes` (la forma vieja), con un aviso.
+   * Las dos a la vez no cargan: serían dos vocabularios.
+   */
+  private agentExits(
+    doc: AgentDoc,
+    context: StepBuildContext,
+    path: string,
+  ): Record<string, ExitRoute> {
+    if (doc.exits && doc.routes) {
+      throw new Error(`${path}: exits y routes a la vez — las salidas van en exits`)
+    }
+    if (doc.routes) {
+      this.log.warn(
+        `${path}: routes está deprecado — las salidas van en exits (description/input/default/report)`,
+      )
+      return this.exitRoutes(doc.routes, context, `${path}: routes`) as Record<string, ExitRoute>
+    }
+    return Object.fromEntries(
+      Object.entries(doc.exits ?? {}).map(([name, exit]) => {
+        const where = `${path}: exits.${name}`
+        const to = context.routeTo(exit.default, `${where}.default`)
+        const input = exit.input
+        return [
+          name,
+          {
+            ...(exit.description !== undefined ? { when: exit.description } : {}),
+            ...(to !== undefined ? { to } : {}),
+            ...(input ? { input: located(`${where}.input`, () => this.input(input)) } : {}),
+            ...(exit.report !== undefined
+              ? {
+                  report:
+                    exit.report === null ? null : context.step(exit.report, `${where}.report`),
+                }
+              : {}),
+          },
+        ]
+      }),
+    )
+  }
+
+  /** Avisa de lo que en v3 ya tiene otra forma: un override que sólo cambia el `to` es un
+   *  `outcomes.<agente>.<salida>`. Un `null` sigue eliminando la salida (en v3 no existe: una
+   *  salida que no lleva a nada es `outcomes… : end`, y el modelo la sigue viendo). */
+  private warnOldRoutes(doc: PipelineDoc, path: string): void {
+    for (const [agentId, override] of Object.entries(doc.routes ?? {})) {
+      for (const [exit, route] of Object.entries(override.routes ?? {})) {
+        const at = `${path}: routes.${agentId}.routes.${exit}`
+        if (route === null) {
+          this.log.warn(
+            `${at}: null elimina la salida; en v3 no hay cómo — si lo que querés es que no lleve a nada, outcomes.${agentId}.${exit}: end`,
+          )
+        } else if (
+          route.to !== undefined &&
+          route.when === undefined &&
+          route.report === undefined
+        ) {
+          this.log.warn(`${at}: sólo cambia el destino — en v3 es outcomes.${agentId}.${exit}`)
+        }
+      }
+    }
+  }
+
   private pipeline({ path, doc }: Located<PipelineDoc>): Pipeline {
     const local = new Map<string, Runnable>()
     const context = this.context(path, local)
+    this.warnOldRoutes(doc, path)
     const steps = doc.do.map((node, i) => {
       const step = context.step(node, `${path}: do[${i}]`)
       if (step.id) local.set(step.id, step)
       return step
     })
-    const routes = Object.fromEntries(
+    const routes: Record<string, ExitRoutes> = Object.fromEntries(
       Object.entries(doc.routes ?? {}).map(([agentId, override]) => [
         agentId,
         {
@@ -207,6 +272,7 @@ export class SourceBuilder {
         },
       ]),
     )
+    this.outcomes(doc, steps, routes, context, path)
     return located(
       path,
       () =>
@@ -238,6 +304,37 @@ export class SourceBuilder {
           ...this.defaults(doc, context, path),
         }),
     )
+  }
+
+  /**
+   * `outcomes.<agente>.<salida>` (o `<salida>`, si un solo paso del `do` la declara) se suma a
+   * `routes` como el override `routes.<agente>.routes.<salida>.to` de siempre: misma ejecución,
+   * mismo orden, misma validación del grafo. Una salida en los dos es error: tendría dos destinos.
+   */
+  private outcomes(
+    doc: PipelineDoc,
+    steps: Runnable[],
+    routes: Record<string, ExitRoutes>,
+    context: StepBuildContext,
+    path: string,
+  ): void {
+    const declaring = steps
+      .flatMap(withMembers)
+      .filter((step) => step.id !== undefined && step.exitRoutes !== undefined)
+    for (const [key, to] of Object.entries(doc.outcomes ?? {})) {
+      const where = `${path}: outcomes.${key}`
+      const { stepId, exit } = outcomeOf(key, declaring, where)
+      if (doc.routes?.[stepId]?.routes?.[exit] !== undefined) {
+        throw new Error(
+          `${where}: la salida "${exit}" de "${stepId}" ya está en routes.${stepId}.routes.${exit} — va en uno de los dos`,
+        )
+      }
+      const current = routes[stepId] ?? {}
+      routes[stepId] = {
+        ...current,
+        routes: { ...current.routes, [exit]: { to: context.routeTo(to, where) as RouteTo } },
+      }
+    }
   }
 
   /** El `maxRuns` de una pipeline: sus filtros como los de `interruptOn`, y `onExhausted` armado
@@ -551,4 +648,45 @@ export class SourceBuilder {
       return [server]
     })
   }
+}
+
+/** Las salidas que declara un paso: su vocabulario, o la implícita `done` si no declara ninguna. */
+function exitsOf(step: Runnable): string[] {
+  const declared = Object.keys(step.exitRoutes?.routes ?? {})
+  return declared.length > 0 ? declared : [DONE_EXIT]
+}
+
+/** A qué paso y salida apunta una clave de `outcomes`: `<paso>.<salida>`, o `<salida>` si la
+ *  declara un solo paso. Un paso que no está, una salida que no declara, o una ambigua no cargan. */
+function outcomeOf(
+  key: string,
+  declaring: Runnable[],
+  where: string,
+): { stepId: string; exit: string } {
+  const ids = () => declaring.map((step) => step.id).join(', ') || 'ninguno'
+  const dot = key.lastIndexOf('.')
+  if (dot > 0) {
+    const stepId = key.slice(0, dot)
+    const exit = key.slice(dot + 1)
+    const step = declaring.find((candidate) => candidate.id === stepId)
+    if (!step) {
+      throw new Error(`${where}: no hay un paso "${stepId}" con salidas en el do — hay: ${ids()}`)
+    }
+    if (!exitsOf(step).includes(exit)) {
+      throw new Error(
+        `${where}: "${stepId}" no declara la salida "${exit}" — declara: ${exitsOf(step).join(', ')}`,
+      )
+    }
+    return { stepId, exit }
+  }
+  const owners = declaring.filter((step) => exitsOf(step).includes(key))
+  if (owners.length === 0) {
+    throw new Error(`${where}: ningún paso del do declara la salida "${key}" — hay: ${ids()}`)
+  }
+  if (owners.length > 1) {
+    throw new Error(
+      `${where}: la salida "${key}" la declaran ${owners.map((step) => step.id).join(' y ')} — nombrala como <paso>.${key}`,
+    )
+  }
+  return { stepId: (owners[0] as Runnable).id as string, exit: key }
 }

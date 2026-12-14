@@ -32,7 +32,7 @@ export class PipelineGraph {
   private readonly defaults: ExitDefaults
   private readonly stepRoutes: Record<string, ExitRoutes>
   /** Los pasos que eligen salidas, de `do[]` y de las rutas de la pipeline, por id. */
-  private readonly agents: Map<string, Runnable>
+  private readonly agentSteps: Map<string, Runnable>
   /** Las pausas de `do[]` y de los destinos de las salidas (y de sus ramas), por id. */
   private readonly pauses: Map<string, Resumable>
   /** Los pasos que sólo corren como destino de una ruta: `do[]` los saltea. */
@@ -46,15 +46,20 @@ export class PipelineGraph {
     this.steps = props.do
     this.defaults = props.defaults
     this.stepRoutes = props.stepRoutes
-    this.agents = this.findAgents()
+    this.agentSteps = this.findAgents()
     this.routed = this.validate()
     this.pauses = this.findPauses()
   }
 
   /** Si cada corrida tiene que ser una ejecución: corre agentes, o puede pausarse (una pausa
    *  sólo existe dentro de una ejecución). */
+  /** Los pasos que eligen salidas, en orden de aparición. */
+  get agents(): Runnable[] {
+    return [...this.agentSteps.values()]
+  }
+
   get needsExecution(): boolean {
-    return this.agents.size > 0 || this.pauses.size > 0
+    return this.agentSteps.size > 0 || this.pauses.size > 0
   }
 
   /** Las rutas efectivas de un paso que elige salidas, en esta pipeline. Con `project`, incluye
@@ -88,7 +93,7 @@ export class PipelineGraph {
 
   /** Las rutas efectivas del agente `agentId` en esta pipeline. */
   routesOf(agentId: string, project?: ExitDefaults): ResolvedRoutes {
-    const agent = this.agents.get(agentId)
+    const agent = this.agentSteps.get(agentId)
     if (!agent) {
       throw new Error(`Pipeline(${this.pipelineId}): no corre ningún agente "${agentId}"`)
     }
@@ -107,7 +112,7 @@ export class PipelineGraph {
   resumeTargets(id: string, branch: string): Runnable[] {
     const pause = this.pauses.get(id)
     if (pause) return pause.targetsOf(branch)
-    const agent = this.agents.get(id)
+    const agent = this.agentSteps.get(id)
     if (agent) return [agent]
     throw new Error(`Pipeline(${this.pipelineId}): no hay una pausa ni un agente "${id}"`)
   }
@@ -160,7 +165,7 @@ export class PipelineGraph {
 
   private validate(): Set<Runnable> {
     for (const agentId of Object.keys(this.stepRoutes)) {
-      if (!this.agents.has(agentId)) {
+      if (!this.agentSteps.has(agentId)) {
         throw new Error(
           `Pipeline(${this.pipelineId}): routes.${agentId} sobrescribe un agente que la pipeline no corre`,
         )
@@ -169,7 +174,7 @@ export class PipelineGraph {
 
     const routed = new Set<Runnable>()
     const next = new Map<Runnable, Runnable[]>()
-    for (const agent of this.agents.values()) {
+    for (const agent of this.agentSteps.values()) {
       const resolved = this.resolve(agent)
       const children: Runnable[] = []
       for (const exit of resolved.exits) {
@@ -239,7 +244,7 @@ export class PipelineGraph {
       checked.add(pause)
       for (const target of pause.allTargets) checkPause(target)
     }
-    for (const agent of this.agents.values()) {
+    for (const agent of this.agentSteps.values()) {
       const resolved = this.resolve(agent)
       for (const exit of resolved.exits) {
         assertLast(exit.targets, `${agent.id}.${exit.name}`)

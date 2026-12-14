@@ -82,6 +82,9 @@ export interface ExecutionCoordinatorOptions {
   interruptReason?: (event: DomainEvent<any>, pipeline: Pipeline) => string
   /** El evento con los hechos de AHORA, para una pipeline que esperó su turno (ver `EngineOptions`). */
   revalidate?: Revalidate
+  /** Si el engine está escuchando el bus (`Engine.start`): sólo entonces el flujo default de una
+   *  salida la despacha, y la ejecución le deja sus destinos base (`ctx.defaultFlows`). */
+  listening?: () => boolean
 }
 
 function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): string {
@@ -111,6 +114,7 @@ export class ExecutionCoordinator {
   private readonly limits?: ConcurrencyLimits
   private readonly launcher: RunLauncher
   private readonly revalidate?: Revalidate
+  private readonly listening?: () => boolean
   readonly executions?: ExecutionStore
   private readonly executionKey: (event: DomainEvent<any>) => string | undefined
   private readonly formatMessage: (event: DomainEvent<any>) => string
@@ -128,6 +132,7 @@ export class ExecutionCoordinator {
 
   constructor(opts: ExecutionCoordinatorOptions) {
     this.bus = opts.bus
+    if (opts.listening) this.listening = opts.listening
     this.planner = opts.planner
     this.launcher = opts.launcher
     this.executions = opts.executions
@@ -454,6 +459,7 @@ export class ExecutionCoordinator {
       bus: this.bus,
       pipelineId: pipeline.id,
       defaults: source.defaults,
+      ...(this.listening?.() ? { defaultFlows: true } : {}),
       ...(source.id !== undefined ? { sourceId: source.id } : {}),
       ...(this.classifier ? { classifier: this.classifier } : {}),
       ...(this.capabilities ? { capabilities: this.capabilities } : {}),

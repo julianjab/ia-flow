@@ -59,6 +59,21 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   reporte; `withoutActions` le saca esas tools, y nombrar una que no tiene no carga). Sin ellos,
   el agente es uno por fuente, compartido.
 - **`systemPrompts` de la fuente** van antes de los de cada agente: el prefijo compartido.
+- **Las salidas de un agente van en `exits`** (core v3, P4): `exits.<salida>: { description, input,
+  default, report }` — `description` es lo que el modelo lee para elegirla, `input` los campos
+  propios que entrega (en la raíz de `submit_<salida>`; viajan en el payload de
+  `agent.<id>.<salida>`), `default` lo que corre si la pipeline no la reclama (pasos, o `end`) y
+  `report` su reporte de cierre. Una salida sin `default` es vocabulario: la pipeline la reclama en
+  `outcomes`. `SourceBuilder.agentExits` las compila a las rutas base del core (`description` →
+  `when`, `default` → `to`). **`routes` sigue cargando igual, con un aviso** de deprecación; con las
+  dos a la vez no carga. En la pipeline, `routes.<agente>.routes.<salida>` que sólo cambia el `to`
+  avisa que en v3 es `outcomes`, y `null` avisa que en v3 no existe (sigue eliminando la salida).
+- **`outcomes` de una pipeline es azúcar de `routes.<agente>.routes.<salida>.to`** (core v3, P2):
+  `outcomes: { <agente>.<salida> | <salida>: pasos | end }`. `<salida>` a secas sólo si un único
+  paso del `do` (contando los miembros de un grupo) la declara; una ambigua, una que nadie declara o
+  un paso que no está no cargan y dicen qué hay. Se compila al override de siempre (`SourceBuilder.
+  outcomes`): misma ejecución, mismo grafo, origen `step`. La misma salida en `routes` y `outcomes`
+  no carga. Un agente sin salidas tiene `done`.
 - **MCP por id** salen de `catalogs.mcpServers`; un id que no está se omite con un aviso (un
   servidor que no respondió al arrancar) y el agente corre sin él.
 - **Un tipo de paso nuevo es una `StepFactory`** en `catalogs.steps`: no se toca el loader.

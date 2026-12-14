@@ -54,6 +54,9 @@ src/
 │   ├── PipelineTrigger.ts   qué eventos la arrancan (EventFilter + scope + enabled)
 │   ├── PipelineGraph.ts     el grafo, analizado una vez: agentes, pausas, destinos, validación
 │   ├── StepRunner.ts        corre un paso, su salida (report + destinos) y su onError
+│   ├── ExitEvents.ts        publica cómo terminó un agente: agent.<id>.<salida|failed|interrupted>
+│   ├── DefaultFlow.ts       el default de una salida como flujo implícito agent-default/<id>/<salida>
+│   ├── ExitDelegation.ts    qué salidas delega la ejecución a su flujo, y la corrida que publicó el evento
 │   ├── Checkpoints.ts       guardar/retomar por dónde sigue una pausa
 │   ├── transient.ts         qué error es de infraestructura (`transient: true`) y cuántos reintentos
 │   ├── Runnable.ts          base de todo lo que vive en Pipeline.do[] (+ StepOutcome, Resumable)
@@ -255,6 +258,9 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
   rutas es el `defaults` de la fuente.
 - **Sólo el agente crea salidas** (vocabulario + `when`). Un override de una salida no declarada
   tira: un typo tiene que romper al construir, no quedar como config muerta.
+- **Una salida puede tener campos propios** (`ExitRoute.input`): van en la raíz de `submit_<salida>`
+  junto a `report` y los inputs de los destinos (`submitSchemaFor`; `report` está reservado) y
+  viajan en el payload del evento `agent.<id>.<salida>`: es lo que un flujo que la escucha lee.
 - **Las rutas base del agente sólo apuntan a acciones.** Encadenar agentes se declara en la
   pipeline (`routes.<agentId>`), donde se ve el grafo completo; si no, incluir un agente
   arrastraría el grafo de otros. `Agent` lo valida en su constructor.
@@ -268,6 +274,38 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
 - **Los loops no van por rutas.** `Pipeline` rechaza ciclos entre agentes; un "review → build"
   pasa por un evento (el cambio de status). El tope de profundidad del `Engine` NO lo frena: el eco
   de un webhook vuelve con `depth` 0. Lo que lo acota es `maxRuns` (ver "Ejecuciones").
+- **Cómo terminó un agente se publica como evento** (`pipeline/ExitEvents.ts`, core v3 pieza P1):
+  `agent.<id>.<salida>` entre el `report` y los destinos, con `{ agent, exit, pipeline, execution,
+  payload, summary, claimed }` — `claimed` es si la pipeline le puso destino (`routes.<agente>`) o
+  corre lo que el agente trae de base; `agent.<id>.failed` (con `error` y `handledBy`) antes del
+  `onError`, salvo un transitorio que el engine reintenta; `agent.<id>.interrupted` (con lo de
+  `steps.interruption`) antes del `onInterrupt`; `pipeline.<id>.exhausted` (`counter`, `max`)
+  antes del `onExhausted`. Nadie tiene que escucharlos: los destinos siguen corriendo en la misma
+  ejecución. Son derivados del evento de la corrida (`depth + 1`, su `executionId`: no la esperan)
+  y publicar nunca tumba la corrida. Sólo los agentes publican: un grupo transiciona, un miembro
+  vota. `failed` e `interrupted` están reservadas: un agente no las declara (`Agent` tira).
+- **El default de una salida es un flujo** (`pipeline/DefaultFlow.ts`, core v3 pieza P3): por cada
+  salida cuyos destinos base (los del agente) no pausan, el engine arma una pipeline implícita
+  `agent-default/<id>/<salida>` que escucha `agent.<id>.<salida>` con `when: claimed eq false` y
+  corre esos destinos (`DefaultFlowStep`, con el input de `payload.<idDestino>`). Las lista
+  `DefaultFlowsSource`, con la que el `Engine` envuelve a cada fuente: el planner, `explain` y un
+  replay las ven como una pipeline más. Con el engine escuchando el bus (`start`), la ejecución
+  les deja esos destinos (`ctx.defaultFlows`, `delegatesToFlow`): el flujo corre ANIDADO en el
+  despacho del evento, que `ExitEvents` publica dentro de la corrida, y con el contexto de esa
+  corrida (`ExitDelegation.rememberOuterRun`: su evento, sus `steps`, su ejecución) — mismo orden y mismo
+  resultado que antes, pero visible como flujo. Sin engine escuchando (una pipeline suelta, un
+  `dispatch` directo), la ejecución los corre como siempre. Un destino base que pausa (`wait-ci`)
+  no va a flujo: una pausa sólo existe dentro de una ejecución; se queda ahí hasta que la
+  migración lo mueva a `outcomes`.
+- **El `onError` y el `onInterrupt` del proyecto también son flujos** (P3b): `DefaultFlowsSource`
+  arma por fuente `project-default/<fuente>/failed` (sobre `agent.<id>.failed` de cada agente de
+  sus pipelines) y `project-default/<fuente>/interrupted`, con `when: origin eq project` — el
+  payload de esos eventos dice de qué nivel salió la ruta que cubre al agente (`origin`: step,
+  pipeline, agent, project o `null`). `ProjectErrorFlowStep` corre el reporte del agente con el
+  mapper `report` y los destinos con `input`, como lo hacía `runErrorRoute`: anidado tiene el
+  `Error` real y el paso que falló (van en el registro de la corrida, `OuterRun`, no en el
+  evento); re-despachado más tarde sólo tiene el mensaje. Los `onError`/`onInterrupt` de paso,
+  pipeline y agente siguen en la ejecución. Una fuente sin `id` no tiene flujos del proyecto.
 
 `PipelineGraph` valida todo el cableado al construir la pipeline, llamando a `resolveRoutes` sin
 el nivel proyecto (que llega en runtime vía `ctx.defaults` y sólo aporta `onError`/`report`).
