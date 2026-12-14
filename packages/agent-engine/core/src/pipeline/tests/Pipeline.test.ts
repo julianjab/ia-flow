@@ -548,3 +548,26 @@ describe('Pipeline onError on any step', () => {
     expect(log).toEqual([])
   })
 })
+
+describe('Pipeline.explainSteps', () => {
+  const step = (rows: Parameters<typeof Condition.fromRows>[0]) =>
+    new Pipeline({
+      id: 'p',
+      on: ['a'],
+      do: [new FunctionAction({ id: 'gated', when: Condition.fromRows(rows), fn: () => 'x' })],
+    })
+
+  it('explains a step whose when does not match', async () => {
+    const pipeline = step([{ field: 'go', op: 'eq', value: true }])
+    expect(await pipeline.explainSteps(createEvent('a', { go: false }), undefined)).toMatch(
+      /ningún paso corre — gated/,
+    )
+  })
+
+  it('a when reading steps.* inside a group or a not cannot be judged before running', async () => {
+    const reads = { field: 'steps.review.passed', op: 'eq', value: true } as const
+    for (const rows of [[{ any: [reads] }], [{ not: { not: reads } }]]) {
+      expect(await step(rows).explainSteps(createEvent('a', {}), undefined)).toBeUndefined()
+    }
+  })
+})
