@@ -32,6 +32,7 @@ import {
   type OwnRunners,
   RunnerRejectedError,
   TokenNotIssuedError,
+  TokenRateLimitedError,
   TokenRequestRefusedError,
   TokenUnavailableError,
 } from './OwnRunners.js'
@@ -81,6 +82,9 @@ export function ownRunnerApi(router: ApiRouter, deps: OwnRunnerApiDeps): void {
         })
       } catch (error) {
         if (error instanceof TokenRequestRefusedError) throw new HttpError(401, error.message)
+        if (error instanceof TokenRateLimitedError) {
+          throw new HttpError(429, error.message, 'rate_limited')
+        }
         if (error instanceof TokenUnavailableError) throw new HttpError(503, error.message)
         if (error instanceof TokenNotIssuedError) throw new HttpError(502, error.message)
         throw error

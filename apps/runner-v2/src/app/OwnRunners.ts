@@ -45,6 +45,7 @@ import {
   UrlNotAllowedError,
 } from './OwnRunnerClient.js'
 import { SeenNonces } from './SeenNonces.js'
+import { TokenRateLimit } from './TokenRateLimit.js'
 
 const log = createLogger('ia-flow-runner-v2.own-runners')
 
@@ -79,6 +80,12 @@ export class RunnerRejectedError extends Error {}
 /** Un pedido de token que no vale (firma, ventana, instalación sin runner propio): 401, con un
  *  mensaje que no dice cuál de todos. */
 export class TokenRequestRefusedError extends Error {}
+/** Un pedido de token autenticado, pero por encima del cupo de su instalación. */
+export class TokenRateLimitedError extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super(`demasiados pedidos de token: reintentá en ${retryAfterSeconds} s`)
+  }
+}
 
 /** El compartido no puede emitir tokens (no es una App, o no se le dio cómo): 503. */
 export class TokenUnavailableError extends Error {}
@@ -110,6 +117,8 @@ export interface OwnRunnersOptions {
   now?: () => Date
   /** El secreto nuevo (32 bytes en hex). Inyectable en tests. */
   newSecret?: () => string
+  /** El cupo de pedidos de token por instalación (default: `TokenRateLimit` con sus valores). */
+  tokenRateLimit?: TokenRateLimit
   /** El token de una instalación con la App de este runner (`InstallationClients.tokenFor`). Sin
    *  esto, `issueToken` es `TokenUnavailableError`. */
   tokens?: (installationId: number) => Promise<InstallationToken>
@@ -123,10 +132,13 @@ export class OwnRunners {
   private readonly newSecret: () => string
   /** Los nonces de los pedidos de token ya atendidos (en memoria: un reinicio los olvida). */
   private readonly nonces = new SeenNonces(FORWARD_WINDOW_SECONDS)
+  /** El cupo de tokens por instalación: se consulta sólo con un pedido autenticado. */
+  private readonly rate: TokenRateLimit
 
   constructor(private readonly options: OwnRunnersOptions) {
     this.now = options.now ?? (() => new Date())
     this.newSecret = options.newSecret ?? (() => randomBytes(32).toString('hex'))
+    this.rate = options.tokenRateLimit ?? new TokenRateLimit()
   }
 
   of(installationId: number): Pick<OwnRunner, 'url'> | undefined {
@@ -219,6 +231,11 @@ export class OwnRunners {
         'app.reason': refused,
       })
       throw new TokenRequestRefusedError(refused)
+    }
+    const allowed = this.rate.take(installationId, this.now().getTime())
+    if (!allowed.ok) {
+      log.warn('pedido de token por encima del cupo', { 'app.installation': installationId })
+      throw new TokenRateLimitedError(allowed.retryAfterSeconds)
     }
     const { tokens } = this.options
     if (!tokens) throw new TokenUnavailableError('este runner no emite tokens de instalación')
