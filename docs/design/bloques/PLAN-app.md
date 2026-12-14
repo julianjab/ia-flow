@@ -225,6 +225,20 @@ Backend B0–B6: unas tres semanas. B7: unos 3 días. La UI se estima con el dis
   cambios de columna por webhook. Lo confirmó la prueba de B2c (#452). El diseño (T187/T183) decide
   si la App ofrece Projects personales; el intake del runner tiene que escuchar
   `github.projects_v2_item`.
+- **El Status nativo del issue** (decisión de Julián, T198 → T72): en vez de Projects v2, un board
+  que lee el `status` del issue («repository boards», **public preview** desde el 23 nov 2026; anda
+  en un repo sin Project). Lo que ya se probó (pulse-term, `docs/flow.md`, 1 dic):
+  - webhook `issues`, acción **`status_changed`**, con `status` `{category, id, name}` y
+    `changes.status.from`; le llega a la GitHub App instalada en una **cuenta personal**;
+  - se escribe con REST `PATCH repos/<r>/issues/<n>` y `status=<nombre>` (sin preview), o con
+    GraphQL `setIssueStatus`; los ids, en `repository.planningStatuses`;
+  - los nombres que se vieron: Backlog, Todo, In progress, In review, Done, Not planned, Duplicate.
+
+  Encaja como un **board kind nuevo** (`issue-status`) para el ámbito `repo`, en cuentas personales
+  y en organizaciones, y reemplaza a Projects v2 donde GitHub no emite `projects_v2_item`. Abierto:
+  si las columnas de la plantilla (Refine, Build, Tests) se mapean a esos Status (¿son fijos o
+  configurables por repo?) y qué pasa con los custom fields del issue. Riesgo: es preview y puede
+  cambiar.
 - **Replay contra una base vieja.** La migración 5 (`definition_docs`/`definition_revs`, B1) cambia
   el esquema de `runner.sqlite`, y `--replay-events` abre la copia en sólo lectura: con código de
   esta pila, la copia de una base de un runner sin B1 (el dev, el 3091) se migra antes de reproducir.
