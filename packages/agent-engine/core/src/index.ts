@@ -135,6 +135,8 @@ export type { PauseJSON } from './pipeline/actions/Pause.js'
 export { Pause, TIMEOUT_BRANCH } from './pipeline/actions/Pause.js'
 export type { PauseActionProps, PauseBranchProps } from './pipeline/actions/PauseAction.js'
 export { PauseAction } from './pipeline/actions/PauseAction.js'
+export type { ChoiceResult, ChooseStepProps } from './pipeline/ChooseStep.js'
+export { ChooseStep } from './pipeline/ChooseStep.js'
 export type { DefaultFlowStepProps } from './pipeline/DefaultFlow.js'
 export {
   DefaultFlowStep,
@@ -171,8 +173,6 @@ export {
   PIPELINE_EVENT_PREFIX,
   RESERVED_AGENT_EXITS,
 } from './pipeline/ExitEvents.js'
-export type { ChoiceResult, ChooseStepProps } from './pipeline/ChooseStep.js'
-export { ChooseStep } from './pipeline/ChooseStep.js'
 export type { MaxRunsProps } from './pipeline/MaxRuns.js'
 export { MaxRuns } from './pipeline/MaxRuns.js'
 export type {
