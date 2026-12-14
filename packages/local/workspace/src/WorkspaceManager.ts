@@ -15,6 +15,8 @@
 //     (`nodeDeps.ts`). El estado viaja en `dependencies` del resultado.
 //   • `publishBranch`: publica en `origin/<branch>` los commits locales que el agente no pudo
 //     pushear, con la credencial del manager (`publish.ts`).
+//   • `githubToken` por repo: cada operación de red pide el token con el repo de la operación
+//     (`repoCredentials.ts`), para un runner que tiene una credencial por instalación de una App.
 //
 // Responsibilities:
 //   • Own the mapping "task ↔ worktree" for a single repo (multi-repo tasks are rejected).
@@ -55,6 +57,7 @@ import {
 import { noopLogger, type WorkspaceLogger } from './logger.js'
 import { type DependencyStatus, NodeDependencies } from './nodeDeps.js'
 import { type PublishResult, publishBranch } from './publish.js'
+import { type GithubTokenOption, RepoCredentials } from './repoCredentials.js'
 import type { ShellRunner } from './shell.js'
 
 /**
@@ -204,15 +207,15 @@ export class WorkspaceManager {
    *  clone don't need to configure it. */
   readonly #reposBase: string | undefined
   /**
-   * Resuelve la credencial de git para cada invocación. Undefined = public-only.
+   * Resuelve la credencial de git para cada invocación, con el repo de la
+   * operación (`repoCredentials.ts`). Sin token = public-only.
    *
-   * Es una función y no un `string` a propósito: un installation token de
-   * GitHub App vive una hora y este manager vive lo que vive el proceso.
-   * Capturar el valor en el constructor funcionaba con un PAT y rompe en
-   * silencio (403 al pushear, a mitad de un run) con cualquier credencial
-   * rotativa.
+   * Se pide en cada comando y no una vez: un installation token de GitHub App
+   * vive una hora y este manager vive lo que vive el proceso. Capturar el
+   * valor en el constructor funcionaba con un PAT y rompe en silencio (403 al
+   * pushear, a mitad de un run) con cualquier credencial rotativa.
    */
-  readonly #resolveGithubToken: () => Promise<string | undefined>
+  readonly #credentials: RepoCredentials
   readonly #gitAuthorName: string
   readonly #gitAuthorEmail: string
   /** Path a una SSH private key sin passphrase. Ver `#configureSigning`. */
@@ -237,8 +240,12 @@ export class WorkspaceManager {
     opts: {
       worktreeBase?: string
       reposBase?: string
-      /** Un string fijo (PAT, tests) o un resolver que renueva por su cuenta. */
-      githubToken?: string | (() => Promise<string | undefined>)
+      /**
+       * Un string fijo (PAT, tests) o un resolver que renueva por su cuenta y recibe el repo de
+       * cada operación (`(repo?) => token`; uno sin argumentos sigue valiendo). Ver
+       * `repoCredentials.ts`.
+       */
+      githubToken?: GithubTokenOption
       gitAuthorName?: string
       gitAuthorEmail?: string
       /**
@@ -276,8 +283,7 @@ export class WorkspaceManager {
     this.#shell = shell
     this.#base = opts.worktreeBase ?? DEFAULT_WORKTREE_BASE
     this.#reposBase = opts.reposBase
-    const tok = opts.githubToken
-    this.#resolveGithubToken = typeof tok === 'function' ? tok : async () => tok
+    this.#credentials = new RepoCredentials(shell, opts.githubToken)
     this.#gitAuthorName = opts.gitAuthorName ?? 'ia-tools-bot'
     this.#gitAuthorEmail = opts.gitAuthorEmail ?? 'bot@ia-tools.local'
     this.#gitSigningKeyPath = opts.gitSigningKeyPath
@@ -658,7 +664,7 @@ export class WorkspaceManager {
     const ls = await this.#shell.run(
       [
         'git',
-        ...(await this.#githubAuthArgs()),
+        ...(await this.#credentials.argsAt(worktreePath)),
         'ls-remote',
         '--exit-code',
         'origin',
@@ -707,7 +713,14 @@ export class WorkspaceManager {
   async deleteRemoteBranch(repoBasePath: string, branch: string): Promise<void> {
     this.#log.info({ repoBasePath, branch }, 'Deleting remote branch (no diff vs base)')
     const r = await this.#shell.run(
-      ['git', ...(await this.#githubAuthArgs()), 'push', 'origin', '--delete', branch],
+      [
+        'git',
+        ...(await this.#credentials.argsAt(repoBasePath)),
+        'push',
+        'origin',
+        '--delete',
+        branch,
+      ],
       repoBasePath,
     )
     if (r.exitCode !== 0) {
@@ -736,7 +749,8 @@ export class WorkspaceManager {
   /** Publica en `origin/<branch>` los commits locales del worktree que el remoto no tiene, con la
    *  credencial del manager: sin force y nunca a una branch protegida (`publish.ts`). */
   async publishBranch(worktreePath: string, branch: string): Promise<PublishResult> {
-    return publishBranch(this.#shell, await this.#githubAuthArgs(), worktreePath, branch)
+    const auth = await this.#credentials.argsAt(worktreePath)
+    return publishBranch(this.#shell, auth, worktreePath, branch)
   }
 
   /**
@@ -763,7 +777,7 @@ export class WorkspaceManager {
     const lsResult = await this.#shell.run(
       [
         'git',
-        ...(await this.#githubAuthArgs()),
+        ...(await this.#credentials.argsAt(worktreePath)),
         'ls-remote',
         '--exit-code',
         'origin',
@@ -1066,6 +1080,11 @@ export class WorkspaceManager {
   }
 
   async #doEnsureLocalClone(dest: string, repo: CloneableRepo): Promise<string> {
+    const ref = { owner: repo.githubOwner as string, repo: repo.githubRepo as string }
+    const url = this.#cloneUrl({ githubOwner: ref.owner, githubRepo: ref.repo })
+    // Clonado ahora o antes de un reinicio: las operaciones de red sobre `dest` (y sus worktrees,
+    // por su `remote.origin.url`) piden la credencial de este repo.
+    this.#credentials.remember(dest, url, ref)
     if (existsSync(join(dest, '.git'))) {
       // Un repo ya clonado antes de que la identidad o `gitSigningKeyPath` se
       // configuraran (el caso normal: `reposBase` persiste entre restarts)
@@ -1084,13 +1103,9 @@ export class WorkspaceManager {
     // `remote.origin.url` dentro de `.git/config`, y este clone es la base de
     // los worktrees de los agentes — cualquiera con fs.read (o un `git remote
     // -v`) podría leer el PAT. La credencial va por `-c` en cada comando de
-    // red, que git no escribe a disco. Ver #githubAuthArgs.
-    const url = this.#cloneUrl({
-      githubOwner: repo.githubOwner as string,
-      githubRepo: repo.githubRepo as string,
-    })
+    // red, que git no escribe a disco. Ver `authArgs` en `repoCredentials.ts`.
     const clone = await this.#shell.run(
-      ['git', ...(await this.#githubAuthArgs()), 'clone', url, dest],
+      ['git', ...(await this.#credentials.argsFor(ref)), 'clone', url, dest],
       dirname(dest),
     )
     if (clone.exitCode !== 0) {
@@ -1336,35 +1351,6 @@ export class WorkspaceManager {
   // ── Git helpers (thin wrappers around #shell) ─────────────────────────
 
   /**
-   * Credencial de GitHub como flags `-c` en lugar de embeberla en la URL del
-   * remote. `git -c` aplica la config sólo a esa invocación: no toca
-   * `.git/config`, así que el token no queda en disco donde un agente con
-   * fs.read pueda leerlo. Devuelve `[]` sin token (repos públicos).
-   *
-   * Queda el token en `argv` durante la ejecución (visible vía `ps`), que es
-   * transitorio y de riesgo mucho menor que un secreto persistido; eliminarlo
-   * del todo requeriría pasarlo por stdin con un credential helper.
-   *
-   * El header va scopeado a `https://github.com/` (un remote a otro host no lo
-   * recibe) y con `core.hooksPath=/dev/null`: git pasa los `-c` a sus hijos vía
-   * `GIT_CONFIG_PARAMETERS`, hooks incluidos, y el clone es compartido con los
-   * worktrees de los agentes — un `pre-push` que un agente dejó (ej. husky
-   * seteando `core.hooksPath=.husky`) leería el token del entorno. Mismo cierre
-   * que `BashRunTool` de `@ia-flow/shell-tools`.
-   */
-  async #githubAuthArgs(): Promise<string[]> {
-    const token = await this.#resolveGithubToken()
-    if (!token) return []
-    const basic = Buffer.from(`x-access-token:${token}`).toString('base64')
-    return [
-      '-c',
-      'core.hooksPath=/dev/null',
-      '-c',
-      `http.https://github.com/.extraHeader=Authorization: Basic ${basic}`,
-    ]
-  }
-
-  /**
    * Base branch del repo = lo que apunta `origin/HEAD` (`origin/main`,
    * `origin/master`, …). Cae a `main` si el ref no está resuelto en el clone
    * — el resto de la clase ya asume `origin/main` al crear worktrees.
@@ -1381,7 +1367,7 @@ export class WorkspaceManager {
 
   async #gitFetch(cwd: string): Promise<void> {
     const r = await this.#shell.run(
-      ['git', ...(await this.#githubAuthArgs()), 'fetch', 'origin'],
+      ['git', ...(await this.#credentials.argsAt(cwd)), 'fetch', 'origin'],
       cwd,
     )
     if (r.exitCode !== 0) {

@@ -25,6 +25,28 @@ export class ProjectRegistry {
     return this.byId.get(id)
   }
 
+  /**
+   * La instalación de la GitHub App con la que se habla con `owner/repo`: la del proyecto que lo
+   * tiene en su catálogo. Sólo un ámbito de la App tiene instalación, así que un ámbito le gana a un
+   * proyecto del YAML con el mismo repo (el YAML actúa con la identidad del runner). Entre dos
+   * ámbitos, gana el ámbito `repo` (su board son los issues de ese repo: el repo corre ese flujo,
+   * decisión `t187-ambito`) sobre un Project; si no, el primero que entró. En la práctica todos los
+   * ámbitos de un repo son de la misma instalación: GitHub instala una App una sola vez por owner.
+   * Ningún proyecto con instalación lo tiene → `undefined` (la identidad del runner).
+   */
+  installationOf(owner: string, repo: string): number | undefined {
+    const key = `${owner}/${repo}`.toLowerCase()
+    const scopes = this.list().filter(
+      (project) =>
+        project.installationId !== undefined &&
+        project.repos.some(
+          (entry) => `${entry.githubOwner ?? ''}/${entry.githubRepo ?? ''}`.toLowerCase() === key,
+        ),
+    )
+    const owned = scopes.find((project) => project.boardKind === 'issues') ?? scopes[0]
+    return owned?.installationId
+  }
+
   add(project: ProjectConfig): void {
     this.insert(project)
     this.emit({ added: project })

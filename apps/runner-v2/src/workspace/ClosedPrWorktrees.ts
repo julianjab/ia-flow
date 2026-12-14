@@ -30,6 +30,7 @@ import { readdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { GithubClient } from '@ia-flow/github-api'
 import type { ShellRunner, WorkspaceManager } from '@ia-flow/workspace'
+import { type GithubOfRepo, githubOf } from '../github/InstallationClients.js'
 import { salvageWorktree } from './salvageWorktree.js'
 
 /** Cada cuánto barre (además de al arrancar). */
@@ -303,13 +304,15 @@ export function parseWorktreeList(output: string): ListedWorktree[] {
   return worktrees
 }
 
-/** Los PRs de una branch o de un commit, por la REST de GitHub. */
-export function githubPullRequests(github: Pick<GithubClient, 'requestJson'>): PullRequestLookup {
-  const list = async (path: string): Promise<BranchPullRequest[]> => {
-    const rows =
-      await github.requestJson<
-        { number: number; state: string; merged_at: string | null; closed_at: string | null }[]
-      >(path)
+/** Los PRs de una branch o de un commit, por la REST de GitHub: con un cliente fijo o con el de
+ *  cada repo (el runner: el de su instalación). */
+export function githubPullRequests(
+  github: GithubOfRepo<Pick<GithubClient, 'requestJson'>>,
+): PullRequestLookup {
+  const list = async (owner: string, repo: string, path: string): Promise<BranchPullRequest[]> => {
+    const rows = await githubOf(github, owner, repo).requestJson<
+      { number: number; state: string; merged_at: string | null; closed_at: string | null }[]
+    >(path)
     return rows.map((row) => ({
       number: row.number,
       open: row.state === 'open',
@@ -324,10 +327,14 @@ export function githubPullRequests(github: Pick<GithubClient, 'requestJson'>): P
         state: 'all',
         per_page: '20',
       })
-      return list(`/repos/${owner}/${repo}/pulls?${query}`)
+      return list(owner, repo, `/repos/${owner}/${repo}/pulls?${query}`)
     },
     ofCommit: (owner, repo, sha) =>
-      list(`/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}/pulls?per_page=20`),
+      list(
+        owner,
+        repo,
+        `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}/pulls?per_page=20`,
+      ),
   }
 }
 

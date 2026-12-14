@@ -51,6 +51,7 @@ import { type TaskActionDefs, TaskActionsSchema } from '../inbox/TaskActionDef.j
 import { type McpHostEntry, McpHostEntrySchema } from '../mcp/mcpHost.js'
 import { BoardSchema, type ProjectBoard, readBoard } from './boardConfig.js'
 import { defaultDatabasePath, runnerHome } from './runnerHome.js'
+import { templatesDir } from './templatesDir.js'
 
 const McpEntrySchema = z.strictObject({
   id: z.string().min(1),
@@ -270,6 +271,21 @@ export const RunnerFileSchema = z.strictObject({
     .strictObject({
       /** Las plantillas con las que se puede prender un ámbito: carpetas de `templates/`. */
       templates: z.array(TemplateName).min(1),
+      /** La URL con la que la web le habla a este runner: va en `runner.url` de cada instalación
+       *  (`GET /api/app/installations`). */
+      publicUrl: z.url().optional(),
+      /** Este es el runner propio de una instalación (B7): lo declara en `GET /api/app/info`
+       *  (`serves_installation`), que el compartido pide antes de registrarlo. */
+      ownInstallation: z.number().int().positive().optional(),
+      /** El runner compartido que registró a este (B7b): este no tiene la clave de la App y le pide
+       *  el token de `ownInstallation` (`github/BrokeredInstallationAuth.ts`), firmado con
+       *  `IA_FLOW_APP_FORWARD_SECRET`. `https`, salvo loopback con
+       *  `IA_FLOW_APP_ALLOW_LOOPBACK_RUNNERS=1`. */
+      sharedRunnerUrl: z.url().optional(),
+    })
+    .refine((app) => app.sharedRunnerUrl === undefined || app.ownInstallation !== undefined, {
+      message: 'app.sharedRunnerUrl es de un runner propio: necesita app.ownInstallation',
+      path: ['sharedRunnerUrl'],
     })
     .optional(),
   /** Qué corre: la composición del runner, que el engine sólo ve como fuentes ya armadas. */
@@ -382,7 +398,12 @@ export interface RunnerConfig {
   projects: ProjectConfig[]
   repos: RepoDef[]
   /** `app:` de runner.yaml, con sus plantillas ya leídas. Sin esto, no hay App. */
-  app?: { templates: ProjectTemplate[] }
+  app?: {
+    templates: ProjectTemplate[]
+    publicUrl?: string
+    ownInstallation?: number
+    sharedRunnerUrl?: string
+  }
 }
 
 function readYaml(path: string): unknown {
@@ -486,8 +507,11 @@ function projectSettings(project: ProjectFile): ProjectSettings {
   }
 }
 
-/** Las plantillas de proyecto que trae el runner (`apps/runner-v2/templates/`). */
-export const TEMPLATES_DIR = resolve(import.meta.dir, '..', '..', 'templates')
+/** Las plantillas que nombra `app: { templates }`, de la carpeta de `templatesDir()`. */
+function appTemplates(names: string[]): ProjectTemplate[] {
+  const dir = templatesDir()
+  return names.map((name) => readTemplate(join(dir, name)))
+}
 
 /** La plantilla de `dir` (su `project.yaml`). Tira si no existe o no es un proyecto válido. */
 export function readTemplate(dir: string): ProjectTemplate {
@@ -621,7 +645,12 @@ export function loadRunnerConfig(path: string): RunnerConfig {
     ...(file.app
       ? {
           app: {
-            templates: file.app.templates.map((name) => readTemplate(join(TEMPLATES_DIR, name))),
+            templates: appTemplates(file.app.templates),
+            ...(file.app.publicUrl ? { publicUrl: file.app.publicUrl } : {}),
+            ...(file.app.ownInstallation !== undefined
+              ? { ownInstallation: file.app.ownInstallation }
+              : {}),
+            ...(file.app.sharedRunnerUrl ? { sharedRunnerUrl: file.app.sharedRunnerUrl } : {}),
           },
         }
       : {}),

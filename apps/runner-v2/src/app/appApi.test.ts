@@ -10,18 +10,14 @@ import {
   type AppScopeSummary,
 } from '@ia-flow/shared'
 import { type MountedRunner, mountRunner } from '../boot.js'
-import {
-  loadRunnerConfig,
-  type RunnerConfig,
-  readTemplate,
-  TEMPLATES_DIR,
-} from '../config/RunnerConfig.js'
+import { loadRunnerConfig, type RunnerConfig, readTemplate } from '../config/RunnerConfig.js'
+import { templatesDir } from '../config/templatesDir.js'
 import { memoryDriver } from '../engine/mountEngine.js'
 import { ApiRouter } from '../http/ApiRouter.js'
 import { createWebhookServer } from '../http/server.js'
 import { openAppStore } from '../storage/SqliteAppScopes.js'
 import { scopeSourceId } from './AppScope.js'
-import { appApi } from './appApi.js'
+import { appApi, createAppApi } from './appApi.js'
 
 /** En el tmp del sistema: las actions de una plantilla resuelven el contrato del runner por los
  *  módulos virtuales. */
@@ -56,7 +52,7 @@ function config(): RunnerConfig {
 function badProviderTemplate(): string {
   mkdirSync(ROOT, { recursive: true })
   const dir = join(mkdtempSync(join(ROOT, 'template-')), 'mala')
-  cpSync(join(TEMPLATES_DIR, 'desarrollo'), dir, { recursive: true })
+  cpSync(join(templatesDir(), 'desarrollo'), dir, { recursive: true })
   const agent = join(dir, 'agents', '20-implementer.yaml')
   writeFileSync(agent, readFileSync(agent, 'utf8').replace('maxTokens: 16000', 'maxTokens: muchos'))
   return dir
@@ -80,7 +76,12 @@ async function start(
     app: { definitions: app.definitions, scopes: app.scopes },
   })
   const router = new ApiRouter({ token: TOKEN, log: () => undefined })
-  appApi(router, options.withApp === false ? undefined : mounted.app)
+  appApi(
+    router,
+    options.withApp === false || !mounted.app
+      ? undefined
+      : createAppApi({ scopes: mounted.app, fetchImpl: noGithub }),
+  )
   const server = createWebhookServer({
     secret: 's',
     onDelivery: async () => {},

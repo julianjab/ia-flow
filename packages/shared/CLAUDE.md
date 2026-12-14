@@ -7,8 +7,17 @@
 - `src/inbox.ts` — el contrato entre `apps/runner-v2` y `apps/web`: la bandeja, el detalle de una
   tarea, las acciones, el device flow, el asistente y sus conversaciones, el stream. Cada Zod
   schema junto a su tipo (`z.infer`, el nombre sin sufijo `Schema`).
+- `src/app.ts` — el acceso de personas a la App: `AppInfo`, el canje del `code` de OAuth (`AppToken`),
+  las instalaciones de quien entró (`can_admin`, `runner`) y sus repos (`flow`).
 - `src/appScopes.ts` — la App de configuración: los ámbitos de una instalación (repo o Project v2),
   prender o apagar su flujo (separar un repo de su Project, volver) y «pausar todo».
+- `src/blocks.ts` — los bloques de la fuente de un ámbito (agentes, flujos, eventos, la fuente):
+  la forma laxa que edita la web, el índice, `BlockProblem`, guardar con `if_rev`, validar y
+  exportar. Paridad con los schemas estrictos del engine: `apps/runner-v2/src/app/blocksParity.test.ts`.
+- `src/appEvents.ts` — probar el flujo de un ámbito en seco: el catálogo de eventos de su fuente
+  (`EventTypeInfo`, proyección del `EventCatalog`), las muestras (`EventSample`), las acciones con su
+  JSON Schema (`ActionInfo`), el dry-run (`DryRunRequest`/`DryRunResult`) y el replay de los eventos
+  guardados del ámbito (`ReplayRequest`/`ReplayResult`).
 - `src/improvements.ts` — las mejoras que propone un agente fuera de una conversación (la
   retrospectiva) y esperan en la bandeja: `GET /api/improvements`, abrirlas o descartarlas.
 - `src/events.ts` — los eventos de una task y sus campos (`TASK_EVENTS`, `TASK_FIELDS`), con los

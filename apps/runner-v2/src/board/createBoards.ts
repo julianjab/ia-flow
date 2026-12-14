@@ -17,11 +17,18 @@ export interface BoardDeps {
   reader: BoardReader
   /** `inbox.labels.blocked`: cómo se llama el label de "trabada". */
   blockedLabel?: string
+  /** El cliente y el lector de una instalación de la App: el board de un proyecto con
+   *  `installationId` lee y escribe con el token de SU instalación. Sin esto, todos con `github`. */
+  installation?: (installationId: number) => Pick<BoardDeps, 'github' | 'reader'>
 }
 
 /** El board de UN proyecto, según su `boardKind`. */
 export function boardFor(project: ProjectConfig, deps: BoardDeps): Board {
-  const { github, reader, blockedLabel } = deps
+  const { blockedLabel } = deps
+  const { github, reader } =
+    project.installationId !== undefined && deps.installation
+      ? deps.installation(project.installationId)
+      : deps
   return project.boardKind === 'issues'
     ? new IssuesBoard(project.id, github, {
         repos: project.repos.map((repo) => ({
@@ -37,18 +44,43 @@ export function boardFor(project: ProjectConfig, deps: BoardDeps): Board {
     : new ProjectsV2Board(project.id, project.board, github, reader, project.stacking?.label)
 }
 
-/** El board de cada proyecto del registro, con la identidad del runner: los de ahora y, en vivo,
- *  los que entren o salgan. */
+/** El cliente de GitHub de una instalación de la App (`InstallationClients.clientFor`). */
+export type ClientFor = (installationId: number) => GithubClient
+
+/** El lector de cada cliente: su cache es por board (`owner/number`) y lee con SU cliente, así que
+ *  uno por identidad; un cliente que es el del runner comparte el lector de siempre. */
+function installationDeps(
+  github: GithubClient,
+  reader: BoardReader,
+  clientFor: ClientFor,
+): NonNullable<BoardDeps['installation']> {
+  const readers = new Map<GithubClient, BoardReader>([[github, reader]])
+  return (installationId) => {
+    const client = clientFor(installationId)
+    let own = readers.get(client)
+    if (!own) {
+      own = new BoardReader(client)
+      readers.set(client, own)
+    }
+    return { github: client, reader: own }
+  }
+}
+
+/** El board de cada proyecto del registro, con la identidad del runner (o la de su instalación,
+ *  con `clientFor`): los de ahora y, en vivo, los que entren o salgan. */
 export function createBoards(
   registry: ProjectRegistry,
   github: GithubClient,
   /** `inbox.labels.blocked`: cómo se llama el label de "trabada". */
   blockedLabel?: string,
+  clientFor?: ClientFor,
 ): Boards {
+  const reader = new BoardReader(github)
   const deps: BoardDeps = {
     github,
-    reader: new BoardReader(github),
+    reader,
     ...(blockedLabel ? { blockedLabel } : {}),
+    ...(clientFor ? { installation: installationDeps(github, reader, clientFor) } : {}),
   }
   // Una relectura en segundo plano que falla deja la bandeja con lo que tenía: sólo se anota.
   const boards = new Boards(
