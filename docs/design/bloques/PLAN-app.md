@@ -33,11 +33,15 @@ el formato de importación (plantillas) y de exportación.
   devuelve los `SourceDocs` y `version()` devuelve el `rev`. `DefinitionPipelineSource` ya recarga en
   caliente cuando cambia la versión, y si la versión nueva es inválida sigue corriendo la última
   buena.
-- Una instalación es una fuente: `id = app-<installation>`, con su `scope`, igual que hoy un proyecto
-  (`withScope`, `scope.projectId`). El runner monta una fuente por cada instalación que tiene
-  configurada.
-- **Plantilla de fábrica:** prender el flujo en un repo copia la plantilla en el store de la
-  instalación, leída con el mismo `YamlDefinitionSource`. Se versiona en el repo como plantilla
+- **Una fuente por ámbito (scope) de una instalación**, no por instalación: una organización puede
+  asignar un flujo a un **repo** o a un **proyecto** (un GitHub Project v2), y cada uno puede llevar
+  un flujo distinto. El ámbito es `{ kind: repo | project, id }`, con el id que da GitHub (el
+  `repository.id` de un repo, el número del Project en la organización). La fuente es
+  `id = app-<installation>-<kind>-<id>` y lleva su `scope`, como hoy un proyecto (`withScope`,
+  `scope.projectId`). El runner monta una fuente por cada ámbito con el flujo prendido. Un ámbito
+  `repo` siembra con un board de issues sobre ese repo; uno `project`, con el board de ese Project
+  v2. Las pipelines de la plantilla miran `item.status`, que existe en los dos boards.
+- **Plantilla de fábrica:** prender el flujo en un ámbito copia la plantilla en su fuente, leída con el mismo `YamlDefinitionSource`. Se versiona en el repo como plantilla
   genérica (`apps/runner-v2/templates/desarrollo/`), revisada a partir de la que hoy sólo está en la
   config local del 3091. Por la decisión recomendada (`t90-herencia` A), se **copia**.
 - **Exportar** (`GET …/export`) devuelve el YAML de la instalación con el layout de un proyecto. Es lo
@@ -84,11 +88,14 @@ Por defecto, un **runner compartido** atiende a todas las instalaciones. Una org
 
 ### Endpoints (todos bajo `/api/app/…`; autenticación con `x-github-token`)
 
+Los bloques son de la fuente de un ámbito. En la tabla, `…/:i/<algo>` (bloques, validar, exportar,
+eventos, dry-run, replay) se lee `…/installations/:i/scopes/:kind/:id/<algo>`.
+
 | Método y ruta | Qué hace | Fase |
 | --- | --- | --- |
 | `GET /api/app/info` · `POST /api/app/auth/token` · `GET /api/app/installations` | Datos de la App, el OAuth `code` → token y las instalaciones de la persona con `can_admin` y su `runner` | B3 |
-| `GET …/installations/:i/repos` | Los repos de la instalación, con el flujo prendido o no | B2 |
-| `POST …/installations/:i/repos/:owner/:repo/flow` | Prende o apaga el flujo de un repo (siembra desde la plantilla) | B2 |
+| `GET …/installations/:i/scopes` | Los ámbitos de la instalación: sus repos y sus Projects, con el flujo prendido o no | B2 |
+| `POST …/installations/:i/scopes/:kind/:id/flow` | Prende o apaga el flujo de un ámbito (`repo` o `project`): siembra su fuente desde la plantilla | B2 |
 | `POST …/installations/:i/pause` | «Pausar todo»: la instalación deja de despachar y lo vuelve a hacer al quitar la pausa (reemplaza el dev-flow de #409) | B2 |
 | `GET …/installations/:i/blocks` | El índice: agentes, flujos, condiciones, políticas y eventos propios, con `rev` y problemas | B4 |
 | `GET …/:i/<kind>/:id` (`agents`, `flows`, `conditions`, `policies`, `events`) | Un bloque; `?expand=1` suma los flujos implícitos de sus salidas | B4 |
@@ -147,7 +154,7 @@ entrega con él las decisiones de la página de aprobación y la definición de 
 | # | Pantalla | Bloques v3 y API detrás |
 | --- | --- | --- |
 | 0 | Entrar: login, instalaciones y runner | B3 |
-| 1 | WfRepos: repos, prender el flujo con la plantilla y «pausar todo» | B2 |
+| 1 | WfRepos: repos y Projects (ámbitos), prender el flujo con la plantilla y «pausar todo» | B2 |
 | 2 | WfTablero: columnas y sus reglas | B4 (`flows`, `firstMatch`, `when` por `item.status`) |
 | 3 | WfPaso: instrucciones, notas del repo, rol y salidas | B4 (`agents`: `prompt`, `exits`; `outcomes`) |
 | 4 | Regla: Cuando → Solo si → Haz | B4 + B5 (`events/types`, `catalog/actions`, condiciones de #445) |
@@ -168,7 +175,7 @@ pida. Se prueban contra el **runner de prueba 3093**: un LaunchAgent con esta ra
 | --- | --- | --- |
 | **B0 · Plantilla y runner de prueba** | Plantilla `desarrollo` revisada y genérica en el repo; LaunchAgent del 3093 | El 3093 arranca con la plantilla cargada como proyecto y la valida (`bun run runner`) |
 | **B1 · Store** | `SqliteDefinitionSource` (con tests en memoria) en `datasources/sqlite` | Una fuente escrita en SQLite carga igual que la misma en YAML, y un cambio de `rev` recarga |
-| **B2 · Fuentes por instalación** | Montar una fuente por instalación con su `scope`; el `installation.id` del webhook la elige; sembrar desde la plantilla; `repos`, `repos/:r/flow`, `pause` | Al prender el flujo en un repo de prueba con un `curl`, un issue de ese repo dispara el flujo en el 3093 |
+| **B2 · Fuentes por ámbito** | Montar una fuente por ámbito (`app-<i>-<kind>-<id>`) con su `scope`; el `installation.id` y el repo o el Project del webhook la eligen; sembrar desde la plantilla; `scopes`, `scopes/:kind/:id/flow`, `pause` | Al prender el flujo en un repo de prueba con un `curl`, un issue de ese repo dispara el flujo en el 3093 |
 | **B3 · Acceso** | `shared/app.ts`; `info`, `auth/token` e `installations`; `can_admin`, 404 y 403 | Con un token de usuario, el 3093 lista sus instalaciones y rechaza a quien no es admin |
 | **B4 · API de bloques** | `shared/blocks.ts` + test de paridad; leer, guardar y borrar los bloques de cada `kind` con la validación en tres pasos; `validate`; `export` | Con un `curl`, se cambia el prompt del reviewer y la siguiente corrida lo usa sin reiniciar; una salida borrada que un flujo reclama devuelve 422 con la ruta |
 | **B5 · Eventos, acciones y dry-run** | Proyección del catálogo, muestras por instalación, `catalog/actions`, `dry-run` | Un evento guardado, contra un borrador, dice qué flujo correría y por qué los otros no |
@@ -194,8 +201,8 @@ Backend B0–B6: unas tres semanas. B7: unos 3 días. La UI se estima con el dis
 ## 8. Riesgos
 
 - **Multi-instalación en un runner.** Hoy el runner monta fuentes por proyecto desde el YAML. B2
-  agrega fuentes que aparecen y desaparecen en caliente (prender o apagar en un repo) y tiene que
-  confirmar que el intake lleva el `installation.id` hasta el `scope`.
+  agrega fuentes que aparecen y desaparecen en caliente (prender o apagar en un ámbito) y tiene que
+  confirmar que el intake lleva el `installation.id` y el ámbito hasta el `scope`.
 - **Editar en caliente un flujo con ejecuciones pausadas.** `Checkpoint` compara la forma y falla en
   vez de seguir en otro paso. La API devuelve en `validate` cuántas corridas esperan en ese flujo,
   para que la UI avise antes de guardar.
@@ -206,6 +213,11 @@ Backend B0–B6: unas tres semanas. B7: unos 3 días. La UI se estima con el dis
 - **Runner propio y webhooks**: ver §2 y la pregunta de §9.
 
 ## 9. Abierto
+
+- **Un repo con flujo propio dentro de un Project con flujo** (T187, decide Julián): ¿corren los dos
+  flujos sobre la misma card o gana uno, y cuál? Lo que está en juego es si una card puede recibir
+  dos corridas por el mismo evento. B2 no lo elige: hasta la decisión, la API sólo deja prender
+  ámbitos que no se solapan.
 
 - **Runner propio y webhooks:** ¿el compartido le reenvía al runner propio los webhooks de esa
   instalación, firmados, o la organización registra su propia GitHub App? Recomiendo reenviar, para
