@@ -27,7 +27,11 @@ function fakeGithub(installations: GithubInstallation[], admins: string[] = []) 
       calls.push(`org:${org}`)
       return admins.includes(org)
     },
-    repos: async () => [],
+    repos: async (_token, installationId) => {
+      calls.push(`repos:${installationId}`)
+      if (installationId === 666) throw new Error('GitHub caído')
+      return [{ id: installationId, fullName: `Acme/Repo-${installationId}` }]
+    },
   }
   return { calls, github }
 }
@@ -125,5 +129,42 @@ describe('AppAccess', () => {
       user: { login: 'someone' },
       installation: { id: 1, canAdmin: true },
     })
+  })
+
+  it('visibleRepos: all for the operator; a person once per TTL with the session, per installation', async () => {
+    let now = 0
+    const { calls, github } = fakeGithub([
+      { id: 1, account: USER },
+      { id: 2, account: ORG },
+    ])
+    const access = new AppAccess({ github, ttlMs: 60_000, now: () => now })
+    const person = request({ 'x-github-token': 'ok' })
+    expect(await access.visibleRepos(await access.authorize(request({}, true), 1, 'read'))).toBe(
+      undefined,
+    )
+    const one = await access.authorize(person, 1, 'read')
+    expect(await access.visibleRepos(one)).toEqual(new Set(['acme/repo-1']))
+    expect(await access.visibleRepos(await access.authorize(person, 1, 'read'))).toEqual(
+      new Set(['acme/repo-1']),
+    )
+    expect(calls.filter((call) => call.startsWith('repos:'))).toEqual(['repos:1'])
+    await access.visibleRepos(await access.authorize(person, 2, 'read'))
+    expect(calls.filter((call) => call.startsWith('repos:'))).toEqual(['repos:1', 'repos:2'])
+    now = 60_000
+    await access.visibleRepos(await access.authorize(person, 1, 'read'))
+    expect(calls.filter((call) => call.startsWith('repos:'))).toEqual([
+      'repos:1',
+      'repos:2',
+      'repos:1',
+    ])
+  })
+
+  it('visibleRepos: a GitHub failure is 502 and is not cached', async () => {
+    const { calls, github } = fakeGithub([{ id: 666, account: USER }])
+    const access = new AppAccess({ github })
+    const actor = await access.authorize(request({ 'x-github-token': 'ok' }), 666, 'read')
+    expect(await statusOf(access.visibleRepos(actor))).toBe(502)
+    expect(await statusOf(access.visibleRepos(actor))).toBe(502)
+    expect(calls.filter((call) => call === 'repos:666').length).toBe(2)
   })
 })

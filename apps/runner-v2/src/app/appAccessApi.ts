@@ -6,6 +6,9 @@
  *   GET  /api/app/installations                las instalaciones de quien entró (`x-github-token`)
  *   GET  /api/app/installations/:i/repos       sus repos, con `flow` (`x-github-token`)
  *
+ * `info` dice además la instalación que atiende un runner propio (`serves_installation`), y
+ * `installations`, el runner de cada una: el propio registrado (`own: true`) o este.
+ *
  * Son rutas públicas del router: cada una se autentica sola.
  */
 import {
@@ -30,6 +33,10 @@ export interface AppAccessApi {
   publicUrl?: string
   /** Los ámbitos con flujo de una instalación. */
   scopes: { list(installationId: number): AppScope[] }
+  /** Un runner propio: la instalación que atiende (`app.ownInstallation`), en `info`. */
+  ownInstallation?: number
+  /** Los runners propios registrados en este (el compartido): su URL va en `installations`. */
+  runners?: { of(installationId: number): { url: string } | undefined }
 }
 
 /** Si un repo corre un flujo: el ámbito propio, o un Project con flujo que lo lista. */
@@ -46,11 +53,12 @@ export function appAccessApi(
   router.get(
     '/api/app/info',
     async (): Promise<AppInfo> => {
-      const { login } = appOf()
+      const { login, ownInstallation } = appOf()
       return {
         client_id: login?.clientId ?? null,
         ...(login?.slug ? { slug: login.slug } : {}),
         login_available: login !== undefined,
+        ...(ownInstallation !== undefined ? { serves_installation: ownInstallation } : {}),
       }
     },
     { public: true },
@@ -85,13 +93,17 @@ export function appAccessApi(
     async (req): Promise<AppInstallations> => {
       const app = appOf()
       const { installations } = await app.access.session(personToken(req))
-      const runner = { url: app.publicUrl ?? null, own: false }
+      const shared = { url: app.publicUrl ?? null, own: false }
+      const runnerOf = (id: number) => {
+        const own = app.runners?.of(id)
+        return own ? { url: own.url, own: true } : shared
+      }
       return {
         installations: installations.map((installation) => ({
           id: installation.id,
           account: installation.account,
           can_admin: installation.canAdmin,
-          runner,
+          runner: runnerOf(installation.id),
         })),
       }
     },
