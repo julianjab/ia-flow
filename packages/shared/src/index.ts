@@ -1,4 +1,5 @@
 export * from './app.js'
+export * from './appEvents.js'
 export * from './appScopes.js'
 export * from './blocks.js'
 export * from './cache.js'

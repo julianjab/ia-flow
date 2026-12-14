@@ -131,6 +131,32 @@ describe('workingMarker', () => {
     ])
   })
 
+  it('marks the card of a project of an App installation with the client of that installation', async () => {
+    const store = new InMemoryExecutionStore()
+    const runner = github()
+    const own = github()
+    const clock = timers()
+    const p1 = { ...project(DEFAULT_WORKING_MARKER), installationId: 42 }
+    trackWorking(
+      store,
+      () => [p1],
+      (candidate) => (candidate.installationId === 42 ? own.client : runner.client),
+      createBoards(new ProjectRegistry([p1]), runner.client, undefined, () => own.client),
+      () => undefined,
+      { schedule: clock.schedule },
+    )
+
+    const execution = await store.start({ key: KEY, pipelineId: 'build' })
+    await execution.run(async () => {
+      clock.fire()
+      await tick()
+    })
+    await tick()
+
+    expect(own.writes).toEqual(['set O_YES', 'clear F_W'])
+    expect(runner.writes).toEqual([])
+  })
+
   it('does nothing when the project turns the marker off (workingMarker: null)', async () => {
     const store = new InMemoryExecutionStore()
     const { client, writes } = github()

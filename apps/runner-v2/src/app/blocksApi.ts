@@ -74,22 +74,24 @@ function ifRevOf(req: ApiRequest): number {
   return rev
 }
 
+/** Corre `handle`; un `BlockError` va con su status (y sus problemas, en un 422). */
+export const blockRoute =
+  <T>(handle: (req: ApiRequest) => Promise<T>) =>
+  async (req: ApiRequest, res: ServerResponse) => {
+    try {
+      return await handle(req)
+    } catch (error) {
+      if (!(error instanceof BlockError)) throw error
+      if (error.status !== 422) throw new HttpError(error.status, error.message)
+      sendJson(res, 422, { error: error.message, problems: error.problems })
+      return undefined
+    }
+  }
+
 export function blocksApi(router: ApiRouter, deps: BlocksApiDeps): void {
   const { scope } = deps
 
-  /** Corre `handle`; un `BlockError` va con su status (y sus problemas, en un 422). */
-  const route =
-    <T>(handle: (req: ApiRequest) => Promise<T>) =>
-    async (req: ApiRequest, res: ServerResponse) => {
-      try {
-        return await handle(req)
-      } catch (error) {
-        if (!(error instanceof BlockError)) throw error
-        if (error.status !== 422) throw new HttpError(error.status, error.message)
-        sendJson(res, 422, { error: error.message, problems: error.problems })
-        return undefined
-      }
-    }
+  const route = blockRoute
 
   router.get(
     `${SCOPE}/blocks`,

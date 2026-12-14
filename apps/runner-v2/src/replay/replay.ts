@@ -83,35 +83,61 @@ export async function replayEvents(
   for (const stored of events) {
     if (stored.payload === undefined) continue
     report.replayed++
-    const event = createEvent(stored.type, stored.payload, {
-      id: stored.id,
-      ...(stored.parentId ? { parentId: stored.parentId } : {}),
-      ...(stored.scope ? { scope: stored.scope } : {}),
-      depth: stored.depth,
-      occurredAt: stored.occurredAt,
-    })
-    const now = await engine.explain(event)
+    const now = await engine.explain(storedDomainEvent(stored))
     compareDecisions(stored, now, report)
     if (stored.executionId) compareRoutes(engine, stored, stored.executionId, trace, report)
   }
   return report
 }
 
-function compareDecisions(stored: StoredEvent, now: DispatchDecision[], report: ReplayReport) {
-  const before = new Map(stored.decisions.map((d) => [key(d), d]))
-  const after = new Map(now.map((d) => [key(d), d]))
+/** El evento guardado, como se despachó (mismo id, scope, profundidad y hora). Sin payload
+ *  guardado, `{}`: quien lo llama ya descartó esos. */
+export function storedDomainEvent(stored: StoredEvent): DomainEvent<any> {
+  return createEvent(stored.type, stored.payload ?? {}, {
+    id: stored.id,
+    ...(stored.parentId ? { parentId: stored.parentId } : {}),
+    ...(stored.scope ? { scope: stored.scope } : {}),
+    depth: stored.depth,
+    occurredAt: stored.occurredAt,
+  })
+}
+
+/** Lo que cambia entre dos juegos de decisiones del mismo evento (una por pipeline que lo
+ *  escuchaba): cuántas se compararon, cuántas no se pueden juzgar en seco y las que cambian. */
+export interface EventDecisionsDiff {
+  decisions: number
+  indeterminate: number
+  diffs: DecisionDiff[]
+}
+
+export function diffDecisions(
+  stored: Pick<StoredEvent, 'id' | 'type' | 'taskRef'>,
+  before: readonly DispatchDecision[],
+  after: readonly DispatchDecision[],
+): EventDecisionsDiff {
+  const was = new Map(before.map((d) => [key(d), d]))
+  const is = new Map(after.map((d) => [key(d), d]))
   const base = {
     eventId: stored.id,
     type: stored.type,
     ...(stored.taskRef ? { taskRef: stored.taskRef } : {}),
   }
-  for (const pipeline of new Set([...before.keys(), ...after.keys()])) {
-    report.decisions++
-    const diff = decisionDiff(before.get(pipeline), after.get(pipeline))
+  const result: EventDecisionsDiff = { decisions: 0, indeterminate: 0, diffs: [] }
+  for (const pipeline of new Set([...was.keys(), ...is.keys()])) {
+    result.decisions++
+    const diff = decisionDiff(was.get(pipeline), is.get(pipeline))
     if (diff === 'same') continue
-    if (diff === 'indeterminate') report.indeterminate++
-    else report.decisionDiffs.push({ ...base, pipeline, ...diff })
+    if (diff === 'indeterminate') result.indeterminate++
+    else result.diffs.push({ ...base, pipeline, ...diff })
   }
+  return result
+}
+
+function compareDecisions(stored: StoredEvent, now: DispatchDecision[], report: ReplayReport) {
+  const { decisions, indeterminate, diffs } = diffDecisions(stored, stored.decisions, now)
+  report.decisions += decisions
+  report.indeterminate += indeterminate
+  report.decisionDiffs.push(...diffs)
 }
 
 /** Qué cambió entre lo decidido entonces y lo que se decidiría ahora para una pipeline. */
