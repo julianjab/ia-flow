@@ -25,6 +25,8 @@ type Raw = Record<string, unknown>
 export interface SlackThreadMessage {
   text: string
   fromBot: boolean
+  /** El `ts` del mensaje: el del primero es el del hilo. */
+  ts?: string
 }
 
 /** Lo que necesita de Slack: los mensajes de un hilo, su link y el nombre de alguien. */
@@ -39,10 +41,16 @@ export interface SlackLocateDeps {
   threads: SlackThreadPort
   /** `slack.users` de runner.yaml: login de GitHub → usuario de Slack. */
   users?: SlackUserDirectory
+  /** Para juzgar un ✅ (`slackApproval.ts`): los asignados del issue y el aviso en el hilo a quien
+   *  no aprueba. Sin esto, las reacciones se saltan. */
+  approvals?: {
+    assigneesOf(owner: string, repo: string, number: number): Promise<string[]>
+    reply(channel: string, threadTs: string, text: string): Promise<void>
+  }
 }
 
 const PR_URL = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/
-const ISSUE_REF = /(?<![\w/.-])([\w.-]+)\/([\w.-]+)#(\d+)/
+export const ISSUE_REF = /(?<![\w/.-])([\w.-]+)\/([\w.-]+)#(\d+)/
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined

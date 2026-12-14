@@ -27,6 +27,7 @@ export type CardTrigger =
   | 'base_merged'
   | 'child_status_changed'
   | 'child_labeled'
+  | 'approved'
 
 /** La opción del intake (`resolve_task` en `runner.yaml`) sin la cual el evento o el campo no
  *  existe: la web lo muestra apagado hasta que la señal se prende. */
@@ -300,6 +301,24 @@ export const TASK_EVENTS: readonly TaskEvent[] = [
         optional: true,
         signal: 'childPrdOn',
       },
+    ],
+  },
+  {
+    type: 'task.approved',
+    trigger: 'approved',
+    label: 'Un asignado la aprueba con ✅ en Slack',
+    fields: [
+      { path: 'approvedBy', type: 'string', label: 'Quién aprobó (login de GitHub)' },
+      {
+        path: 'reaction',
+        type: 'string',
+        label: 'La reacción',
+        values: ['white_check_mark', 'heavy_check_mark'],
+      },
+      { path: 'source', type: 'string', label: 'De dónde vino', values: ['slack'] },
+      { path: 'slack.channel', type: 'string', label: 'Canal del hilo' },
+      { path: 'slack.threadTs', type: 'string', label: 'ts del hilo' },
+      { path: 'slack.thread', type: 'string', label: 'Link del hilo' },
     ],
   },
   {

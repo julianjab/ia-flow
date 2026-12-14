@@ -7,7 +7,8 @@
  *   @ia-flow/slack-socket (ack, dedupe, sin bots) → engine.dispatch(slack.message)
  *
  * Un mensaje raíz en un canal de `slack.requests` sale también como `slack.request` (un pedido
- * nuevo, sin task: ver `slackRequest.ts`).
+ * nuevo, sin task: ver `slackRequest.ts`). Un ✅ sale como `slack.reaction` (la aprobación de una
+ * task: ver `slackApproval.ts`); el resto de las reacciones, ni se despacha.
  *
  * Si ninguna pipeline escucha `slack.message` el mensaje se descarta en silencio: el bot recibe TODO
  * lo que se escribe en sus canales y anotarlo cada vez sólo haría ruido.
@@ -15,6 +16,7 @@
 import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
 import type { SlackClient } from '@ia-flow/slack-api'
 import {
+  type SlackReactionEvent,
   SlackSocketClient,
   type SlackSocketEvent,
   type SlackSocketOptions,
@@ -22,6 +24,7 @@ import {
 import { createLogger, describeError, errorAttributes } from '@ia-flow/telemetry'
 import type { MountedRunner } from '../boot.js'
 import { listenedTypes, SLACK_PREFIX } from './listening.js'
+import { isApproval, SLACK_REACTION, slackReactionEvent } from './slackApproval.js'
 import {
   classifyRequest,
   SLACK_REQUEST,
@@ -96,7 +99,7 @@ export async function startSlackIngress(
 
   const send = async (
     domainEvent: DomainEvent<Record<string, unknown>>,
-    event: SlackSocketEvent,
+    event: Pick<SlackSocketEvent, 'channel' | 'ts'>,
   ) => {
     try {
       await mounted.engine.dispatch(domainEvent)
@@ -127,12 +130,20 @@ export async function startSlackIngress(
     }
   }
 
+  // Sólo un ✅ y si alguna pipeline lo escucha: el resto no cuesta ni una lectura del hilo.
+  const onReaction = async (reaction: SlackReactionEvent) => {
+    if (!isApproval(reaction.reaction)) return
+    if (!listenedTypes(mounted, [SLACK_PREFIX]).has(SLACK_REACTION)) return
+    await send(slackReactionEvent(reaction), reaction)
+  }
+
   const socket = new SlackSocketClient({
     appToken: options.appToken,
     log,
     ...(botUserId ? { botUserId } : {}),
     ...options.socket,
     onEvent: dispatch,
+    onReaction,
   })
   if (!socket.enabled) return undefined
   try {
