@@ -68,6 +68,9 @@ export interface PipelineExecutionContext {
    *  miembros comparten el evento, así que una app que prepara terreno por evento (un worktree)
    *  lo usa para no darles el mismo. Ausente fuera de un grupo. */
   lane?: string
+  /** El agente que corre una acción como tool (lo pone su `Toolset`): p. ej. para el tope de
+   *  pedidos por agente. Ausente cuando la acción es un paso de la pipeline. */
+  agentId?: string
 }
 
 /** Cómo corre un paso pedido por `runStep` (ver `PipelineExecutionContext.runStep`). */
