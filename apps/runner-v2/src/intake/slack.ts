@@ -1,8 +1,12 @@
 /**
  * De un `slack.message` a la task a la que contesta — el `locate` de Slack. Sólo cuenta la
- * RESPUESTA dentro de un hilo que abrió el bot con un pedido de review (`request_slack_review`):
- * el mensaje raíz trae el issue (`owner/repo#N`) y la URL del PR — la acción se asegura de
- * escribirlos siempre —, así que la task sale del propio hilo. Si falta el issue, `resolve_task`
+ * RESPUESTA dentro de un hilo de una task del bot, que es uno de dos:
+ *  - el que abrió el bot con un pedido de review (`request_slack_review`): el mensaje raíz trae el
+ *    issue (`owner/repo#N`) y la URL del PR — la acción se asegura de escribirlos siempre —;
+ *  - el de un pedido de Slack (`slack.request`): la raíz es de una persona y el issue lo trae la
+ *    primera respuesta del bot que lo nombra (`Issue: owner/repo#N`, ver
+ *    `actions/slackRequestIssue.ts`).
+ * Así la task sale del propio hilo. Si falta el issue, `resolve_task`
  * llega a él por el PR, igual que con el comentario de un PR. Se lee el hilo en vez de buscar el
  * link en los issues porque la búsqueda de GitHub llega tarde (un índice con minutos de retraso) y
  * esto es determinista: sin modelo, sin costo y sin errores de interpretación.
@@ -17,10 +21,16 @@ import { githubLoginOf, type SlackUserDirectory } from '@ia-flow/slack-api'
 
 type Raw = Record<string, unknown>
 
-/** Lo que necesita de Slack: el mensaje raíz de un hilo, su link y el nombre de alguien. */
+/** Un mensaje de un hilo; `fromBot`: lo publicó el bot (no una persona). */
+export interface SlackThreadMessage {
+  text: string
+  fromBot: boolean
+}
+
+/** Lo que necesita de Slack: los mensajes de un hilo, su link y el nombre de alguien. */
 export interface SlackThreadPort {
-  /** El mensaje que abrió el hilo; `fromBot`: lo publicó el bot (no una persona). */
-  rootOf(channel: string, threadTs: string): Promise<{ text: string; fromBot: boolean } | undefined>
+  /** Los mensajes del hilo en orden, el raíz primero; vacío si no existe. */
+  messagesOf(channel: string, threadTs: string): Promise<SlackThreadMessage[]>
   permalink(channel: string, ts: string): Promise<string>
   userName(userId: string): Promise<string>
 }
@@ -43,6 +53,15 @@ export function replyInstructions(channel: string, thread: string): string {
   return `Este pedido llegó por Slack, en el hilo ${thread}. Al terminar, contestá en ese hilo con \`slack_post_message\` (channel: \`${channel}\`, thread: \`${thread}\`) contando qué cambiaste, o por qué no pudiste.`
 }
 
+/** El texto del bot que dice de qué task es el hilo: el raíz si es suyo; si el raíz es de una
+ *  persona (un pedido), su primera respuesta con un issue. */
+export function taskMessage(messages: readonly SlackThreadMessage[]): string | undefined {
+  const [root, ...replies] = messages
+  if (!root) return undefined
+  if (root.fromBot) return root.text
+  return replies.find((message) => message.fromBot && ISSUE_REF.test(message.text))?.text
+}
+
 export async function locateSlack(raw: Raw, deps: SlackLocateDeps): Promise<Location> {
   const channel = text(raw.channel)
   const threadTs = text(raw.threadTs)
@@ -52,10 +71,10 @@ export async function locateSlack(raw: Raw, deps: SlackLocateDeps): Promise<Loca
   if (raw.isThreadReply !== true || !channel || !threadTs || !ts || !author || !body) {
     return { skip: 'slack.message no es la respuesta de un hilo' }
   }
-  const root = await deps.threads.rootOf(channel, threadTs)
-  if (!root?.fromBot) return { skip: 'el hilo no es un pedido del bot' }
-  const pr = PR_URL.exec(root.text)
-  const issue = ISSUE_REF.exec(root.text)
+  const source = taskMessage(await deps.threads.messagesOf(channel, threadTs))
+  if (source === undefined) return { skip: 'el hilo no es de una task del bot' }
+  const pr = PR_URL.exec(source)
+  const issue = ISSUE_REF.exec(source)
   if (!pr && !issue) return { skip: 'el mensaje que abrió el hilo no trae un issue ni un PR' }
   // El repo sale del issue o, sin él, del PR.
   const [, owner, repo] = (issue ?? pr) as unknown as [string, string, string]
