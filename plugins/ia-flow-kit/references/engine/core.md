@@ -283,7 +283,7 @@ el `onInterrupt` que nadie de la cascada define ni corta con `null` (`withProjec
   payload, summary, claimed }` — `claimed` es si la pipeline le puso destino (`routes.<agente>`) o
   corre lo que el agente trae de base; `agent.<id>.failed` (con `error` y `handledBy`) antes del
   `onError`, salvo un transitorio que el engine reintenta; `agent.<id>.interrupted` (con lo de
-  `steps.interruption`) antes del `onInterrupt`; `pipeline.<id>.exhausted` (`counter`, `max`)
+  `steps.interruption`) antes del `onInterrupt`; `pipeline.<id>.exhausted` (`counter`, `max` y `trigger`: el `type` y el `payload` del evento que agotó el tope)
   antes del `onExhausted`. Nadie tiene que escucharlos: los destinos siguen corriendo en la misma
   ejecución. Son derivados del evento de la corrida (`depth + 1`, su `executionId`: no la esperan;
   del payload heredan la task, `INHERITED_PAYLOAD_KEYS`) y publicar nunca tumba la corrida. Sólo los agentes publican: un grupo transiciona, un miembro
