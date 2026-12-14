@@ -37,12 +37,14 @@ import { DefinitionPipelineSource, type DefinitionSource } from '@ia-flow/agent-
 import { GithubClient } from '@ia-flow/github-api'
 import type { GithubAuth } from '@ia-flow/github-auth'
 import { SlackClient } from '@ia-flow/slack-api'
+import type { ShellRunner } from '@ia-flow/workspace'
 import { BUILTIN_ACTIONS } from './actions/builtin/index.js'
 import type { RunnerServices } from './actions/defineAction.js'
 import { GLOBAL_SOURCE, type LoadedActions, loadActions, templateScope } from './actions/loader.js'
 import type { AppScopeStore } from './app/AppScope.js'
 import { AppScopes, type AppScopesOptions, type ScopeDefinitions } from './app/AppScopes.js'
 import { type EventSamples, recordSamples } from './app/EventSamples.js'
+import { checkAppIntake } from './app/intakeCoverage.js'
 import { type BlockDefinitions, ScopeBlocks } from './app/ScopeBlocks.js'
 import { ScopeCatalog } from './app/ScopeCatalog.js'
 import type { ScopeEvents } from './app/scopeReplay.js'
@@ -63,6 +65,7 @@ import {
   type InstallationClients,
   installationClients,
   installationServices,
+  repoClients,
 } from './github/InstallationClients.js'
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
@@ -91,6 +94,14 @@ export interface MountOptions {
     /** La App de prueba (una clave efímera): con esto, cada instalación pide su token por
      *  `githubFetch`. La del runner (`installationId`) sigue con el token de prueba. */
     app?: AppCredentials & { installationId?: number }
+    /** Otra identidad que la de prueba (un runner propio con el broker, `resolveGithubAuth`). */
+    identity?: { auth: GithubAuth; mode: string; installationId?: number }
+    /** Los `git` del workspace (para ver con qué token corre cada uno) y de dónde clona (un
+     *  remoto local). */
+    workspace?: {
+      shell?: ShellRunner
+      cloneUrl?: (repo: { githubOwner: string; githubRepo: string }) => string
+    }
   }
   /** Sin red ni base: identidad de GitHub de prueba, sin MCP, ejecuciones en memoria y un `fetch`
    *  que tira. Para armar el engine de una config y preguntarle en seco (`--replay-events`). */
@@ -138,6 +149,13 @@ export interface MountedRunner {
   ownSenders: RegExp
   /** GitHub con la identidad del runner. */
   github: GithubClient
+  /** GitHub con la instalación de `owner/repo` (`ProjectRegistry.installationOf`); un repo sin
+   *  instalación, el de siempre. Para quien lee un repo sin pasar por un proyecto: la bandeja, la
+   *  CLI, la limpieza de worktrees. */
+  githubForRepo(owner: string, repo: string): GithubClient
+  /** El token de una instalación con su vencimiento, para el runner propio que lo pide (B7b): sólo
+   *  con la App (`InstallationClients.tokenFor`). */
+  installationToken: InstallationClients['tokenFor']
   /** El board de cada proyecto. */
   boards: Boards
   githubAuthMode: string
@@ -218,20 +236,29 @@ interface GithubIdentity {
   mode: string
   /** Con la App: cómo pedir el token de otra instalación, y cuál es la del runner. */
   app?: AppCredentials & { installationId?: number }
+  /** La instalación de una identidad de una sola (el broker de un runner propio). */
+  installationId?: number
 }
 
-async function githubIdentity(opts: MountOptions): Promise<GithubIdentity> {
+async function githubIdentity(cfg: RunnerConfig, opts: MountOptions): Promise<GithubIdentity> {
   if (opts.testing) {
-    const { app } = opts.testing
-    return { auth: { getToken: async () => 'test' }, mode: 'test', ...(app ? { app } : {}) }
+    const { app, identity } = opts.testing
+    return {
+      auth: { getToken: async () => 'test' },
+      mode: 'test',
+      ...(app ? { app } : {}),
+      ...identity,
+    }
   }
   if (opts.offline) return { auth: { getToken: async () => 'offline' }, mode: 'offline' }
-  const resolved = await resolveGithubAuth()
+  // Un runner propio (`app.ownInstallation` + `app.sharedRunnerUrl`) pide su token al compartido.
+  const resolved = await resolveGithubAuth(process.env, cfg.app ? { broker: cfg.app } : {})
   await verifyGithubAuth(resolved)
   return {
     auth: resolved.auth,
     mode: resolved.mode,
     ...(resolved.app ? { app: resolved.app } : {}),
+    ...(resolved.installationId !== undefined ? { installationId: resolved.installationId } : {}),
   }
 }
 
@@ -245,11 +272,12 @@ function githubClients(
   const fetchOption = fetchImpl ? { fetchImpl } : {}
   const github = new GithubClient({ auth: identity.auth, ...fetchOption })
   const { app } = identity
+  const installationId = identity.installationId ?? app?.installationId
   const installations = installationClients({
     runner: {
       client: github,
       auth: identity.auth,
-      ...(app?.installationId !== undefined ? { installationId: app.installationId } : {}),
+      ...(installationId !== undefined ? { installationId } : {}),
     },
     ...(app ? { app: { appId: app.appId, privateKey: app.privateKey } } : {}),
     ...fetchOption,
@@ -349,7 +377,7 @@ function templateActions(cfg: RunnerConfig): Record<string, string[]> {
 
 export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promise<MountedRunner> {
   const warnings: string[] = []
-  const identity = await githubIdentity(opts)
+  const identity = await githubIdentity(cfg, opts)
   const { auth, mode: githubAuthMode } = identity
   const { github, installations } = githubClients(identity, opts)
   const mcpServers: Record<string, McpServerRef> =
@@ -357,13 +385,19 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
       ? {}
       : await resolveMcpCatalog(cfg.mcp, auth, warnings, (id) => opts.mcpHost?.upstreamOf(id))
 
+  const registry = new ProjectRegistry(cfg.projects)
+  // Un repo habla con GitHub con la instalación del proyecto que lo tiene (en vivo).
+  const repos = repoClients(installations, (owner, repo) => registry.installationOf(owner, repo))
+  const testWorkspace = opts.testing?.workspace
   const { workspace, session } = mountWorkspace({
     ...(opts.workspaceDir ? { root: opts.workspaceDir } : {}),
-    githubToken: () => auth.getToken(),
+    // Cada clone, fetch y push, con el token de la instalación de su repo.
+    githubToken: (repo) => repos.credentialFor(repo),
     log: opts.log,
+    ...(testWorkspace?.shell ? { shell: testWorkspace.shell } : {}),
+    ...(testWorkspace?.cloneUrl ? { cloneUrl: testWorkspace.cloneUrl } : {}),
   })
 
-  const registry = new ProjectRegistry(cfg.projects)
   const projects = () => registry.list()
   const boards = createBoards(registry, github, cfg.inbox.labels.blocked, (installationId) =>
     installations.clientFor(installationId),
@@ -470,6 +504,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     mounted.stop()
     throw err
   }
+  // Con `app:`, el intake tiene que escuchar lo que necesitan los ámbitos (avisa, no falla).
+  warnings.push(...checkAppIntake(cfg, () => globalSource.list()))
 
   return {
     engine: mounted.engine,
@@ -487,6 +523,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     registry,
     ownSenders: new RegExp(cfg.engine.interrupt?.ownSenders ?? DEFAULT_OWN_SENDERS),
     github,
+    githubForRepo: repos.clientFor,
+    installationToken: (installationId) => installations.tokenFor(installationId),
     boards,
     githubAuthMode,
     mcpServers: Object.keys(mcpServers),
