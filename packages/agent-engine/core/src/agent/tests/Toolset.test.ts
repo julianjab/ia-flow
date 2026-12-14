@@ -44,6 +44,19 @@ describe('Toolset', () => {
     ).toEqual(['grep', 'label', 'read'])
   })
 
+  it('tells an action which agent calls it as a tool', async () => {
+    class Who extends Action {
+      readonly description = 'Quién me llama'
+      readonly input = z.strictObject({})
+      override readonly sideEffects = 'none' as const
+      execute(_input: unknown, run: { agentId?: string }): string {
+        return run.agentId ?? 'nadie'
+      }
+    }
+    const [tool] = new Toolset('triage', [], [new Who({ id: 'who' })]).forRun(ctx, [])
+    expect(await tool?.handler({})).toBe('triage')
+  })
+
   it('builds the tools of a run, and refuses two with the same name', async () => {
     const toolset = new Toolset('a', [plain('grep')], [new Read({ id: 'read' })])
     const tools = toolset.forRun(ctx, [plain('submit_done')])
