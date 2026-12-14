@@ -8,6 +8,7 @@ import {
 } from '@ia-flow/agent-engine'
 import type { GithubClient } from '@ia-flow/github-api'
 import { createBoards } from '../board/createBoards.js'
+import { ProjectRegistry } from '../config/ProjectRegistry.js'
 import type { ProjectConfig } from '../config/RunnerConfig.js'
 import {
   DEFAULT_WORKING_MARKER,
@@ -105,9 +106,16 @@ describe('workingMarker', () => {
     const lines: string[] = []
     const clock = timers()
     const p1 = project(DEFAULT_WORKING_MARKER)
-    trackWorking(store, [p1], client, createBoards([p1], client), (line) => lines.push(line), {
-      schedule: clock.schedule,
-    })
+    trackWorking(
+      store,
+      () => [p1],
+      client,
+      createBoards(new ProjectRegistry([p1]), client),
+      (line) => lines.push(line),
+      {
+        schedule: clock.schedule,
+      },
+    )
 
     const execution = await store.start({ key: KEY, pipelineId: 'build' })
     await execution.run(async () => {
@@ -127,7 +135,14 @@ describe('workingMarker', () => {
     const store = new InMemoryExecutionStore()
     const { client, writes } = github()
     const p1 = project(null)
-    trackWorking(store, [p1], client, createBoards([p1], client), () => {}, { delayMs: 0 })
+    trackWorking(
+      store,
+      () => [p1],
+      client,
+      createBoards(new ProjectRegistry([p1]), client),
+      () => {},
+      { delayMs: 0 },
+    )
     const execution = await store.start({ key: KEY, pipelineId: 'build' })
     await execution.run(async () => tick())
     await tick()
@@ -139,9 +154,16 @@ describe('workingMarker', () => {
     const { client, writes } = github()
     const clock = timers()
     const p1 = project(DEFAULT_WORKING_MARKER)
-    trackWorking(store, [p1], client, createBoards([p1], client), () => {}, {
-      schedule: clock.schedule,
-    })
+    trackWorking(
+      store,
+      () => [p1],
+      client,
+      createBoards(new ProjectRegistry([p1]), client),
+      () => {},
+      {
+        schedule: clock.schedule,
+      },
+    )
 
     const execution = await store.start({ key: KEY, pipelineId: 'epic-child-review' })
     await execution.run(async () => undefined)
@@ -160,9 +182,16 @@ describe('workingMarker', () => {
     const { client, writes } = github()
     const p1 = project(DEFAULT_WORKING_MARKER)
     const after = new ExecutionStore({ repository })
-    trackWorking(after, [p1], client, createBoards([p1], client), () => {}, {
-      schedule: timers().schedule,
-    })
+    trackWorking(
+      after,
+      () => [p1],
+      client,
+      createBoards(new ProjectRegistry([p1]), client),
+      () => {},
+      {
+        schedule: timers().schedule,
+      },
+    )
     await tick()
 
     expect(writes).toEqual(['clear F_W'])
@@ -177,9 +206,16 @@ describe('workingMarker', () => {
       },
     } as unknown as GithubClient
     const p1 = project(DEFAULT_WORKING_MARKER)
-    trackWorking(store, [p1], failing, createBoards([p1], failing), (line) => lines.push(line), {
-      delayMs: 0,
-    })
+    trackWorking(
+      store,
+      () => [p1],
+      failing,
+      createBoards(new ProjectRegistry([p1]), failing),
+      (line) => lines.push(line),
+      {
+        delayMs: 0,
+      },
+    )
     const execution = await store.start({ key: KEY, pipelineId: 'build' })
     await execution.run(async () => tick())
     await tick()

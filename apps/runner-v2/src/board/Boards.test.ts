@@ -77,3 +77,39 @@ describe('Boards — la bandeja', () => {
     expect((await boards.cards({ projectId: 'p' }))[0]?.status).toBe('Done')
   })
 })
+
+describe('Boards — proyectos que entran y salen', () => {
+  const boardOf = (projectId: string, reads: BoardCard[][]) => {
+    const { board, state } = fakeBoard(reads)
+    return { board: { ...board, projectId } as Board, state }
+  }
+
+  it('add monta el board de un proyecto nuevo; uno repetido es un error', async () => {
+    const boards = new Boards([fakeBoard([[card('o/r#1')]]).board])
+    const { board } = boardOf('q', [[card('o/r#9')]])
+    boards.add(board)
+    expect(boards.of('q')).toBe(board)
+    expect(boards.all().map((b) => b.projectId)).toEqual(['p', 'q'])
+    expect((await boards.cards({ projectId: 'q' }))[0]?.ref).toBe('o/r#9')
+    expect(() => boards.add(boardOf('q', [[]]).board)).toThrow('ya tiene board')
+  })
+
+  it('remove suelta el board y lo leído: volver a agregarlo lee de nuevo', async () => {
+    const first = boardOf('q', [[card('o/r#1')]])
+    const boards = new Boards([first.board])
+    await boards.cards({ projectId: 'q' })
+    expect(boards.remove('q')).toBe(true)
+    expect(boards.remove('q')).toBe(false)
+    expect(() => boards.of('q')).toThrow('no tiene board')
+    expect(boards.all()).toEqual([])
+    // markStale ya no relee el que se fue.
+    boards.markStale()
+    await tick()
+    expect(first.state.reads).toBe(1)
+
+    const again = boardOf('q', [[card('o/r#2')]])
+    boards.add(again.board)
+    expect((await boards.cards({ projectId: 'q' }))[0]?.ref).toBe('o/r#2')
+    expect(again.state.reads).toBe(1)
+  })
+})

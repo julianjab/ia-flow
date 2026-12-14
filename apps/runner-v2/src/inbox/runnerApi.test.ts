@@ -17,6 +17,7 @@ import { Assistant } from '../assistant/Assistant.js'
 import { AssistantDesk } from '../assistant/AssistantDesk.js'
 import type { NewImprovement } from '../assistant/ImprovementStore.js'
 import { createBoards } from '../board/createBoards.js'
+import { ProjectRegistry } from '../config/ProjectRegistry.js'
 import type { ProjectConfig } from '../config/RunnerConfig.js'
 import { type DeviceFlow, RefreshRejectedError } from '../github/deviceFlow.js'
 import { createWebhookServer } from '../http/server.js'
@@ -240,7 +241,7 @@ async function start(
   const improvements = new SqliteImprovementStore(new Database(':memory:'))
   const logs = new RunnerLogs(10)
   const inbox = new InboxService({
-    projects: [{ projectId: 'p', board: { owner: 'o', number: 1 }, repos: ['o/r'] }],
+    projects: () => [{ projectId: 'p', board: { owner: 'o', number: 1 }, repos: ['o/r'] }],
     board: { cards: async () => cards },
     // `o/r#1` ya es card; `o/r#2` no.
     repoIssues: {
@@ -263,12 +264,12 @@ async function start(
   const api = runnerApi({
     token: token ?? undefined,
     version: 'test',
-    projects: [{ id: 'p', board: { owner: 'o', number: 1 } }],
+    projects: () => [{ id: 'p', board: { owner: 'o', number: 1 } }],
     inbox,
     actions: new TaskActions({
       inbox,
       boards: createBoards(
-        [{ id: 'p', board: { owner: 'o', number: 1 } } as ProjectConfig],
+        new ProjectRegistry([{ id: 'p', board: { owner: 'o', number: 1 } } as ProjectConfig]),
         {} as GithubClient,
       ),
       settings,
@@ -290,7 +291,7 @@ async function start(
       board: () => {
         throw new Error('estos tests no mueven cards')
       },
-      projects: ['p'],
+      projects: () => ['p'],
       todo: 'Todo',
       changed: (ref) => hub.publish({ type: 'inbox', refs: [ref] }),
       fetchImpl: github.fetchImpl,
