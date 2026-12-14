@@ -42,6 +42,7 @@ import {
   type ExitRouteNode,
   type InterruptRouteNode,
   type PipelineDoc,
+  type PolicyNode,
   type SourceDoc,
   type WhenTextNode,
 } from './schema.js'
@@ -85,6 +86,8 @@ export class SourceBuilder {
   private readonly steps: StepFactoryRegistry
   private sourceId = ''
   private sourceSystemPrompts: NonNullable<SourceDoc['systemPrompts']> = []
+  private sourcePath = ''
+  private policies: NonNullable<SourceDoc['policies']> = {}
   private readonly agentDocs = new Map<string, Located<AgentDoc>>()
   private readonly agents = new Map<string, Agent>()
   private readonly building = new Set<string>()
@@ -100,6 +103,8 @@ export class SourceBuilder {
     const docs = resolveConditionRefs(raw)
     this.sourceId = docs.id
     this.sourceSystemPrompts = docs.source.doc.systemPrompts ?? []
+    this.sourcePath = docs.source.path
+    this.policies = docs.source.doc.policies ?? {}
     for (const located of docs.agents) {
       const existing = this.agentDocs.get(located.doc.id)
       if (existing) {
@@ -203,7 +208,13 @@ export class SourceBuilder {
             ...(variant.whenText
               ? { whenText: variant.whenText }
               : located(where('whenText'), () => this.whenText(doc.whenText))),
-            routes: this.agentExits(doc, context, path),
+            routes: this.offeredExits(
+              this.agentExits(doc, context, path),
+              doc,
+              variant.exits,
+              context,
+              path,
+            ),
             ...this.defaults(doc, context, path),
             ...(variant.withoutReport ? { report: null } : {}),
           },
@@ -255,6 +266,65 @@ export class SourceBuilder {
     )
   }
 
+  /**
+   * Las salidas que el agente ofrece en este paso. Sin `exits` del paso, todas menos las
+   * `optional`; con `exits`, sólo ésas (lista blanca), con su `description`/`report` del paso
+   * encima de los del agente. Un paso no inventa salidas ni se queda sin ninguna.
+   */
+  private offeredExits(
+    declared: Record<string, ExitRoute>,
+    doc: AgentDoc,
+    step: AgentVariant['exits'],
+    context: StepBuildContext,
+    path: string,
+  ): Record<string, ExitRoute> {
+    const names = Object.keys(declared)
+    if (!step) {
+      const offered = names.filter((name) => !doc.exits?.[name]?.optional)
+      if (names.length > 0 && offered.length === 0) {
+        throw new Error(
+          `${path}: todas sus salidas son optional — un paso tiene que nombrar en exits las que ofrece`,
+        )
+      }
+      return Object.fromEntries(offered.map((name) => [name, declared[name] as ExitRoute]))
+    }
+    const wanted = Object.keys(step)
+    if (wanted.length === 0) {
+      throw new Error(`${path}: exits del paso vacío — el agente tiene que poder salir por algo`)
+    }
+    const unknown = wanted.filter((name) => !names.includes(name))
+    if (unknown.length > 0) {
+      throw new Error(
+        `${path}: exits del paso nombra ${unknown.join(', ')}, que el agente no declara — declara: ${names.join(', ') || 'ninguna'}`,
+      )
+    }
+    // En el orden del agente: el que ve el modelo en sus `submit_*`.
+    return Object.fromEntries(
+      names.flatMap((name) => {
+        const own = step[name]
+        if (!own) return []
+        const report = own.report
+        return [
+          [
+            name,
+            {
+              ...declared[name],
+              ...(own.description !== undefined ? { when: own.description } : {}),
+              ...(report !== undefined
+                ? {
+                    report:
+                      report === null
+                        ? null
+                        : context.step(report, `${path}: exits.${name}.report (del paso)`),
+                  }
+                : {}),
+            },
+          ],
+        ]
+      }),
+    )
+  }
+
   /** Avisa de lo que en v3 ya tiene otra forma: un override que sólo cambia el `to` es un
    *  `outcomes.<agente>.<salida>`. Un `null` sigue eliminando la salida (en v3 no existe: una
    *  salida que no lleva a nada es `outcomes… : end`, y el modelo la sigue viendo). */
@@ -283,9 +353,14 @@ export class SourceBuilder {
     this.warnOldRoutes(doc, path)
     const steps = doc.do.map((node, i) => {
       const step = context.step(node, `${path}: do[${i}]`)
-      if (step.id) local.set(step.id, step)
+      // Las alternativas de un `choose` también se pueden reusar por `ref` (como cuando eran
+      // pasos sueltos de una pipeline `firstMatch`).
+      for (const inner of [step, ...(step.alternatives ?? [])]) {
+        if (inner.id) local.set(inner.id, inner)
+      }
       return step
     })
+    const { policy, where } = this.policyOf(doc, path)
     const routes: Record<string, ExitRoutes> = Object.fromEntries(
       Object.entries(doc.routes ?? {}).map(([agentId, override]) => [
         agentId,
@@ -305,21 +380,27 @@ export class SourceBuilder {
           scope: doc.scope,
           enabled: doc.enabled,
           position: doc.position,
-          exclusive: doc.exclusive,
+          exclusive: policy.exclusive,
           firstMatch: doc.firstMatch,
-          ifRunning: doc.ifRunning,
-          ...(doc.interruptOn
+          ifRunning: policy.ifRunning,
+          ...(policy.interruptOn
             ? {
-                interruptOn: doc.interruptOn.map((filter, i) => ({
+                interruptOn: policy.interruptOn.map((filter, i) => ({
                   on: filter.on,
-                  when: this.conditions(filter.on, filter.when, `${path}: interruptOn[${i}].when`),
+                  when: this.conditions(
+                    filter.on,
+                    filter.when,
+                    `${where('interruptOn')}[${i}].when`,
+                  ),
                 })),
               }
             : {}),
-          ifPaused: doc.ifPaused,
-          ifQueued: doc.ifQueued,
-          ...(doc.supersedes ? { supersedes: doc.supersedes } : {}),
-          ...(doc.maxRuns ? { maxRuns: this.maxRuns(doc.maxRuns, context, path) } : {}),
+          ifPaused: policy.ifPaused,
+          ifQueued: policy.ifQueued,
+          ...(policy.supersedes ? { supersedes: policy.supersedes } : {}),
+          ...(policy.maxRuns
+            ? { maxRuns: this.maxRuns(policy.maxRuns, context, where('maxRuns')) }
+            : {}),
           when: this.conditions(doc.on, doc.when, `${path}: when`),
           ...located(`${path}: whenText`, () => this.whenText(doc.whenText)),
           do: steps,
@@ -360,6 +441,43 @@ export class SourceBuilder {
     }
   }
 
+  /**
+   * La política efectiva de una pipeline: la que nombra (o trae inline) en `policy`, con lo que la
+   * pipeline declara suelto encima, campo por campo. `where(field)` dice de dónde salió un campo
+   * para los errores: de la pipeline, o de la política de la fuente.
+   */
+  private policyOf(
+    doc: PipelineDoc,
+    path: string,
+  ): { policy: PolicyNode; where: (field: keyof PolicyNode) => string } {
+    const own: PolicyNode = {
+      ...(doc.exclusive !== undefined ? { exclusive: doc.exclusive } : {}),
+      ...(doc.ifRunning !== undefined ? { ifRunning: doc.ifRunning } : {}),
+      ...(doc.interruptOn !== undefined ? { interruptOn: doc.interruptOn } : {}),
+      ...(doc.ifPaused !== undefined ? { ifPaused: doc.ifPaused } : {}),
+      ...(doc.ifQueued !== undefined ? { ifQueued: doc.ifQueued } : {}),
+      ...(doc.supersedes !== undefined ? { supersedes: doc.supersedes } : {}),
+      ...(doc.maxRuns !== undefined ? { maxRuns: doc.maxRuns } : {}),
+    }
+    if (doc.policy === undefined) return { policy: own, where: (field) => `${path}: ${field}` }
+    const id = typeof doc.policy === 'string' ? doc.policy : undefined
+    const base = id === undefined ? (doc.policy as PolicyNode) : this.policies[id]
+    if (!base) {
+      const declared = Object.keys(this.policies)
+      throw new Error(
+        `${path}: policy "${id}" no está en las políticas de la fuente${declared.length > 0 ? ` — hay: ${declared.join(', ')}` : ' (no declara ninguna)'}`,
+      )
+    }
+    const { description: _, ...fields } = base
+    return {
+      policy: { ...fields, ...own },
+      where: (field) =>
+        field in own || id === undefined
+          ? `${path}: ${field in own ? field : `policy.${field}`}`
+          : `${this.sourcePath}: policies.${id}.${field}`,
+    }
+  }
+
   /** El `maxRuns` de una pipeline: sus filtros como los de `interruptOn`, y `onExhausted` armado
    *  como cualquier paso. */
   private maxRuns(
@@ -370,7 +488,7 @@ export class SourceBuilder {
     const filters = (nodes: typeof node.counts, name: string) =>
       (nodes ?? []).map((filter, i) => ({
         on: filter.on,
-        when: this.conditions(filter.on, filter.when, `${path}: maxRuns.${name}[${i}].when`),
+        when: this.conditions(filter.on, filter.when, `${path}.${name}[${i}].when`),
       }))
     return {
       max: node.max,
@@ -379,7 +497,7 @@ export class SourceBuilder {
       resetOn: filters(node.resetOn, 'resetOn'),
       ...(node.window !== undefined ? { windowMs: durationMs(node.window) } : {}),
       onExhausted: (node.onExhausted ?? []).map((step, i) =>
-        context.step(step, `${path}: maxRuns.onExhausted[${i}]`),
+        context.step(step, `${path}.onExhausted[${i}]`),
       ),
     }
   }

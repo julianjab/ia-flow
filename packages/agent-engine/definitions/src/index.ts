@@ -28,6 +28,8 @@ export {
   ConditionsNode,
   EventDoc,
   PipelineDoc,
+  PolicyNode,
+  PolicyShape,
   SourceDoc,
   StepNode,
   WhenTextNode,
