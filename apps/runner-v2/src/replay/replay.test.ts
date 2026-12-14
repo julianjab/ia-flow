@@ -180,6 +180,85 @@ describe('replayEvents: salidas', () => {
     ])
   })
 
+  it('con el core v3, una salida no reclamada corre en su flujo default: también la lee', () => {
+    // El árbol que deja la telemetría real del runner (agente → evento → flujo → su paso →
+    // destinos), en la misma ejecución.
+    const v3: StoredTraceRecord[] = [
+      span({
+        spanId: 'a',
+        name: 'agent fix',
+        attributes: { 'ia.step.id': 'fix', 'ia.agent.exit': 'done' },
+      }),
+      span({
+        spanId: 'r',
+        name: 'action comment',
+        parentSpanId: 'a',
+        attributes: {
+          'ia.step.id': 'comment',
+          'ia.step.via': 'report:done',
+        },
+      }),
+      span({ spanId: 'e', name: 'event agent.fix.done', parentSpanId: 'a' }),
+      span({
+        spanId: 'p',
+        name: 'pipeline agent-default/fix/done',
+        parentSpanId: 'e',
+        attributes: {
+          'ia.pipeline.id': 'agent-default/fix/done',
+        },
+      }),
+      span({
+        spanId: 'd',
+        name: 'action default',
+        parentSpanId: 'p',
+        attributes: {
+          'ia.step.id': 'default',
+          'ia.step.via': 'do',
+        },
+      }),
+      span({
+        spanId: 'n',
+        name: 'action notify',
+        parentSpanId: 'd',
+        attributes: {
+          'ia.step.id': 'notify',
+          'ia.step.via': 'default:done',
+        },
+      }),
+      span({
+        spanId: 'c',
+        name: 'action close',
+        parentSpanId: 'd',
+        attributes: {
+          'ia.step.id': 'close',
+          'ia.step.via': 'default:done',
+        },
+      }),
+      // El flujo de OTRA salida u otro agente que colgara del mismo evento no cuenta.
+      span({
+        spanId: 'p2',
+        name: 'pipeline agent-default/fix/other',
+        parentSpanId: 'e',
+        attributes: {
+          'ia.pipeline.id': 'agent-default/fix/other',
+        },
+      }),
+      span({ spanId: 'd2', name: 'action default', parentSpanId: 'p2' }),
+      span({
+        spanId: 'x',
+        name: 'action stray',
+        parentSpanId: 'd2',
+        attributes: {
+          'ia.step.id': 'stray',
+          'ia.step.via': 'default:done',
+        },
+      }),
+    ]
+    expect(storedRoutes(v3)).toEqual([
+      { agentId: 'fix', exit: 'done', route: { report: 'comment', targets: ['notify', 'close'] } },
+    ])
+  })
+
   it('compara con a dónde llevaría hoy esa salida en la pipeline que corrió', async () => {
     const routes = (report: string | undefined, targets: string[]): ResolvedRoutes =>
       ({
