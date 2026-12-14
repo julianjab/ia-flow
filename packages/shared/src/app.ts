@@ -11,6 +11,9 @@ export const AppInfoSchema = z.object({
   client_id: z.string().nullable(),
   slug: z.string().optional(),
   login_available: z.boolean(),
+  /** Un runner propio (B7): la instalación que atiende (`app.ownInstallation` de su runner.yaml).
+   *  El compartido lo pide antes de registrarlo para esa instalación. */
+  serves_installation: z.number().int().positive().optional(),
 })
 
 /** `POST /api/app/auth/token`: el `code` que GitHub devolvió al callback del OAuth. */
@@ -47,6 +50,26 @@ export const AppRepoSchema = z.object({
 /** `GET /api/app/installations/:i/repos` (con `x-github-token`). */
 export const AppReposSchema = z.object({ repos: z.array(AppRepoSchema) })
 
+/** `PUT /api/app/installations/:i/runner`: la URL base del runner propio (la que responde
+ *  `GET <url>/api/app/info`). */
+export const AppRunnerRegistrationRequestSchema = z.object({ url: z.string().url() }).strict()
+
+/** La respuesta del registro. `secret` (el secreto de registro) sale UNA sola vez: el runner propio
+ *  lo configura en `IA_FLOW_APP_FORWARD_SECRET` y con él verifica cada webhook reenviado. Un PUT
+ *  nuevo lo rota (`rotated: true`): el anterior deja de valer. */
+export const AppRunnerRegistrationSchema = z.object({
+  installation_id: z.number().int(),
+  url: z.string(),
+  secret: z.string(),
+  rotated: z.boolean(),
+})
+
+/** `DELETE /api/app/installations/:i/runner`: la instalación vuelve al runner compartido. */
+export const AppRunnerRemovalSchema = z.object({
+  installation_id: z.number().int(),
+  removed: z.literal(true),
+})
+
 export type AppInfo = z.infer<typeof AppInfoSchema>
 export type AppTokenRequest = z.infer<typeof AppTokenRequestSchema>
 export type AppToken = z.infer<typeof AppTokenSchema>
@@ -54,3 +77,6 @@ export type AppInstallation = z.infer<typeof AppInstallationSchema>
 export type AppInstallations = z.infer<typeof AppInstallationsSchema>
 export type AppRepo = z.infer<typeof AppRepoSchema>
 export type AppRepos = z.infer<typeof AppReposSchema>
+export type AppRunnerRegistrationRequest = z.infer<typeof AppRunnerRegistrationRequestSchema>
+export type AppRunnerRegistration = z.infer<typeof AppRunnerRegistrationSchema>
+export type AppRunnerRemoval = z.infer<typeof AppRunnerRemovalSchema>
