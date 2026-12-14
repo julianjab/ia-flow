@@ -383,6 +383,7 @@ export function mountInbox(
       ? {
           app: createAppApi({
             scopes: mounted.app,
+            ...(mounted.blocks ? { blocks: mounted.blocks } : {}),
             ...(options.appLogin ? { login: options.appLogin } : {}),
             ...(cfg.app?.publicUrl ? { publicUrl: cfg.app.publicUrl } : {}),
           }),

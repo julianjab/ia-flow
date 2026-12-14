@@ -42,6 +42,7 @@ import type { RunnerServices } from './actions/defineAction.js'
 import { GLOBAL_SOURCE, type LoadedActions, loadActions, templateScope } from './actions/loader.js'
 import type { AppScopeStore } from './app/AppScope.js'
 import { AppScopes, type AppScopesOptions, type ScopeDefinitions } from './app/AppScopes.js'
+import { type BlockDefinitions, ScopeBlocks } from './app/ScopeBlocks.js'
 import { AssistantDesk } from './assistant/AssistantDesk.js'
 import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
@@ -81,7 +82,7 @@ export interface MountOptions {
   offline?: boolean
   /** La App (`app:` de runner.yaml): dónde están sus ámbitos y sus definiciones (`main.ts` abre la
    *  base; los tests, en memoria). Sin esto —o `offline`—, no se monta ningún ámbito. */
-  app?: { definitions: ScopeDefinitions; scopes: AppScopeStore }
+  app?: { definitions: ScopeDefinitions & BlockDefinitions; scopes: AppScopeStore }
 }
 
 /** Una fuente montada: la global (`runner`) o la de un proyecto. */
@@ -129,6 +130,9 @@ export interface MountedRunner {
   /** La App: prender o apagar el flujo de un ámbito. Sólo con `app:` en runner.yaml y
    *  `MountOptions.app`. */
   app?: AppScopes
+  /** Los bloques de la fuente de cada ámbito de la App (leer, guardar, validar, exportar). Con
+   *  `app`. */
+  blocks?: ScopeBlocks
   /** Deja de escuchar el bus y de vencer pausas, y cierra la base de ejecuciones. */
   stop(): void
 }
@@ -210,11 +214,13 @@ function mountApp(
   parts: Pick<AppScopesOptions, 'catalogs' | 'registry'> & {
     sources: MountedSource[]
     registered: Record<string, string[]>
+    /** Las ejecuciones, cuando el engine ya esté montado (los bloques las cuentan). */
+    executions: () => ExecutionStore | undefined
   },
   warnings: string[],
-): { app?: AppScopes } {
+): { app?: AppScopes; blocks?: ScopeBlocks } {
   if (!cfg.app || !opts.app || opts.offline) return {}
-  const { sources, registered, ...rest } = parts
+  const { sources, registered, executions, ...rest } = parts
   const validatorFor = agentConfigValidator(cfg.providers)
   const app = new AppScopes({
     ...rest,
@@ -243,7 +249,17 @@ function mountApp(
     },
   })
   warnings.push(...app.mountAll())
-  return { app }
+  const blocks = new ScopeBlocks({
+    definitions: opts.app.definitions,
+    catalogs: rest.catalogs,
+    scopes: opts.app.scopes,
+    validate: (pipelines) => validateProviderConfigs(pipelines, {}, validatorFor),
+    pausedRuns: (sourceId) =>
+      (executions()?.paused() ?? []).filter(
+        (execution) => execution.toRecord().checkpoint?.sourceId === sourceId,
+      ).length,
+  })
+  return { app, blocks }
 }
 
 /** Las actions de cada plantilla de la App: un scope por plantilla (`actions/loader.ts`). */
@@ -325,10 +341,11 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
 
   // Los ámbitos de la App, antes del engine: una pausa suya que se retoma al arrancar ya tiene su
   // fuente.
+  let executions: ExecutionStore | undefined
   const app = mountApp(
     cfg,
     opts,
-    { catalogs, registry, sources, registered: actions.registered },
+    { catalogs, registry, sources, registered: actions.registered, executions: () => executions },
     warnings,
   )
 
@@ -348,6 +365,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     // Una pipeline que esperó detrás de otra ejecución vuelve a mirar la card antes de correr.
     revalidate: revalidateTask(boards),
   })
+  executions = mounted.executions
   services.localClaims.connect(mounted.executions)
   // `Working = Yes` en la card mientras su ejecución corre (ver `project.yaml` → workingMarker).
   const stopWorking = mounted.executions

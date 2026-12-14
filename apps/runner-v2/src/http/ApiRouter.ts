@@ -109,6 +109,10 @@ export class ApiRouter {
     return this.add('POST', pattern, handler, opts)
   }
 
+  put(pattern: string, handler: ApiHandler, opts: { public?: boolean } = {}): this {
+    return this.add('PUT', pattern, handler, opts)
+  }
+
   delete(pattern: string, handler: ApiHandler, opts: { public?: boolean } = {}): this {
     return this.add('DELETE', pattern, handler, opts)
   }
@@ -134,7 +138,7 @@ export class ApiRouter {
     res.setHeader('access-control-allow-origin', origin)
     res.setHeader('vary', 'origin')
     res.setHeader('access-control-allow-headers', ALLOWED_HEADERS)
-    res.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS')
+    res.setHeader('access-control-allow-methods', 'GET, POST, PUT, DELETE, OPTIONS')
     res.setHeader('access-control-max-age', '600')
   }
 
