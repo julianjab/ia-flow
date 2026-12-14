@@ -1,10 +1,13 @@
 /**
  * Slack → engine, por Socket Mode: cada mensaje humano (mención o mensaje de un canal donde está el
  * bot) se despacha como `slack.message`, el equivalente del `github.<evento>` crudo de un webhook.
- * Acá no se interpreta nada: qué mensaje es un pedido, de qué task es un hilo y quién lo atiende es
+ * Acá no se interpreta nada más que el canal: de qué task es un hilo, qué se pide y quién lo atiende es
  * trabajo de las pipelines de entrada (`on: [slack.message]`), igual que con GitHub.
  *
  *   @ia-flow/slack-socket (ack, dedupe, sin bots) → engine.dispatch(slack.message)
+ *
+ * Un mensaje raíz en un canal de `slack.requests` sale también como `slack.request` (un pedido
+ * nuevo, sin task: ver `slackRequest.ts`).
  *
  * Si ninguna pipeline escucha `slack.message` el mensaje se descarta en silencio: el bot recibe TODO
  * lo que se escribe en sus canales y anotarlo cada vez sólo haría ruido.
@@ -19,6 +22,12 @@ import {
 import { createLogger, describeError, errorAttributes } from '@ia-flow/telemetry'
 import type { MountedRunner } from '../boot.js'
 import { listenedTypes, SLACK_PREFIX } from './listening.js'
+import {
+  classifyRequest,
+  SLACK_REQUEST,
+  type SlackRequestChannels,
+  slackRequestEvent,
+} from './slackRequest.js'
 
 const telemetryLog = createLogger('ia-flow-runner-v2.slack')
 
@@ -28,6 +37,9 @@ export interface SlackIngressOptions {
   /** El app token (`xapp-…`, `SLACK_APP_TOKEN`), o de dónde pedirlo. Sin él, no se levanta. */
   appToken: SlackSocketOptions['appToken']
   log: (line: string) => void
+  /** `slack.requests` de runner.yaml: en qué canales un mensaje raíz es un pedido nuevo
+   *  (`slack.request`). Sin esto, ninguno lo es. */
+  requests?: SlackRequestChannels
   /** Para inyectar `fetch`/`WebSocket`/`delay` en los tests. */
   socket?: Pick<SlackSocketOptions, 'fetchImpl' | 'webSocketImpl' | 'delay' | 'backoff'>
 }
@@ -82,16 +94,33 @@ export async function startSlackIngress(
   // sigue igual (los mensajes de bots ya se descartan por `bot_id`).
   const botUserId = slack.enabled ? await slack.botUserId().catch(() => undefined) : undefined
 
-  const dispatch = async (event: SlackSocketEvent) => {
-    if (!listenedTypes(mounted, [SLACK_PREFIX]).has(SLACK_MESSAGE)) return
+  const send = async (
+    domainEvent: DomainEvent<Record<string, unknown>>,
+    event: SlackSocketEvent,
+  ) => {
     try {
-      await mounted.engine.dispatch(slackMessageEvent(event, botUserId))
+      await mounted.engine.dispatch(domainEvent)
     } catch (err) {
       log(
-        `  ${SLACK_MESSAGE} (${event.channel} ${event.ts}): el despacho falló: ${describeError(err)}`,
+        `  ${domainEvent.type} (${event.channel} ${event.ts}): el despacho falló: ${describeError(err)}`,
       )
-      telemetryLog.error(`${SLACK_MESSAGE}: el despacho falló`, {
+      telemetryLog.error(`${domainEvent.type}: el despacho falló`, {
         ...errorAttributes(err),
+        'slack.channel': event.channel,
+        'slack.ts': event.ts,
+      })
+    }
+  }
+
+  // Un mensaje raíz en un canal de pedidos es, además de un `slack.message`, un `slack.request`.
+  const dispatch = async (event: SlackSocketEvent) => {
+    const listened = listenedTypes(mounted, [SLACK_PREFIX])
+    if (listened.has(SLACK_MESSAGE)) await send(slackMessageEvent(event, botUserId), event)
+    if (!listened.has(SLACK_REQUEST)) return
+    const verdict = classifyRequest(event, options.requests, botUserId)
+    if (verdict.request) await send(slackRequestEvent(event, botUserId), event)
+    else if (verdict.ignored) {
+      telemetryLog.debug(`${SLACK_REQUEST}: ignorado, ${verdict.ignored}`, {
         'slack.channel': event.channel,
         'slack.ts': event.ts,
       })

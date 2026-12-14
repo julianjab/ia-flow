@@ -44,6 +44,7 @@ import {
   type SiblingPort,
 } from './siblingConflicts.js'
 import { locateSlack, type SlackLocateDeps } from './slack.js'
+import { SLACK_REQUEST } from './slackRequest.js'
 import { stackedOn, taskStack } from './stack.js'
 import { taskPayload } from './task.js'
 import { type MergedPr, notifyDependents } from './unblock.js'
@@ -223,6 +224,9 @@ export class ResolveTaskAction extends Action<typeof Input, Resolved> {
     if (projects.length === 0) return { skipped: 'no hay proyectos montados' }
     // Slack se lee una vez, aunque haya varios proyectos: dice de qué repo y PR es el hilo.
     let slackLocation: Location | undefined
+    // Un pedido nuevo no tiene task todavía: lo atiende la pipeline que crea el issue.
+    if (ctx.event.type === SLACK_REQUEST)
+      return { skipped: 'un pedido nuevo de Slack no tiene task' }
     if (ctx.event.type.startsWith('slack.')) {
       if (!this.slack) return { skipped: 'Slack no está configurado para el intake' }
       slackLocation = await locateSlack(
