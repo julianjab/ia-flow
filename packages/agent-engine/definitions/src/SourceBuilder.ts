@@ -27,6 +27,7 @@ import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
 import { type Catalogs, lookup, type ToolLookup } from './Catalogs.js'
 import { EventCatalog, type EventSchema } from './EventCatalog.js'
+import { type EngineEventSources, engineEventSchemas } from './engineEvents.js'
 import { located } from './located.js'
 import type { AgentVariant, StepBuildContext } from './StepFactory.js'
 import { StepFactoryRegistry } from './StepFactoryRegistry.js'
@@ -92,7 +93,6 @@ export class SourceBuilder {
   build(docs: SourceDocs): StaticPipelineSource {
     this.sourceId = docs.id
     this.sourceSystemPrompts = docs.source.doc.systemPrompts ?? []
-    this.events = this.eventCatalog(docs.events ?? [])
     for (const located of docs.agents) {
       const existing = this.agentDocs.get(located.doc.id)
       if (existing) {
@@ -102,6 +102,13 @@ export class SourceBuilder {
       }
       this.agentDocs.set(located.doc.id, located)
     }
+    this.events = this.eventCatalog(docs.events ?? [], {
+      agents: docs.agents.map(({ doc }) => ({
+        id: doc.id,
+        exits: Object.keys(doc.exits ?? doc.routes ?? {}),
+      })),
+      exhaustible: docs.pipelines.filter(({ doc }) => doc.maxRuns).map(({ doc }) => doc.id),
+    })
     const pipelines = docs.pipelines.map((located) => this.pipeline(located))
     const { path, doc } = docs.source
     const context = this.context(path, new Map())
@@ -453,12 +460,16 @@ export class SourceBuilder {
     throw new Error(`${where}: ${text}`)
   }
 
-  /** El catálogo de la app con los eventos de la fuente encima. `extends` suma los campos de un
-   *  evento ya conocido (de la app o declarado antes en la misma fuente). */
-  private eventCatalog(docs: Located<EventDoc>[]): EventCatalog | undefined {
+  /** El catálogo de la app, con los eventos que el engine publica por los agentes y pipelines de
+   *  la fuente (`engineEventSchemas`) y los que la fuente declara encima. `extends` suma los campos
+   *  de un evento ya conocido (de la app, del engine o declarado antes en la misma fuente). */
+  private eventCatalog(
+    docs: Located<EventDoc>[],
+    engine: EngineEventSources,
+  ): EventCatalog | undefined {
     const base = this.catalogs.events
     if (!base && docs.length === 0) return undefined
-    let catalog = base ?? new EventCatalog()
+    let catalog = (base ?? new EventCatalog()).with(engineEventSchemas(engine))
     for (const { path, doc } of docs) {
       const parent = doc.extends === undefined ? undefined : catalog.get(doc.extends)
       if (doc.extends !== undefined && !parent) {
