@@ -1,7 +1,7 @@
 import { type Agent, Condition } from '@ia-flow/agent-engine'
 import { z } from 'zod'
 import type { StepBuildContext, StepFactory } from '../StepFactory.js'
-import { ConditionRows, WhenTextNode } from '../schema.js'
+import { ConditionRows, StepExitNode, WhenTextNode } from '../schema.js'
 
 const Node = z.strictObject({
   agent: z.string().min(1),
@@ -15,12 +15,15 @@ const Node = z.strictObject({
   report: z.null().optional(),
   /** Ids de sus actions que en este paso no recibe (ej. `review_pull_request` de un gate mudo). */
   withoutActions: z.array(z.string().min(1)).min(1).optional(),
+  /** Las salidas que ofrece en este paso, y sólo ésas (más `failed` e `interrupted`): cada una
+   *  `{}` o con su `description`/`report` propios. */
+  exits: z.record(z.string(), StepExitNode).optional(),
 })
 
 /**
  * `{ agent: implementer }`: el agente de la fuente (`agents/*.yaml`) con ese id. Con `brief`,
- * `when`, `whenText`, `report: null` o `withoutActions`, una instancia propia de este paso (el
- * mismo agente, con eso ajustado); sin ellos, la compartida por toda la fuente.
+ * `when`, `whenText`, `report: null`, `withoutActions` o `exits`, una instancia propia de este paso
+ * (el mismo agente, con eso ajustado); sin ellos, la compartida por toda la fuente.
  */
 export class AgentStepFactory implements StepFactory<z.infer<typeof Node>> {
   readonly keyword = 'agent'
@@ -32,7 +35,8 @@ export class AgentStepFactory implements StepFactory<z.infer<typeof Node>> {
       node.when !== undefined ||
       node.whenText !== undefined ||
       node.report !== undefined ||
-      node.withoutActions !== undefined
+      node.withoutActions !== undefined ||
+      node.exits !== undefined
     if (!own) return context.agent(node.agent)
     return context.agent(node.agent, {
       ...(node.brief !== undefined ? { brief: node.brief } : {}),
@@ -40,6 +44,7 @@ export class AgentStepFactory implements StepFactory<z.infer<typeof Node>> {
       ...context.whenText(node.whenText),
       ...(node.report === null ? { withoutReport: true } : {}),
       ...(node.withoutActions ? { withoutActions: node.withoutActions } : {}),
+      ...(node.exits ? { exits: node.exits } : {}),
     })
   }
 }

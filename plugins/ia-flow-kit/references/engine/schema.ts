@@ -180,8 +180,20 @@ export const ExitNode = z.strictObject({
   input: InputRef.optional(),
   default: RouteToNode.optional(),
   report: StepNode.nullable().optional(),
+  /** Sólo se ofrece si un paso la nombra en su `exits`: una salida para una situación puntual. */
+  optional: z.boolean().optional(),
 })
 export type ExitNode = z.infer<typeof ExitNode>
+
+/**
+ * Una salida en el `exits` de un paso de agente: la ofrece en ese paso, y puede cambiarle el texto
+ * (`description`) o el reporte (`report`, `null` sin reporte). El destino va en `outcomes`.
+ */
+export const StepExitNode = z.strictObject({
+  description: z.string().optional(),
+  report: StepNode.nullable().optional(),
+})
+export type StepExitNode = z.infer<typeof StepExitNode>
 
 export const AgentDoc = z.strictObject({
   id: z.string().min(1),
