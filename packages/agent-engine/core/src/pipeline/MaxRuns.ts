@@ -17,8 +17,9 @@ export interface MaxRunsProps {
   resetOn?: EventFilterProps[]
   /** Si la última corrida contada es más vieja que esto, se cuenta desde cero. */
   windowMs?: number
-  /** Qué corre en vez de la pipeline cuando la cuenta se agotó: acciones (avisar, bloquear). */
-  onExhausted: Runnable[]
+  /** Qué corre en vez de la pipeline cuando la cuenta se agotó: acciones (avisar, bloquear). Sin
+   *  pasos, sólo se publica `pipeline.<id>.exhausted` y lo atiende un flujo que lo escuche. */
+  onExhausted?: Runnable[]
 }
 
 /**
@@ -38,20 +39,11 @@ export class MaxRuns {
     if (!Number.isInteger(props.max) || props.max < 1) {
       throw new Error(`Pipeline(${pipelineId}): maxRuns.max tiene que ser un entero ≥ 1`)
     }
-    if (props.onExhausted.length === 0) {
-      throw new Error(`Pipeline(${pipelineId}): maxRuns.onExhausted necesita al menos un paso`)
-    }
-    for (const step of props.onExhausted) {
-      if (step.asResumable() !== undefined || step.exitRoutes !== undefined) {
-        throw new Error(
-          `Pipeline(${pipelineId}): maxRuns.onExhausted sólo lleva acciones ("${step.id ?? step.constructor.name}" ${step.asResumable() ? 'pausa' : 'es un agente'})`,
-        )
-      }
-    }
+    this.onExhausted = props.onExhausted ?? []
+    for (const step of this.onExhausted) assertAction(pipelineId, step)
     this.max = props.max
     this.counter = props.counter ?? pipelineId
     if (props.windowMs !== undefined) this.windowMs = props.windowMs
-    this.onExhausted = props.onExhausted
     this.countFilters = (props.counts ?? []).map((filter) => new EventFilter(filter))
     this.resetFilters = (props.resetOn ?? []).map((filter) => new EventFilter(filter))
   }
@@ -65,4 +57,12 @@ export class MaxRuns {
   resets(event: DomainEvent<any>): boolean {
     return this.resetFilters.some((filter) => filter.matches(event))
   }
+}
+
+/** `onExhausted` corre en vez de la pipeline, sin ejecución propia: sólo acciones. */
+function assertAction(pipelineId: string, step: Runnable): void {
+  if (step.asResumable() === undefined && step.exitRoutes === undefined) return
+  throw new Error(
+    `Pipeline(${pipelineId}): maxRuns.onExhausted sólo lleva acciones ("${step.id ?? step.constructor.name}" ${step.asResumable() ? 'pausa' : 'es un agente'})`,
+  )
 }

@@ -61,19 +61,26 @@ export interface EngineEventSources {
   agents: Iterable<{ id: string; exits: readonly string[] }>
   /** Las pipelines con `maxRuns`: las únicas que pueden agotarse. */
   exhaustible: Iterable<string>
+  /** Lo que heredan del evento que los originó (`Catalogs.inheritedFields`). */
+  inherited?: readonly EventFieldSchema[]
 }
 
-export function engineEventSchemas({ agents, exhaustible }: EngineEventSources): EventSchema[] {
+export function engineEventSchemas({
+  agents,
+  exhaustible,
+  inherited = [],
+}: EngineEventSources): EventSchema[] {
+  const withInherited = (fields: readonly EventFieldSchema[]) => [...fields, ...inherited]
   const schemas: EventSchema[] = []
   for (const { id, exits } of agents) {
     for (const exit of exits.length > 0 ? exits : [DONE_EXIT]) {
-      schemas.push({ type: agentEventType(id, exit), fields: EXIT })
+      schemas.push({ type: agentEventType(id, exit), fields: withInherited(EXIT) })
     }
-    schemas.push({ type: agentEventType(id, FAILED_EXIT), fields: FAILED })
-    schemas.push({ type: agentEventType(id, INTERRUPTED_EXIT), fields: INTERRUPTED })
+    schemas.push({ type: agentEventType(id, FAILED_EXIT), fields: withInherited(FAILED) })
+    schemas.push({ type: agentEventType(id, INTERRUPTED_EXIT), fields: withInherited(INTERRUPTED) })
   }
   for (const pipelineId of exhaustible) {
-    schemas.push({ type: exhaustedEventType(pipelineId), fields: EXHAUSTED })
+    schemas.push({ type: exhaustedEventType(pipelineId), fields: withInherited(EXHAUSTED) })
   }
   return schemas
 }

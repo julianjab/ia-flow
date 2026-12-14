@@ -5,6 +5,7 @@
  * `when` que ningún evento de `on` trae rompe la carga de la config en vez de callar en producción.
  * Los crudos (`github.*`, `slack.*`) no se declaran: un tipo que el catálogo no conoce no se juzga.
  */
+import { INHERITED_PAYLOAD_KEYS } from '@ia-flow/agent-engine'
 import {
   EventCatalog,
   type EventFieldSchema,
@@ -35,4 +36,19 @@ export function taskEventCatalog(): EventCatalog {
     ],
   }))
   return new EventCatalog(schemas)
+}
+
+/**
+ * Los campos de una task que un evento del engine hereda del evento que lo originó
+ * (`INHERITED_PAYLOAD_KEYS`): los de toda task y los del PR de los eventos que lo traen. Un flujo
+ * sobre `agent.<id>.<salida>` o `pipeline.<id>.exhausted` filtra por ellos como uno de la task.
+ */
+export function inheritedTaskFields(): EventFieldSchema[] {
+  const keys: readonly string[] = INHERITED_PAYLOAD_KEYS
+  const inherited = (path: string) => keys.includes(path.split('.')[0] as string)
+  const fields = new Map<string, EventFieldSchema>()
+  for (const { path, type } of [...TASK_FIELDS, ...TASK_EVENTS.flatMap((event) => event.fields)]) {
+    if (inherited(path) && !fields.has(path)) fields.set(path, { path, type })
+  }
+  return [...fields.values()]
 }
