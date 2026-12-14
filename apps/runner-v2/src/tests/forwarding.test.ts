@@ -123,10 +123,12 @@ describe('the shared runner forwards the webhooks of a registered installation',
     const [forwarded] = sent
     expect(forwarded?.target.url.href).toBe('https://own.example.test/base/api/app/forwarded')
     expect(forwarded?.body).toBe(own)
+    const ts = Number(forwarded?.headers['x-ia-flow-forward-timestamp'])
+    expect(Math.abs(Math.floor(Date.now() / 1000) - ts)).toBeLessThan(60)
     expect(forwarded?.headers).toMatchObject({
       'x-github-event': 'issues',
       'x-github-delivery': 'd-own',
-      'x-ia-flow-forward-signature': forwardSignature('reg-secret', own),
+      'x-ia-flow-forward-signature': forwardSignature('reg-secret', own, ts),
     })
     expect(store.get(42)?.lastForwardError).toBeUndefined()
     expect(store.get(42)?.lastForwardAt).toBeString()
@@ -176,13 +178,22 @@ describe('the own runner accepts only deliveries signed with its secret', () => 
     return { post, dispatched }
   }
 
+  /** Los headers de un reenvío firmado con `secret` en el segundo `ts` (default: ahora). */
+  const signed = (
+    secret: string,
+    body: string,
+    delivery: string,
+    ts = Math.floor(Date.now() / 1000),
+  ): Record<string, string> => ({
+    'x-github-delivery': delivery,
+    'x-ia-flow-forward-timestamp': String(ts),
+    'x-ia-flow-forward-signature': forwardSignature(secret, body, ts),
+  })
+
   it('a valid signature enters as a delivery', async () => {
     const { post, dispatched } = await ownServer('current')
     const body = issueOf(42)
-    const res = await post(body, {
-      'x-github-delivery': 'd-ok',
-      'x-ia-flow-forward-signature': forwardSignature('current', body),
-    })
+    const res = await post(body, signed('current', body, 'd-ok'))
     expect(res.status).toBe(202)
     await until(() => dispatched.length > 0)
     expect(dispatched).toEqual(['d-ok'])
@@ -191,14 +202,54 @@ describe('the own runner accepts only deliveries signed with its secret', () => 
   it('a bad, missing or rotated-out signature is 401, and nothing is dispatched', async () => {
     const { post, dispatched } = await ownServer('current')
     const body = issueOf(42)
+    const ts = Math.floor(Date.now() / 1000)
+    const stamp = { 'x-github-delivery': 'd-bad', 'x-ia-flow-forward-timestamp': String(ts) }
     const signatures: Array<Record<string, string>> = [
-      { 'x-ia-flow-forward-signature': forwardSignature('previous', body) },
-      { 'x-ia-flow-forward-signature': 'sha256=00' },
+      { ...stamp, 'x-ia-flow-forward-signature': forwardSignature('previous', body, ts) },
+      { ...stamp, 'x-ia-flow-forward-signature': 'sha256=00' },
       // La de GitHub no vale en esta ruta.
-      { 'x-hub-signature-256': forwardSignature('current', body) },
-      {},
+      { ...stamp, 'x-hub-signature-256': forwardSignature('current', body, ts) },
+      stamp,
+      // Firmado bien pero sin el timestamp en la firma (el esquema viejo, sólo el cuerpo).
+      {
+        ...stamp,
+        'x-ia-flow-forward-signature': `sha256=${createHmac('sha256', 'current').update(body).digest('hex')}`,
+      },
     ]
     for (const headers of signatures) expect((await post(body, headers)).status).toBe(401)
+    expect(dispatched).toEqual([])
+  })
+
+  it('a forward signed outside the ±5 min window is 401 (a captured forward cannot be replayed later)', async () => {
+    const { post, dispatched } = await ownServer('current')
+    const body = issueOf(42)
+    const now = Math.floor(Date.now() / 1000)
+    for (const ts of [now - 301, now + 301]) {
+      expect((await post(body, signed('current', body, `d-${ts}`, ts))).status).toBe(401)
+    }
+    // Dentro de la ventana, sí.
+    expect((await post(body, signed('current', body, 'd-in', now - 299))).status).toBe(202)
+    await until(() => dispatched.length > 0)
+    expect(dispatched).toEqual(['d-in'])
+  })
+
+  it('the same delivery forwarded twice is ignored the second time', async () => {
+    const { post, dispatched } = await ownServer('current')
+    const body = issueOf(42)
+    const headers = signed('current', body, 'd-twice')
+    expect((await post(body, headers)).status).toBe(202)
+    const again = await post(body, headers)
+    expect(again.status).toBe(200)
+    expect(await again.json()).toMatchObject({ duplicate: true, delivery: 'd-twice' })
+    await until(() => dispatched.length > 0)
+    expect(dispatched).toEqual(['d-twice'])
+  })
+
+  it('a forward without x-github-delivery is rejected: the dedupe could not cover it', async () => {
+    const { post, dispatched } = await ownServer('current')
+    const body = issueOf(42)
+    const { 'x-github-delivery': _drop, ...withoutDelivery } = signed('current', body, 'd-x')
+    expect((await post(body, withoutDelivery)).status).toBe(400)
     expect(dispatched).toEqual([])
   })
 
