@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.47.0](https://github.com/julianjab/ia-flow/compare/v2.46.0...v2.47.0) (2026-12-14)
+
+
+### Features
+
+* **agent-engine:** los eventos derivados llevan la task del padre y onExhausted es opcional (T162) ([#441](https://github.com/julianjab/ia-flow/issues/441)) ([5d14dd2](https://github.com/julianjab/ia-flow/commit/5d14dd2dac0081f549d679f3664e02fd0849c7d4))
+
 ## [2.46.0](https://github.com/julianjab/ia-flow/compare/v2.45.0...v2.46.0) (2026-12-14)
 
 
