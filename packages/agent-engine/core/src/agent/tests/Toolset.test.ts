@@ -53,8 +53,12 @@ describe('Toolset', () => {
         return run.agentId ?? 'nadie'
       }
     }
-    const [tool] = new Toolset('triage', [], [new Who({ id: 'who' })]).forRun(ctx, [])
+    const who = new Who({ id: 'who' })
+    const [tool] = new Toolset('triage', [], [who]).forRun(ctx, [])
     expect(await tool?.handler({})).toBe('triage')
+    // Como paso de la pipeline nadie la llama como tool: no hay agente.
+    expect(await who.run(ctx, {})).toBe('nadie')
+    expect(ctx).not.toHaveProperty('agentId')
   })
 
   it('builds the tools of a run, and refuses two with the same name', async () => {
