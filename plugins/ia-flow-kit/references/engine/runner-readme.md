@@ -240,6 +240,83 @@ Lo que el YAML nombra (del runner, salvo las marcadas como del proyecto):
 | `resolve_task` | el intake: de un webhook crudo al evento de su task (`unblockDependents` para el unblock; `notifyParent`, `notifyParentOfStatus`, `notifyParentOfLabels` para avisarle a la épica) |
 | `link_branch`, `ensure_pull_request`, `retarget_pr` | la rama de la task (apilada con `task.stack`), su PR, y el PR apilado que pasa a la base de su prerrequisito mergeado (`issue.base_merged`) |
 
+### El intake de la App (`app:`)
+
+Con `app:` en runner.yaml, los ámbitos de una instalación (un repo o un Project, `src/app/`) no
+traen intake propio: sus webhooks entran por el de la fuente global. Ese intake tiene que escuchar
+todo lo que un ámbito necesita —las columnas de un board por labels (`issues`) y las de un Project
+(`projects_v2_item`), los comentarios, los PRs, los reviews y el CI—, aunque hoy no haya ningún
+ámbito `project` prendido: uno se prende en caliente desde la web, sin reiniciar.
+
+```yaml
+# runner.yaml
+app:
+  templates: [desarrollo]
+sources:
+  pipelines:
+    - id: intake
+      on:
+        - github.issues
+        - github.issue_comment
+        - github.pull_request
+        - github.pull_request_review
+        - github.check_suite
+        - github.workflow_run
+        - github.projects_v2_item
+      do:
+        - action: resolve_task
+```
+
+Al arrancar, el runner suma el `on:` de las pipelines de `sources.pipelines` con un paso
+`resolve_task` y, si falta alguno de esos tipos, lo avisa (en `warnings` y en el log) nombrando
+los que faltan y qué agregar al `on:`. No falla: sin el tipo, sólo esos eventos no llegan (sin
+`github.projects_v2_item`, un ámbito `project` no ve los cambios de columna). Sin `app:`, no se
+revisa nada.
+
+### El runner propio de una instalación (B7)
+
+Una instalación puede correr su flujo en un runner suyo en vez del compartido. El compartido
+(la App, con su clave) lo registra —`PUT /api/app/installations/:i/runner { url }`, un admin de
+la instalación— y le da un **secreto de registro**, una sola vez (registrar de nuevo lo rota).
+Desde ahí, los webhooks de esa instalación no corren en el compartido: se reenvían firmados a
+`<url>/api/app/forwarded`.
+
+El propio **no tiene la clave de la App**. Para escribir en GitHub le pide al compartido el token
+de SU instalación (el broker): `POST <compartido>/api/app/installations/:i/runner/token`, firmado
+con el secreto de registro —HMAC-SHA256 de
+`${ts}.${nonce}.POST /api/app/installations/<i>/runner/token.${cuerpo}` en
+`x-ia-flow-runner-signature`, con `ts` (segundos unix) en `x-ia-flow-runner-timestamp` y un nonce
+aleatorio por pedido en `x-ia-flow-runner-nonce`—. El compartido responde `{ token, expires_at }`
+sólo para la instalación registrada con ese secreto (cualquier otra cosa, un `ts` fuera de ±5 min,
+sin nonce o con un nonce ya usado, es 401; si el compartido no es una App, 503). Los nonces vistos
+viven en memoria: si el compartido se reinicia, un pedido capturado podría repetirse una vez
+dentro de su ventana. El
+token es el de GitHub (dura 1 h); el propio lo cachea y lo renueva cuando le quedan menos de 5
+min, al pedirlo. Nunca va a un log. Cada instalación tiene un cupo de 20 pedidos autenticados por
+minuto (ventana deslizante, en memoria): por encima, 429 con `code: rate_limited` y en cuántos
+segundos reintentar. Los pedidos sin el secreto no gastan el cupo, así nadie de afuera puede dejar
+sin token al runner legítimo.
+
+Se configura con tres datos:
+
+```yaml
+# runner.yaml del runner propio
+app:
+  templates: [desarrollo]
+  ownInstallation: 42                           # la instalación que atiende (GET /api/app/info)
+  sharedRunnerUrl: https://ia-flow.example.com  # el compartido que lo registró (https)
+```
+
+```bash
+IA_FLOW_APP_FORWARD_SECRET=…   # el secreto que devolvió el registro: verifica los reenvíos y firma el pedido del token
+```
+
+Con los tres, la identidad de GitHub del runner es el broker sola (`auto→broker`: después de la App
+con PEM y antes de `GITHUB_TOKEN`/`gh`), o forzada con `IA_FLOW_GITHUB_AUTH_MODE=broker`. Sus
+ámbitos de esa instalación actúan con ese token. `sharedRunnerUrl` exige `https`; para un par en
+una máquina de desarrollo, `IA_FLOW_APP_ALLOW_LOOPBACK_RUNNERS=1` acepta `http://127.0.0.1` o
+`localhost` (en los dos runners).
+
 ## Correr
 
 Los paquetes del engine (`@ia-flow/agent-engine`, `@ia-flow/github-*`, `@ia-flow/workspace`, …)
