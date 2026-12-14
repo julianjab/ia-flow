@@ -1,4 +1,5 @@
 import { type Pipeline, submitSchemaFor } from '@ia-flow/agent-engine'
+import { addLogSink } from '@ia-flow/telemetry'
 import { describe, expect, it } from 'vitest'
 import { DefinitionPipelineSource } from '../DefinitionSource.js'
 import { AgentDoc } from '../schema.js'
@@ -83,6 +84,57 @@ describe('exits de un agente (la forma v3)', () => {
     expect(() =>
       load({ routes: { approved: { to: 'end' } }, exits: { approved: { default: 'end' } } }),
     ).toThrow(/mem:agents\/reviewer: exits y routes a la vez — las salidas van en exits/)
+  })
+
+  it('routes avisa una vez por carga, con cada lugar una sola vez (un agente con brief se arma por paso)', () => {
+    const warns: string[] = []
+    const stop = addLogSink((record) => {
+      if (record.level === 'warn') warns.push(record.message)
+    })
+    try {
+      const source = new DefinitionPipelineSource(
+        new MemorySource({
+          id: 's',
+          agents: [
+            agentDoc('reviewer', {
+              routes: { approved: { to: 'end' }, doubt: { to: 'end' }, gone: { to: 'end' } },
+            }),
+          ],
+          pipelines: [
+            pipelineDoc({ id: 'a', on: ['e'], do: [{ agent: 'reviewer', brief: 'uno' }] }),
+            pipelineDoc({
+              id: 'b',
+              on: ['e'],
+              do: [{ agent: 'reviewer', brief: 'dos' }],
+              routes: {
+                reviewer: { routes: { doubt: { to: { function: 'ship' } }, gone: null } },
+              },
+            }),
+          ],
+        }),
+        { functions: { ship: () => undefined } },
+      )
+      expect(source.deprecations).toEqual([
+        'mem:agents/reviewer: routes',
+        'mem:pipelines/b: routes.reviewer.routes.doubt (en v3, outcomes.reviewer.doubt)',
+        'mem:pipelines/b: routes.reviewer.routes.gone: null (en v3, outcomes.reviewer.gone: end)',
+      ])
+      expect(warns.filter((w) => w.includes('forma vieja routes'))).toHaveLength(1)
+      expect(warns[0]).toContain('s: 3 lugar(es) con la forma vieja routes')
+    } finally {
+      stop()
+    }
+  })
+
+  it('una fuente en exits no tiene nada que avisar', () => {
+    const source = new DefinitionPipelineSource(
+      new MemorySource({
+        id: 's',
+        agents: [agentDoc('reviewer', { exits: { approved: { default: 'end' } } })],
+        pipelines: [pipelineDoc({ id: 'a', on: ['e'], do: [{ agent: 'reviewer' }] })],
+      }),
+    )
+    expect(source.deprecations).toEqual([])
   })
 
   it('el schema: exits es un mapa de salidas con sus cuatro campos; un input de salida no se llama report', () => {

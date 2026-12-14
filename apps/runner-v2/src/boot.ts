@@ -80,6 +80,22 @@ export interface MountedSource {
   source: DefinitionPipelineSource
 }
 
+/** Cuántos lugares de una config se nombran en el aviso de `routes`; el resto, contado. */
+const DEPRECATION_SHOWN = 3
+
+/**
+ * El aviso de arranque de la forma vieja `routes` (core v3: `exits` en el agente, `outcomes` en la
+ * pipeline): UNA línea para toda la config, con cuántos lugares y los primeros, relativos a su
+ * carpeta. Sin ninguno, nada.
+ */
+export function routesDeprecation(places: string[], dir: string): string | undefined {
+  if (places.length === 0) return undefined
+  const short = places.map((place) => place.replace(`${dir}/`, ''))
+  const rest = short.length - DEPRECATION_SHOWN
+  const shown = short.slice(0, DEPRECATION_SHOWN).join('; ')
+  return `la config usa la forma vieja routes en ${places.length} lugar(es) (${shown}${rest > 0 ? `; y ${rest} más` : ''}) — las salidas van en exits y la pipeline las reclama en outcomes`
+}
+
 /** Sin `engine.interrupt.ownSenders`, un login de GitHub App (`<app>[bot]`) es del runner. */
 const DEFAULT_OWN_SENDERS = '\\[bot\\]$'
 
@@ -279,6 +295,11 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     mounted.stop()
     throw err
   }
+  const deprecated = routesDeprecation(
+    sources.flatMap((entry) => entry.source.deprecations),
+    cfg.dir,
+  )
+  if (deprecated) warnings.push(deprecated)
 
   return {
     engine: mounted.engine,

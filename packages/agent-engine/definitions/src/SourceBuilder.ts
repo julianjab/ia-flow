@@ -93,6 +93,9 @@ export class SourceBuilder {
   private readonly building = new Set<string>()
   /** El catálogo de la app más los eventos de la fuente; sin ninguno, no se validan campos. */
   private events?: EventCatalog
+  /** Dónde la fuente usa la forma vieja `routes` (core v3: `exits`/`outcomes`), sin repetir: un
+   *  agente se arma una vez por paso con `brief`, y no tiene que avisar una vez por paso. */
+  readonly deprecations = new Set<string>()
 
   constructor(private readonly catalogs: Catalogs = {}) {
     this.steps = new StepFactoryRegistry(catalogs.steps)
@@ -123,6 +126,7 @@ export class SourceBuilder {
       ...(this.catalogs.inheritedFields ? { inherited: this.catalogs.inheritedFields } : {}),
     })
     const pipelines = docs.pipelines.map((located) => this.pipeline(located))
+    this.warnDeprecations()
     const { path, doc } = docs.source
     const context = this.context(path, new Map())
     return located(
@@ -238,9 +242,7 @@ export class SourceBuilder {
       throw new Error(`${path}: exits y routes a la vez — las salidas van en exits`)
     }
     if (doc.routes) {
-      this.log.warn(
-        `${path}: routes está deprecado — las salidas van en exits (description/input/default/report)`,
-      )
+      this.deprecations.add(`${path}: routes`)
       return this.exitRoutes(doc.routes, context, `${path}: routes`) as Record<string, ExitRoute>
     }
     return Object.fromEntries(
@@ -263,6 +265,14 @@ export class SourceBuilder {
           },
         ]
       }),
+    )
+  }
+
+  /** Un aviso por carga, no uno por lugar: cuántos lugares usan `routes` y cuáles. */
+  private warnDeprecations(): void {
+    if (this.deprecations.size === 0) return
+    this.log.warn(
+      `${this.sourceId}: ${this.deprecations.size} lugar(es) con la forma vieja routes — las salidas van en exits y la pipeline las reclama en outcomes: ${[...this.deprecations].join('; ')}`,
     )
   }
 
@@ -325,7 +335,7 @@ export class SourceBuilder {
     )
   }
 
-  /** Avisa de lo que en v3 ya tiene otra forma: un override que sólo cambia el `to` es un
+  /** Anota (para el aviso de la carga) lo que en v3 ya tiene otra forma: un override que sólo cambia el `to` es un
    *  `outcomes.<agente>.<salida>`. Un `null` sigue eliminando la salida (en v3 no existe: una
    *  salida que no lleva a nada es `outcomes… : end`, y el modelo la sigue viendo). */
   private warnOldRoutes(doc: PipelineDoc, path: string): void {
@@ -333,15 +343,13 @@ export class SourceBuilder {
       for (const [exit, route] of Object.entries(override.routes ?? {})) {
         const at = `${path}: routes.${agentId}.routes.${exit}`
         if (route === null) {
-          this.log.warn(
-            `${at}: null elimina la salida; en v3 no hay cómo — si lo que querés es que no lleve a nada, outcomes.${agentId}.${exit}: end`,
-          )
+          this.deprecations.add(`${at}: null (en v3, outcomes.${agentId}.${exit}: end)`)
         } else if (
           route.to !== undefined &&
           route.when === undefined &&
           route.report === undefined
         ) {
-          this.log.warn(`${at}: sólo cambia el destino — en v3 es outcomes.${agentId}.${exit}`)
+          this.deprecations.add(`${at} (en v3, outcomes.${agentId}.${exit})`)
         }
       }
     }
