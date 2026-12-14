@@ -8,10 +8,10 @@ import { decide } from '@/features/inbox/view/decide'
 
 function fact(patch: Partial<TaskFact> = {}): TaskFact {
   return {
-    ref: 'la-haus/subscriptions#1',
+    ref: 'acme/subscriptions#1',
     project_id: 'p',
     title: 'Una tarea',
-    url: 'https://github.com/la-haus/subscriptions/issues/1',
+    url: 'https://github.com/acme/subscriptions/issues/1',
     updated_at: '2026-09-29T08:00:00Z',
     item: { status: 'Build', type: 'technical', repos: [], labels: [], blocked: false },
     run: {},

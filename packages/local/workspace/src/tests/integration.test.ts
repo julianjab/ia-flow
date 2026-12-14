@@ -36,8 +36,8 @@ function fakeRemote() {
   return { bare, seed }
 }
 
-const repo = { name: 'subscriptions', githubOwner: 'la-haus', githubRepo: 'subscriptions' }
-const task = { id: 'la-haus/subscriptions#7', issueNumber: 7 }
+const repo = { name: 'subscriptions', githubOwner: 'acme', githubRepo: 'subscriptions' }
+const task = { id: 'acme/subscriptions#7', issueNumber: 7 }
 
 function manager(bare: string, opts: { syncBranchWithRemote?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'wm-root-'))
@@ -237,7 +237,7 @@ describe('NodeShellRunner', () => {
     const remote = fakeRemote()
     const wm = manager(remote.bare)
     const clone = await wm.ensureLocalClone(repo)
-    const t = { id: 'la-haus/subscriptions#8', issueNumber: 8 }
+    const t = { id: 'acme/subscriptions#8', issueNumber: 8 }
     const lane = await wm.getOrCreateLaneWorktree(t, clone, 'reviewer', { branch: 'ia-flow/8' })
     const { path: main } = await wm.getOrCreateWorktree(t, clone, { branch: 'ia-flow/8' })
     expect(git(lane.path, 'rev-parse', 'HEAD')).toBe(git(main, 'rev-parse', 'HEAD'))

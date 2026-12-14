@@ -18,9 +18,9 @@ const item = (content: Record<string, unknown>, patch: Record<string, unknown> =
   content: {
     number: 7,
     title: 'Una tarea',
-    url: 'https://github.com/la-haus/subs/issues/7',
+    url: 'https://github.com/acme/subs/issues/7',
     state: 'OPEN',
-    repository: { name: 'subs', owner: { login: 'la-haus' } },
+    repository: { name: 'subs', owner: { login: 'acme' } },
     labels: { nodes: [{ name: 'blocked' }] },
     ...content,
   },
@@ -36,40 +36,40 @@ describe('toBoardCard', () => {
             {
               number: 3,
               state: 'MERGED',
-              repository: { name: 'subs', owner: { login: 'la-haus' } },
+              repository: { name: 'subs', owner: { login: 'acme' } },
             },
             {
               number: 4,
               state: 'OPEN',
               url: 'pr-url',
-              repository: { name: 'subs', owner: { login: 'la-haus' } },
+              repository: { name: 'subs', owner: { login: 'acme' } },
             },
           ],
         },
         blockedBy: {
           nodes: [
-            { number: 2, state: 'OPEN', repository: { name: 'subs', owner: { login: 'la-haus' } } },
+            { number: 2, state: 'OPEN', repository: { name: 'subs', owner: { login: 'acme' } } },
             {
               number: 1,
               state: 'CLOSED',
-              repository: { name: 'subs', owner: { login: 'la-haus' } },
+              repository: { name: 'subs', owner: { login: 'acme' } },
             },
           ],
         },
       }),
-      { projectId: 'p', board: { owner: 'la-haus', number: 119 } },
+      { projectId: 'p', board: { owner: 'acme', number: 119 } },
     )
     expect(card).toEqual({
-      ref: 'la-haus/subs#7',
+      ref: 'acme/subs#7',
       itemId: 'PVTI_1',
       projectId: 'p',
       title: 'Una tarea',
-      url: 'https://github.com/la-haus/subs/issues/7',
+      url: 'https://github.com/acme/subs/issues/7',
       status: 'Build',
       taskType: 'Technical',
       labels: ['blocked'],
       updatedAt: '2026-09-29T10:00:00Z',
-      blockedBy: ['la-haus/subs#2'],
+      blockedBy: ['acme/subs#2'],
       pr: { number: 4, url: 'pr-url' },
     })
   })
@@ -85,13 +85,13 @@ describe('toBoardCard', () => {
           ],
         },
       }),
-      { projectId: 'p', board: { owner: 'la-haus', number: 119 } },
+      { projectId: 'p', board: { owner: 'acme', number: 119 } },
     )
     expect(card?.pr).toEqual({ number: 9, url: 'stacked-url' })
   })
 
   it('skips closed issues and archived items', () => {
-    const spec = { projectId: 'p', board: { owner: 'la-haus', number: 119 } }
+    const spec = { projectId: 'p', board: { owner: 'acme', number: 119 } }
     expect(toBoardCard(item({ state: 'CLOSED' }), spec)).toBeUndefined()
     expect(toBoardCard(item({}, { isArchived: true }), spec)).toBeUndefined()
     expect(toBoardCard(item({}), spec)).toMatchObject({ ref: expect.any(String) })
@@ -99,7 +99,7 @@ describe('toBoardCard', () => {
 })
 
 describe('toBoardCard — epic', () => {
-  const spec = { projectId: 'p', board: { owner: 'la-haus', number: 119 } }
+  const spec = { projectId: 'p', board: { owner: 'acme', number: 119 } }
 
   it('a sub-issue carries its parent as the epic, with how many sub-issues closed', () => {
     const card = toBoardCard(
@@ -128,7 +128,7 @@ describe('toBoardCard — epic', () => {
 })
 
 describe('BoardReader', () => {
-  const spec = { projectId: 'p', board: { owner: 'la-haus', number: 119 } }
+  const spec = { projectId: 'p', board: { owner: 'acme', number: 119 } }
   const page = (content: Record<string, unknown>) => ({
     repositoryOwner: {
       projectV2: {
@@ -139,7 +139,7 @@ describe('BoardReader', () => {
   const parent = {
     number: 9,
     title: 'Épica',
-    repository: { name: 'subs', owner: { login: 'la-haus' } },
+    repository: { name: 'subs', owner: { login: 'acme' } },
     subIssuesSummary: { completed: 1, total: 2 },
   }
 
@@ -153,7 +153,7 @@ describe('BoardReader', () => {
     } as unknown as GithubClient
     const [card] = await new BoardReader(client).cards(spec)
     expect(queries[0]).toContain('subIssuesSummary { completed total }')
-    expect(card?.epic).toEqual({ ref: 'la-haus/subs#9', title: 'Épica', done: 1, total: 2 })
+    expect(card?.epic).toEqual({ ref: 'acme/subs#9', title: 'Épica', done: 1, total: 2 })
   })
 
   it('if GitHub rejects parent, it reads the board without epics (and keeps the blockers)', async () => {
@@ -169,7 +169,7 @@ describe('BoardReader', () => {
     } as unknown as GithubClient
     const reader = new BoardReader(client)
     const [card] = await reader.cards(spec)
-    expect(card).toMatchObject({ ref: 'la-haus/subs#7' })
+    expect(card).toMatchObject({ ref: 'acme/subs#7' })
     expect(card).not.toHaveProperty('epic')
     expect(queries).toHaveLength(2)
     expect(queries[1]).toContain('blockedBy')
@@ -221,7 +221,7 @@ describe('BoardReader', () => {
     } as unknown as GithubClient
     const reader = new BoardReader(client)
     const [card] = await reader.cards(spec)
-    expect(card).toMatchObject({ ref: 'la-haus/subs#7' })
+    expect(card).toMatchObject({ ref: 'acme/subs#7' })
     expect(queries).toHaveLength(2)
     expect(queries[1]).not.toContain('is:open')
     expect(queries[1]).toContain('blockedBy')
@@ -266,13 +266,13 @@ describe('summarizeEvent', () => {
 })
 
 describe('toBoardMeta', () => {
-  const board = { owner: 'la-haus', number: 119 }
+  const board = { owner: 'acme', number: 119 }
   it('the project page, its first board view and the Status columns in order', () => {
     const meta = toBoardMeta(
       {
         repositoryOwner: {
           projectV2: {
-            url: 'https://github.com/orgs/la-haus/projects/119',
+            url: 'https://github.com/orgs/acme/projects/119',
             views: {
               nodes: [
                 { number: 1, layout: 'TABLE_LAYOUT' },
@@ -286,16 +286,16 @@ describe('toBoardMeta', () => {
       board,
     )
     expect(meta).toEqual({
-      url: 'https://github.com/orgs/la-haus/projects/119',
-      boardUrl: 'https://github.com/orgs/la-haus/projects/119/views/3',
+      url: 'https://github.com/orgs/acme/projects/119',
+      boardUrl: 'https://github.com/orgs/acme/projects/119/views/3',
       statuses: ['Backlog', 'Review'],
     })
   })
 
   it('without an answer, the links that can be built and no column order', () => {
     expect(toBoardMeta({}, board)).toEqual({
-      url: 'https://github.com/orgs/la-haus/projects/119',
-      boardUrl: 'https://github.com/orgs/la-haus/projects/119',
+      url: 'https://github.com/orgs/acme/projects/119',
+      boardUrl: 'https://github.com/orgs/acme/projects/119',
       statuses: [],
     })
   })

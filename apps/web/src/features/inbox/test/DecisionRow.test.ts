@@ -26,13 +26,13 @@ const NOW = Date.parse('2026-01-03T10:00:00.000Z')
 
 const merge = (n: number, over: Partial<InboxItem> = {}) =>
   item({
-    ref: `la-haus/lh-seller-v2-frontend#${n}`,
+    ref: `acme/lh-seller-v2-frontend#${n}`,
     title: `Merge ${n}`,
     pr: { number: n + 1000, url: 'https://github.com/x/pull/1' },
     ...over,
   })
 const stale = item({
-  ref: 'la-haus/subscriptions#20',
+  ref: 'acme/subscriptions#20',
   kind: 'stale',
   title: 'Paginación',
   actions: ['relaunch'],
@@ -93,7 +93,7 @@ describe('DecisionRow', () => {
     await flushPromises()
     expect(confirm.get('[data-test="confirm"]').text()).toBe('Mergear ahora')
     expect(postTaskAction).toHaveBeenCalledWith(
-      'la-haus/lh-seller-v2-frontend#7',
+      'acme/lh-seller-v2-frontend#7',
       { action: 'merge' },
       'gho_1',
     )
@@ -190,7 +190,7 @@ describe('DecisionRow', () => {
     expect(kids.every((k) => k.find('[data-action="merge"] button, button').exists())).toBe(true)
     // Cada PR del grupo abre su propio detalle desde su título.
     await kids[1]?.get('[data-test="child-open"]').trigger('click')
-    expect(useInboxStore().openRef).toBe('la-haus/lh-seller-v2-frontend#8')
+    expect(useInboxStore().openRef).toBe('acme/lh-seller-v2-frontend#8')
     expect(useInboxStore().expanded).toBe(true)
     useInboxStore().collapse()
 
@@ -199,8 +199,8 @@ describe('DecisionRow', () => {
     await w.get('.dr > [data-test="inline-confirm"] [data-test="confirm"]').trigger('click')
     await flushPromises()
     expect(postTaskAction.mock.calls.map((c) => c[0])).toEqual([
-      'la-haus/lh-seller-v2-frontend#7',
-      'la-haus/lh-seller-v2-frontend#8',
+      'acme/lh-seller-v2-frontend#7',
+      'acme/lh-seller-v2-frontend#8',
     ])
   })
 
@@ -312,12 +312,12 @@ describe('DecisionRow', () => {
     const w = mountRow(rows([stale])[0] as QueueRow, pinia)
     const store = useInboxStore()
     await w.get('[data-test="swipe-pin"]').trigger('click')
-    expect(store.isPinned('la-haus/subscriptions#20')).toBe(true)
+    expect(store.isPinned('acme/subscriptions#20')).toBe(true)
     expect(w.find('.dr__pin').text()).toBe('Fijada')
     await w.get('[data-test="swipe-snooze"]').trigger('click')
-    expect(store.lastSnoozed?.ref).toBe('la-haus/subscriptions#20')
-    expect(store.isPinned('la-haus/subscriptions#20')).toBe(false)
-    store.wake('la-haus/subscriptions#20')
+    expect(store.lastSnoozed?.ref).toBe('acme/subscriptions#20')
+    expect(store.isPinned('acme/subscriptions#20')).toBe(false)
+    store.wake('acme/subscriptions#20')
     w.unmount()
   })
 
@@ -328,7 +328,7 @@ describe('DecisionRow', () => {
     await w.get('.dr__head [data-action="relaunch"]').trigger('click')
     expect(store.expanded).toBe(false)
     await w.get('.dr__title').trigger('click')
-    expect(store.openRef).toBe('la-haus/subscriptions#20')
+    expect(store.openRef).toBe('acme/subscriptions#20')
     expect(store.expanded).toBe(true)
     w.unmount()
   })

@@ -167,7 +167,7 @@ const bus = new EventBus();
 const engine = new Engine({
   bus,
   pipelines: new Project({
-    id: 'lahaus',
+    id: 'acme',
     pipelines: [pipeline],
     report: postComment.bind({ target: 'pr-else-issue' }),
     onError: { to: updateIssue.bind({ labels: ['blocked'] }) },

@@ -10,7 +10,7 @@ import {
 import { describe, expect, it, vi } from 'vitest'
 import { sourceDir, yamlSource } from './fixtures.js'
 
-const TASK = { repo: 'la-haus/subscriptions', issue: 1640 }
+const TASK = { repo: 'acme/subscriptions', issue: 1640 }
 const onTask = (type: string, payload: Record<string, unknown> = {}): DomainEvent =>
   createEvent(type, payload, { scope: TASK })
 

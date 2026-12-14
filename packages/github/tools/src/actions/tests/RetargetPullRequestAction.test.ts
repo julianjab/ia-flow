@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { RetargetPullRequestAction } from '../RetargetPullRequestAction.js'
 
 const EVENT = {
-  owner: 'la-haus',
+  owner: 'acme',
   repo: 'api',
   number: 2,
   pr: { number: 20 },

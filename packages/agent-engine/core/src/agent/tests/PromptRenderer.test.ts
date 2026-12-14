@@ -17,10 +17,10 @@ describe('PromptRenderer', () => {
       '#{{issue.number}} {{steps.triage.label}} {{variables.repo}} {{input.focus}} {{nope}}',
       ctx,
       { focus: 'tests' },
-      { repo: { value: 'ia-tools', full: 'la-haus/ia-tools' } },
+      { repo: { value: 'ia-tools', full: 'acme/ia-tools' } },
       [],
     )
-    expect(prompt).toBe('#7 bug la-haus/ia-tools tests {{nope}}')
+    expect(prompt).toBe('#7 bug acme/ia-tools tests {{nope}}')
   })
 
   it('takes system prompts inline or from the catalog, and drops the ones it cannot resolve', () => {

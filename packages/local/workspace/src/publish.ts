@@ -1,5 +1,5 @@
 /**
- * Publicar los commits locales de un worktree que el agente no pudo pushear (lh-seller-v2-frontend
+ * Publicar los commits locales de un worktree que el agente no pudo pushear (tienda-web
  * #4392: el MCP de GitHub perdió la auth a mitad de la corrida y el código validado quedó en un
  * commit local; hicieron falta tres corridas para que el PR existiera). Lo hace quien administra el
  * worktree, con sus propias credenciales, al cerrar la corrida.

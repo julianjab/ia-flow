@@ -10,7 +10,7 @@ const ctx = (payload: Record<string, unknown>): PipelineExecutionContext => ({
   pipelineId: 'review',
 })
 const prEvent = {
-  owner: 'la-haus',
+  owner: 'acme',
   repo: 'subscriptions',
   pr: { number: 12, head: { sha: 'abc123' } },
 }
@@ -31,7 +31,7 @@ describe('ReviewPullRequestAction', () => {
       string,
       { method: string; body: string },
     ]
-    expect(path).toBe('/repos/la-haus/subscriptions/pulls/12/reviews')
+    expect(path).toBe('/repos/acme/subscriptions/pulls/12/reviews')
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body)).toEqual({
       commit_id: 'abc123',
@@ -49,11 +49,11 @@ describe('ReviewPullRequestAction', () => {
     const requestJson = vi.fn(async () => ({ html_url: 'u' }))
     const action = new ReviewPullRequestAction({ requestJson } as unknown as GithubClient)
     await action.run(
-      ctx({ owner: 'la-haus', repo: 'subscriptions', task: { pr: { number: 9, headSha: 'def' } } }),
+      ctx({ owner: 'acme', repo: 'subscriptions', task: { pr: { number: 9, headSha: 'def' } } }),
       { comments: [{ path: 'a', line: 1, body: 'x' }] },
     )
     const [path, init] = requestJson.mock.calls[0] as unknown as [string, { body: string }]
-    expect(path).toBe('/repos/la-haus/subscriptions/pulls/9/reviews')
+    expect(path).toBe('/repos/acme/subscriptions/pulls/9/reviews')
     expect(JSON.parse(init.body).commit_id).toBe('def')
   })
 
@@ -74,10 +74,10 @@ describe('ReviewPullRequestAction', () => {
     const out = await action.run(ctx(prEvent), { comments: [{ path: 'a', line: 1, body: 'x' }] })
     const calls = requestJson.mock.calls as unknown as Array<[string, { method?: string }?]>
     expect(calls.map(([path, init]) => `${init?.method ?? 'GET'} ${path}`)).toEqual([
-      'POST /repos/la-haus/subscriptions/pulls/12/reviews',
-      'GET /repos/la-haus/subscriptions/pulls/12/reviews?per_page=100',
-      'DELETE /repos/la-haus/subscriptions/pulls/12/reviews/7',
-      'POST /repos/la-haus/subscriptions/pulls/12/reviews',
+      'POST /repos/acme/subscriptions/pulls/12/reviews',
+      'GET /repos/acme/subscriptions/pulls/12/reviews?per_page=100',
+      'DELETE /repos/acme/subscriptions/pulls/12/reviews/7',
+      'POST /repos/acme/subscriptions/pulls/12/reviews',
     ])
     expect(out).toContain('descarté 1 review pendiente')
   })
@@ -142,14 +142,14 @@ describe('PrChecksAction', () => {
       {},
     )
     expect(requestJson).toHaveBeenCalledWith(
-      '/repos/la-haus/subscriptions/commits/abc123/check-runs?per_page=100',
+      '/repos/acme/subscriptions/commits/abc123/check-runs?per_page=100',
     )
     expect(out).toContain('**lint**: completed / failure')
     expect(out).toContain('E501 line too long')
     expect(new PrChecksAction({} as GithubClient).sideEffects).toBe('none')
   })
 
-  // La forma real de lh-seller-v2-frontend#4478: «SonarCloud Code Analysis» publica cada issue
+  // La forma real de tienda-web#4478: «SonarCloud Code Analysis» publica cada issue
   // nuevo como anotación (regla en `title`, link en `message`), y el resumen sólo trae el link.
   const sonarRun = (annotations_count: number) => ({
     id: 77,
@@ -178,7 +178,7 @@ describe('PrChecksAction', () => {
     )
     // Sólo se piden para el check que las tiene (`annotations_count > 0`), en una página.
     expect(requestJson).toHaveBeenCalledWith(
-      '/repos/la-haus/subscriptions/check-runs/77/annotations?per_page=50',
+      '/repos/acme/subscriptions/check-runs/77/annotations?per_page=50',
     )
     expect(requestJson).toHaveBeenCalledTimes(2)
     expect(out).toContain('  Anotaciones (2):')

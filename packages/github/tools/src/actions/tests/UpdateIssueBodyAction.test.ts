@@ -4,7 +4,7 @@ import { GithubTokenAuth } from '@ia-flow/github-auth'
 import { describe, expect, it, vi } from 'vitest'
 import { UpdateIssueBodyAction } from '../UpdateIssueBodyAction.js'
 
-const ISSUE = { owner: 'la-haus', repo: 'subscriptions', number: 42 }
+const ISSUE = { owner: 'acme', repo: 'subscriptions', number: 42 }
 
 function ctxFor(payload: Record<string, unknown> = ISSUE): PipelineExecutionContext {
   return { event: createEvent('e', payload), steps: {}, bus: new EventBus(), pipelineId: 'p' }
@@ -31,11 +31,11 @@ describe('UpdateIssueBodyAction', () => {
       body: '## PRD\n\nhacer X',
     })
 
-    expect(result).toBe('Body actualizado: la-haus/subscriptions#42 (15 caracteres)')
+    expect(result).toBe('Body actualizado: acme/subscriptions#42 (15 caracteres)')
     expect(calls).toEqual([
       {
         method: 'PATCH',
-        url: 'https://api.github.com/repos/la-haus/subscriptions/issues/42',
+        url: 'https://api.github.com/repos/acme/subscriptions/issues/42',
         body: { body: '## PRD\n\nhacer X' },
       },
     ])
@@ -49,7 +49,7 @@ describe('UpdateIssueBodyAction', () => {
       task_id: 'otra-org/otro-repo#1',
     })
 
-    expect(calls[0]?.url).toBe('https://api.github.com/repos/la-haus/subscriptions/issues/42')
+    expect(calls[0]?.url).toBe('https://api.github.com/repos/acme/subscriptions/issues/42')
     expect(calls[0]?.body).toEqual({ body: 'x' })
   })
 

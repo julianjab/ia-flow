@@ -3,9 +3,9 @@ import { createEvent, scopeExecutionKey } from '@ia-flow/agent-engine'
 import { redispatchEvent } from './redispatchEvent.js'
 
 const scope = {
-  projectId: 'lahaus-ai-flow',
-  repo: 'la-haus/lh-seller-v2-frontend',
-  issue: 'la-haus/lh-seller-v2-frontend#4381',
+  projectId: 'acme-ai-flow',
+  repo: 'acme/tienda-web',
+  issue: 'acme/tienda-web#4381',
 }
 
 describe('redispatchEvent', () => {

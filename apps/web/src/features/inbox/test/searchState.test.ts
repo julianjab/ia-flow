@@ -9,7 +9,7 @@ const item = (ref: string, title: string) =>
 function setup() {
   const loadRest = vi.fn(async () => {})
   const search = createSearch({
-    scoped: ref([item('la-haus/ims#1', 'Perfilado del lead'), item('la-haus/ims#2', 'Otra cosa')]),
+    scoped: ref([item('acme/ims#1', 'Perfilado del lead'), item('acme/ims#2', 'Otra cosa')]),
     inbox: ref<Inbox | null>(null),
     runner: ref<Inbox | null>(null),
     rest: ref<BoardRest | null>(null),
@@ -29,7 +29,7 @@ describe('createSearch', () => {
     expect(search.searchQuery.value).toBe('perf')
     expect(search.search.value).toBeNull()
     vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS)
-    expect(search.searchHits.value.map((h) => h.ref)).toEqual(['la-haus/ims#1'])
+    expect(search.searchHits.value.map((h) => h.ref)).toEqual(['acme/ims#1'])
   })
 
   it('sólo filtra lo último que se escribió', () => {
@@ -38,7 +38,7 @@ describe('createSearch', () => {
     vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS / 2)
     search.setSearchQuery('otra')
     vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS)
-    expect(search.searchHits.value.map((h) => h.ref)).toEqual(['la-haus/ims#2'])
+    expect(search.searchHits.value.map((h) => h.ref)).toEqual(['acme/ims#2'])
   })
 
   it('vaciarlo es inmediato', () => {

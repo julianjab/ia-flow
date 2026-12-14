@@ -151,10 +151,10 @@ do:
       { connections: connection(fetch), functions: { seen } },
     )
 
-    await engine.dispatch(createEvent('a', { owner: 'la-haus', repo: 'x', number: 7 }))
+    await engine.dispatch(createEvent('a', { owner: 'acme', repo: 'x', number: 7 }))
 
     expect(fetch).toHaveBeenCalledWith(
-      'https://api.github.com/repos/la-haus/x/pulls?head=la-haus%3Aia-flow%2F7&state=open',
+      'https://api.github.com/repos/acme/x/pulls?head=acme%3Aia-flow%2F7&state=open',
       expect.objectContaining({
         method: 'GET',
         headers: { 'content-type': 'application/json', authorization: 'Bearer t' },
@@ -233,12 +233,12 @@ do:
     )
 
     // Codificado: no agrega segmentos, ni una query, ni un fragmento.
-    await engine.dispatch(createEvent('a', { owner: 'la-haus', repo: 'x/../../orgs?q', number: 1 }))
+    await engine.dispatch(createEvent('a', { owner: 'acme', repo: 'x/../../orgs?q', number: 1 }))
     expect(fetch.mock.calls[0]?.[0]).toBe(
-      'https://api.github.com/repos/la-haus/x%2F..%2F..%2Forgs%3Fq/issues/1',
+      'https://api.github.com/repos/acme/x%2F..%2F..%2Forgs%3Fq/issues/1',
     )
     for (const payload of [
-      { owner: 'la-haus', repo: '..', number: 1 },
+      { owner: 'acme', repo: '..', number: 1 },
       { owner: '%2e%2E', repo: 'x', number: 1 },
     ]) {
       expect(await failure(engine.dispatch(createEvent('a', payload)))).toMatch(

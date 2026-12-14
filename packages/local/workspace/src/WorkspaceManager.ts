@@ -457,7 +457,7 @@ export class WorkspaceManager {
    * PUBLICADO (`origin/<branch>`, el HEAD del PR) cuando existe, no en la branch local: la local
    * puede haber quedado atrás con commits que el remoto no tiene (los que el agente publicó con
    * otro SHA, p. ej. por el MCP), y entonces no se sincroniza — el reviewer de
-   * lh-seller-v2-frontend#4470 arrancó en `ed4600c` con el PR en `9fc2c55`. Sin branch remota
+   * tienda-web#4470 arrancó en `ed4600c` con el PR en `9fc2c55`. Sin branch remota
    * (nada publicado todavía) usa la local. Al
    * refrescarlo se descartan los cambios trackeados (`checkout --force`), pero no lo ignorado: un
    * `node_modules` sobrevive entre rondas.

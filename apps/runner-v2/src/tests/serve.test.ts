@@ -6,7 +6,7 @@ import type { MountedRunner } from '../boot.js'
 import { serve } from '../http/serve.js'
 import { deliveryScope } from '../intake/dispatch.js'
 
-const repository = { full_name: 'la-haus/subscriptions' }
+const repository = { full_name: 'acme/subscriptions' }
 
 describe('deliveryScope', () => {
   it('tags a delivery with its id, repo and issue or PR, for the trace', () => {
@@ -19,15 +19,15 @@ describe('deliveryScope', () => {
     ).toEqual({
       source: 'webhook',
       deliveryId: 'd-1',
-      repo: 'la-haus/subscriptions',
-      issue: 'la-haus/subscriptions#7',
+      repo: 'acme/subscriptions',
+      issue: 'acme/subscriptions#7',
     })
     expect(
       deliveryScope({
         event: 'pull_request',
         payload: { pull_request: { number: 12 }, repository },
       }),
-    ).toMatchObject({ issue: 'la-haus/subscriptions#12' })
+    ).toMatchObject({ issue: 'acme/subscriptions#12' })
   })
 
   it('leaves out what the payload does not bring', () => {

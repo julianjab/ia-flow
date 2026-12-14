@@ -8,16 +8,16 @@ import { saveOverride } from '@/features/inbox/view/storage'
 
 const text = (name: string) => PRESETS.find((preset) => preset.name === name)?.text ?? ''
 const standard = parseDashboard(text('default'))
-const lahaus = parseDashboard(text('ia-flow.ss.lahaus.com'))
+const claw = parseDashboard(text('ia-flow.ss.lahaus.com'))
 
 /** Una tarea sin nada especial: una card en Build que nadie tocó. */
 function fact(patch: Partial<TaskFact> & { facts?: Partial<TaskFact> } = {}): TaskFact {
   const { facts, ...rest } = patch
   return {
-    ref: 'la-haus/subscriptions#1',
+    ref: 'acme/subscriptions#1',
     project_id: 'p',
     title: 'Una tarea',
-    url: 'https://github.com/la-haus/subscriptions/issues/1',
+    url: 'https://github.com/acme/subscriptions/issues/1',
     updated_at: '2026-09-29T08:00:00Z',
     item: {
       status: 'Build',
@@ -63,7 +63,7 @@ describe('dashboards that ship with the web', () => {
       'localhost',
     ])
     expect(standard.server).toBeUndefined()
-    expect(lahaus.server).toBe('https://ia-flow.ss.lahaus.com')
+    expect(claw.server).toBe('https://ia-flow.ss.lahaus.com')
   })
 
   it("the runner's own dashboard is picked by its URL, and any other gets the default", () => {
@@ -143,7 +143,7 @@ describe('the default dashboard classifies like the inbox always did', () => {
 
   it('carries the epic of the task (its parent issue and its progress); without one, none', () => {
     const epic = {
-      ref: 'la-haus/subscriptions#100',
+      ref: 'acme/subscriptions#100',
       title: 'Filtros del listado',
       done: 3,
       total: 5,
@@ -193,11 +193,11 @@ describe('the default dashboard classifies like the inbox always did', () => {
     expect(
       classify(
         fact({
-          blocked_by_refs: ['la-haus/subscriptions#2'],
+          blocked_by_refs: ['acme/subscriptions#2'],
           task: { idle_hours: 1, waiting_hours: 1, unlocks: 0, blocked_by: 1 },
         }),
       ),
-    ).toMatchObject({ group: 'queue', kind: 'dep', why: 'Bloqueada por la-haus/subscriptions#2' })
+    ).toMatchObject({ group: 'queue', kind: 'dep', why: 'Bloqueada por acme/subscriptions#2' })
   })
 
   it('blocked: the agent exit decides — prerequisite or doubt; a runtime failure is a crash', () => {
@@ -315,7 +315,7 @@ describe("the claw-agents runner's dashboard", () => {
   const view = (
     list: TaskFact[],
     capacity = { running: 1, waiting: 0, paused: 0, max_concurrent: 4, free: 3 },
-  ) => buildView({ generated_at: 'x', projects: [], tasks: list, capacity }, lahaus)
+  ) => buildView({ generated_at: 'x', projects: [], tasks: list, capacity }, claw)
 
   it('names each decision: merge, PRDs, a doubt, a missing piece, a runner crash, an unexplained block', () => {
     const items = view([

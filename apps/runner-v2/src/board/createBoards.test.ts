@@ -11,7 +11,7 @@ describe('createBoards', () => {
       {
         id: 'org',
         boardKind: 'projects-v2',
-        board: { owner: 'la-haus', number: 119, ownerKind: 'orgs' },
+        board: { owner: 'acme', number: 119, ownerKind: 'orgs' },
         repos: [],
       },
       {

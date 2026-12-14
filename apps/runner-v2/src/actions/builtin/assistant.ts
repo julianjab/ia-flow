@@ -43,7 +43,7 @@ function defaultRepo(
   return target === 'docs' ? undefined : repos[target]
 }
 
-const ref = z.string().describe('owner/repo#numero, p.ej. la-haus/subscriptions#420')
+const ref = z.string().describe('owner/repo#numero, p.ej. acme/subscriptions#420')
 
 /** `@ia-flow/shared` resuelve zod 3 y el runner zod 4: un schema de shared dentro de un input
  *  rompe `toJSONSchema` (no tiene `_zod`). Se rearma con el zod del runner, mismos valores. */

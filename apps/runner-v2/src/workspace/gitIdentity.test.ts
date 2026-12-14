@@ -6,8 +6,8 @@ import { gitIdentityFromEnv } from './gitIdentity.js'
 const KEY = '/secrets/git-signing/id_ed25519'
 const present = (path: string) => path === KEY
 const signed = {
-  IA_FLOW_GIT_AUTHOR_NAME: 'ai-agents-lahaus',
-  IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@lahaus.com',
+  IA_FLOW_GIT_AUTHOR_NAME: 'ai-agents-acme',
+  IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@acme.dev',
   IA_FLOW_GIT_SIGNING_KEY: KEY,
 }
 
@@ -31,27 +31,27 @@ describe('gitIdentityFromEnv', () => {
   it('con identidad y llave presente: firma SSH, sin warn', () => {
     const git = gitIdentityFromEnv(signed, present)
     expect(git.identity).toEqual({
-      gitAuthorName: 'ai-agents-lahaus',
-      gitAuthorEmail: 'ai-agents@lahaus.com',
+      gitAuthorName: 'ai-agents-acme',
+      gitAuthorEmail: 'ai-agents@acme.dev',
       gitSigningKeyPath: KEY,
     })
     expect(git.warn).toBe(false)
     expect(git.summary).toBe(
-      `git: commits como ai-agents-lahaus <ai-agents@lahaus.com>, firmados con la llave SSH ${KEY}`,
+      `git: commits como ai-agents-acme <ai-agents@acme.dev>, firmados con la llave SSH ${KEY}`,
     )
   })
 
   it('sólo identidad (el pod con GPG global): la pasa, sin llave', () => {
     const git = gitIdentityFromEnv(
       {
-        IA_FLOW_GIT_AUTHOR_NAME: 'ai-agents-lahaus',
-        IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@lahaus.com',
+        IA_FLOW_GIT_AUTHOR_NAME: 'ai-agents-acme',
+        IA_FLOW_GIT_AUTHOR_EMAIL: 'ai-agents@acme.dev',
       },
       present,
     )
     expect(git.identity).toEqual({
-      gitAuthorName: 'ai-agents-lahaus',
-      gitAuthorEmail: 'ai-agents@lahaus.com',
+      gitAuthorName: 'ai-agents-acme',
+      gitAuthorEmail: 'ai-agents@acme.dev',
     })
     expect(git.warn).toBe(false)
     expect(git.summary).toContain('config global de git')

@@ -7,7 +7,7 @@ import { withThreadRefs } from '../actions/RequestSlackReviewAction.js'
 import { locateSlack, type SlackThreadPort } from './slack.js'
 
 const ROOT =
-  '<@U1> porfavor revisar\nhttps://github.com/la-haus/subscriptions/pull/12\nIssue: la-haus/subscriptions#7'
+  '<@U1> porfavor revisar\nhttps://github.com/acme/subscriptions/pull/12\nIssue: acme/subscriptions#7'
 
 function thread(root: { text: string; fromBot: boolean } | null = { text: ROOT, fromBot: true }) {
   const calls: string[] = []
@@ -41,7 +41,7 @@ describe('locateSlack', () => {
       users: { julianjab: { id: 'UJULI' } },
     })
     expect(location).toMatchObject({
-      owner: 'la-haus',
+      owner: 'acme',
       repo: 'subscriptions',
       number: 7,
       pr: 12,
@@ -72,7 +72,7 @@ describe('locateSlack', () => {
 
   it('asks the PR for the issue when the thread only carries the PR', async () => {
     const { port } = thread({
-      text: 'revisar https://github.com/la-haus/subscriptions/pull/12',
+      text: 'revisar https://github.com/acme/subscriptions/pull/12',
       fromBot: true,
     })
     const location = await locateSlack(reply(), { threads: port })
@@ -111,14 +111,14 @@ describe('locateSlack', () => {
 
 describe('withThreadRefs', () => {
   it('adds the issue and the PR that the template left out', () => {
-    expect(withThreadRefs('revisar', 'la-haus/subscriptions#7', 'https://gh/pr/12')).toBe(
-      'revisar\nIssue: la-haus/subscriptions#7\nhttps://gh/pr/12',
+    expect(withThreadRefs('revisar', 'acme/subscriptions#7', 'https://gh/pr/12')).toBe(
+      'revisar\nIssue: acme/subscriptions#7\nhttps://gh/pr/12',
     )
   })
 
   it('leaves the text alone when it already carries both', () => {
-    const text = 'revisar https://gh/pr/12 de la-haus/subscriptions#7'
-    expect(withThreadRefs(text, 'la-haus/subscriptions#7', 'https://gh/pr/12')).toBe(text)
+    const text = 'revisar https://gh/pr/12 de acme/subscriptions#7'
+    expect(withThreadRefs(text, 'acme/subscriptions#7', 'https://gh/pr/12')).toBe(text)
   })
 
   it('adds only what is missing', () => {

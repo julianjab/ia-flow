@@ -40,7 +40,7 @@ const manager = new WorkspaceManager(new NodeShellRunner(), {
 // Qué checkoutear para una corrida — lo decide la app, desde SU evento.
 const session = new WorkspaceSession(manager, (ctx) => ({
   task: { id: ctx.event.payload.taskId, issueNumber: ctx.event.payload.number },
-  repo: { name: 'subscriptions', githubOwner: 'la-haus', githubRepo: 'subscriptions' },
+  repo: { name: 'subscriptions', githubOwner: 'acme', githubRepo: 'subscriptions' },
   branch: ctx.event.payload.branch,
 }));
 

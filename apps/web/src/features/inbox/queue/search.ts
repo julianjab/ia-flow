@@ -61,7 +61,7 @@ const HAYSTACK_LIMIT = 5000
 const haystacks = new Map<string, string[]>()
 
 /**
- * Las palabras de una card: su título y, del ref, sólo el repo (el owner —`la-haus`— está en todas y haría coincidir
+ * Las palabras de una card: su título y, del ref, sólo el repo (el owner —`acme`— está en todas y haría coincidir
  * cualquier cosa). Se guardan: cada tecla las pedía otra vez para cada card de la bandeja y del board.
  */
 export function haystack(ref: string, title: string): string[] {

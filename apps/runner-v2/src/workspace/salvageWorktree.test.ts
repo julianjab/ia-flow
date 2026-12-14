@@ -45,7 +45,7 @@ describe('salvageWorktree', () => {
     await git(worktree, 'commit', '-m', 'local')
     await writeFile(join(worktree, 'a.txt'), 'a changed\n')
     await writeFile(join(worktree, 'new.txt'), 'new\n')
-    const dest = join(root, 'salvage', 'la-haus', 'eks', 'task-7-pr3')
+    const dest = join(root, 'salvage', 'acme', 'eks', 'task-7-pr3')
 
     expect(await salvageWorktree(shell, worktree, 'feat/x', dest)).toEqual([
       `${dest}.bundle`,

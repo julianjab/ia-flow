@@ -135,7 +135,7 @@ interface Optional {
   blockers: boolean
   epic: boolean
   /** `items(query: "is:open")`: GitHub filtra los cerrados de su lado. Un Project con historia
-   *  tiene mucho más cerrado que abierto (la-haus#119: 203 items, 28 abiertos): sin el filtro son
+   *  tiene mucho más cerrado que abierto (acme#119: 203 items, 28 abiertos): sin el filtro son
    *  3 páginas pesadas en serie (~4,5 s); con él, una (~0,9 s). */
   openOnly: boolean
 }

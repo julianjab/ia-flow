@@ -4,14 +4,14 @@ import type { BoardCard } from '@ia-flow/github-tools'
 import type { Boards } from '../board/Boards.js'
 import { revalidateTask, withCard } from './revalidateTask.js'
 
-const REF = 'la-haus/subscriptions#1763'
-const SCOPE = { projectId: 'p', repo: 'la-haus/subscriptions', issue: REF }
+const REF = 'acme/subscriptions#1763'
+const SCOPE = { projectId: 'p', repo: 'acme/subscriptions', issue: REF }
 
 const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   ref: REF,
   projectId: 'p',
   title: 'refactor(client-api): migrate the IMS permission gates',
-  url: 'https://github.com/la-haus/subscriptions/issues/1763',
+  url: 'https://github.com/acme/subscriptions/issues/1763',
   status: 'Build',
   taskType: 'technical',
   labels: ['backend', 'e2e-test'],
@@ -55,7 +55,7 @@ function boardsWith(cards: BoardCard[]) {
 describe('revalidateTask', () => {
   it('pone la card de ahora en item.* y en su espejo, y deja el resto del evento', () => {
     const event = labeled()
-    const fresh = withCard(event, card({ blockedBy: ['la-haus/ims-backend#9'] }))
+    const fresh = withCard(event, card({ blockedBy: ['acme/ims-backend#9'] }))
     const item = {
       status: 'Build',
       type: 'technical',

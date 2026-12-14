@@ -9,7 +9,7 @@ export function scopeKey(scope: AssistantScope): string {
   return scope.kind === 'project' ? `project:${scope.project_id}` : `task:${scope.ref}`
 }
 
-/** Cómo se lee: `#1640 subscriptions`, `@lahaus-ai-flow`, `General`. */
+/** Cómo se lee: `#1640 subscriptions`, `@acme-ai-flow`, `General`. */
 export function scopeLabel(scope: AssistantScope): string {
   if (scope.kind === 'general') return 'General'
   if (scope.kind === 'project') return scope.project_id
@@ -17,7 +17,7 @@ export function scopeLabel(scope: AssistantScope): string {
   return `#${number} ${repo?.split('/')[1] ?? repo}`
 }
 
-/** Una frase para el encabezado: «sobre la-haus/subscriptions#1640». */
+/** Una frase para el encabezado: «sobre acme/subscriptions#1640». */
 export function scopeSentence(scope: AssistantScope): string {
   if (scope.kind === 'general') return 'sobre todo el runner'
   return scope.kind === 'project' ? `sobre el proyecto ${scope.project_id}` : `sobre ${scope.ref}`

@@ -239,7 +239,7 @@ export function providerTaskRunner(opts: {
 }
 
 /**
- * Lo que el agente commiteó y no pudo pushear (el MCP de GitHub sin auth: lh-seller-v2-frontend
+ * Lo que el agente commiteó y no pudo pushear (el MCP de GitHub sin auth: tienda-web
  * #4392) se publica al cerrar la corrida, con la credencial del host: el worktree vive acá, así que
  * el `publish_branch` de la ruta, que corre en el runner, no lo alcanza. Sólo la corrida de la
  * task —un carril (un reviewer en paralelo) no escribe la branch— y sólo si cerró (`done` o

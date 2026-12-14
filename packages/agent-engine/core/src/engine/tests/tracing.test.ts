@@ -95,7 +95,7 @@ const EVENT = () =>
   createEvent(
     'issue.status_changed',
     { status: 'Refine' },
-    { scope: { projectId: 'lahaus', repo: 'la-haus/front', issue: 'la-haus/front#4190' } },
+    { scope: { projectId: 'acme', repo: 'acme/front', issue: 'acme/front#4190' } },
   )
 
 /** Ids predecibles para los asserts (el default es un UUID). */
@@ -127,9 +127,9 @@ describe('Engine tracing', () => {
 
     for (const span of spans.getFinishedSpans()) {
       expect(span.attributes).toMatchObject({
-        'ia.projectId': 'lahaus',
-        'ia.repo': 'la-haus/front',
-        'ia.issue': 'la-haus/front#4190',
+        'ia.projectId': 'acme',
+        'ia.repo': 'acme/front',
+        'ia.issue': 'acme/front#4190',
         'ia.event.type': 'issue.status_changed',
       })
     }
@@ -225,7 +225,7 @@ describe('Engine tracing', () => {
       .getFinishedLogRecords()
       .find((r) => r.body === 'agente "refiner" eligió "done" → mark')
     expect(chose?.attributes).toMatchObject({
-      'ia.issue': 'la-haus/front#4190',
+      'ia.issue': 'acme/front#4190',
       'ia.pipeline.id': 'refine',
       'ia.agent.exit': 'done',
     })
