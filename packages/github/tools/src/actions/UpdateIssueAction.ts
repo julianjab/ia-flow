@@ -19,6 +19,11 @@ export const UpdateIssueInput = z.strictObject({
     .describe('Campos del proyecto a vaciar, por nombre (ej. la marca "Working")'),
   addLabels: z.array(z.string().min(1)).optional().describe('Labels a agregar'),
   removeLabels: z.array(z.string().min(1)).optional().describe('Labels a sacar'),
+  addAssignees: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Logins de GitHub a asignar (los que no se pueden asignar se informan y se saltan)'),
+  removeAssignees: z.array(z.string().min(1)).optional().describe('Logins a desasignar'),
   state: z.enum(['open', 'closed']).optional().describe('Abrir o cerrar el issue'),
 })
 export type UpdateIssueInput = z.infer<typeof UpdateIssueInput>
@@ -37,7 +42,7 @@ export interface UpdateIssueActionOptions {
 
 /**
  * Cambia el estado de un issue en el board — columna (`status`), otros campos single-select del
- * Project v2 (`fields`), labels y abierto/cerrado. Es el reemplazo del `$set:` de los `exits` de
+ * Project v2 (`fields`), labels, asignados y abierto/cerrado. Es el reemplazo del `$set:` de los `exits` de
  * ia-flow: una transición del board pasa a ser `updateIssue.bind({ status: 'Build' })` como
  * destino de una ruta, con el valor fijado por el operador y fuera del alcance del modelo.
  *
@@ -47,7 +52,7 @@ export interface UpdateIssueActionOptions {
  */
 export class UpdateIssueAction extends Action<typeof UpdateIssueInput> {
   readonly description =
-    'Actualiza el issue en el board: columna, campos del proyecto, labels y estado.'
+    'Actualiza el issue en el board: columna, campos del proyecto, labels, asignados y estado.'
   readonly input = UpdateIssueInput
   private readonly client: GithubClient
   private readonly board?: BoardWriter
@@ -91,6 +96,19 @@ export class UpdateIssueAction extends Action<typeof UpdateIssueInput> {
       }
       changes.push(`-${label}`)
     }
+    if (input.addAssignees?.length) {
+      changes.push(...(await this.assign(issue, input.addAssignees)))
+    }
+    if (input.removeAssignees?.length) {
+      await this.client.requestJson(
+        issuePath(issue.owner, issue.repo, issue.number, '/assignees'),
+        {
+          method: 'DELETE',
+          body: JSON.stringify({ assignees: input.removeAssignees }),
+        },
+      )
+      changes.push(...input.removeAssignees.map((login) => `-@${login}`))
+    }
     if (input.state) {
       await this.client.requestJson(issuePath(issue.owner, issue.repo, issue.number), {
         method: 'PATCH',
@@ -101,6 +119,19 @@ export class UpdateIssueAction extends Action<typeof UpdateIssueInput> {
 
     const target = `${issue.owner}/${issue.repo}#${issue.number}`
     return changes.length > 0 ? `${target}: ${changes.join(', ')}` : `${target}: sin cambios`
+  }
+
+  /** GitHub asigna a los que puede y saltea sin error a los demás (no colaboradores): los
+   *  salteados se leen de la respuesta y se informan, sin frenar al resto. */
+  private async assign(issue: IssueRef, logins: string[]): Promise<string[]> {
+    const updated = await this.client.requestJson<{ assignees?: Array<{ login: string }> | null }>(
+      issuePath(issue.owner, issue.repo, issue.number, '/assignees'),
+      { method: 'POST', body: JSON.stringify({ assignees: logins }) },
+    )
+    const assigned = new Set((updated.assignees ?? []).map((a) => a.login.toLowerCase()))
+    return logins.map((login) =>
+      assigned.has(login.toLowerCase()) ? `+@${login}` : `@${login} sin asignar (no es asignable)`,
+    )
   }
 
   private async setBoardFields(

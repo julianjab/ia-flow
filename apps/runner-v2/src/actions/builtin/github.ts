@@ -30,6 +30,7 @@ import {
   ResolvePrReviewThreadAction,
   RetargetPullRequestAction,
   ReviewPullRequestAction,
+  SuggestOwnersAction,
   UpdateIssueAction,
   UpdateIssueBodyAction,
   ViewImageAction,
@@ -147,6 +148,11 @@ export default [
   defineAction({
     id: 'create_github_issue',
     create: (ctx) => new CreateGithubIssueAction(projectContext(ctx, 'create_github_issue')),
+  }),
+  // Los dueños de un cambio (CODEOWNERS + blame) en un repo del catálogo: a quién asignar el issue.
+  defineAction({
+    id: 'suggest_owners',
+    create: (ctx) => new SuggestOwnersAction(projectContext(ctx, 'suggest_owners')),
   }),
   defineAction({
     id: 'add_to_project',

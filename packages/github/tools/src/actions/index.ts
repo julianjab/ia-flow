@@ -14,6 +14,8 @@ export {
 export type { CheckSectionItemsActionOptions } from './CheckSectionItemsAction.js'
 export { CheckSectionItemsAction, CheckSectionItemsInput } from './CheckSectionItemsAction.js'
 export { CreateGithubIssueAction } from './CreateGithubIssueAction.js'
+export type { SuggestedOwner } from './codeOwners.js'
+export { parseCodeOwners, rankOwners } from './codeOwners.js'
 export type { EnsurePullRequestActionOptions } from './EnsurePullRequestAction.js'
 export {
   closesIssue,
@@ -82,6 +84,7 @@ export { RetargetPullRequestAction, RetargetPullRequestInput } from './RetargetP
 export { ReviewPullRequestAction } from './ReviewPullRequestAction.js'
 export { ReplyPrReviewThreadAction, ResolvePrReviewThreadAction } from './ReviewThreadActions.js'
 export { type GithubProjectContext, resolveRepo } from './repoCatalog.js'
+export { SuggestOwnersAction, SuggestOwnersInput } from './SuggestOwnersAction.js'
 export type { ProjectRef, UpdateIssueActionOptions } from './UpdateIssueAction.js'
 export { UpdateIssueAction, UpdateIssueInput } from './UpdateIssueAction.js'
 export type { UpdateIssueBodyActionOptions } from './UpdateIssueBodyAction.js'
