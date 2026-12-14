@@ -2,6 +2,7 @@ import type { Runnable } from '@ia-flow/agent-engine'
 import { z } from 'zod'
 import { ActionStepFactory } from './factories/ActionStepFactory.js'
 import { AgentStepFactory } from './factories/AgentStepFactory.js'
+import { ChooseStepFactory } from './factories/ChooseStepFactory.js'
 import { EmitStepFactory } from './factories/EmitStepFactory.js'
 import { FunctionStepFactory } from './factories/FunctionStepFactory.js'
 import { HttpStepFactory } from './factories/HttpStepFactory.js'
@@ -25,6 +26,7 @@ export class StepFactoryRegistry {
       new HttpStepFactory(),
       new PauseStepFactory(),
       new ParallelStepFactory(),
+      new ChooseStepFactory(),
       new FunctionStepFactory(),
       ...extra,
     ]) {
