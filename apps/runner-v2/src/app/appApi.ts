@@ -183,6 +183,12 @@ export function appApi(router: ApiRouter, app: AppApi | undefined): void {
     await appOf().access.authorize(req, installationId, need)
     return scopeKeyOf(req, installationId)
   }
+  const reader = async (req: ApiRequest) => {
+    const installationId = installationOf(req)
+    const { access } = appOf()
+    const actor = await access.authorize(req, installationId, 'read')
+    return { key: scopeKeyOf(req, installationId), repos: () => access.visibleRepos(actor) }
+  }
   // Antes que `blocksApi`: `…/events/types` también calza con `…/:blockKind/:blockId`.
   catalogApi(router, {
     catalog: () => {
@@ -191,6 +197,7 @@ export function appApi(router: ApiRouter, app: AppApi | undefined): void {
       return catalog
     },
     scope,
+    reader,
   })
   blocksApi(router, {
     blocks: () => {
