@@ -209,7 +209,9 @@ export type {
   ExitDefaults,
   ExitRoute,
   ExitRoutes,
+  HandlerOrigin,
   InterruptRoute,
+  ProjectDefaults,
   ResolvedExit,
   ResolvedRoutes,
   RouteLayers,
@@ -223,6 +225,7 @@ export {
   resolveRoutes,
   routeTargets,
   submitSchemaFor,
+  withProject,
 } from './routing/ExitRoutes.js'
 export {
   hasTemplate,

@@ -3,9 +3,9 @@
  * `SourceDocs`. Armar las entidades es uno solo para todos: `DefinitionPipelineSource`.
  */
 import type {
-  ExitDefaults,
   Pipeline,
   PipelineSource,
+  ProjectDefaults,
   Runnable,
   StaticPipelineSource,
 } from '@ia-flow/agent-engine'
@@ -45,7 +45,7 @@ export class DefinitionPipelineSource implements PipelineSource {
     return this.refresh().id as string
   }
 
-  get defaults(): ExitDefaults {
+  get defaults(): ProjectDefaults {
     return this.refresh().defaults ?? {}
   }
 

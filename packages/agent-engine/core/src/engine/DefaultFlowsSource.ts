@@ -2,7 +2,7 @@ import type { DomainEvent } from '../events/DomainEvent.js'
 import { defaultFlowsOf, projectFlowsOf } from '../pipeline/DefaultFlow.js'
 import type { Pipeline } from '../pipeline/Pipeline.js'
 import type { Runnable } from '../pipeline/Runnable.js'
-import type { ExitDefaults } from '../routing/ExitRoutes.js'
+import type { ProjectDefaults } from '../routing/ExitRoutes.js'
 import type { PipelineSource } from './PipelineSource.js'
 
 /**
@@ -23,7 +23,7 @@ export class DefaultFlowsSource implements PipelineSource {
     return this.source.id
   }
 
-  get defaults(): ExitDefaults | undefined {
+  get defaults(): ProjectDefaults | undefined {
     return this.source.defaults
   }
 

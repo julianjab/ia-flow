@@ -43,7 +43,7 @@ export interface InterruptRoute {
   to?: RouteTo
 }
 
-/** Lo que cualquier nivel puede definir. Proyecto y pipeline sólo pueden esto. */
+/** Lo que la pipeline (y el paso, y el agente) puede definir además de las salidas. */
 export interface ExitDefaults {
   onError?: ErrorRoute | null
   onInterrupt?: InterruptRoute | null
@@ -58,7 +58,17 @@ export interface ExitRoutes extends ExitDefaults {
   routes?: Record<string, ExitRoute | null>
 }
 
-export type RouteOrigin = 'project' | 'agent' | 'pipeline' | 'step' | 'exit'
+/** De qué nivel de la cascada sale una ruta: paso > pipeline > agente (y `exit`, el reporte
+ *  propio de una salida). El proyecto no es un nivel: actúa por sus flujos (`HandlerOrigin`). */
+export type RouteOrigin = 'agent' | 'pipeline' | 'step' | 'exit'
+
+/** Quién atiende un fallo o una interrupción: un nivel de la cascada, que lo corre en la
+ *  ejecución, o el proyecto, que lo corre en su flujo implícito (`project-default/<fuente>/…`). */
+export type HandlerOrigin = RouteOrigin | 'project'
+
+/** Lo que define un proyecto (los `defaults` de una fuente): qué pasa cuando un paso falla o lo
+ *  interrumpen y nadie en la pipeline lo atiende. No toca las salidas. */
+export type ProjectDefaults = Pick<ExitDefaults, 'onError' | 'onInterrupt'>
 
 export interface ResolvedExit {
   name: string
@@ -73,13 +83,14 @@ export interface ResolvedExit {
 
 export interface ResolvedRoutes {
   exits: ResolvedExit[]
-  onError: { route: ErrorRoute; origin: RouteOrigin } | null
-  onInterrupt: { route: InterruptRoute; origin: RouteOrigin } | null
+  /** `undefined`: ningún nivel de la cascada lo define, y lo puede atender el proyecto
+   *  (`withProject`); `null`: un nivel lo cortó (`onError: null`), o nadie lo atiende. */
+  onError?: { route: ErrorRoute; origin: HandlerOrigin } | null
+  onInterrupt?: { route: InterruptRoute; origin: HandlerOrigin } | null
   report: { target: Runnable; origin: RouteOrigin } | null
 }
 
 export interface RouteLayers {
-  project?: ExitDefaults
   pipeline?: ExitDefaults
   step?: ExitRoutes
 }
@@ -95,19 +106,21 @@ export function routeTargets(to: RouteTo | undefined): Runnable[] {
   return list.filter((target): target is Runnable => target !== END)
 }
 
-/** Primer nivel que define la clave, del más específico al más general. `null` corta: "ninguno". */
+/** Primer nivel que define la clave, del más específico al más general. `null` corta: "ninguno";
+ *  `undefined`: ningún nivel la define. */
 function firstDefined<T>(
   layers: Array<[RouteOrigin, T | null | undefined]>,
-): { value: T; origin: RouteOrigin } | null {
+): { value: T; origin: RouteOrigin } | null | undefined {
   for (const [origin, value] of layers) {
     if (value === undefined) continue
     return value === null ? null : { value, origin }
   }
-  return null
+  return undefined
 }
 
 /**
- * La cascada entera: **paso > pipeline > agente > proyecto**, mezclando por clave.
+ * La cascada entera: **paso > pipeline > agente**, mezclando por clave. El proyecto no entra:
+ * atiende fallos e interrupciones que nadie acá atiende (`withProject`), y por su flujo.
  *
  * - Sólo el agente crea salidas. Un override de una salida que el agente no declara es un error
  *   (un typo como `redy` tiene que romper al construir, no quedar como config muerta).
@@ -173,7 +186,6 @@ export function resolveRoutes(
     ['step', layers.step?.report],
     ['pipeline', layers.pipeline?.report],
     ['agent', agent.report],
-    ['project', layers.project?.report],
   ])
 
   const exits: ResolvedExit[] = [...merged].map(([name, { route, origin }]) => {
@@ -201,21 +213,36 @@ export function resolveRoutes(
     ['step', layers.step?.onError],
     ['pipeline', layers.pipeline?.onError],
     ['agent', agent.onError],
-    ['project', layers.project?.onError],
   ])
 
   const onInterrupt = firstDefined<InterruptRoute>([
     ['step', layers.step?.onInterrupt],
     ['pipeline', layers.pipeline?.onInterrupt],
     ['agent', agent.onInterrupt],
-    ['project', layers.project?.onInterrupt],
   ])
 
   return {
     exits,
     onError: onError && { route: onError.value, origin: onError.origin },
     onInterrupt: onInterrupt && { route: onInterrupt.value, origin: onInterrupt.origin },
-    report: report && { target: report.value, origin: report.origin },
+    report: report ? { target: report.value, origin: report.origin } : null,
+  }
+}
+
+/**
+ * Las rutas que de verdad aplican: las de la cascada y, para el `onError` y el `onInterrupt` que
+ * ningún nivel define (ni corta con `null`), los del proyecto, con `origin: 'project'`. Así lo ve
+ * quien muestra la config, y así decide la ejecución si un fallo lo atiende el flujo del proyecto.
+ */
+export function withProject(routes: ResolvedRoutes, project?: ProjectDefaults): ResolvedRoutes {
+  const fallback = <T>(
+    own: { route: T; origin: HandlerOrigin } | null | undefined,
+    route?: T | null,
+  ) => (own !== undefined ? own : route ? { route, origin: 'project' as const } : null)
+  return {
+    ...routes,
+    onError: fallback(routes.onError, project?.onError),
+    onInterrupt: fallback(routes.onInterrupt, project?.onInterrupt),
   }
 }
 

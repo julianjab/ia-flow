@@ -13,6 +13,7 @@ import {
   type MaxRunsProps,
   type McpServerRef,
   Pipeline,
+  type ProjectDefaults,
   type RouteTarget,
   type RouteTo,
   type Runnable,
@@ -102,7 +103,7 @@ export class SourceBuilder {
       () =>
         new StaticPipelineSource(pipelines, {
           id: this.sourceId,
-          defaults: this.defaults(doc, context, path),
+          defaults: this.projectDefaults(doc, context, path),
           capabilities: this.capabilities(doc, context, path),
         }),
     )
@@ -466,6 +467,21 @@ export class SourceBuilder {
       )
     }
     return actions?.filter((entry) => !without.includes(idOf(entry)))
+  }
+
+  /** Lo del proyecto (`source.yaml` / `project.yaml`): su `onError` y su `onInterrupt`, que
+   *  atienden lo que nadie de la pipeline atiende. El reporte de cierre no es del proyecto. */
+  private projectDefaults(
+    node: DefaultsNode,
+    context: StepBuildContext,
+    where: string,
+  ): ProjectDefaults {
+    if (node.report !== undefined) {
+      throw new Error(
+        `${where}: report ya no va en el proyecto — el reporte de cierre es del agente (su report) o de la pipeline`,
+      )
+    }
+    return this.defaults(node, context, where)
   }
 
   private defaults(node: DefaultsNode, context: StepBuildContext, where: string): ExitDefaults {
