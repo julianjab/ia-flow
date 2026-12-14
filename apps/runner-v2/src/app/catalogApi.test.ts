@@ -1,9 +1,11 @@
+import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, it } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createEvent } from '@ia-flow/agent-engine'
+import { SqliteDispatchJournal } from '@ia-flow/agent-engine-datasource-sqlite'
 import { sourceEventCatalog } from '@ia-flow/agent-engine-definitions'
 import {
   ActionCatalogSchema,
@@ -13,6 +15,7 @@ import {
   EventSampleListSchema,
   EventTypeInfoSchema,
   EventTypeListSchema,
+  ReplayResultSchema,
 } from '@ia-flow/shared'
 import { mountRunner } from '../boot.js'
 import { loadRunnerConfig } from '../config/RunnerConfig.js'
@@ -79,13 +82,18 @@ afterEach(() => {
   for (const close of closers.splice(0).reverse()) close()
 })
 
-/** El runner con la App (con muestras), la API servida y el repo 1001 de la 42 prendido. */
-async function start() {
-  const app = openAppStore(':memory:')
+/** El runner con la App (con muestras y eventos), la API servida y el repo 1001 de la 42
+ *  prendido. */
+async function start(app = openAppStore(':memory:')) {
   const mounted = await mountRunner(config(), {
     log: () => undefined,
     testing: { githubFetch: github, storeDriver: memoryDriver },
-    app: { definitions: app.definitions, scopes: app.scopes, samples: app.samples },
+    app: {
+      definitions: app.definitions,
+      scopes: app.scopes,
+      samples: app.samples,
+      events: app.events,
+    },
   })
   const router = new ApiRouter({ token: TOKEN, log: () => undefined })
   appApi(
@@ -332,5 +340,170 @@ describe('App API: events, actions and dry-run', () => {
     expect((await call('POST', `${SCOPE}/dry-run`, event, as('outsider'))).status).toBe(404)
     expect((await call('GET', `${SCOPE}/catalog/actions`, undefined, {})).status).toBe(401)
     expect((await call('GET', '/42/scopes/repo/2002/events/types')).status).toBe(404)
+  })
+})
+
+const DAY_MS = 86_400_000
+const ago = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString()
+
+/** El runner con la base en un archivo, y un journal real sobre ella: cada evento queda en
+ *  `event_log` con lo que decidió el engine montado (la fuente guardada del ámbito). */
+async function startWithLog() {
+  const dir = mkdtempSync(join(ROOT, 'replay-db-'))
+  const path = join(dir, 'runner.sqlite')
+  const started = await start(openAppStore(path))
+  const database = new Database(path)
+  closers.push(() => database.close())
+  const journal = new SqliteDispatchJournal({ database })
+  const log = async (
+    payload: Record<string, unknown>,
+    opts: { occurredAt: string; depth?: number; type?: string; projectId?: string },
+  ) => {
+    const event = createEvent(opts.type ?? 'issue.status_changed', payload, {
+      scope: { projectId: opts.projectId ?? SOURCE, issue: 'acme/demo#7' },
+      depth: opts.depth ?? 1,
+      occurredAt: opts.occurredAt,
+    })
+    journal.record({
+      event,
+      decisions: await started.mounted.engine.explain(event),
+      outcome: 'dispatched',
+    })
+    return event.id
+  }
+  return { ...started, log }
+}
+
+/** El borrador del criterio de B6: `build-arrival` sólo cuando llega a Deploy. */
+async function arrivalOnDeploy(call: Awaited<ReturnType<typeof start>>['call']) {
+  const { doc } = BlockReadSchema.parse(
+    await (await call('GET', `${SCOPE}/flows/build-arrival`)).json(),
+  )
+  return {
+    changes: [
+      {
+        op: 'put',
+        kind: 'flows',
+        id: 'build-arrival',
+        doc: { ...doc, when: [{ field: 'to', op: 'eq', value: 'Deploy' }] },
+      },
+    ],
+  }
+}
+
+describe('App API: replay of the stored events of a scope', () => {
+  it('a draft that changes a when shows which events of the last week change and which not', async () => {
+    const { call, app, log } = await startWithLog()
+    const toBuild = await log(ARRIVES_AT_BUILD, { occurredAt: ago(1) })
+    const toRefine = await log(
+      { ...ARRIVES_AT_BUILD, from: 'Backlog', to: 'Refine', item: { status: 'Refine' } },
+      { occurredAt: ago(2) },
+    )
+    await log(ARRIVES_AT_BUILD, { occurredAt: ago(10) })
+    // Un webhook crudo no guarda su payload; uno de otro ámbito no es de este.
+    await log({ action: 'opened' }, { occurredAt: ago(1), depth: 0, type: 'github.issues' })
+    await log(ARRIVES_AT_BUILD, { occurredAt: ago(1), projectId: scopeSourceId(42, 'repo', '9') })
+    const rev = app.definitions.rev(SOURCE)
+
+    const res = await call('POST', `${SCOPE}/replay`, { draft: await arrivalOnDeploy(call) })
+    expect(res.status).toBe(200)
+    const result = ReplayResultSchema.parse(await res.json())
+    expect(result).toMatchObject({
+      against: 'draft',
+      paused: false,
+      summary: { events: 2, changed: 1, unchanged: 1, skipped: 1 },
+    })
+    expect(Date.parse(result.since)).toBeLessThan(Date.parse(ago(6.9)))
+    expect(result.events.map((e) => e.event_id)).toEqual([toBuild, toRefine])
+
+    const [build, refine] = result.events
+    expect(build).toMatchObject({
+      type: 'issue.status_changed',
+      task_ref: 'acme/demo#7',
+      changed: true,
+      before: ['build-arrival'],
+      after: [],
+    })
+    expect(build?.changes).toHaveLength(1)
+    expect(build?.changes[0]).toMatchObject({
+      flow_id: 'build-arrival',
+      before: 'ran',
+      after: 'mismatch',
+    })
+    expect(build?.changes[0]?.reason).toContain('Deploy')
+    expect(refine).toMatchObject({ changed: false, changes: [] })
+    expect(refine?.before).toEqual(refine?.after ?? [])
+    // Nada se guardó.
+    expect(app.definitions.rev(SOURCE)).toBe(rev)
+  })
+
+  it('without a draft, the saved source against what was decided: all unchanged', async () => {
+    const { call, log } = await startWithLog()
+    await log(ARRIVES_AT_BUILD, { occurredAt: ago(1) })
+    await log({ ...ARRIVES_AT_BUILD, to: 'Review' }, { occurredAt: ago(3) })
+    const res = await call('POST', `${SCOPE}/replay`, {})
+    expect(res.status).toBe(200)
+    const result = ReplayResultSchema.parse(await res.json())
+    expect(result.against).toBe('saved')
+    expect(result.summary).toEqual({ events: 2, changed: 0, unchanged: 2, skipped: 0 })
+    expect(result.events[0]?.before).toEqual(['build-arrival'])
+    expect(result.events[0]?.after).toEqual(['build-arrival'])
+  })
+
+  it('since and limit: older events do not enter, the newest first', async () => {
+    const { call, log } = await startWithLog()
+    const newest = await log(ARRIVES_AT_BUILD, { occurredAt: ago(1) })
+    await log(ARRIVES_AT_BUILD, { occurredAt: ago(2) })
+    await log(ARRIVES_AT_BUILD, { occurredAt: ago(4) })
+    const since = ago(3)
+    const recent = ReplayResultSchema.parse(
+      await (await call('POST', `${SCOPE}/replay`, { since })).json(),
+    )
+    expect(recent.since).toBe(since)
+    expect(recent.summary.events).toBe(2)
+    const one = ReplayResultSchema.parse(
+      await (await call('POST', `${SCOPE}/replay`, { limit: 1 })).json(),
+    )
+    expect(one.events.map((e) => e.event_id)).toEqual([newest])
+    expect((await call('POST', `${SCOPE}/replay`, { since: 'ayer' })).status).toBe(400)
+  })
+
+  it('a draft that does not build is 422; paused is reported, not applied', async () => {
+    const { call, mounted, log } = await startWithLog()
+    await log(ARRIVES_AT_BUILD, { occurredAt: ago(1) })
+    const broken = await call('POST', `${SCOPE}/replay`, {
+      draft: {
+        changes: [
+          {
+            op: 'put',
+            kind: 'flows',
+            id: 'build-arrival',
+            doc: { id: 'build-arrival', on: ['issue.status_changed'], do: [{ agent: 'nadie' }] },
+          },
+        ],
+      },
+    })
+    expect(broken.status).toBe(422)
+    expect(BlockRejectionSchema.parse(await broken.json()).problems[0]?.ref).toEqual({
+      kind: 'flows',
+      id: 'build-arrival',
+    })
+
+    mounted.app?.pause(42, true)
+    const paused = ReplayResultSchema.parse(
+      await (await call('POST', `${SCOPE}/replay`, {})).json(),
+    )
+    expect(paused.paused).toBe(true)
+    expect(paused.events[0]?.after).toEqual(['build-arrival'])
+  })
+
+  it('access: 401 without a token, 404 outside or without flow, a member replays', async () => {
+    const { call } = await start()
+    const as = (token: string) => ({ 'x-github-token': token })
+    const replay = `${SCOPE}/replay`
+    expect((await call('POST', replay, {}, {})).status).toBe(401)
+    expect((await call('POST', replay, {}, as('outsider'))).status).toBe(404)
+    expect((await call('POST', replay, {}, as('member'))).status).toBe(200)
+    expect((await call('POST', '/42/scopes/repo/2002/replay', {})).status).toBe(404)
   })
 })
