@@ -381,6 +381,9 @@ export const ConfigSummarySchema = z.object({
     z.object({
       id: z.string(),
       source_id: z.string(),
+      /** Un flujo que arma el engine, no el YAML: el default de una salida
+       *  (`agent-default/<agente>/<salida>`) o lo que atiende el proyecto (`project-default/…`). */
+      implicit: z.boolean().default(false),
       name: z.string().optional(),
       on: z.array(z.string()),
       when: z.array(z.string()),
@@ -397,7 +400,28 @@ export const ConfigSummarySchema = z.object({
       /** El modelo de cada provider candidato: su `providerConfig.model`, o el default del
        *  provider en runner.yaml. Un candidato sin modelo conocido no está. */
       models: z.record(z.string(), z.string()).default({}),
+      /** A dónde lleva cada salida en la PRIMERA pipeline que lo corre, más su `onError`. La forma
+       *  completa, pipeline por pipeline, es `exits`. */
       routes: z.record(z.string(), z.string()),
+      /** Sus salidas pipeline por pipeline (core v3): cada variante es un destino, quién lo decide
+       *  —la pipeline (`claimed`: `outcomes` o `routes.<agente>`) o el `default` del agente— y si
+       *  ese default corre como flujo (`agent-default/<id>/<salida>`, `flow`). Las pipelines que la
+       *  resuelven igual van juntas. Un runner viejo no la manda. */
+      exits: z
+        .array(
+          z.object({
+            name: z.string(),
+            variants: z.array(
+              z.object({
+                to: z.string(),
+                claimed: z.boolean(),
+                flow: z.boolean(),
+                pipelines: z.array(z.string()),
+              }),
+            ),
+          }),
+        )
+        .default([]),
       /** Sus MCP por id: `mounted` false si lo nombra y no quedó montado en este runner (no
        *  respondió al arrancar, o le faltó su secreto) — corre sin él. Sin URL ni headers. */
       mcp_servers: z.array(z.object({ id: z.string(), mounted: z.boolean() })).default([]),

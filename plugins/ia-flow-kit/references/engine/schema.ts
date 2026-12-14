@@ -3,6 +3,7 @@
  * venga (YAML, SQLite, …). Cada datasource produce estos documentos; `SourceBuilder` los arma.
  * Los pasos son nodos abiertos (`StepNode`): cada tipo de paso los valida con su propia factory.
  */
+import { type ConditionRow as ConditionRowType, refsOf } from '@ia-flow/agent-engine'
 import { z } from 'zod'
 
 const CONDITION_OPS = [
@@ -21,16 +22,82 @@ const CONDITION_OPS = [
   'lte',
 ] as const
 
-export const ConditionRows = z.array(
-  z.strictObject({
-    field: z.string().min(1),
-    op: z.enum(CONDITION_OPS),
-    value: z.unknown().optional(),
-    /** Otro campo del mismo payload contra el que comparar, en vez de `value`. */
-    valueFrom: z.string().min(1).optional(),
-    logic: z.enum(['and', 'or']).optional(),
-  }),
+const Logic = z.enum(['and', 'or']).optional()
+
+/** El id de una condición con nombre (`owned_task`, `not-echo`). */
+const ConditionId = z
+  .string()
+  .regex(/^[a-z][a-z0-9_-]*$/, 'minúsculas, dígitos, _ y -; empieza con una letra')
+
+const ConditionLeaf = z.strictObject({
+  field: z.string().min(1),
+  op: z.enum(CONDITION_OPS),
+  value: z.unknown().optional(),
+  /** Otro campo del mismo payload contra el que comparar, en vez de `value`. */
+  valueFrom: z.string().min(1).optional(),
+  logic: Logic,
+})
+
+/** Una fila: una condición, un grupo, su negación o una condición con nombre. `all` es una lista
+ *  entre paréntesis (sus filas se pliegan con su `logic`); `any` se cumple con alguna, y sus filas
+ *  no llevan `logic`; `not` niega una fila (sin `logic` propio); `ref` es una de `conditions:`. */
+const ConditionRow: z.ZodType<ConditionRowType> = z.lazy(() =>
+  z.union([
+    ConditionLeaf,
+    z.strictObject({ all: z.array(ConditionRow).min(1), logic: Logic }),
+    z.strictObject({ any: z.array(AnyMember).min(1), logic: Logic }),
+    z.strictObject({ not: AnyMember, logic: Logic }),
+    z.strictObject({ ref: ConditionId, logic: Logic }),
+  ]),
 )
+
+/** Una fila sin `logic`: la de un `any` o un `not`. */
+const AnyMember: z.ZodType<ConditionRowType> = z.lazy(() =>
+  z.union([
+    ConditionLeaf.omit({ logic: true }),
+    z.strictObject({ all: z.array(ConditionRow).min(1) }),
+    z.strictObject({ any: z.array(AnyMember).min(1) }),
+    z.strictObject({ not: AnyMember }),
+    z.strictObject({ ref: ConditionId }),
+  ]),
+)
+
+export const ConditionRows = z.array(ConditionRow)
+
+/** Filas donde todavía no se resuelven condiciones con nombre (fuera de una fuente: el `when` de un
+ *  proyecto, sus `taskActions`): un `ref` ahí rompe la carga en vez de fallar al evaluarse. */
+export const ConditionRowsWithoutRefs = ConditionRows.refine(
+  (rows) => refsOf(rows).length === 0,
+  // `abort`: un refine que se encadene después (y lea las hojas) no ve un `ref`.
+  {
+    message: 'acá no se resuelven condiciones con nombre: escribí las filas (sin ref)',
+    abort: true,
+  },
+)
+
+/** Lo que una condición con nombre suma a su nodo: qué es y sobre qué eventos vale. */
+const NamedMeta = {
+  description: z.string().optional(),
+  /** Los eventos sobre los que vale: usarla en un `when` que escucha otro rompe la carga. */
+  on: z.array(z.string().min(1)).min(1).optional(),
+}
+
+/** Una condición con nombre: un nodo del árbol (sin `logic`: lo pone quien la usa) más `NamedMeta`. */
+const NamedConditionNode = z.union([
+  ConditionLeaf.omit({ logic: true }).extend(NamedMeta),
+  z.strictObject({ all: z.array(ConditionRow).min(1), ...NamedMeta }),
+  z.strictObject({ any: z.array(AnyMember).min(1), ...NamedMeta }),
+  z.strictObject({ not: AnyMember, ...NamedMeta }),
+  z.strictObject({ ref: ConditionId, ...NamedMeta }),
+])
+
+/** Las condiciones con nombre por id: se usan con `{ ref: <id> }` en cualquier `when`. */
+export const ConditionsNode = z.record(ConditionId, NamedConditionNode)
+export type ConditionsNode = z.infer<typeof ConditionsNode>
+
+/** Un archivo de condiciones (`conditions/*.yaml`). */
+export const ConditionsDoc = z.strictObject({ conditions: ConditionsNode })
+export type ConditionsDoc = z.infer<typeof ConditionsDoc>
 
 export const StepNode = z.record(z.string(), z.unknown())
 
@@ -129,20 +196,6 @@ const Defaults = {
   report: StepNode.nullable().optional(),
 }
 
-export const SourceDoc = z.strictObject({
-  /** Su id, si el datasource lo lee de la definición (ver `SourceDocs.id`). */
-  id: z.string().min(1).optional(),
-  /** Constantes de la fuente, si el datasource las sustituye al leer (`{{vars.x}}` en YAML). */
-  vars: z.record(z.string(), z.unknown()).optional(),
-  /** Van ANTES de los de cada agente de la fuente: el prefijo compartido (y cacheable) de todos. */
-  systemPrompts: SystemPromptRefs.optional(),
-  /** Quién cumple cada capacidad del engine (`whenText`, `fileFocus`, …): un paso, típicamente
-   *  `{ agent: <id> }` con un modelo chico. Ver `Capability` en el engine. */
-  capabilities: z.record(z.string().min(1), StepNode).optional(),
-  ...Defaults,
-})
-export type SourceDoc = z.infer<typeof SourceDoc>
-
 const EventFilterNode = z.strictObject({
   on: z.array(z.string().min(1)).min(1),
   when: ConditionRows.optional(),
@@ -180,8 +233,20 @@ export const ExitNode = z.strictObject({
   input: InputRef.optional(),
   default: RouteToNode.optional(),
   report: StepNode.nullable().optional(),
+  /** Sólo se ofrece si un paso la nombra en su `exits`: una salida para una situación puntual. */
+  optional: z.boolean().optional(),
 })
 export type ExitNode = z.infer<typeof ExitNode>
+
+/**
+ * Una salida en el `exits` de un paso de agente: la ofrece en ese paso, y puede cambiarle el texto
+ * (`description`) o el reporte (`report`, `null` sin reporte). El destino va en `outcomes`.
+ */
+export const StepExitNode = z.strictObject({
+  description: z.string().optional(),
+  report: StepNode.nullable().optional(),
+})
+export type StepExitNode = z.infer<typeof StepExitNode>
 
 export const AgentDoc = z.strictObject({
   id: z.string().min(1),
@@ -275,17 +340,14 @@ const MaxRunsNode = z.strictObject({
   onExhausted: z.array(StepNode).optional(),
 })
 
-export const PipelineDoc = z.strictObject({
-  id: z.string().min(1),
-  /** Para leerla: no cambia nada. */
-  name: z.string().optional(),
-  on: z.array(z.string().min(1)).min(1),
-  scope: z.record(z.string(), z.unknown()).optional(),
-  enabled: z.boolean().optional(),
-  position: z.number().optional(),
+/**
+ * Cómo convive una pipeline con las demás corridas de su task: lo que hoy va suelto en cada
+ * pipeline. Con nombre (`policies` de la fuente) se escribe una vez y las pipelines la nombran en
+ * `policy`; lo que una pipeline declara suelto pisa lo de su política, campo por campo.
+ */
+export const PolicyShape = {
+  /** Si matchea, impide que corran las pipelines de menor prioridad para este evento. */
   exclusive: z.boolean().optional(),
-  /** Los pasos son alternativas: corre sólo el primero cuyo `when` pasa (ver `Pipeline`). */
-  firstMatch: z.boolean().optional(),
   ifRunning: z.enum(['wait', 'skip', 'interrupt']).optional(),
   /** Con `ifRunning: interrupt`: qué eventos interrumpen; los demás esperan. */
   interruptOn: z.array(EventFilterNode).optional(),
@@ -295,6 +357,47 @@ export const PipelineDoc = z.strictObject({
   supersedes: z.array(z.string().min(1)).min(1).optional(),
   /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. */
   maxRuns: MaxRunsNode.optional(),
+}
+
+export const PolicyNode = z.strictObject({
+  /** Para leerla: no cambia nada. */
+  description: z.string().optional(),
+  ...PolicyShape,
+})
+export type PolicyNode = z.infer<typeof PolicyNode>
+
+export const SourceDoc = z.strictObject({
+  /** Su id, si el datasource lo lee de la definición (ver `SourceDocs.id`). */
+  id: z.string().min(1).optional(),
+  /** Constantes de la fuente, si el datasource las sustituye al leer (`{{vars.x}}` en YAML). */
+  vars: z.record(z.string(), z.unknown()).optional(),
+  /** Van ANTES de los de cada agente de la fuente: el prefijo compartido (y cacheable) de todos. */
+  systemPrompts: SystemPromptRefs.optional(),
+  /** Quién cumple cada capacidad del engine (`whenText`, `fileFocus`, …): un paso, típicamente
+   *  `{ agent: <id> }` con un modelo chico. Ver `Capability` en el engine. */
+  capabilities: z.record(z.string().min(1), StepNode).optional(),
+  /** Las políticas con nombre que sus pipelines referencian en `policy` (ver `PolicyNode`). */
+  policies: z.record(z.string().min(1), PolicyNode).optional(),
+  /** Condiciones con nombre de la fuente, además de las de sus archivos de condiciones. */
+  conditions: ConditionsNode.optional(),
+  ...Defaults,
+})
+export type SourceDoc = z.infer<typeof SourceDoc>
+
+export const PipelineDoc = z.strictObject({
+  id: z.string().min(1),
+  /** Para leerla: no cambia nada. */
+  name: z.string().optional(),
+  on: z.array(z.string().min(1)).min(1),
+  scope: z.record(z.string(), z.unknown()).optional(),
+  enabled: z.boolean().optional(),
+  position: z.number().optional(),
+  /** Los pasos son alternativas: corre sólo el primero cuyo `when` pasa (ver `Pipeline`). */
+  firstMatch: z.boolean().optional(),
+  /** Cómo convive con las demás corridas de la task: una política de la fuente por id, o inline.
+   *  Lo que la pipeline declara suelto (`ifRunning`, `maxRuns`, …) pisa lo de la política. */
+  policy: z.union([z.string().min(1), PolicyNode]).optional(),
+  ...PolicyShape,
   when: ConditionRows.optional(),
   /** Después del `when`: un modelo decide si la pipeline corre (ver `WhenTextNode`). */
   whenText: WhenTextNode.optional(),

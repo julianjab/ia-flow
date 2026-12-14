@@ -1,0 +1,355 @@
+{
+  "$comment": "Suite de conformidad del AST de condiciones (PRD de bloques §3-§4): pares condición + payload + resultado esperado. Cualquier evaluador (el de @ia-flow/rules, el de pulse-flow, el del CRM) tiene que dar lo mismo. `catalog` son las condiciones con nombre que los casos referencian con { ref }. Un caso con `error` no evalúa: armarlo tiene que fallar con ese código (unknown_ref, cycle, invalid).",
+  "version": 1,
+  "catalog": {
+    "owned_task": {
+      "description": "Una task que este runner atiende: ni trabada ni tomada en local",
+      "all": [
+        { "field": "item.labels", "op": "notContains", "value": "blocked" },
+        { "field": "item.labels", "op": "notContains", "value": "aiflow-local" }
+      ]
+    },
+    "human_comment": {
+      "on": ["issue_comment"],
+      "all": [
+        { "field": "action", "op": "eq", "value": "created" },
+        { "field": "body", "op": "matches", "value": "^(?![\\s\\S]*<!-- ia-flow:)" },
+        { "field": "author", "op": "matches", "value": "^(?!.*\\[bot\\]$)" }
+      ]
+    },
+    "frontend_repo": {
+      "any": [
+        { "field": "item.repos", "op": "contains", "value": "web-app" },
+        { "field": "item.repos", "op": "contains", "value": "landing" }
+      ]
+    },
+    "ui_repo": {
+      "any": [
+        { "ref": "frontend_repo" },
+        { "field": "item.repos", "op": "contains", "value": "mobile-app" }
+      ]
+    },
+    "epic": { "field": "item.type", "op": "eq", "value": "functional" },
+    "technical": { "not": { "ref": "epic" } },
+    "active": {
+      "all": [
+        { "field": "item.blocked", "op": "neq", "value": true },
+        { "field": "item.labels", "op": "notContains", "value": "blocked" }
+      ]
+    },
+    "doubtful_epic": {
+      "all": [
+        { "ref": "epic" },
+        { "field": "item.labels", "op": "contains", "value": "blocked" },
+        { "field": "item.labels", "op": "contains", "value": "epic-doubt" }
+      ]
+    },
+    "loop_a": { "ref": "loop_b" },
+    "loop_b": { "not": { "ref": "loop_a" } }
+  },
+  "cases": [
+    { "name": "lista vacía: siempre", "when": [], "payload": {}, "expected": true },
+
+    {
+      "name": "eq",
+      "when": [{ "field": "status", "op": "eq", "value": "open" }],
+      "payload": { "status": "open" },
+      "expected": true
+    },
+    {
+      "name": "eq es estricto (1 ≠ \"1\")",
+      "when": [{ "field": "n", "op": "eq", "value": 1 }],
+      "payload": { "n": "1" },
+      "expected": false
+    },
+    {
+      "name": "neq con el campo ausente",
+      "when": [{ "field": "status", "op": "neq", "value": "open" }],
+      "payload": {},
+      "expected": true
+    },
+    {
+      "name": "exists con null",
+      "when": [{ "field": "a.b", "op": "exists" }],
+      "payload": { "a": { "b": null } },
+      "expected": false
+    },
+    {
+      "name": "exists con 0",
+      "when": [{ "field": "a", "op": "exists" }],
+      "payload": { "a": 0 },
+      "expected": true
+    },
+    {
+      "name": "notExists por un camino que no existe",
+      "when": [{ "field": "x.y.z", "op": "notExists" }],
+      "payload": { "x": 1 },
+      "expected": true
+    },
+    {
+      "name": "in",
+      "when": [{ "field": "status", "op": "in", "value": ["Refine", "Build"] }],
+      "payload": { "status": "Build" },
+      "expected": true
+    },
+    {
+      "name": "in con un value que no es lista",
+      "when": [{ "field": "status", "op": "in", "value": "Build" }],
+      "payload": { "status": "Build" },
+      "expected": false
+    },
+    {
+      "name": "notIn",
+      "when": [{ "field": "status", "op": "notIn", "value": ["Done"] }],
+      "payload": { "status": "Build" },
+      "expected": true
+    },
+    {
+      "name": "contains en lista",
+      "when": [{ "field": "labels", "op": "contains", "value": "bug" }],
+      "payload": { "labels": ["bug", "p1"] },
+      "expected": true
+    },
+    {
+      "name": "contains en texto",
+      "when": [{ "field": "title", "op": "contains", "value": "crash" }],
+      "payload": { "title": "app crash" },
+      "expected": true
+    },
+    {
+      "name": "contains con el campo ausente",
+      "when": [{ "field": "labels", "op": "contains", "value": "bug" }],
+      "payload": {},
+      "expected": false
+    },
+    {
+      "name": "notContains con el campo ausente",
+      "when": [{ "field": "labels", "op": "notContains", "value": "bug" }],
+      "payload": {},
+      "expected": true
+    },
+    {
+      "name": "matches",
+      "when": [{ "field": "body", "op": "matches", "value": "^/retry\\b" }],
+      "payload": { "body": "/retry now" },
+      "expected": true
+    },
+    {
+      "name": "matches sólo con texto",
+      "when": [{ "field": "n", "op": "matches", "value": "1" }],
+      "payload": { "n": 1 },
+      "expected": false
+    },
+    {
+      "name": "gt",
+      "when": [{ "field": "n", "op": "gt", "value": 0 }],
+      "payload": { "n": 2 },
+      "expected": true
+    },
+    {
+      "name": "gte en el borde",
+      "when": [{ "field": "idle", "op": "gte", "value": 24 }],
+      "payload": { "idle": 24 },
+      "expected": true
+    },
+    {
+      "name": "lt con texto: no compara",
+      "when": [{ "field": "n", "op": "lt", "value": 5 }],
+      "payload": { "n": "3" },
+      "expected": false
+    },
+    {
+      "name": "lte",
+      "when": [{ "field": "n", "op": "lte", "value": 5 }],
+      "payload": { "n": 5 },
+      "expected": true
+    },
+    {
+      "name": "valueFrom compara con otro campo",
+      "when": [{ "field": "changes.to", "op": "neq", "valueFrom": "changes.from" }],
+      "payload": { "changes": { "from": "Build", "to": "Review" } },
+      "expected": true
+    },
+
+    {
+      "name": "lista plana = all",
+      "when": [{ "field": "a", "op": "eq", "value": 1 }, { "field": "b", "op": "eq", "value": 1 }],
+      "payload": { "a": 1, "b": 0 },
+      "expected": false
+    },
+    {
+      "name": "logic or en cadena, sin precedencia: (a y b) o c",
+      "when": [
+        { "field": "a", "op": "eq", "value": 1 },
+        { "field": "b", "op": "eq", "value": 1 },
+        { "field": "c", "op": "eq", "value": 1, "logic": "or" }
+      ],
+      "payload": { "a": 0, "b": 0, "c": 1 },
+      "expected": true
+    },
+    {
+      "name": "any hace de paréntesis: a y (b o c)",
+      "when": [
+        { "field": "a", "op": "eq", "value": 1 },
+        {
+          "any": [
+            { "field": "b", "op": "eq", "value": 1 },
+            { "field": "c", "op": "eq", "value": 1 }
+          ]
+        }
+      ],
+      "payload": { "a": 0, "b": 0, "c": 1 },
+      "expected": false
+    },
+    {
+      "name": "all anidado en any",
+      "when": [
+        {
+          "any": [
+            { "field": "a", "op": "eq", "value": 1 },
+            {
+              "all": [
+                { "field": "b", "op": "eq", "value": 1 },
+                { "field": "c", "op": "eq", "value": 1 }
+              ]
+            }
+          ]
+        }
+      ],
+      "payload": { "a": 0, "b": 1, "c": 1 },
+      "expected": true
+    },
+
+    {
+      "name": "not de una hoja",
+      "when": [{ "not": { "field": "item.type", "op": "eq", "value": "functional" } }],
+      "payload": { "item": { "type": "technical" } },
+      "expected": true
+    },
+    {
+      "name": "not de un any",
+      "when": [
+        {
+          "not": {
+            "any": [
+              { "field": "a", "op": "eq", "value": 1 },
+              { "field": "b", "op": "eq", "value": 1 }
+            ]
+          }
+        }
+      ],
+      "payload": { "a": 0, "b": 1 },
+      "expected": false
+    },
+    {
+      "name": "not con logic afuera",
+      "when": [
+        { "field": "a", "op": "eq", "value": 1 },
+        { "not": { "field": "b", "op": "eq", "value": 1 }, "logic": "or" }
+      ],
+      "payload": { "a": 0, "b": 0 },
+      "expected": true
+    },
+    {
+      "name": "not de un campo ausente con exists",
+      "when": [{ "not": { "field": "pr", "op": "exists" } }],
+      "payload": {},
+      "expected": true
+    },
+
+    {
+      "name": "ref a una hoja",
+      "when": [{ "ref": "epic" }],
+      "payload": { "item": { "type": "functional" } },
+      "expected": true
+    },
+    {
+      "name": "ref a un all",
+      "when": [{ "ref": "owned_task" }],
+      "payload": { "item": { "labels": ["aiflow-local"] } },
+      "expected": false
+    },
+    {
+      "name": "ref a un all, sin labels",
+      "when": [{ "ref": "owned_task" }],
+      "payload": { "item": {} },
+      "expected": true
+    },
+    {
+      "name": "ref anidado (ui_repo → frontend_repo)",
+      "when": [{ "ref": "ui_repo" }],
+      "payload": { "item": { "repos": ["landing"] } },
+      "expected": true
+    },
+    {
+      "name": "ref a un not de otro ref (technical)",
+      "when": [{ "ref": "technical" }],
+      "payload": { "item": { "type": "functional" } },
+      "expected": false
+    },
+    {
+      "name": "ref dentro de un all con otras hojas (doubtful_epic)",
+      "when": [{ "ref": "doubtful_epic" }],
+      "payload": { "item": { "type": "functional", "labels": ["blocked", "epic-doubt"] } },
+      "expected": true
+    },
+    {
+      "name": "ref combinado con hojas propias",
+      "when": [
+        { "field": "to", "op": "eq", "value": "Review" },
+        { "field": "task.pr.number", "op": "exists" },
+        { "ref": "active" }
+      ],
+      "payload": {
+        "to": "Review",
+        "task": { "pr": { "number": 7 } },
+        "item": { "blocked": false, "labels": [] }
+      },
+      "expected": true
+    },
+    {
+      "name": "ref con logic or: lo hereda el nodo",
+      "when": [{ "field": "a", "op": "eq", "value": 1 }, { "ref": "epic", "logic": "or" }],
+      "payload": { "a": 0, "item": { "type": "functional" } },
+      "expected": true
+    },
+    {
+      "name": "ref dentro de not",
+      "when": [{ "not": { "ref": "frontend_repo" } }],
+      "payload": { "item": { "repos": ["api"] } },
+      "expected": true
+    },
+    {
+      "name": "human_comment: comentario del pipeline",
+      "when": [{ "ref": "human_comment" }],
+      "payload": { "action": "created", "author": "dev", "body": "hola\n<!-- ia-flow:report -->" },
+      "expected": false
+    },
+    {
+      "name": "human_comment: comentario de un bot",
+      "when": [{ "ref": "human_comment" }],
+      "payload": { "action": "created", "author": "ci[bot]", "body": "hola" },
+      "expected": false
+    },
+    {
+      "name": "human_comment: de una persona",
+      "when": [{ "ref": "human_comment" }],
+      "payload": { "action": "created", "author": "dev", "body": "hola" },
+      "expected": true
+    },
+
+    { "name": "ref a un id que no existe", "when": [{ "ref": "nope" }], "error": "unknown_ref" },
+    { "name": "ref en ciclo", "when": [{ "ref": "loop_a" }], "error": "cycle" },
+    { "name": "grupo vacío", "when": [{ "any": [] }], "error": "invalid" },
+    {
+      "name": "logic dentro de any",
+      "when": [{ "any": [{ "field": "a", "op": "eq", "value": 1, "logic": "or" }] }],
+      "error": "invalid"
+    },
+    {
+      "name": "regex inválida",
+      "when": [{ "field": "a", "op": "matches", "value": "(" }],
+      "error": "invalid"
+    }
+  ]
+}
