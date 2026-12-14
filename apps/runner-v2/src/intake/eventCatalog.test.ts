@@ -8,7 +8,7 @@ import { describe, expect, it } from 'bun:test'
 import type { DomainEvent, PipelineExecutionContext } from '@ia-flow/agent-engine'
 import { type EventFields, locate } from '@ia-flow/github-webhook'
 import { type EventField, TASK_EVENTS, TASK_FIELDS } from '@ia-flow/shared'
-import { closedToParent, type IssueRef, labelToParent, statusToParent } from './parentEvents.js'
+import { type IssueRef, labelToParent, statusToParent } from './parentEvents.js'
 import { notifyBlockersRefined } from './refinedBlockers.js'
 import { notifyRelatedMerged } from './relatedMerged.js'
 import { Announced, notifySiblingConflicts } from './siblingConflicts.js'
@@ -229,16 +229,6 @@ const BUILDERS: Record<string, () => Promise<Published[]>> = {
     await labelToParent(parentPort(publish), ctx, labeled.fields as never, async () => task, [
       'blocked',
     ])
-    return out
-  },
-  'issue.child_closed': async () => {
-    const { out, publish } = recorder()
-    await closedToParent(
-      parentPort(publish),
-      ctx,
-      { ...task, stateReason: 'completed' },
-      async () => ['acme/api#6'],
-    )
     return out
   },
 }
