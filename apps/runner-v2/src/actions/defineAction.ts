@@ -60,8 +60,10 @@ export interface RunnerServices {
   /** El worktree de CADA corrida, a demanda (`workspaceTargetFor`): lo comparten las tools de
    *  disco y los providers que corren en él (`claude-cli`). */
   session: WorkspaceSession
-  /** La credencial de los `git` de red (la de la App; en un ámbito, la de su instalación). */
-  gitCredential: () => Promise<string | undefined>
+  /** La credencial de los `git` de red. En la fuente global, la de la instalación de `repo` (el
+   *  de la task sobre la que trabaja el comando); sin repo o de un repo sin ámbito, la del runner.
+   *  En la fuente de un ámbito, siempre la de su instalación (ignora `repo`). */
+  gitCredential: (repo?: { owner: string; repo: string }) => Promise<string | undefined>
   /** Slack con el bot token (`SLACK_BOT_TOKEN`); sin token, `enabled` es false. */
   slack: SlackClient
   /** `slack.users` de `runner.yaml`: login de GitHub → usuario de Slack. */

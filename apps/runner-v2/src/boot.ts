@@ -408,8 +408,10 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     boards,
     workspace,
     session,
-    // La credencial de los `git` de red de un `bash_run` con `githubAuth`: el agente publica su rama.
-    gitCredential: () => auth.getToken(),
+    // La credencial de los `git` de red de un `bash_run` con `githubAuth`: el agente publica su
+    // rama. Por el repo de la task, como el clone: una pipeline global sobre la task de un ámbito
+    // pushea con el token de esa instalación (T212).
+    gitCredential: (repo) => repos.credentialFor(repo),
     slack: new SlackClient({ token: () => process.env.SLACK_BOT_TOKEN }),
     slackUsers: cfg.slack.users,
     assistant: new AssistantDesk(),

@@ -148,7 +148,7 @@ export function repoClients(
 /** Lo que cambia de los servicios de una action según la instalación de su proyecto. */
 interface GithubServices {
   github: GithubClient
-  gitCredential: () => Promise<string | undefined>
+  gitCredential: (repo?: { owner: string; repo: string }) => Promise<string | undefined>
 }
 
 /**
@@ -169,7 +169,8 @@ export function installationServices<S extends GithubServices>(
       scoped =
         github === services.github
           ? services
-          : { ...services, github, gitCredential: clients.credentialFor(installationId) }
+          : // La de su instalación, sea cual sea el repo: un ámbito sólo trabaja sobre los suyos.
+            { ...services, github, gitCredential: clients.credentialFor(installationId) }
       byInstallation.set(installationId, scoped)
     }
     return scoped
