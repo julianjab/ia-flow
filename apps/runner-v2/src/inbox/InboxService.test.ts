@@ -58,7 +58,9 @@ function service(
 ) {
   const explained: StoredEvent[] = []
   const inbox = new InboxService({
-    projects: [{ projectId: 'p', board: { owner: 'acme', number: 1 }, ...(when ? { when } : {}) }],
+    projects: () => [
+      { projectId: 'p', board: { owner: 'acme', number: 1 }, ...(when ? { when } : {}) },
+    ],
     board: { cards: async () => cards, ...(meta ? { meta: async () => meta } : {}) },
     activity,
     waitingKeys: () => waiting,
@@ -90,7 +92,7 @@ describe('InboxService', () => {
       updatedAt: '2026-09-20T12:00:00Z',
     })
     const inbox = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'acme', number: 1 } }],
+      projects: () => [{ projectId: 'p', board: { owner: 'acme', number: 1 } }],
       board: { cards: async () => [child] },
       activity: fakeActivity([], {}, last),
       waitingKeys: () => [],
@@ -243,7 +245,7 @@ describe('InboxService', () => {
       },
     ]
     const inbox = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
+      projects: () => [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
       board: { cards: async () => [], closed: async () => closed },
       activity: fakeActivity(),
       waitingKeys: () => [],
@@ -363,7 +365,7 @@ describe('InboxService — la bandeja ya armada', () => {
     let reads = 0
     const activity = fakeActivity()
     const inbox = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'acme', number: 1 } }],
+      projects: () => [{ projectId: 'p', board: { owner: 'acme', number: 1 } }],
       board: {
         cards: async () => {
           reads += 1
@@ -403,7 +405,7 @@ describe('InboxService — la bandeja ya armada', () => {
   it('un armado que falla no queda guardado', async () => {
     let fail = true
     const inbox = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'acme', number: 1 } }],
+      projects: () => [{ projectId: 'p', board: { owner: 'acme', number: 1 } }],
       board: {
         cards: async () => {
           if (fail) throw new Error('GitHub caído')
@@ -451,7 +453,7 @@ describe('InboxService — los agentes de una ejecución', () => {
   function withLanes(rows: Row[]) {
     const seen: string[] = []
     const inbox = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
+      projects: () => [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
       board: { cards: async () => [card('o/r#1', { status: 'Review' })] },
       activity: fakeActivity(rows),
       waitingKeys: () => [],
@@ -506,7 +508,7 @@ describe('InboxService.repoIssues', () => {
       q: [card('O/Web#7', { projectId: 'q' })],
     }
     const inbox = new InboxService({
-      projects: [
+      projects: () => [
         { projectId: 'p', board: { owner: 'o', number: 1 }, repos: ['o/api', 'o/web'] },
         {
           projectId: 'q',

@@ -62,7 +62,7 @@ const activity = (exit: string): ActivityPort => ({
 
 function inbox(taskActions: TaskActionDefs, exit = 'prerequisite') {
   return new InboxService({
-    projects: [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
+    projects: () => [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
     board: { cards: async () => [blocked] },
     activity: activity(exit),
     waitingKeys: () => [],
@@ -120,7 +120,7 @@ describe('what the inbox offers', () => {
           : running.executions(query),
     }
     const service = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
+      projects: () => [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
       board: { cards: async () => [blocked] },
       activity: live,
       waitingKeys: () => [],
@@ -233,7 +233,7 @@ describe('GET /api/tasks: the facts, unclassified', () => {
 
   function tasksService(cards: BoardCard[], taskActions: TaskActionDefs, exit = 'prerequisite') {
     return new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
+      projects: () => [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
       board: { cards: async () => cards },
       activity: activity(exit),
       waitingKeys: () => [],
@@ -274,7 +274,7 @@ describe('GET /api/tasks: the facts, unclassified', () => {
 
   it('without capacity or declarations it still answers', async () => {
     const service = new InboxService({
-      projects: [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
+      projects: () => [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
       board: { cards: async () => [blocked] },
       activity: activity('doubt'),
       waitingKeys: () => [],
@@ -309,7 +309,7 @@ describe('back_to_refine with the changes the person asks for', () => {
     const noted: number[] = []
     const actions = new TaskActions({
       inbox: new InboxService({
-        projects: [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
+        projects: () => [{ projectId: 'p', board: { owner: 'o', number: 1 } }],
         board: { cards: async () => [refined] },
         activity: activity('done'),
         waitingKeys: () => [],

@@ -22,7 +22,10 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createLogger, type TraceJournal } from '@ia-flow/telemetry'
 import { NodeShellRunner } from '@ia-flow/workspace'
-import { type MountedRunner, mountRunner } from './boot.js'
+import type { AppLoginConfig } from './app/GithubUserApi.js'
+import { OwnRunnerClient } from './app/OwnRunnerClient.js'
+import { OwnRunners } from './app/OwnRunners.js'
+import { type MountedRunner, type MountOptions, mountRunner } from './boot.js'
 import { registerVirtualModules } from './bundle/register.js'
 import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
 import { applyRunnerEnv, loadRunnerConfig, type RunnerConfig } from './config/RunnerConfig.js'
@@ -47,7 +50,8 @@ import {
   nodeHandler,
 } from './providers/remoteHosts.js'
 import { runReplay } from './replay/runReplay.js'
-import { type ActivityStore, openActivityStore } from './storage/activityStore.js'
+import { type ActivityStore, databasePath, openActivityStore } from './storage/activityStore.js'
+import { type AppStore, openAppStore } from './storage/SqliteAppScopes.js'
 import { startHeartbeat } from './telemetry/heartbeat.js'
 import { RunnerMetrics } from './telemetry/metrics.js'
 import { machineResources } from './telemetry/resources.js'
@@ -92,6 +96,30 @@ function reportBoot(mounted: MountedRunner, env: ReturnType<typeof applyRunnerEn
   for (const line of mounted.warnings) console.log(`→ aviso: ${line}`)
 }
 
+/** La parte de la App de la base del runner, sólo si runner.yaml la prende (`app:`). */
+function openApp(cfg: RunnerConfig): AppStore | undefined {
+  return cfg.app ? openAppStore(databasePath(cfg)) : undefined
+}
+
+/** Lo que `mountRunner` recibe de la App: sus ámbitos y sus definiciones, si hay base abierta. */
+function appOptions(appStore: AppStore | undefined): Pick<MountOptions, 'app'> {
+  return appStore
+    ? {
+        app: {
+          definitions: appStore.definitions,
+          scopes: appStore.scopes,
+          samples: appStore.samples,
+          events: appStore.events,
+        },
+      }
+    : {}
+}
+
+/** Cierra las bases que estén abiertas. */
+function closeAll(...stores: Array<{ close(): void } | undefined>): void {
+  for (const store of stores) store?.close()
+}
+
 /** La del bundle publicado (`scripts/package-release.ts` la fija con `--define`); desde el árbol
  *  de trabajo, `dev`. */
 const VERSION = process.env.IA_FLOW_RUNNER_VERSION ?? 'dev'
@@ -113,6 +141,36 @@ function reportTraces(telemetry: Telemetry): void {
   }
 }
 
+/** El OAuth de personas de la App, del ambiente. Sin client id y secret, no hay login. */
+function appLoginFromEnv(): AppLoginConfig | undefined {
+  const clientId = process.env.IA_FLOW_APP_CLIENT_ID?.trim()
+  const clientSecret = process.env.IA_FLOW_APP_CLIENT_SECRET?.trim()
+  if (!clientId || !clientSecret) {
+    console.log('→ aviso: sin IA_FLOW_APP_CLIENT_ID/_SECRET la App no tiene login de personas')
+    return undefined
+  }
+  const slug = process.env.IA_FLOW_APP_SLUG?.trim()
+  return { clientId, clientSecret, ...(slug ? { slug } : {}) }
+}
+
+/** Los runners propios que este registra, a los que reenvía (B7) y a los que les emite el token de
+ *  su instalación (B7b). `IA_FLOW_APP_ALLOW_LOOPBACK_RUNNERS=1` (sólo desarrollo) acepta
+ *  `http://127.0.0.1|localhost`. */
+function ownRunnersOf(
+  appStore: AppStore | undefined,
+  mounted: MountedRunner,
+): OwnRunners | undefined {
+  if (!appStore) return undefined
+  const allowLoopback = process.env.IA_FLOW_APP_ALLOW_LOOPBACK_RUNNERS?.trim() === '1'
+  if (allowLoopback) console.log('→ aviso: runners propios en loopback habilitados (sólo dev)')
+  return new OwnRunners({
+    store: appStore.runners,
+    client: new OwnRunnerClient({ allowLoopback }),
+    // El token de cada instalación para su runner propio (B7b): sólo si este es la App.
+    tokens: (installationId) => mounted.installationToken(installationId),
+  })
+}
+
 /** El servidor de webhooks. Un servidor no termina solo: al salir cierra la base y exporta lo
  *  pendiente. */
 async function startServing(
@@ -122,6 +180,7 @@ async function startServing(
   store: ActivityStore,
   mcpHost: McpHost | undefined,
   log: (line: string) => void,
+  appStore: AppStore | undefined,
 ): Promise<void> {
   registerProviders(cfg.providers, { cwd: (ctx) => mounted.services.session.dirFor(ctx), log })
   // `GET /metrics`: de lo mismo que se anota en la base, lo del runner y lo de sus hosts.
@@ -140,9 +199,13 @@ async function startServing(
   // Los hosts que se suscriben (`remote:<name>`), en el mismo puerto que los webhooks — y su
   // telemetría, que se anota y reexporta como la del runner.
   const hosts = mountRemoteHosts(hostIngest(journal))
+  const appLogin = cfg.app ? appLoginFromEnv() : undefined
+  const ownRunners = ownRunnersOf(appStore, mounted)
   const inbox = mountInbox(mounted, cfg, store, {
     version: VERSION,
     log,
+    ...(appLogin ? { appLogin } : {}),
+    ...(ownRunners ? { ownRunners } : {}),
     resources: () => ({
       runner: machineResources({
         diskPath: runnerHome(),
@@ -160,6 +223,9 @@ async function startServing(
     // `applyRunnerEnv` ya volcó settings.port a este env var.
     port: positiveInt(process.env.IA_FLOW_SERVER_PORT, 3001),
     secret: process.env.IA_FLOW_WEBHOOK_SECRET,
+    // El runner propio de una instalación: el secreto que le dio el compartido al registrarlo.
+    forwardSecret: process.env.IA_FLOW_APP_FORWARD_SECRET,
+    ...(ownRunners ? { forward: (delivery, raw) => ownRunners.forward(delivery, raw) } : {}),
     log: (line) => {
       console.log(line)
       runnerLog.info(line)
@@ -202,7 +268,7 @@ async function startServing(
       hosts.close()
       inbox.close()
       mounted.stop()
-      store.close()
+      closeAll(appStore, store)
       void telemetry.shutdown().finally(() => process.exit(0))
     })
   }
@@ -218,7 +284,8 @@ function sweepClosedPrWorktrees(mounted: MountedRunner, log: (line: string) => v
     shell: new NodeShellRunner(),
     workspace: mounted.services.workspace,
     reposBase: join(process.env.WORKSPACE_DIR || defaultWorkspaceRoot(), 'repos'),
-    pullRequests: githubPullRequests(mounted.services.github),
+    // Los PRs de cada repo, con el cliente de su instalación.
+    pullRequests: githubPullRequests((owner, repo) => mounted.githubForRepo(owner, repo)),
     log: { info: log, warn: log },
   })
   const sweep = () => {
@@ -382,16 +449,19 @@ async function main(): Promise<'serving' | 'done'> {
       : undefined
   await mcpHost?.ready()
 
+  // La App (`app:`): sus ámbitos y sus definiciones, en la misma base, antes de montar el runner.
+  const appStore = openApp(cfg)
   const mounted = await mountRunner(cfg, {
     workspaceDir: process.env.WORKSPACE_DIR,
     log,
     dispatchJournal: store.dispatchJournal,
     ...(mcpHost ? { mcpHost } : {}),
+    ...appOptions(appStore),
   })
   reportBoot(mounted, envReport)
 
   if (args.serve) {
-    await startServing(mounted, cfg, started, store, mcpHost, log)
+    await startServing(mounted, cfg, started, store, mcpHost, log, appStore)
     return 'serving'
   }
   try {
@@ -400,7 +470,7 @@ async function main(): Promise<'serving' | 'done'> {
     return 'done'
   } finally {
     mounted.stop()
-    store.close()
+    closeAll(appStore, store)
   }
 }
 

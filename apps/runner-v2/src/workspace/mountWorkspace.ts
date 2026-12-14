@@ -7,6 +7,7 @@
  */
 import { join } from 'node:path'
 import {
+  type GithubTokenResolver,
   NodeShellRunner,
   type ShellRunner,
   type WorkspaceLogger,
@@ -26,13 +27,16 @@ function workspaceLogger(log: (line: string) => void): WorkspaceLogger {
 
 export function mountWorkspace(opts: {
   root?: string
-  githubToken: () => Promise<string>
+  /** El token de cada operación de red, con su repo (el runner: el de la instalación del repo). */
+  githubToken: GithubTokenResolver
   log: (line: string) => void
   /** De dónde sale la identidad de git (default `process.env`). */
   env?: Record<string, string | undefined>
   /** Inyectables para los tests: los `git` del workspace y si la llave está en disco. */
   shell?: ShellRunner
   exists?: (path: string) => boolean
+  /** De dónde clonar (tests: un remoto local). Default GitHub. */
+  cloneUrl?: (repo: { githubOwner: string; githubRepo: string }) => string
 }): { workspace: WorkspaceManager; session: WorkspaceSession } {
   // Sin `WORKSPACE_DIR`: <IA_FLOW_HOME>/workspaces.
   const root = opts.root ?? defaultWorkspaceRoot()
@@ -41,6 +45,7 @@ export function mountWorkspace(opts: {
   const workspace = new WorkspaceManager(opts.shell ?? new NodeShellRunner(), {
     ...git.identity,
     ...(opts.exists ? { exists: opts.exists } : {}),
+    ...(opts.cloneUrl ? { cloneUrl: opts.cloneUrl } : {}),
     reposBase: join(root, 'repos'),
     worktreeBase: join(root, 'worktrees'),
     githubToken: opts.githubToken,

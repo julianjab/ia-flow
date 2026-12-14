@@ -26,8 +26,8 @@ export interface BoardMovesOptions {
   isLive(ref: string): boolean
   /** El board de un proyecto (tira si el proyecto no tiene). */
   board(projectId: string): Pick<Board, 'meta' | 'writerFor' | 'adderFor' | 'holds' | 'describe'>
-  /** Los proyectos del runner, en el orden de la config. */
-  projects: string[]
+  /** Los proyectos del runner ahora, en orden de alta (se lee en cada pedido). */
+  projects: () => string[]
   /** La columna donde entra un issue si no se dice otra (`inbox.statuses.todo`). */
   todo: string
   /** Después de un cambio: que la bandeja relea el board. */
@@ -176,7 +176,7 @@ export class BoardMoves {
 
   /** El proyecto al que va un issue: el pedido, o el único del runner. */
   private projectOf(projectId: string | undefined): string {
-    const { projects } = this.options
+    const projects = this.options.projects()
     if (projectId) {
       if (!projects.includes(projectId)) {
         throw new TaskActionError(`"${projectId}" no es un proyecto de este runner`, 404)

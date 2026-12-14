@@ -71,7 +71,9 @@ export const memoryDriver: StoreDriver = ({ maxConcurrent, groups }) =>
 export interface MountEngineOptions {
   /** Contra qué se resuelven las rutas relativas (la carpeta de `runner.yaml`). */
   baseDir: string
-  sources: PipelineSource[]
+  /** Las fuentes, o quién las da en cada evento (las de los ámbitos de la App entran y salen con
+   *  el runner corriendo). */
+  sources: PipelineSource[] | (() => PipelineSource[])
   drivers: Record<string, StoreDriver>
   /** Los topes por grupo de tasks (por proyecto), debajo del de `executions`. */
   groups?: ExecutionGroups

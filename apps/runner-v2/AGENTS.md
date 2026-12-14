@@ -16,7 +16,8 @@ no código de acá. El modelo completo (pipelines, intake, providers, MCP) está
 | `engine/` | montar el engine, scope por proyecto, marca Working | cambia cómo corre el engine en el runner |
 | `providers/` | providers, hosts remotos y su telemetría | un provider nuevo o un cambio de hosts |
 | `mcp/` | catálogo de MCP y `mcpHost` | un MCP nuevo o cómo se publica |
-| `github/` | la identidad de GitHub del runner y el login de la web (device flow) | cambia cómo se autentica el runner o una persona |
+| `github/` | la identidad de GitHub del runner (con el broker de un runner propio, `BrokeredInstallationAuth`) y el login de la web (device flow) | cambia cómo se autentica el runner o una persona |
+| `app/` | la App: ámbitos de una instalación, su fuente, su proyecto sintético, «pausar todo», su API (`appApi.ts`, `/api/app/installations/…`), el acceso de personas (`AppAccess`, `appAccessApi.ts`: login, `can_admin`, 404/403) y los bloques de la fuente de cada ámbito (`ScopeBlocks`, `blocksApi.ts`: leer, guardar con `if_rev` y validación en tres pasos, validar, exportar) y probarla en seco (`ScopeCatalog`, `catalogApi.ts`: catálogo de eventos, muestras por instalación en `app_event_samples`, acciones, dry-run con `Engine.explain`, y el replay de los eventos guardados del ámbito contra la fuente o un borrador, `scopeReplay.ts`), y el runner propio de una instalación (`OwnRunners`, `ownRunnerApi.ts`: registro `PUT/DELETE …/:i/runner`, reenvío firmado de sus webhooks y el token de su instalación `POST …/:i/runner/token` (la firma, en `http/runnerSignature.ts`); toda salida a su URL pasa por `OwnRunnerClient`, la guarda contra SSRF) | cambia cómo se prende, se siembra, se monta o se edita el flujo de un repo o un Project de una instalación, o quién puede hacerlo |
 | `board/` | el `Board` de cada proyecto: Project v2 o issues con labels, y su registro (`Boards`) | cambia dónde vive el estado de una task o cómo se traducen sus webhooks (`project.yaml` → `board:`) |
 | `inbox/` | la bandeja de la web, su API, tareas, ingresos | la web necesita ver o hacer algo |
 | `assistant/` | el asistente de la web | cambia el asistente |
@@ -25,7 +26,12 @@ no código de acá. El modelo completo (pipelines, intake, providers, MCP) está
 | `workspace/` | clones y worktrees de las tasks | cambia dónde o cómo trabaja un agente en disco |
 | `capabilities/` | los agentes que trae el runner: sus capacidades (asistente, `whenText`, `fileFocus`, `branchName`) y la retrospectiva (agente + pipeline) | cambia el prompt o el modelo de una capacidad, el asistente o la retrospectiva |
 | `bundle/` | módulos virtuales para las acciones de una config | una config necesita importar otro paquete |
-| `replay/` | reproducir los eventos guardados en una copia de la base contra el engine de una config, en seco, y comparar decisiones (`--replay-events`) | cambia qué se compara al cambiar el engine |
+| `replay/` | reproducir los eventos guardados en una copia de la base contra el engine de una config, en seco, y comparar decisiones (`--replay-events`; la comparación por evento, `diffDecisions`, la reusa el replay de un ámbito de la App) | cambia qué se compara al cambiar el engine |
+
+Fuera de `src/`, `templates/` guarda las plantillas de proyecto (`desarrollo/`: refine → build →
+review). Son genéricas, sin nada de una organización. Quien las usa **las copia** y les suma sus
+`repos/` y sus `vars` (la App lo hace por instalación). `templates/<nombre>.test.ts` monta cada una
+offline.
 
 Una tool genérica de GitHub o de Slack **no va acá**: va en `packages/github/tools` o
 `packages/slack/tools`, y `actions/builtin/` sólo la registra. Un prompt o un pipeline de un deploy

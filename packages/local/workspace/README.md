@@ -33,7 +33,7 @@ import { NodeShellRunner, WorkspaceManager, WorkspaceSession, workspaceAction } 
 const manager = new WorkspaceManager(new NodeShellRunner(), {
   reposBase: '/var/lib/agents/repos',     // clones, persistentes
   worktreeBase: '/var/lib/agents/wt',     // worktrees, uno por task
-  githubToken: () => auth.getToken(),     // se pide en cada comando de red: tokens que rotan
+  githubToken: (repo) => tokenOf(repo),   // por comando de red, con su repo ({ owner, repo })
   syncBranchWithRemote: true,             // ver abajo
 });
 
@@ -68,6 +68,11 @@ esa corrida lo reusan. Un agente sin tools de disco no clona nada.
   fast-forward. En ia-flow el único que escribe la branch es el engine; si la branch la pushea
   otro (un humano, otra máquina), sin esto un reviewer revisaría el commit viejo.
 - **`cloneUrl`** — de dónde clonar (default GitHub).
+- **`githubToken` por repo** (`repoCredentials.ts`): un string fijo, o un resolver que cada comando
+  de red (clone, fetch, `ls-remote`, push, borrar la branch remota, publicar) llama con el repo de la
+  operación — el del clone que hizo el manager, o el de `remote.origin.url` (la URL de `cloneUrl` o
+  una de GitHub); sin repo reconocible, `undefined`. Uno sin argumentos sigue valiendo. Para un
+  runner con una credencial por instalación de una GitHub App.
 - **Worktree por carril** (`getOrCreateLaneWorktree`): los miembros de un grupo `parallel` del
   engine (ej. reviewer y e2e a la vez) comparten el evento, y `WorkspaceSession` los separa por
   `ctx.lane` en `<worktree de la task>--<carril>`, en `--detach` sobre la branch de la task (git no
