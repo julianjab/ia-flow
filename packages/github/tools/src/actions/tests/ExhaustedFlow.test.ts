@@ -56,7 +56,7 @@ describe('un flujo sobre pipeline.<id>.exhausted', () => {
           action: new PostCommentAction({ client, id: 'post_notice' }),
           with: {
             target: 'pr-else-issue',
-            summary: 'tope de {{event.payload.max}} vueltas',
+            summary: 'tope de {{max}} vueltas — el último check: {{trigger.payload.url}}',
             validations: [],
           },
         }),
@@ -73,7 +73,13 @@ describe('un flujo sobre pipeline.<id>.exhausted', () => {
     })
     engine.start()
 
-    const task = { owner: 'acme', repo: 'tienda-web', number: 7, pr: { number: 12 } }
+    const task = {
+      owner: 'acme',
+      repo: 'tienda-web',
+      number: 7,
+      pr: { number: 12 },
+      url: 'https://ci/run/9',
+    }
     const scope = { projectId: 'p', issue: 7 }
     await engine.dispatch(createEvent('check_suite', task, { scope }))
     await engine.dispatch(createEvent('check_suite', task, { scope }))
@@ -83,6 +89,10 @@ describe('un flujo sobre pipeline.<id>.exhausted', () => {
       'POST /repos/acme/tienda-web/issues/12/comments',
       'POST /repos/acme/tienda-web/issues/7/labels',
     ])
+    // Lo que traía el evento que agotó el tope (`url`, que no es de la task) llega en `trigger`.
+    expect(JSON.stringify(calls[0]?.body)).toContain(
+      'tope de 1 vueltas — el último check: https://ci/run/9',
+    )
     expect(calls[1]?.body).toEqual({ labels: ['blocked'] })
   })
 })

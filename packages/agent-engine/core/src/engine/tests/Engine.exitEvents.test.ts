@@ -199,7 +199,14 @@ describe('Engine — cómo terminó un agente, como eventos', () => {
     // El flujo nace adentro de la ejecución que agotó el tope: corre después, sin que dispatch lo espere.
     await vi.waitFor(() =>
       expect(seen).toEqual([
-        { ...task, pipeline: 'build', execution: expect.any(String), counter: 'build', max: 1 },
+        {
+          ...task,
+          pipeline: 'build',
+          execution: expect.any(String),
+          counter: 'build',
+          max: 1,
+          trigger: { type: 'build', payload: task },
+        },
       ]),
     )
   })

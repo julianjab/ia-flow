@@ -129,7 +129,12 @@ describe('ExitEvents', () => {
       interruption,
       origin: 'agent',
     })
-    expect(seen[3]?.payload).toEqual({ pipeline: 'build', counter: 'loop', max: 3 })
+    expect(seen[3]?.payload).toEqual({
+      pipeline: 'build',
+      counter: 'loop',
+      max: 3,
+      trigger: { type: 'issue.status_changed', payload: { to: 'Build' } },
+    })
     expect(seen.every((e) => e.executionId === undefined)).toBe(true)
   })
 

@@ -144,4 +144,20 @@ describe('los eventos del engine están en el catálogo', () => {
       expect(() => load({ pipelines: [capped, flow(on)] })).toThrow(/item\.labels/)
     }
   })
+
+  it('exhausted trae el evento que agotó el tope en trigger: un when sobre su payload carga', () => {
+    const capped = pipelineDoc({
+      id: 'review',
+      on: ['build'],
+      do: [{ agent: 'reviewer' }],
+      maxRuns: { max: 1 },
+    })
+    const flow = listening('pipeline.review.exhausted', [
+      eq('trigger.type', 'build'),
+      eq('trigger.payload.conclusion', 'failure'),
+    ])
+    expect(() => load({ pipelines: [capped, flow] })).not.toThrow()
+    const typo = listening('pipeline.review.exhausted', [eq('triger.type', 'build')])
+    expect(() => load({ pipelines: [capped, typo] })).toThrow(/triger\.type/)
+  })
 })
