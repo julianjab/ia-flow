@@ -253,6 +253,34 @@ describe('runner.yaml systemPrompts', () => {
   })
 })
 
+describe('runner.yaml slack.requests', () => {
+  function withSlack(slack: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))
+    writeFileSync(join(dir, 'runner.yaml'), `slack:\n${slack}`)
+    return dir
+  }
+
+  it('without requests, Slack takes no new requests', () => {
+    expect(loadRunnerConfig(withSlack('  users: {}\n')).slack.requests).toBeUndefined()
+  })
+
+  it('takes the allowed channels; agents open none unless the config says how many', () => {
+    const cfg = loadRunnerConfig(withSlack('  requests:\n    channels: [C0DEV]\n'))
+    expect(cfg.slack.requests).toEqual({ channels: ['C0DEV'], agentsPerDay: 0 })
+  })
+
+  it('takes the daily cap of the agents', () => {
+    const cfg = loadRunnerConfig(
+      withSlack('  requests:\n    channels: [C0DEV, C0WEB]\n    agents: { perDay: 3 }\n'),
+    )
+    expect(cfg.slack.requests).toEqual({ channels: ['C0DEV', 'C0WEB'], agentsPerDay: 3 })
+  })
+
+  it('rejects requests without channels', () => {
+    expect(() => loadRunnerConfig(withSlack('  requests:\n    channels: []\n'))).toThrow()
+  })
+})
+
 describe('project.yaml board: { kind: issues }', () => {
   const withIssuesBoard = (board: string, repos: string) => {
     const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))
