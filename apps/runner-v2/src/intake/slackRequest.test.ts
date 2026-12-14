@@ -56,6 +56,31 @@ describe('requestText', () => {
     expect(requestText('<@UBOT>  arreglá <@U2> el envío', 'UBOT')).toBe('arreglá <@U2> el envío')
   })
 
+  it('keeps the lines, lists and indentation of a longer request', () => {
+    const text = [
+      '<@UBOT> el checkout de tienda-web falla:',
+      '- no calcula el envío',
+      '- el total queda en 0',
+      '',
+      'Pasa con este carrito:',
+      '    { "items": [1, 2] }',
+    ].join('\n')
+    expect(requestText(text, 'UBOT')).toBe(
+      [
+        'el checkout de tienda-web falla:',
+        '- no calcula el envío',
+        '- el total queda en 0',
+        '',
+        'Pasa con este carrito:',
+        '    { "items": [1, 2] }',
+      ].join('\n'),
+    )
+  })
+
+  it('drops a mention in the middle of a line without leaving a double space', () => {
+    expect(requestText('mirá <@UBOT> esto', 'UBOT')).toBe('mirá esto')
+  })
+
   it('without the bot id, only trims', () => {
     expect(requestText('  <@UBOT> hola ', undefined)).toBe('<@UBOT> hola')
   })
