@@ -290,7 +290,10 @@ sin nonce o con un nonce ya usado, es 401; si el compartido no es una App, 503).
 viven en memoria: si el compartido se reinicia, un pedido capturado podría repetirse una vez
 dentro de su ventana. El
 token es el de GitHub (dura 1 h); el propio lo cachea y lo renueva cuando le quedan menos de 5
-min, al pedirlo. Nunca va a un log.
+min, al pedirlo. Nunca va a un log. Cada instalación tiene un cupo de 20 pedidos autenticados por
+minuto (ventana deslizante, en memoria): por encima, 429 con `code: rate_limited` y en cuántos
+segundos reintentar. Los pedidos sin el secreto no gastan el cupo, así nadie de afuera puede dejar
+sin token al runner legítimo.
 
 Se configura con tres datos:
 
