@@ -56,16 +56,25 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   sus comandos permitidos. Como tool de un agente puede armar varias; como paso, una sola.
 - **`allowWrites: true` en un agente** habilita todas sus acciones aunque escriban: listarlas ya
   es la decisión del operador. Sin eso, cada una que escribe lleva `allowWrite: true`.
-- **Un paso de agente con `brief`, `when`, `whenText`, `report: null` o `withoutActions`** es una
-  instancia propia de ese paso (el `brief` se antepone al prompt; `report: null` le saca el
+- **Un paso de agente con `brief`, `when`, `whenText`, `report: null`, `withoutActions` o `exits`**
+  es una instancia propia de ese paso (el `brief` se antepone al prompt; `report: null` le saca el
   reporte; `withoutActions` le saca esas tools, y nombrar una que no tiene no carga). Sin ellos,
   el agente es uno por fuente, compartido.
+- **`exits` de un paso de agente es una lista blanca** (`SourceBuilder.offeredExits`):
+  `exits: { <salida>: {} | { description?, report? } }` — en ese paso el agente ofrece sólo esas
+  (más `failed`/`interrupted`, que publica el engine), en el orden en que el agente las declara, con
+  el texto o el reporte del paso encima. El destino va en `outcomes`. Una salida que el agente no
+  declara, o un `exits` vacío, no carga; `outcomes` sobre una salida que el paso no ofrece tampoco.
+  **`optional: true` en una salida del agente** hace que sólo la ofrezca un paso que la nombra: sin
+  `exits` en el paso, el agente ofrece todas menos las optional (y si todas lo son, no carga). Una
+  pipeline que todavía le pone `routes.<agente>.routes.<salida>: null` a una optional no carga: la
+  salida ya no está.
 - **`systemPrompts` de la fuente** van antes de los de cada agente: el prefijo compartido.
 - **El proyecto (`source.yaml`/`project.yaml`) define `onError` y `onInterrupt`, no `report`**
   (core v3, P5): atienden lo que nadie de la pipeline atiende. Un `report` del proyecto no carga:
   el reporte de cierre es del agente o de la pipeline.
 - **Las salidas de un agente van en `exits`** (core v3, P4): `exits.<salida>: { description, input,
-  default, report }` — `description` es lo que el modelo lee para elegirla, `input` los campos
+  default, report, optional }` — `description` es lo que el modelo lee para elegirla, `input` los campos
   propios que entrega (en la raíz de `submit_<salida>`; viajan en el payload de
   `agent.<id>.<salida>`), `default` lo que corre si la pipeline no la reclama (pasos, o `end`) y
   `report` su reporte de cierre. Una salida sin `default` es vocabulario: la pipeline la reclama en
