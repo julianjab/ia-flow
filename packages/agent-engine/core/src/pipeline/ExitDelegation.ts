@@ -36,12 +36,26 @@ export function runsByFlow(targets: Runnable[]): boolean {
  * `steps`, su ejecución— igual que si siguieran en ella. Es un mapa débil sobre el evento: el
  * mismo objeto cruza el bus en proceso, y se olvida solo cuando el despacho termina.
  */
-const outerRuns = new WeakMap<DomainEvent<any>, PipelineExecutionContext>()
+const outerRuns = new WeakMap<DomainEvent<any>, OuterRun>()
 
-export function rememberOuterRun(event: DomainEvent<any>, ctx: PipelineExecutionContext): void {
-  outerRuns.set(event, ctx)
+/** La corrida que publicó un evento de salida: su contexto y, si fue un fallo, el paso y el error
+ *  (lo que los mappers del `onError` del proyecto necesitan y un evento no lleva). */
+export interface OuterRun {
+  ctx: PipelineExecutionContext
+  step?: Runnable
+  error?: Error
 }
 
-export function outerRunOf(event: DomainEvent<any>): PipelineExecutionContext | undefined {
+export function rememberOuterRun(event: DomainEvent<any>, run: OuterRun): void {
+  outerRuns.set(event, run)
+}
+
+export function outerRunOf(event: DomainEvent<any>): OuterRun | undefined {
   return outerRuns.get(event)
 }
+
+/** Prefijo del id de los flujos implícitos del proyecto: `project-default/<fuente>/<failed|interrupted>`. */
+export const PROJECT_FLOW_PREFIX = 'project-default/'
+
+export const projectFlowId = (sourceId: string, kind: 'failed' | 'interrupted'): string =>
+  `${PROJECT_FLOW_PREFIX}${sourceId}/${kind}`

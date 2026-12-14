@@ -94,8 +94,8 @@ describe('ExitEvents', () => {
     const ctx = context(bus)
     const events = new ExitEvents('build')
 
-    await events.failed(agent, new Error('se cayó staging'), 'onError', ctx)
-    await events.failed(agent, new Error('sin cubrir'), null, ctx)
+    await events.failed(agent, new Error('se cayó staging'), 'onError', 'project', ctx)
+    await events.failed(agent, new Error('sin cubrir'), null, null, ctx)
     const interruption = {
       by: 'review',
       event: 'issue.status_changed',
@@ -103,7 +103,7 @@ describe('ExitEvents', () => {
       agent: 'dev',
       progress: 'a mitad',
     }
-    await events.interrupted(agent, interruption, ctx)
+    await events.interrupted(agent, interruption, 'agent', ctx)
     const maxRuns = new MaxRuns('build', { max: 3, counter: 'loop', onExhausted: [action] })
     await events.exhausted(maxRuns, ctx)
 
@@ -119,13 +119,15 @@ describe('ExitEvents', () => {
       exit: 'failed',
       error: 'se cayó staging',
       handledBy: 'onError',
+      origin: 'project',
     })
-    expect(seen[1]?.payload).toMatchObject({ handledBy: null })
+    expect(seen[1]?.payload).toMatchObject({ handledBy: null, origin: null })
     expect(seen[2]?.payload).toEqual({
       pipeline: 'build',
       agent: 'dev',
       exit: 'interrupted',
       interruption,
+      origin: 'agent',
     })
     expect(seen[3]?.payload).toEqual({ pipeline: 'build', counter: 'loop', max: 3 })
     expect(seen.every((e) => e.executionId === undefined)).toBe(true)
@@ -137,10 +139,11 @@ describe('ExitEvents', () => {
     const ctx = context(bus)
     const events = new ExitEvents('build')
     await events.exit(action, {}, exit('done', 'agent'), {}, ctx)
-    await events.failed(action, new Error('x'), null, ctx)
+    await events.failed(action, new Error('x'), null, null, ctx)
     await events.interrupted(
       action,
       { by: '', event: '', reason: '', agent: '', progress: '' },
+      null,
       ctx,
     )
     expect(seen).toEqual([])
