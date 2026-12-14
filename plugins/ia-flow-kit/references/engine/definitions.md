@@ -143,8 +143,8 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   (`firstMatch: true` sigue valiendo para toda la lista). Las alternativas con `id` se pueden
   reusar por `ref` como cualquier paso del `do`. Ver `ChooseStep` en el CLAUDE.md del core.
 - **Una política con nombre** (`policies.<id>` en `source.yaml`, `PolicyNode`) junta cómo convive
-  una pipeline con las demás corridas de su task: `exclusive`, `key`, `ifRunning`, `interruptOn`,
-  `ifPaused`, `ifQueued`, `supersedes`, `maxRuns`, `limits`. Una pipeline la nombra en
+  una pipeline con las demás corridas de su task: `exclusive`, `ifRunning`, `interruptOn`,
+  `ifPaused`, `ifQueued`, `supersedes`, `maxRuns`. Una pipeline la nombra en
   `policy: <id>` (o la trae inline, `policy: { … }`) y lo que declara suelto pisa lo de la
   política campo por campo; un id que no existe rompe la carga diciendo cuáles hay. Sin `policy`,
   los campos sueltos valen como siempre. `firstMatch` no es de la política: es forma del `do`.
