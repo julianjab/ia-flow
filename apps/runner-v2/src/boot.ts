@@ -45,6 +45,7 @@ import { AppScopes, type AppScopesOptions, type ScopeDefinitions } from './app/A
 import { type EventSamples, recordSamples } from './app/EventSamples.js'
 import { type BlockDefinitions, ScopeBlocks } from './app/ScopeBlocks.js'
 import { ScopeCatalog } from './app/ScopeCatalog.js'
+import type { ScopeEvents } from './app/scopeReplay.js'
 import { AssistantDesk } from './assistant/AssistantDesk.js'
 import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
@@ -89,6 +90,8 @@ export interface MountOptions {
     scopes: AppScopeStore
     /** Dónde guardar las muestras de eventos de task de cada instalación (el dry-run). */
     samples?: EventSamples
+    /** Los eventos guardados de la fuente de cada ámbito (el replay). */
+    events?: ScopeEvents
   }
 }
 
@@ -278,6 +281,7 @@ function mountApp(
       ...(registered[templateScope(template)] ?? []),
     ],
     ...(opts.app.samples ? { samples: opts.app.samples } : {}),
+    ...(opts.app.events ? { events: opts.app.events } : {}),
     paused: (installationId) => app.isPaused(installationId),
   })
   return { app, blocks, catalog }

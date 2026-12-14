@@ -2,7 +2,8 @@
  * Probar el flujo de un ámbito sin correr nada (T180 B5): su catálogo de eventos (la proyección
  * del `EventCatalog` que valida sus `when`, `eventTypes.ts`), las muestras de la instalación
  * (`EventSamples`), las acciones que puede nombrar (`actionCatalog.ts`) y un evento en seco contra
- * la fuente guardada o un borrador (`dryRun.ts`). Lee; no escribe nada. La API es `catalogApi.ts`.
+ * la fuente guardada o un borrador (`dryRun.ts`), y los eventos guardados del ámbito otra vez
+ * (`scopeReplay.ts`, T180 B6). Lee; no escribe nada. La API es `catalogApi.ts`.
  */
 import {
   type Catalogs,
@@ -17,7 +18,10 @@ import type {
   EventSampleList,
   EventTypeInfo,
   EventTypeList,
+  ReplayRequest,
+  ReplayResult,
 } from '@ia-flow/shared'
+import { REPLAY_MAX_EVENTS } from '@ia-flow/shared'
 import type { AppScopeStore, ScopeKey } from './AppScope.js'
 import { sourceIdOf } from './AppScope.js'
 import { actionInfos } from './actionCatalog.js'
@@ -26,6 +30,7 @@ import { dryRun } from './dryRun.js'
 import type { EventSamples, StoredSample } from './EventSamples.js'
 import { type EventTypeContext, eventTypeInfo, eventTypeInfos } from './eventTypes.js'
 import { BlockError, type ScopeBlocks } from './ScopeBlocks.js'
+import { replayScope, type ScopeEvents } from './scopeReplay.js'
 
 export interface ScopeCatalogOptions {
   /** Los documentos de la fuente de un ámbito (404 sin flujo; 422 si el borrador no pasa). */
@@ -40,7 +45,15 @@ export interface ScopeCatalogOptions {
   samples?: EventSamples
   /** Si la instalación está en «pausar todo». */
   paused?: (installationId: number) => boolean
+  /** Los eventos guardados de cada fuente (el replay); sin esto, el replay no encuentra ninguno. */
+  events?: ScopeEvents
+  /** El reloj (el `since` por default del replay). */
+  now?: () => number
 }
+
+const WEEK_MS = 7 * 86_400_000
+const REPLAY_DEFAULT_LIMIT = 200
+const NO_EVENTS: ScopeEvents = { stored: () => ({ events: [], withoutPayload: 0 }) }
 
 const NO_SAMPLES: EventSamples = { record: () => {}, list: () => [], counts: () => ({}) }
 
@@ -106,6 +119,42 @@ export class ScopeCatalog {
       event,
       paused: this.opts.paused?.(key.installationId) ?? false,
       decisions: await dryRun(docs, this.opts.catalogs, event),
+    }
+  }
+
+  /** `POST …/replay`: los eventos guardados del ámbito, contra la fuente o un borrador. El
+   *  borrador se arma primero: si no pasa, 422 sin leer nada. */
+  async replay(key: ScopeKey, request: ReplayRequest): Promise<ReplayResult> {
+    const saved = this.opts.blocks.docs(key)
+    const changes = request.draft?.changes as DocChange[] | undefined
+    const draft = changes ? this.opts.blocks.docs(key, changes) : undefined
+    const now = this.opts.now ?? Date.now
+    const since = request.since
+      ? new Date(request.since).toISOString()
+      : new Date(now() - WEEK_MS).toISOString()
+    const limit = Math.min(request.limit ?? REPLAY_DEFAULT_LIMIT, REPLAY_MAX_EVENTS)
+    const { events, withoutPayload } = (this.opts.events ?? NO_EVENTS).stored(sourceIdOf(key), {
+      since,
+      limit,
+    })
+    const replayed = await replayScope({
+      saved,
+      ...(draft ? { draft } : {}),
+      catalogs: this.opts.catalogs,
+      events,
+    })
+    const changed = replayed.filter((event) => event.changed).length
+    return {
+      against: draft ? 'draft' : 'saved',
+      since,
+      paused: this.opts.paused?.(key.installationId) ?? false,
+      summary: {
+        events: replayed.length,
+        changed,
+        unchanged: replayed.length - changed,
+        skipped: withoutPayload,
+      },
+      events: replayed,
     }
   }
 

@@ -107,6 +107,7 @@ function appOptions(appStore: AppStore | undefined): Pick<MountOptions, 'app'> {
           definitions: appStore.definitions,
           scopes: appStore.scopes,
           samples: appStore.samples,
+          events: appStore.events,
         },
       }
     : {}

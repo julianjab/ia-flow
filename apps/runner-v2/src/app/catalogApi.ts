@@ -7,6 +7,8 @@
  *   GET  …/events/types/:type/samples  sus muestras en la instalación
  *   GET  …/catalog/actions             las acciones con su `input` en JSON Schema
  *   POST …/dry-run                     un evento (o una muestra) contra la fuente o un borrador
+ *   POST …/replay                      los eventos guardados del ámbito, contra la fuente o un
+ *                                      borrador (`since` default hace 7 días, `limit` ≤ 1000)
  *
  * Todo pide `read` (`AppAccess.authorize`): nada escribe. Un ámbito sin flujo, 404; un borrador
  * que no pasa, 422 con sus `BlockProblem` (como `…/validate`). Se monta ANTES que `blocksApi`:
@@ -19,6 +21,8 @@ import {
   type EventSampleList,
   type EventTypeInfo,
   type EventTypeList,
+  ReplayRequestSchema,
+  type ReplayResult,
 } from '@ia-flow/shared'
 import { type ApiRequest, type ApiRouter, HttpError } from '../http/ApiRouter.js'
 import type { AccessNeed } from './AppAccess.js'
@@ -29,7 +33,7 @@ import type { ScopeCatalog } from './ScopeCatalog.js'
 /** Lo que la API usa de `ScopeCatalog`. */
 export type ScopeCatalogApi = Pick<
   ScopeCatalog,
-  'eventTypes' | 'eventType' | 'sampleList' | 'actions' | 'dryRun'
+  'eventTypes' | 'eventType' | 'sampleList' | 'actions' | 'dryRun' | 'replay'
 >
 
 export interface CatalogApiDeps {
@@ -86,6 +90,17 @@ export function catalogApi(router: ApiRouter, deps: CatalogApiDeps): void {
       const parsed = DryRunRequestSchema.safeParse(await req.json())
       if (!parsed.success) throw new HttpError(400, `body inválido: ${String(parsed.error)}`)
       return catalog().dryRun(key, parsed.data)
+    }),
+    PUBLIC,
+  )
+
+  router.post(
+    `${SCOPE}/replay`,
+    route(async (req): Promise<ReplayResult> => {
+      const key = await scope(req, 'read')
+      const parsed = ReplayRequestSchema.safeParse(await req.json())
+      if (!parsed.success) throw new HttpError(400, `body inválido: ${String(parsed.error)}`)
+      return catalog().replay(key, parsed.data)
     }),
     PUBLIC,
   )
