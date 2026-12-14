@@ -198,6 +198,54 @@ describe('startSlackIngress', () => {
     expect(i.dispatched).toEqual([])
   })
 
+  it('dispatches a check mark as slack.reaction, and nothing for other emojis', async () => {
+    const i = ingress({ listens: ['slack.reaction'] })
+    const { socket } = await started(i)
+    const reaction = (name: string, eventId: string) => ({
+      type: 'events_api',
+      envelope_id: eventId,
+      payload: {
+        event_id: eventId,
+        event: {
+          type: 'reaction_added',
+          user: 'U2',
+          reaction: name,
+          item: { type: 'message', channel: 'C1', ts: '5.5' },
+        },
+      },
+    })
+    socket.receive(reaction('eyes', 'Ev1'))
+    socket.receive(reaction('white_check_mark', 'Ev2'))
+    await waitFor(() => expect(i.dispatched).toHaveLength(1))
+    expect(i.dispatched[0]?.type).toBe('slack.reaction')
+    expect(i.dispatched[0]?.payload).toMatchObject({
+      channel: 'C1',
+      ts: '5.5',
+      author: 'U2',
+      reaction: 'white_check_mark',
+    })
+  })
+
+  it('drops a check mark when no pipeline listens to slack.reaction', async () => {
+    const i = ingress()
+    const { socket } = await started(i)
+    socket.receive({
+      type: 'events_api',
+      envelope_id: 'e1',
+      payload: {
+        event_id: 'Ev1',
+        event: {
+          type: 'reaction_added',
+          user: 'U2',
+          reaction: 'white_check_mark',
+          item: { type: 'message', channel: 'C1', ts: '5.5' },
+        },
+      },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(i.dispatched).toEqual([])
+  })
+
   it('logs a failed dispatch with its cause and keeps listening', async () => {
     let calls = 0
     const i = ingress({

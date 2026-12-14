@@ -96,6 +96,58 @@ describe('resolve_task slack.request', () => {
   })
 })
 
+describe('resolve_task slack.reaction', () => {
+  it('a check mark of an assignee in the thread of o/r#7 publishes task.approved', async () => {
+    const bus = new EventBus()
+    const published: DomainEvent<unknown>[] = []
+    bus.subscribe('*', (event) => {
+      published.push(event)
+    })
+    const slack = {
+      users: { julian: { id: 'UJULI' } },
+      threads: {
+        messagesOf: async () => [{ text: 'Issue: o/r#7', fromBot: true, ts: '1.1' }],
+        permalink: async () => 'https://x.slack.com/archives/C1/p11',
+        userName: async () => 'julian',
+      },
+      approvals: { assigneesOf: async () => ['julian'], reply: async () => {} },
+    }
+    const assigned = reader([], [], {
+      context: async () => ({
+        issue: {
+          title: 't',
+          body: '',
+          html_url: 'https://github.com/o/r/issues/7',
+          labels: [],
+          assignees: [{ login: 'julian' }],
+        },
+        blockers: [],
+        issueComments: [],
+      }),
+    })
+    const action = new ResolveTaskAction(() => [project], assigned, slack)
+    const event = createEvent('slack.reaction', {
+      channel: 'C1',
+      ts: '1.2',
+      author: 'UJULI',
+      reaction: 'white_check_mark',
+    })
+    const ctx = {
+      event,
+      bus,
+      capabilities: { invoke: async () => ({ branch: 'feat/x' }) },
+    } as unknown as PipelineExecutionContext
+    const result = await action.execute(action.input.parse({}), ctx)
+    expect(result).toEqual({ emitted: ['o/r#7'] })
+    expect(published.map((e) => e.type)).toEqual(['task.approved'])
+    expect(published[0]?.payload).toMatchObject({
+      approvedBy: 'julian',
+      source: 'slack',
+      item: { assignees: ['julian'] },
+    })
+  })
+})
+
 describe('resolve_task when', () => {
   it('without when, every task of the board publishes its event', async () => {
     const { result, published } = await run({}, ['blocked'])

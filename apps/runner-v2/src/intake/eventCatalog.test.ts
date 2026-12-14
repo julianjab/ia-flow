@@ -12,6 +12,7 @@ import { type IssueRef, labelToParent, statusToParent } from './parentEvents.js'
 import { notifyBlockersRefined } from './refinedBlockers.js'
 import { notifyRelatedMerged } from './relatedMerged.js'
 import { Announced, notifySiblingConflicts } from './siblingConflicts.js'
+import { locateSlackReaction } from './slackApproval.js'
 import { type TaskInput, taskPayload } from './task.js'
 import { notifyDependents } from './unblock.js'
 
@@ -230,6 +231,22 @@ const BUILDERS: Record<string, () => Promise<Published[]>> = {
       'blocked',
     ])
     return out
+  },
+  'task.approved': async () => {
+    const located = await locateSlackReaction(
+      { channel: 'C1', ts: '1.2', author: 'UDEV', reaction: 'white_check_mark' },
+      {
+        users: { dev: { id: 'UDEV' } },
+        threads: {
+          messagesOf: async () => [{ text: 'Issue: acme/api#5', fromBot: true, ts: '1.1' }],
+          permalink: async () => 'https://x.slack.com/archives/C1/p11',
+          userName: async () => 'dev',
+        },
+        approvals: { assigneesOf: async () => ['dev'], reply: async () => {} },
+      },
+    )
+    if ('skip' in located) throw new Error(located.skip)
+    return [{ fields: located }]
   },
 }
 
