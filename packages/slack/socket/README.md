@@ -17,6 +17,10 @@ const socket = new SlackSocketClient({
     // event.user / channel / ts / threadTs / isThreadReply / mentions
     console.log(stripMention(event.text, 'U0BOT'))
   },
+  // Opcional: sin él, las reacciones se confirman y se descartan.
+  onReaction: async (reaction) => {
+    // reaction.user / reaction (`white_check_mark`) / channel / ts del mensaje / itemUser
+  },
   log: console.log,
 })
 if (socket.enabled) await socket.start() // resuelve con el `hello` de Slack
@@ -33,13 +37,15 @@ socket.stop()
   (`subtype`) y los del propio bot (`botUserId`), para que lo que el agente publique no lo despierte.
 - **Reconexión sola** cuando Slack cierra la conexión (`disconnect`, cada pocas horas) o se cae, con
   espera creciente (1 s → 30 s). `start()` tira si la PRIMERA conexión no se puede abrir.
-- Un `onEvent` que tira se loguea y no corta la conexión.
+- **Reacciones aparte** (`onReaction`): sólo `reaction_added` sobre un mensaje, sin las del propio
+  bot, una vez por `event_id` (volver a ponerla tras quitarla es otra reacción).
+- Un `onEvent` (u `onReaction`) que tira se loguea y no corta la conexión.
 
 ## Configuración en Slack
 
 1. *Socket Mode* activado y un app-level token con `connections:write` (`SLACK_APP_TOKEN`).
 2. Eventos suscritos: `app_mention`, y `message.channels` / `message.groups` para las respuestas
-   dentro de un hilo.
+   dentro de un hilo. Para `onReaction`, `reaction_added` (scope `reactions:read`).
 3. El bot invitado al canal.
 
 Publicar sigue siendo del bot token: `@ia-flow/slack-api`.

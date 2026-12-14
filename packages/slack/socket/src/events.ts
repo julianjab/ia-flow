@@ -2,6 +2,7 @@
  * De un payload crudo de la Events API de Slack a lo que el runner necesita — puro, sin I/O.
  * Sólo pasan los mensajes de PERSONAS: los de un bot, los editados o borrados (`subtype`) y los
  * del propio bot se descartan acá, para que lo que el agente publique nunca lo despierte de nuevo.
+ * Las reacciones (`reaction_added`) van aparte, por `parseSlackReaction`.
  */
 
 /** Un mensaje humano que le importa al runner: una mención al bot o un mensaje (de hilo o no). */
@@ -24,8 +25,27 @@ export interface SlackSocketEvent {
   mentions: string[]
 }
 
+/** Una reacción que alguien (no el bot) le puso a un mensaje de un canal donde está el bot. */
+export interface SlackReactionEvent {
+  /** Id del evento (`Ev…`): lo repite Slack si reintenta la entrega. */
+  eventId: string
+  /** El id de Slack de quien reaccionó (`U…`). */
+  user: string
+  /** El nombre del emoji, sin los dos puntos (`white_check_mark`). */
+  reaction: string
+  /** El canal y el `ts` del mensaje que recibió la reacción (puede ser una respuesta de un hilo:
+   *  la reacción no trae el `thread_ts`). */
+  channel: string
+  ts: string
+  /** Quien escribió el mensaje que recibió la reacción, si Slack lo dice. */
+  itemUser?: string
+}
+
 interface RawSlackEvent {
   type?: unknown
+  reaction?: unknown
+  item_user?: unknown
+  item?: { type?: unknown; channel?: unknown; ts?: unknown }
   subtype?: unknown
   bot_id?: unknown
   user?: unknown
@@ -85,4 +105,27 @@ export function parseSlackEvent(
     isThreadReply: threadTs !== undefined && threadTs !== ts,
     mentions: parseMentions(text),
   }
+}
+
+/**
+ * El payload de un envelope `events_api` como `SlackReactionEvent`, o `undefined` si no es un
+ * `reaction_added` sobre un mensaje (las de archivos no se miran), si es del propio bot
+ * (`botUserId`) o si le falta el autor, el emoji, el canal o el `ts`.
+ */
+export function parseSlackReaction(
+  payload: unknown,
+  options: { botUserId?: string } = {},
+): SlackReactionEvent | undefined {
+  const body = payload as { event_id?: unknown; event?: RawSlackEvent } | null
+  const event = body?.event
+  if (event?.type !== 'reaction_added' || event.item?.type !== 'message') return undefined
+  const user = str(event.user)
+  const reaction = str(event.reaction)
+  const channel = str(event.item.channel)
+  const ts = str(event.item.ts)
+  const eventId = str(body?.event_id)
+  if (!user || !reaction || !channel || !ts || !eventId) return undefined
+  if (user === options.botUserId) return undefined
+  const itemUser = str(event.item_user)
+  return { eventId, user, reaction, channel, ts, ...(itemUser ? { itemUser } : {}) }
 }
