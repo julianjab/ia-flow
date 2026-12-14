@@ -10,12 +10,8 @@ import {
   type AppScopeSummary,
 } from '@ia-flow/shared'
 import { type MountedRunner, mountRunner } from '../boot.js'
-import {
-  loadRunnerConfig,
-  type RunnerConfig,
-  readTemplate,
-  TEMPLATES_DIR,
-} from '../config/RunnerConfig.js'
+import { loadRunnerConfig, type RunnerConfig, readTemplate } from '../config/RunnerConfig.js'
+import { templatesDir } from '../config/templatesDir.js'
 import { memoryDriver } from '../engine/mountEngine.js'
 import { ApiRouter } from '../http/ApiRouter.js'
 import { createWebhookServer } from '../http/server.js'
@@ -56,7 +52,7 @@ function config(): RunnerConfig {
 function badProviderTemplate(): string {
   mkdirSync(ROOT, { recursive: true })
   const dir = join(mkdtempSync(join(ROOT, 'template-')), 'mala')
-  cpSync(join(TEMPLATES_DIR, 'desarrollo'), dir, { recursive: true })
+  cpSync(join(templatesDir(), 'desarrollo'), dir, { recursive: true })
   const agent = join(dir, 'agents', '20-implementer.yaml')
   writeFileSync(agent, readFileSync(agent, 'utf8').replace('maxTokens: 16000', 'maxTokens: muchos'))
   return dir

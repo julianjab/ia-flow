@@ -11,7 +11,7 @@
  * que lo dice.
  */
 import { GithubClient } from '@ia-flow/github-api'
-import { GithubAppAuth, type GithubAuth } from '@ia-flow/github-auth'
+import { GithubAppAuth, type GithubAuth, type InstallationToken } from '@ia-flow/github-auth'
 
 /** El puerto: qué cliente y qué credencial de git usa una instalación. */
 export interface InstallationClients {
@@ -19,6 +19,17 @@ export interface InstallationClients {
   clientFor(installationId?: number): GithubClient
   /** La credencial de los `git` de red del workspace para `installationId`. */
   credentialFor(installationId?: number): () => Promise<string>
+  /** El token de `installationId` con su vencimiento (el de GitHub, el cacheado si le quedan más
+   *  de 5 min): lo que el compartido le emite al runner propio de esa instalación (B7b). Sin la
+   *  App, `NotAnAppError`. */
+  tokenFor(installationId: number): Promise<InstallationToken>
+}
+
+/** Este runner no es una GitHub App: no puede emitir el token de una instalación. */
+export class NotAnAppError extends Error {
+  constructor() {
+    super('el runner no es una GitHub App (token estático o gh): no emite tokens de instalación')
+  }
 }
 
 /** La App del runner: con esto se pide el token de cualquier instalación. */
@@ -51,20 +62,30 @@ function refusingAuth(installationId: number): GithubAuth {
 
 export function installationClients(options: InstallationClientsOptions): InstallationClients {
   const { runner, app, fetchImpl } = options
-  const byInstallation = new Map<number, { client: GithubClient; auth: GithubAuth }>()
+  const byInstallation = new Map<
+    number,
+    { client: GithubClient; auth: GithubAuth; appAuth?: GithubAppAuth }
+  >()
 
+  const appAuthOf = (installationId: number) =>
+    app
+      ? new GithubAppAuth({
+          appId: app.appId,
+          installationId: String(installationId),
+          privateKey: app.privateKey,
+          ...(fetchImpl ? { fetchImpl } : {}),
+        })
+      : undefined
   const entryFor = (installationId: number) => {
     let entry = byInstallation.get(installationId)
     if (!entry) {
-      const auth: GithubAuth = app
-        ? new GithubAppAuth({
-            appId: app.appId,
-            installationId: String(installationId),
-            privateKey: app.privateKey,
-            ...(fetchImpl ? { fetchImpl } : {}),
-          })
-        : refusingAuth(installationId)
-      entry = { auth, client: new GithubClient({ auth, ...(fetchImpl ? { fetchImpl } : {}) }) }
+      const appAuth = appAuthOf(installationId)
+      const auth: GithubAuth = appAuth ?? refusingAuth(installationId)
+      entry = {
+        auth,
+        client: new GithubClient({ auth, ...(fetchImpl ? { fetchImpl } : {}) }),
+        ...(appAuth ? { appAuth } : {}),
+      }
       byInstallation.set(installationId, entry)
     }
     return entry
@@ -78,6 +99,13 @@ export function installationClients(options: InstallationClientsOptions): Instal
     credentialFor: (installationId) => {
       const auth = isRunner(installationId) ? runner.auth : entryFor(installationId as number).auth
       return () => auth.getToken()
+    },
+    tokenFor: (installationId) => {
+      if (!app) return Promise.reject(new NotAnAppError())
+      // La del runner, con su propio auth si sabe decir cuándo vence (la App de siempre).
+      const own = isRunner(installationId) && runner.auth instanceof GithubAppAuth
+      const auth = own ? (runner.auth as GithubAppAuth) : entryFor(installationId).appAuth
+      return (auth as GithubAppAuth).getInstallationToken()
     },
   }
 }
