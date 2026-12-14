@@ -100,6 +100,11 @@ describe('Engine — el default de una salida es un flujo', () => {
     expect(listed.map((p) => p.id)).toEqual(['build', 'agent-default/fix/done'])
     expect(listed[1]?.implicit).toEqual({ agentId: 'fix', exit: 'done' })
     expect(listed[1]?.on).toEqual(['agent.fix.done'])
+    // `implicit` es lo mismo sin las declaradas, y síncrono (para un resumen o un log).
+    const declared = source.list() as Pipeline[]
+    expect(new DefaultFlowsSource(source).implicit(declared).map((p) => p.id)).toEqual([
+      'agent-default/fix/done',
+    ])
   })
 
   it('una salida reclamada por la pipeline corre sus destinos en la ejecución y el flujo default no', async () => {
