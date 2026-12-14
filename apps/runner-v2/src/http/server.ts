@@ -31,8 +31,14 @@ export type { Delivery }
 export const GITHUB_WEBHOOK_PATH = '/api/webhooks/github'
 /** Donde el runner propio recibe los webhooks que le reenvía el compartido. */
 export const FORWARDED_PATH = '/api/app/forwarded'
-/** La firma de un reenvío: `sha256=<hex>` del HMAC-SHA256 del cuerpo con el secreto de registro. */
+/** La firma de un reenvío: `sha256=<hex>` del HMAC-SHA256 de `${timestamp}.${cuerpo}` con el
+ *  secreto de registro. */
 export const FORWARD_SIGNATURE_HEADER = 'x-ia-flow-forward-signature'
+/** Cuándo se firmó un reenvío (segundos unix): entra en la firma, así un reenvío capturado no se
+ *  puede repetir fuera de la ventana. */
+export const FORWARD_TIMESTAMP_HEADER = 'x-ia-flow-forward-timestamp'
+/** Cuánto puede diferir el timestamp de un reenvío del reloj del runner propio, para cada lado. */
+export const FORWARD_WINDOW_SECONDS = 300
 const STATUS_PATH = '/api/webhooks/status'
 export const HEALTH_PATH = '/health'
 export const METRICS_PATH = '/metrics'
@@ -53,6 +59,8 @@ export interface WebhookServerOptions {
    *  se hizo cargo (el compartido lo reenvió al runner propio) y este no lo procesa. `raw`: los
    *  bytes firmados. */
   divert?: (delivery: Delivery, raw: Buffer) => boolean
+  /** El reloj (ms) con el que se juzga la ventana de un reenvío. Default: `Date.now`. */
+  now?: () => number
   /** Lo que `GET /api/webhooks/status` agrega a la respuesta. */
   status?: () => Record<string, unknown>
   /** El texto de `GET /metrics` (Prometheus). Sin esto, la ruta no existe. Es pública como
@@ -82,6 +90,9 @@ interface Gate {
   verifier: GithubWebhookVerifier | undefined
   header: string
   missing: string
+  /** La firma cubre `${timestamp}.${cuerpo}` y el timestamp tiene que estar en la ventana (los
+   *  reenvíos). Sin esto, la firma es del cuerpo solo (GitHub). */
+  stamped?: true
 }
 
 function send(res: ServerResponse, status: number, body: Record<string, unknown>): void {
@@ -116,6 +127,7 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
       verifier: forwardSecret ? new GithubWebhookVerifier(forwardSecret) : undefined,
       header: FORWARD_SIGNATURE_HEADER,
       missing: 'IA_FLOW_APP_FORWARD_SECRET',
+      stamped: true,
     },
   }
   const seen = new Set<string>()
@@ -143,12 +155,37 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
       send(res, 413, { error: 'payload demasiado grande' })
       return undefined
     }
-    if (!verifier.verify(raw, header(req, gate.header))) {
+    const signed = gate.stamped ? stamped(req, res, raw, deliveryId) : raw
+    if (!signed) return undefined
+    if (!verifier.verify(signed, header(req, gate.header))) {
       opts.log(`webhook rechazado: firma inválida (delivery ${deliveryId ?? '?'})`)
       send(res, 401, { error: 'firma inválida' })
       return undefined
     }
     return raw
+  }
+
+  /** Lo firmado de un reenvío (`${timestamp}.${cuerpo}`), o `undefined` si ya se respondió el
+   *  rechazo: sin delivery id (el dedupe no lo cubriría), sin timestamp o fuera de la ventana. El
+   *  dedupe por delivery id cubre la repetición dentro de la ventana. */
+  function stamped(
+    req: IncomingMessage,
+    res: ServerResponse,
+    raw: Buffer,
+    deliveryId: string | undefined,
+  ): Buffer | undefined {
+    if (!deliveryId) {
+      send(res, 400, { error: 'un reenvío necesita x-github-delivery' })
+      return undefined
+    }
+    const ts = Number(header(req, FORWARD_TIMESTAMP_HEADER))
+    const nowSeconds = Math.floor((opts.now ?? Date.now)() / 1000)
+    if (!Number.isInteger(ts) || Math.abs(nowSeconds - ts) > FORWARD_WINDOW_SECONDS) {
+      opts.log(`reenvío rechazado: timestamp fuera de la ventana (delivery ${deliveryId})`)
+      send(res, 401, { error: 'timestamp fuera de la ventana' })
+      return undefined
+    }
+    return Buffer.concat([Buffer.from(`${ts}.`), raw])
   }
 
   /** Si GitHub ya mandó este delivery (un reintento); si no, lo recuerda. */

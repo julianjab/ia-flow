@@ -12,10 +12,14 @@
  *
  * Toda llamada al otro lado pasa por `OwnRunnerClient` (la guarda contra SSRF).
  */
-import { createHmac, randomBytes } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { AppInfoSchema } from '@ia-flow/shared'
 import { createLogger } from '@ia-flow/telemetry'
-import { FORWARD_SIGNATURE_HEADER, FORWARDED_PATH } from '../http/server.js'
+import {
+  FORWARD_SIGNATURE_HEADER,
+  FORWARD_TIMESTAMP_HEADER,
+  FORWARDED_PATH,
+} from '../http/server.js'
 import type { Delivery } from '../intake/dispatch.js'
 import {
   type OwnRunnerClient,
@@ -56,9 +60,10 @@ export interface Registration {
   rotated: boolean
 }
 
-/** La firma de un reenvío: `sha256=<hex>` del HMAC-SHA256 del cuerpo crudo con el secreto. */
-export function forwardSignature(secret: string, body: string | Buffer): string {
-  return `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`
+/** La firma de un reenvío: `sha256=<hex>` del HMAC-SHA256 de `${timestamp}.${cuerpo crudo}` con
+ *  el secreto. El timestamp (segundos unix) va además en `x-ia-flow-forward-timestamp`. */
+export function forwardSignature(secret: string, body: string | Buffer, timestamp: number): string {
+  return `sha256=${createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex')}`
 }
 
 /** El `installation.id` de un webhook de la App, si lo trae. */
@@ -124,12 +129,15 @@ export class OwnRunners {
 
   /** El reenvío, con su resultado anotado. Para los tests, se puede esperar. */
   async send(runner: OwnRunner, delivery: Delivery, raw: Buffer): Promise<boolean> {
+    // El propio exige un delivery id (su dedupe) y un timestamp dentro de su ventana, firmado.
+    const timestamp = Math.floor(this.now().getTime() / 1000)
     const headers: Record<string, string> = {
       'content-type': 'application/json',
       'content-length': String(raw.length),
       'x-github-event': delivery.event,
-      [FORWARD_SIGNATURE_HEADER]: forwardSignature(runner.secret, raw),
-      ...(delivery.id ? { 'x-github-delivery': delivery.id } : {}),
+      'x-github-delivery': delivery.id ?? randomUUID(),
+      [FORWARD_TIMESTAMP_HEADER]: String(timestamp),
+      [FORWARD_SIGNATURE_HEADER]: forwardSignature(runner.secret, raw, timestamp),
     }
     let failure = 'no respondió'
     for (let attempt = 1; attempt <= FORWARD_ATTEMPTS; attempt++) {
