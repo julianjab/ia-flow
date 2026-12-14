@@ -1,0 +1,19 @@
+# Una persona pidió cambios en el PR → el implementer atiende los hilos.
+id: pr-changes-requested
+name: PR · pidieron cambios → el implementer
+on: [ pull_request_review ]
+when:
+  - { field: action, op: eq, value: submitted }
+  - { field: state, op: eq, value: changes_requested }
+  - { field: reviewer, op: matches, value: '^(?!.*\[bot\]$)' }
+  - { field: item.blocked, op: neq, value: true }
+scope:
+  projectId: desarrollo
+position: 10
+exclusive: true
+do:
+  - agent: implementer
+    brief: |-
+      **{{event.payload.reviewer}}** pidió cambios en el PR de esta tarea. Empezá por los hilos
+      sin resolver: arreglá cada pedido, contestá en el hilo con `reply_pr_review_thread` y
+      cerralo con `resolve_pr_review_thread` si quedó atendido. No rehagas lo que ya está bien.

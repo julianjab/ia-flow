@@ -1,0 +1,20 @@
+# Review: el CI del PR quedó en verde y la card pasó a Tests → el reviewer. Aprobado: `reviewed`
+# y la card queda en Tests para el merge de una persona. Si no, vuelve a Build con el handoff.
+id: review
+name: Tests · la card llega con PR → el reviewer da el veredicto
+on: [ issue.status_changed ]
+when:
+  - { field: to, op: eq, value: Tests }
+  - { field: task.pr.number, op: exists }
+  - { field: item.blocked, op: neq, value: true }
+scope:
+  projectId: desarrollo
+position: 10
+exclusive: true
+ifRunning: interrupt
+do:
+  - agent: reviewer
+    brief: |-
+      La tarea llegó a `Tests` con el PR #{{task.pr.number}} ({{task.pr.url}}) y su CI
+      terminado. Si ya lo revisaste en un ciclo anterior, validá el diff completo de nuevo y
+      mirá qué de tus hallazgos quedó atendido.

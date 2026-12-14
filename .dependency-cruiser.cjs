@@ -136,9 +136,12 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
-    // `.config/` es la definición de un deploy: sus imports los resuelven los módulos virtuales
-    // del runner (src/bundle/), no node_modules. apps/web tiene su propio alias (`@/`) y su lint.
-    exclude: { path: '(^|/)(node_modules|dist|\\.state|\\.config)/' },
+    // `.config/` es la definición de un deploy, y `apps/runner-v2/templates/<plantilla>/` la de un
+    // proyecto que se copia: sus imports los resuelven los módulos virtuales del runner
+    // (src/bundle/), no node_modules. apps/web tiene su propio alias (`@/`) y su lint.
+    exclude: {
+      path: '(^|/)(node_modules|dist|\\.state|\\.config)/|^apps/runner-v2/templates/[^/]+/',
+    },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.base.json' },
     combinedDependencies: false,
