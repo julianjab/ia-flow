@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 /**
  * Monta el runner a partir de `.config/`, sin transformar nada:
  *
@@ -33,6 +34,7 @@ import { DefinitionPipelineSource, type DefinitionSource } from '@ia-flow/agent-
 import { GithubClient } from '@ia-flow/github-api'
 import type { GithubAuth } from '@ia-flow/github-auth'
 import { SlackClient } from '@ia-flow/slack-api'
+import type { SlackRequestQuota } from '@ia-flow/slack-tools'
 import { BUILTIN_ACTIONS } from './actions/builtin/index.js'
 import type { RunnerServices } from './actions/defineAction.js'
 import { GLOBAL_SOURCE, type LoadedActions, loadActions } from './actions/loader.js'
@@ -55,6 +57,7 @@ import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
 import { agentConfigValidator, validateProviderDefaults } from './providers/providers.js'
 import { bunSqliteStoreDriver } from './storage/bunSqliteStoreDriver.js'
+import { SqliteRequestQuota } from './storage/SqliteRequestQuota.js'
 import { mountWorkspace } from './workspace/mountWorkspace.js'
 
 export interface MountOptions {
@@ -66,6 +69,9 @@ export interface MountOptions {
   dispatchJournal?: DispatchJournal
   /** Los MCP que levantó este runner (`mcpHost:`): los `mcp` con `hosted` se prueban contra ellos. */
   mcpHost?: McpHost
+  /** El tope de pedidos de Slack por agente (`storage/activityStore.ts`). Sin esto, uno en
+   *  memoria: se pierde al reiniciar (tests, `--replay-events`). */
+  requestQuota?: SlackRequestQuota
   /** Sólo tests: la API de GitHub la contesta `githubFetch` (con un token de prueba), no se
    *  resuelven los MCP y las ejecuciones van a `storeDriver` en vez del driver de runner.yaml. */
   testing?: { githubFetch: typeof fetch; storeDriver: StoreDriver }
@@ -214,6 +220,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     gitCredential: () => auth.getToken(),
     slack: new SlackClient({ token: () => process.env.SLACK_BOT_TOKEN }),
     slackUsers: cfg.slack.users,
+    slackRequests: cfg.slack.requests,
+    requestQuota: opts.requestQuota ?? new SqliteRequestQuota(new Database(':memory:')),
     assistant: new AssistantDesk(),
     tasks: new TaskDesk(),
     userComments: new UserCommentLedger(),

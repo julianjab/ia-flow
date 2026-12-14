@@ -13,8 +13,10 @@
  */
 import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
 import type { SlackSocketEvent } from '@ia-flow/slack-socket'
+// El tipo lo comparte con `open_slack_request`, que despacha el pedido de un agente.
+import { SLACK_REQUEST } from '@ia-flow/slack-tools'
 
-export const SLACK_REQUEST = 'slack.request'
+export { SLACK_REQUEST }
 
 /** `slack.requests` de runner.yaml: sólo lo que mira el ingreso. */
 export interface SlackRequestChannels {

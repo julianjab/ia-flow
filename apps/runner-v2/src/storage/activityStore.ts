@@ -18,6 +18,7 @@ import {
   SqliteDispatchJournal,
   SqliteTraceJournal,
 } from '@ia-flow/agent-engine-datasource-sqlite'
+import type { SlackRequestQuota } from '@ia-flow/slack-tools'
 import type { TraceRecord } from '@ia-flow/telemetry'
 import { trace } from '@opentelemetry/api'
 import type { ConversationStore } from '../assistant/ConversationStore.js'
@@ -29,6 +30,7 @@ import { pricingTable } from '../inbox/pricing.js'
 import { SqliteActivity } from '../inbox/SqliteActivity.js'
 import { SqliteConversationStore } from './SqliteConversationStore.js'
 import { SqliteImprovementStore } from './SqliteImprovementStore.js'
+import { SqliteRequestQuota } from './SqliteRequestQuota.js'
 import { SqliteTraceInsight } from './SqliteTraceInsight.js'
 
 const DAY_MS = 86_400_000
@@ -39,6 +41,8 @@ export interface ActivityStore {
   conversations: ConversationStore
   /** Las mejoras que propuso un agente, esperando a una persona. */
   improvements: ImprovementStore
+  /** El tope de pedidos de Slack que abre cada agente (`open_slack_request`). */
+  requestQuota: SlackRequestQuota
   /** Búsquedas sobre las trazas de todas las ejecuciones, y cada agente de una por separado. */
   traceInsight: TraceInsight
   /** El journal del engine: anota y avisa. */
@@ -102,6 +106,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     ),
     conversations,
     improvements,
+    requestQuota: new SqliteRequestQuota(database),
     traceInsight: new SqliteTraceInsight(database),
     dispatchJournal: {
       record: (entry) => {

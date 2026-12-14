@@ -5,6 +5,7 @@
  */
 
 import {
+  OpenSlackRequestAction,
   SlackChannelHistoryAction,
   SlackPostMessageAction,
   SlackReadThreadAction,
@@ -25,6 +26,16 @@ export default [
   defineAction({
     id: 'slack_post_message',
     create: (ctx) => new SlackPostMessageAction(ctx.services.slack),
+  }),
+  // Un agente abre un pedido como una persona, con tope por día y sin bucles (`slack.requests`).
+  defineAction({
+    id: 'open_slack_request',
+    create: (ctx) =>
+      new OpenSlackRequestAction({
+        slack: ctx.services.slack,
+        requests: ctx.services.slackRequests,
+        quota: ctx.services.requestQuota,
+      }),
   }),
   defineAction({
     id: 'request_slack_review',

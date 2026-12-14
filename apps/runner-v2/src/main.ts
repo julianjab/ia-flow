@@ -387,6 +387,7 @@ async function main(): Promise<'serving' | 'done'> {
     workspaceDir: process.env.WORKSPACE_DIR,
     log,
     dispatchJournal: store.dispatchJournal,
+    requestQuota: store.requestQuota,
     ...(mcpHost ? { mcpHost } : {}),
   })
   reportBoot(mounted, envReport)
