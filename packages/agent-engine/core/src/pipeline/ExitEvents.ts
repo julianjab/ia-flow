@@ -71,6 +71,9 @@ export interface AgentInterruptedPayload extends EventBase {
 export interface PipelineExhaustedPayload extends EventBase {
   counter: string
   max: number
+  /** El evento que agotó el tope, tal como llegó: lo que un aviso de `onExhausted` leía de él
+   *  (`{{child}}`, `{{url}}`) un flujo lo lee de `trigger.payload`. */
+  trigger: { type: string; payload: unknown }
 }
 
 /**
@@ -171,6 +174,7 @@ export class ExitEvents {
       ...this.base(ctx),
       counter: maxRuns.counter,
       max: maxRuns.max,
+      trigger: { type: ctx.event.type, payload: ctx.event.payload },
     } satisfies PipelineExhaustedPayload)
   }
 

@@ -54,6 +54,9 @@ const EXHAUSTED: readonly EventFieldSchema[] = [
   ...RUN,
   { path: 'counter', type: 'string' },
   { path: 'max', type: 'number' },
+  { path: 'trigger.type', type: 'string' },
+  // Lo que traía el evento que agotó el tope: su forma depende del tipo.
+  { path: 'trigger.payload', type: 'object' },
 ]
 
 export interface EngineEventSources {
