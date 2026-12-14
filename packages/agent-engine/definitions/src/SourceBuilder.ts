@@ -109,6 +109,7 @@ export class SourceBuilder {
         exits: Object.keys(doc.exits ?? doc.routes ?? {}),
       })),
       exhaustible: docs.pipelines.filter(({ doc }) => doc.maxRuns).map(({ doc }) => doc.id),
+      ...(this.catalogs.inheritedFields ? { inherited: this.catalogs.inheritedFields } : {}),
     })
     const pipelines = docs.pipelines.map((located) => this.pipeline(located))
     const { path, doc } = docs.source
@@ -371,7 +372,7 @@ export class SourceBuilder {
       counts: filters(node.counts, 'counts'),
       resetOn: filters(node.resetOn, 'resetOn'),
       ...(node.window !== undefined ? { windowMs: durationMs(node.window) } : {}),
-      onExhausted: node.onExhausted.map((step, i) =>
+      onExhausted: (node.onExhausted ?? []).map((step, i) =>
         context.step(step, `${path}: maxRuns.onExhausted[${i}]`),
       ),
     }
