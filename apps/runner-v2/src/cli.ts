@@ -53,7 +53,8 @@ export const USAGE = `uso: bun run src/main.ts [--config <runner.yaml|dir>]
 
   Sin nada: carga la definición, valida todo y monta el engine.
   --serve                escucha webhooks de GitHub en POST /api/webhooks/github (puerto
-                         settings.port / IA_FLOW_SERVER_PORT, default 3001; secreto
+                         settings.port / IA_FLOW_SERVER_PORT, default 3001; en todas las
+                         interfaces salvo IA_FLOW_SERVER_HOST, p. ej. 127.0.0.1; secreto
                          IA_FLOW_WEBHOOK_SECRET)
   --host                 le presta su CLI \`claude\` a un runner (\`remote:<name>\` del otro lado):
                          \`host:\` de runner.yaml, se suscribe a /v1/hosts del runner con

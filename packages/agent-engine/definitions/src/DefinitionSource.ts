@@ -32,6 +32,7 @@ export class DefinitionPipelineSource implements PipelineSource {
   readonly log = createLogger('agent-engine.definitions')
   private current: StaticPipelineSource
   private loadedVersion: string
+  private currentDeprecations: string[] = []
 
   constructor(
     private readonly datasource: DefinitionSource,
@@ -58,8 +59,17 @@ export class DefinitionPipelineSource implements PipelineSource {
     return this.refresh().list()
   }
 
+  /** Dónde la versión cargada usa la forma vieja `routes` (core v3): para avisarlo al arrancar. */
+  get deprecations(): string[] {
+    this.refresh()
+    return this.currentDeprecations
+  }
+
   private build(): StaticPipelineSource {
-    return new SourceBuilder(this.catalogs).build(this.datasource.read())
+    const builder = new SourceBuilder(this.catalogs)
+    const built = builder.build(this.datasource.read())
+    this.currentDeprecations = [...builder.deprecations]
+    return built
   }
 
   private refresh(): StaticPipelineSource {

@@ -5,6 +5,7 @@ export type {
   HttpConnection,
   ToolLookup,
 } from './Catalogs.js'
+export { conditionCatalog, resolveConditionRefs } from './conditionRefs.js'
 export type { DefinitionSource } from './DefinitionSource.js'
 export { DefinitionPipelineSource } from './DefinitionSource.js'
 export type {
@@ -22,8 +23,13 @@ export { StepFactoryRegistry } from './StepFactoryRegistry.js'
 export {
   AgentDoc,
   ConditionRows,
+  ConditionRowsWithoutRefs,
+  ConditionsDoc,
+  ConditionsNode,
   EventDoc,
   PipelineDoc,
+  PolicyNode,
+  PolicyShape,
   SourceDoc,
   StepNode,
   WhenTextNode,

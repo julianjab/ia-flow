@@ -1,4 +1,5 @@
 import { Condition, type ExitRoute, ParallelGroup } from '@ia-flow/agent-engine'
+import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
 import type { StepBuildContext, StepFactory } from '../StepFactory.js'
 import { ConditionRows, RouteToNode, StepNode, WhenTextNode } from '../schema.js'
@@ -12,6 +13,16 @@ const GroupRouteNode = z.strictObject({
   report: StepNode.nullable().optional(),
 })
 
+/** Una salida del grupo en la forma del core v3: `default` lo que corre si la pipeline no la
+ *  reclama en `outcomes` (sin él, termina ahí) y `report` su reporte de cierre. Sin `description`
+ *  ni `input`: el veredicto lo saca `until`, no un modelo. */
+const GroupExitNode = z.strictObject({
+  default: RouteToNode.optional(),
+  report: StepNode.nullable().optional(),
+})
+
+const log = createLogger('agent-engine.definitions')
+
 const Node = z.strictObject({
   /** Los pasos que corren a la vez: agentes que no pausan. */
   parallel: z.array(StepNode).min(2),
@@ -23,7 +34,11 @@ const Node = z.strictObject({
   until: z.union([z.strictObject({ all: Exits }), z.strictObject({ any: Exits })]),
   /** Ids de miembros CONSULTIVOS: corren y reportan, pero no votan ni hacen fallar al grupo. */
   advisory: z.array(z.string().min(1)).optional(),
-  /** A dónde lleva cada veredicto. Sin `to`, termina ahí. */
+  /** A dónde lleva cada veredicto (core v3): ver `GroupExitNode`. */
+  exits: z
+    .strictObject({ passed: GroupExitNode.optional(), failed: GroupExitNode.optional() })
+    .optional(),
+  /** La forma vieja de `exits` (`to`/`report`): se acepta con un aviso. No con las dos. */
   routes: z
     .strictObject({ passed: GroupRouteNode.optional(), failed: GroupRouteNode.optional() })
     .optional(),
@@ -38,7 +53,7 @@ const list = (exits: string | string[]) => (Array.isArray(exits) ? exits : [exit
 
 /**
  * `{ parallel: [{ agent: reviewer }, { agent: e2e-qa, when: [...] }], id: gate, until: { all:
- * [approved, passed] }, routes: { passed: { to: [...] }, failed: { to: [...] } } }`.
+ * [approved, passed] }, exits: { passed: { default: [...] }, failed: { default: [...] } } }`.
  *
  * El `onError` y el `onInterrupt` del grupo son los de la cascada (pipeline > proyecto).
  */
@@ -50,16 +65,27 @@ export class ParallelStepFactory implements StepFactory<z.infer<typeof Node>> {
     const members = node.parallel.map((member, index) =>
       context.step(member, `${context.where}.parallel[${index}]`),
     )
+    if (node.exits && node.routes) {
+      throw new Error(`${context.where}: exits y routes a la vez — las salidas van en exits`)
+    }
+    if (node.routes) {
+      log.warn(
+        `${context.where}: routes está deprecado en el grupo "${node.id}" — las salidas van en exits (passed/failed: default/report)`,
+      )
+    }
     const route = (name: 'passed' | 'failed'): ExitRoute | undefined => {
-      const declared = node.routes?.[name]
+      const exit = node.exits?.[name]
+      const old = node.routes?.[name]
+      const declared = exit ? { to: exit.default, report: exit.report } : old
       if (!declared) return undefined
-      const to = context.routeTo(declared.to, `${context.where}.routes.${name}.to`)
+      const where = exit ? `${context.where}.exits.${name}` : `${context.where}.routes.${name}`
+      const to = context.routeTo(declared.to, `${where}.${exit ? 'default' : 'to'}`)
       return {
         ...(to !== undefined ? { to } : {}),
         ...(declared.report === null
           ? { report: null }
           : declared.report !== undefined
-            ? { report: context.step(declared.report, `${context.where}.routes.${name}.report`) }
+            ? { report: context.step(declared.report, `${where}.report`) }
             : {}),
       }
     }

@@ -1,0 +1,119 @@
+# La plantilla «desarrollo»: el flujo refine → build → review sobre los repos donde se prende.
+# Genérica: nada propio de un repo ni de una organización; lo de cada repo (cómo se valida, qué
+# leer) entra por sus notas (`prompt` del repo en el catálogo).
+#
+# Se COPIA a la config de quien la usa (la App la siembra por instalación), que le suma:
+#   - `repos/`: los repos del flujo (un board de issues necesita al menos uno);
+#   - `vars.reviewers`: a quién se le pide la review del PR aprobado (logins de GitHub);
+#   - en su `runner.yaml`, el provider `anthropic-api` que usan los agentes.
+#
+# Columnas: Todo → Refine → Build → Tests (el PR en revisión), en labels `status:*`. No hay Done:
+# el merge cierra el issue (`Closes #n`) y el board sólo lee issues abiertos.
+# Una card entra al flujo cuando una persona le pone `status:refine`; de ahí corre sola
+# (refiner → implementer → reviewer) y lo único que se pide es la review del PR.
+board:
+  kind: issues
+  statuses: [Todo, Refine, Build, Tests]
+
+branchPrefix: ia-flow/
+
+# La bandeja muestra sólo las cards que están en el flujo.
+when:
+  - { field: item.status, op: in, value: [ Refine, Build, Tests ] }
+
+vars:
+  # A quién se le pide la review del PR que el reviewer aprueba: la instancia lo completa.
+  # reviewers: [ <login> ]
+  # Los system prompts que comparten los agentes (`{{vars.prompts.<id>}}`): así la plantilla no
+  # depende del catálogo de `systemPrompts` del runner que la carga.
+  prompts:
+    repo_validation: |
+      ## Cómo se valida el repo
+
+      La validación que vale es la que define el repo: las «Notas del repo» (al final del prompt),
+      su `AGENTS.md`/`CLAUDE.md` de la raíz y el más cercano a cada archivo que tocás, y lo que
+      corre su CI (`.github/workflows/`). Leelos antes de cambiar nada.
+
+      - Usá el package manager y los comandos que el repo ya usa (su lockfile lo dice); no
+        agregues herramientas nuevas.
+      - Mientras trabajás, el test del archivo que tocás primero; antes de cerrar, la validación
+        completa que corre el CI.
+
+      **Puerta previa al cierre, en este orden:** (a) `git fetch origin` y, si la rama base
+      avanzó, `git merge origin/<base>`; (b) reinstalá dependencias si cambió el lockfile;
+      (c) la validación en verde. El CI corre lo mismo: cada rebote es una corrida entera de
+      ci-red.
+
+      Si la validación ya falla en la base (antes de tus cambios), registralo con la salida: no
+      es un fallo tuyo y no lo arregles dentro de esta tarea.
+    ci_reading: |
+      ## Un CI en rojo se lee, no se adivina
+
+      1. ¿Es el CI del HEAD del PR? Si pusheaste después, mirá primero el del HEAD.
+      2. `pr_checks` te da los checks con su URL y el detalle del que falló.
+      3. Buscá el archivo y el test que fallan y arreglá ESO. Un archivo que tu diff no toca y que
+         falla igual en la rama base es infra o un test frágil ajeno: decilo con el extracto del
+         log.
+
+      Si los jobs corren en runners self-hosted, uno que queda en cola o muere en segundos suele
+      ser el runner, no el código. "Flaky" o "infra" se afirman sólo con
+      el log.
+    live_messages: |
+      Mientras corrés te pueden llegar mensajes nuevos de una persona sobre ESTA tarea
+      (`Comentario de @alguien…`, `@alguien pidió cambios…`). Tienen prioridad: leelos antes de
+      seguir, incorporalos sin empezar de cero, y si cambian el alcance decilo en tu resumen de
+      cierre.
+
+agents: ./agents
+pipelines: ./pipelines
+actions: ./actions
+repos: ./repos
+
+systemPrompts:
+  - text: |
+      Formás parte de un pipeline automatizado de ia-flow (refiner → implementer → reviewer)
+      sobre el repo de la tarea.
+
+      - Respondé siempre en español.
+      - Antes de tocar el repo, leé el `AGENTS.md`/`CLAUDE.md` de la raíz y el más cercano a lo
+        que tocás: sus convenciones ganan sobre cualquier heurística de tu paso. Si el repo no
+        trae ninguno, seguí lo que muestran su README, su CI y el código vecino.
+      - Las «Notas del repo», si las hay al final del prompt, dicen cómo se valida ese repo.
+      - Nunca mergees un Pull Request ni sugieras mergearlo: lo decide una persona.
+      - Trabajá sólo en el repo de la tarea, dentro de su worktree. No leas ni escribas fuera de
+        él (ni `~/.config`, ni `~/.claude`, ni otros repos).
+      - Ante una ambigüedad real o un bloqueo que no te toca resolver, fallá explícito
+        (`fail_turn` con el detalle) en vez de adivinar.
+      - Leés y escribís con `fs_*`, y corrés comandos con `bash_run` desde la raíz del worktree.
+        `bash_run` no pasa por un shell: sin pipes, `&&`, `cd` ni redirecciones; para otra
+        carpeta, la opción del comando (`--cwd`, `-C`, `--prefix`). Pasá `timeout_ms` explícito
+        en lo largo (una suite de tests puede tardar minutos).
+
+onError:
+  to:
+    - action: publish_branch
+    - action: update_issue
+      with:
+        addLabels: [ blocked ]
+
+onInterrupt:
+  to:
+    - action: post_notice
+      with:
+        target: pr-else-issue
+        summary: "⏸️ **{{steps.interruption.agent}}** paró: {{steps.interruption.reason}}. La retoma `{{steps.interruption.by}}`.\n\n**En qué quedó:** {{steps.interruption.progress}}"
+        validations: []
+
+taskActions:
+  answer_and_unblock:
+    label: Responder y destrabar
+    available:
+      - { field: item.labels, op: contains, value: blocked }
+      - { field: live.status, op: notExists, logic: and }
+    input: { comment: required }
+    confirm: ¿Publicar tu respuesta, quitar blocked y devolver la tarea a su etapa?
+    steps:
+      - { action: post_user_comment, with: { body: '{{input.comment}}' } }
+      - { action: reset_runs }
+      - { action: update_issue, with: { removeLabels: [ blocked, runs-cap ] } }
+      - { action: update_issue, with: { status: '{{task.resume_stage}}' } }

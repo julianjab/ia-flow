@@ -27,6 +27,7 @@ import { registerVirtualModules } from './bundle/register.js'
 import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
 import { applyRunnerEnv, loadRunnerConfig, type RunnerConfig } from './config/RunnerConfig.js'
 import { defaultWorkspaceRoot, runnerHome } from './config/runnerHome.js'
+import { withImplicitFlows } from './engine/implicitFlows.js'
 import { serve } from './http/serve.js'
 import { mountInbox } from './inbox/mountInbox.js'
 import { listPriceUsd, pricingTable } from './inbox/pricing.js'
@@ -81,9 +82,12 @@ function reportBoot(mounted: MountedRunner, env: ReturnType<typeof applyRunnerEn
   }
   for (const { id, source } of mounted.sources) {
     const actions = mounted.actions[id] ?? []
+    const listed = withImplicitFlows(source)
+    const flows = listed.filter((entry) => entry.implicit).map((entry) => entry.pipeline.id)
     console.log(
-      `→ fuente ${id}: ${source.list().length} pipelines, ${actions.length} actions en su scope${actions.length > 0 ? ` (${actions.join(', ')})` : ''}`,
+      `→ fuente ${id}: ${listed.length - flows.length} pipelines, ${actions.length} actions en su scope${actions.length > 0 ? ` (${actions.join(', ')})` : ''}`,
     )
+    if (flows.length > 0) console.log(`  flujos implícitos (${flows.length}): ${flows.join(', ')}`)
   }
   if (mounted.executions) {
     const { running, waiting, paused } = mounted.executions.stats
@@ -159,6 +163,9 @@ async function startServing(
   await serve(mounted, {
     // `applyRunnerEnv` ya volcó settings.port a este env var.
     port: positiveInt(process.env.IA_FLOW_SERVER_PORT, 3001),
+    ...(process.env.IA_FLOW_SERVER_HOST?.trim()
+      ? { host: process.env.IA_FLOW_SERVER_HOST.trim() }
+      : {}),
     secret: process.env.IA_FLOW_WEBHOOK_SECRET,
     log: (line) => {
       console.log(line)

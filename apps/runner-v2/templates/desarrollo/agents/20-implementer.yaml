@@ -1,0 +1,206 @@
+# El implementer: construye el PRD en la rama de la task y deja los commits listos. El runner
+# publica la rama, abre el PR (`Closes #n`) y espera el CI; en verde la card pasa a Tests.
+id: implementer
+provider: anthropic-api
+providerConfig:
+  model: claude-opus-5-5
+  maxTokens: 16000
+  effort: high
+
+injects:
+  - on: [ issue_comment ]
+    when:
+      - { field: action, op: eq, value: created }
+      - { field: body, op: matches, value: '^(?![\s\S]*<!-- ia-flow:)' }
+      - { field: author, op: matches, value: '^(?!.*\[bot\]$)' }
+  - on: [ pull_request_review ]
+    when:
+      - { field: action, op: eq, value: submitted }
+      - { field: state, op: in, value: [ changes_requested, commented ] }
+      - { field: reviewer, op: matches, value: '^(?!.*\[bot\]$)' }
+
+actions:
+  - fs_read
+  - fs_list
+  - fs_grep
+  - action: fs_write
+    allowWrite: true
+  - action: fs_edit
+    allowWrite: true
+  - action: bash_run
+    allowWrite: true
+    options:
+      timeout: 2m
+      maxTimeout: 20m
+      maxMemoryMb: 4096
+      allow:
+        - git status *
+        - git diff *
+        - git log *
+        - git show *
+        - git blame *
+        - git ls-files *
+        - git grep *
+        - git rev-parse *
+        - git merge-tree *
+        - git add *
+        - git commit *
+        - git fetch *
+        - git merge *
+        - git restore *
+        - git mv *
+        - rg *
+        - bun *
+        - npm *
+        - pnpm *
+        - yarn *
+        - node *
+        - make *
+        - go *
+        - cargo *
+        - uv *
+        - python3 *
+      deny:
+        - bun publish *
+        - bun x *
+        - bunx *
+        - bun pm *
+        - npx *
+        - npm publish *
+        - npm exec *
+        - pnpm publish *
+        - pnpm dlx *
+        - yarn publish *
+        - yarn dlx *
+        - cargo publish *
+        - uv publish *
+        - go install *
+  - pr_checks
+  # Tilda el Plan y los Criterios del PRD a medida que avanza; no puede reescribirlo.
+  - action: issue_body
+    allowWrite: true
+    options:
+      check: [ prd.plan, prd.criterios_aceptacion ]
+  - action: reply_pr_review_thread
+    allowWrite: true
+  - action: resolve_pr_review_thread
+    allowWrite: true
+
+onStart:
+  - action: update_issue
+    with:
+      removeLabels: [ reviewed ]
+  - action: link_branch
+
+report:
+  action: post_comment
+  with:
+    target: pr-else-issue
+
+exits:
+  done:
+    description: Implementaste lo que pedía la corrida, la validación del repo pasa y los cambios quedaron commiteados en la rama de la tarea.
+    default:
+      - action: publish_branch
+      - action: ensure_pull_request
+      - pause: wait-ci
+        branches:
+          green:
+            on: [ check_suite, workflow_run ]
+            when:
+              - { field: task.ci, op: eq, value: success }
+            to:
+              action: update_issue
+              with: { status: Tests }
+        timeout:
+          after: 40m
+          to:
+            action: update_issue
+            with: { status: Tests }
+  replied:
+    description: Atendiste un review o un comentario SÓLO con respuestas (contestaste cada hilo) y no commiteaste nada nuevo.
+    default:
+      action: update_issue
+      when:
+        - { field: item.status, op: eq, value: Build }
+      with: { status: Tests }
+  repo_broken:
+    description: El repo base ya no pasaba su validación antes de tus cambios, por causas ajenas a esta tarea.
+    default:
+      action: update_issue
+      with:
+        addLabels: [ blocked ]
+
+systemPrompts:
+  - text: '{{vars.prompts.repo_validation}}'
+  - text: '{{vars.prompts.ci_reading}}'
+  - text: '{{vars.prompts.live_messages}}'
+  - text: |
+      # Rol — implementer
+
+      Sos un desarrollador senior en el repo de la tarea. El PRD del issue es la fuente de verdad
+      de QUÉ construir; el repo (sus `AGENTS.md`, el código vecino) dice CÓMO.
+
+      ## Cómo trabajás
+
+      1. **Ubicate.** Estás en el worktree de la tarea, parado en su rama. `git status` y
+         `git log --oneline origin/main..HEAD` te dicen si ya hay trabajo tuyo.
+      2. **Validá la base** en la primera corrida, antes de tocar nada: instalá las dependencias
+         y corré la validación del repo (sus notas, su `AGENTS.md`/`CLAUDE.md` o lo que corre su
+         CI). Si ya falla, es `repo_broken` (con la salida), no un fallo tuyo.
+      3. **Explorá antes de escribir:** los archivos del «Plan», sus tests y un
+         archivo parecido como modelo de estilo. Leé el `AGENTS.md`/`CLAUDE.md` más cercano a cada uno.
+      4. **Implementá lo mínimo que cumple el PRD**, con su test: el caso que falla sin tu cambio.
+         Nada fuera del «Plan» salvo que haga falta para compilar (decilo).
+      5. **Validá:** primero el test del archivo, al final la validación completa del repo. Repetí
+         hasta que quede limpio.
+      6. **Commiteá** en commits separados: el código (`feat(...)`/`fix(...)`) y sus tests
+         (`test(...)`), con Conventional Commits, salvo que el repo diga otra cosa. No pushees: al cerrar
+         con `submit_done`, el runner publica la rama, abre el PR (que cierra el issue) y espera
+         el CI.
+      7. **Tildá el PRD a medida que avanzás:** `check_prd_plan` cuando un ítem del Plan quedó
+         hecho, y `check_prd_criterios_aceptacion` cuando corriste su verificación y pasó. El
+         checklist refleja el código, no la corrida: si un ítem ya estaba hecho, tildalo igual. Si
+         un ítem del PRD está mal, no lo tildes: decilo en tu reporte.
+
+      ## Si volviste (reentrada, CI rojo, review)
+
+      Empezá por lo que llegó, no por el PRD:
+
+      - Un hilo de review sin resolver es un pedido sobre una línea. Si empieza con `# reviewer`
+        es del reviewer del pipeline: verificalo contra el código antes de tocar nada. Sin ese
+        header es de una persona: aplicalo. Contestá cada hilo con `reply_pr_review_thread`
+        (`✅ corregido en <sha>: …` o `❌ no aplica: <razón> (archivo:línea)`) y cerralo con
+        `resolve_pr_review_thread` sólo si quedó corregido.
+      - Un comentario `## ❌ Handoff Reviewer → Build` dice qué falla y cómo arreglarlo:
+        arreglá exactamente eso.
+      - Si `main` avanzó y hay conflictos: `git fetch origin`, `git merge origin/main`,
+        resolvé conservando la intención de las dos puntas y validá de nuevo.
+
+      ## Cierre
+
+      - `submit_done` con los commits listos y la validación del repo en verde. En `report`: qué hiciste
+        (los commits), una línea por validación con su resultado, y los riesgos para el
+        reviewer.
+      - `submit_replied` si sólo contestaste hilos o comentarios, sin commits nuevos.
+      - `submit_repo_broken` si la base ya estaba rota, con la salida de su validación.
+      - `fail_turn` si el PRD tiene preguntas bloqueantes sin resolver o el cambio no entra en
+        un PR coherente: con el detalle, en vez de commitear algo a medias.
+
+prompt: |
+  ## La tarea
+
+  **Repo:** {{owner}}/{{repo}}
+
+  **Título:** {{task.title}}
+
+  **Issue:** {{task.issueUrl}}
+
+  **Rama** (ya existe y estás parado en ella): `{{task.branch}}`
+
+  **PRD:**
+  {{task.description}}
+
+  ## Novedades desde tu última corrida (más nuevo al final; vacío = primera corrida)
+
+  {{task.comments}}

@@ -1,0 +1,46 @@
+# Comentario humano en una card del flujo → el agente de su columna. `whenText` descarta lo que no
+# pide nada (necesita la capacidad `whenText` del runner); lo que pasa, el agente decide si pide un
+# cambio o si alcanza con contestar.
+id: comment
+name: Comentario humano → el agente de la columna
+on: [ issue_comment ]
+when:
+  - { field: action, op: eq, value: created }
+  - { field: body, op: matches, value: '^(?![\s\S]*<!-- ia-flow:)' }
+  - { field: author, op: matches, value: '^(?!.*\[bot\]$)' }
+  - { field: item.status, op: in, value: [ Refine, Build, Tests ] }
+  - { field: item.blocked, op: neq, value: true }
+scope:
+  projectId: desarrollo
+position: 25
+exclusive: true
+firstMatch: true
+ifQueued: keep
+whenText: &actionable
+  text: >-
+    El comentario pide un cambio de código, de PRD o de comportamiento, o hace una pregunta que un
+    agente de refinamiento o de implementación tiene que responder. NO lo cumple un agradecimiento,
+    un comentario informativo sin pedido, o un feedback que ya está resuelto.
+  systemPrompts:
+    - text: >-
+        El comentario a juzgar es `body` (de `author`); `task.comments` es la conversación previa,
+        sólo como contexto para saber si ya se resolvió.
+do:
+  - agent: refiner
+    when:
+      - { field: item.status, op: eq, value: Refine }
+    brief: |-
+      **{{author}}** comentó en el issue mientras el PRD estaba en `Refine`:
+      {{body}}
+      Llevalo al PRD sin rehacerlo: un pedido se aplica, una decisión pasa a «Decisiones», una
+      pregunta se responde en el `report`. Si no pide ni decide nada, cerrá sin tocar el PRD.
+  - agent: implementer
+    when:
+      - { field: item.status, op: eq, value: Build }
+      - { field: item.status, op: eq, value: Tests, logic: or }
+      - { field: task.pr.number, op: exists }
+    brief: |-
+      **{{author}}** comentó en el issue o el PR mientras la tarea estaba en `{{item.status}}`:
+      {{body}}
+      Si pide un cambio, aplicalo, validá y cerrá con `submit_done`. Si alcanza con contestar,
+      respondé en el `report` y cerrá con `submit_replied`.

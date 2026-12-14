@@ -144,3 +144,27 @@ describe('serve — ecos de la marca Working', () => {
     expect(delivered).toEqual(['projects_v2_item'])
   })
 })
+
+describe('serve — interfaz', () => {
+  let server: Server | undefined
+  afterEach(async () => {
+    server?.closeAllConnections()
+    await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
+    server = undefined
+  })
+
+  it('con host escucha sólo en esa interfaz', async () => {
+    const mounted = { projects: [], pipelines: () => [] } as unknown as MountedRunner
+    const lines: string[] = []
+    server = await serve(mounted, {
+      port: 0,
+      host: '127.0.0.1',
+      secret: 's3cret',
+      log: (line) => lines.push(line),
+    })
+    expect((server.address() as AddressInfo).address).toBe('127.0.0.1')
+    expect(
+      lines.some((line) => line.startsWith('→ escuchando webhooks en http://127.0.0.1:')),
+    ).toBe(true)
+  })
+})

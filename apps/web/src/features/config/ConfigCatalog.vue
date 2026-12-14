@@ -2,13 +2,22 @@
 import type { ConfigSummary } from '@ia-flow/shared';
 
 // Con qué corren las pipelines: cada agente con sus providers, su modelo, sus MCP
-// (y si quedaron montados), sus tools, a dónde lleva cada una de sus salidas y su
-// prompt plegado; los providers de runner.yaml y los MCP. Nada de esto trae un
+// (y si quedaron montados), sus tools, a dónde lleva cada una de sus salidas
+// —pipeline por pipeline, y si la reclama la pipeline o corre el default del agente
+// (y si ese default es un flujo)— y su prompt plegado; los providers de runner.yaml y los MCP. Nada de esto trae un
 // secreto: el runner sólo manda tipo, modo, tope, ids y el host de un MCP.
 
 defineProps<{ config: ConfigSummary }>();
 
 type AgentEntry = ConfigSummary['agents'][number];
+type ExitVariant = AgentEntry['exits'][number]['variants'][number];
+
+/** Quién decide a dónde lleva la salida: la pipeline (`outcomes`) o el default del agente. */
+const origin = (v: ExitVariant) =>
+  v.claimed ? 'la reclama la pipeline' : v.flow ? 'default del agente, como flujo' : 'default del agente';
+/** Sin `exits` (un runner viejo), las rutas de la primera pipeline; `onError` va aparte. */
+const plainRoutes = (a: AgentEntry) =>
+  Object.fromEntries(Object.entries(a.routes).filter(([exit]) => !a.exits.length || exit === 'onError'));
 
 /** Los modelos del agente, sin repetir: lo que se lee en la fila plegada. */
 const models = (a: AgentEntry) => [...new Set(Object.values(a.models))].join(' · ');
@@ -46,10 +55,16 @@ const clipped = (shown: string, total: number) => shown.length < total;
             </template>
           </dl>
           <ul class="cc__routes">
-            <li v-for="(to, exit) in a.routes" :key="exit">
+            <template v-for="e in a.exits" :key="e.name">
+              <li v-for="(v, i) in e.variants" :key="i" :data-test="`exit-${e.name}`">
+                <span class="mono">{{ e.name }}</span> <span class="cc__dim">→</span> <span class="mono cc__to">{{ v.to }}</span>
+                <span class="cc__dim"> · {{ origin(v) }}<template v-if="e.variants.length > 1"> en {{ v.pipelines.join(', ') }}</template></span>
+              </li>
+            </template>
+            <li v-for="(to, exit) in plainRoutes(a)" :key="exit">
               <span class="mono">{{ exit }}</span> <span class="cc__dim">→</span> <span class="mono cc__to">{{ to }}</span>
             </li>
-            <li v-if="!Object.keys(a.routes).length" class="cc__dim">· sin salidas declaradas</li>
+            <li v-if="!Object.keys(a.routes).length && !a.exits.length" class="cc__dim">· sin salidas declaradas</li>
           </ul>
           <details v-if="a.prompt" class="cc__prompt" data-test="prompt">
             <summary class="cc__row">

@@ -234,6 +234,9 @@ class SpanTree {
   }
 }
 
+/** La pipeline de una diferencia de salida que no se puede atribuir a ninguna. */
+export const NO_PIPELINE = '(sin pipeline)'
+
 function stepId(span: StoredTraceRecord): string {
   return String(span.attributes['ia.step.id'] ?? span.name.replace(/^\w+ /, ''))
 }
@@ -259,7 +262,9 @@ function compareRoutes(
     report.routeDiffs.push({
       eventId: stored.id,
       executionId,
-      pipeline: now.pipeline ?? ran.join(',') ?? '?',
+      // Sin la pipeline en el span ni una decisión `ran` (un evento que retomó una pausa, con una
+      // traza vieja), no hay de cuál hablar: se dice, en vez de un campo vacío.
+      pipeline: now.pipeline ?? (ran.join(',') || NO_PIPELINE),
       agentId,
       exit,
       before,

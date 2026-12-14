@@ -33,6 +33,7 @@ src/
 ├── EventCatalog.ts          qué eventos existen y qué campos trae cada uno: valida los `when` al cargar
 ├── engineEvents.ts          los eventos que publica el engine (agent.*, pipeline.*.exhausted) para el catálogo
 ├── located.ts               anteponer dónde (archivo, fila…) y ruta a un error
+├── conditionRefs.ts         el catálogo de condiciones de una fuente y la pasada que resuelve sus `ref`
 └── tests/                   con un datasource en memoria (`tests/memory.ts`)
 ```
 
@@ -54,16 +55,25 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   sus comandos permitidos. Como tool de un agente puede armar varias; como paso, una sola.
 - **`allowWrites: true` en un agente** habilita todas sus acciones aunque escriban: listarlas ya
   es la decisión del operador. Sin eso, cada una que escribe lleva `allowWrite: true`.
-- **Un paso de agente con `brief`, `when`, `whenText`, `report: null` o `withoutActions`** es una
-  instancia propia de ese paso (el `brief` se antepone al prompt; `report: null` le saca el
+- **Un paso de agente con `brief`, `when`, `whenText`, `report: null`, `withoutActions` o `exits`**
+  es una instancia propia de ese paso (el `brief` se antepone al prompt; `report: null` le saca el
   reporte; `withoutActions` le saca esas tools, y nombrar una que no tiene no carga). Sin ellos,
   el agente es uno por fuente, compartido.
+- **`exits` de un paso de agente es una lista blanca** (`SourceBuilder.offeredExits`):
+  `exits: { <salida>: {} | { description?, report? } }` — en ese paso el agente ofrece sólo esas
+  (más `failed`/`interrupted`, que publica el engine), en el orden en que el agente las declara, con
+  el texto o el reporte del paso encima. El destino va en `outcomes`. Una salida que el agente no
+  declara, o un `exits` vacío, no carga; `outcomes` sobre una salida que el paso no ofrece tampoco.
+  **`optional: true` en una salida del agente** hace que sólo la ofrezca un paso que la nombra: sin
+  `exits` en el paso, el agente ofrece todas menos las optional (y si todas lo son, no carga). Una
+  pipeline que todavía le pone `routes.<agente>.routes.<salida>: null` a una optional no carga: la
+  salida ya no está.
 - **`systemPrompts` de la fuente** van antes de los de cada agente: el prefijo compartido.
 - **El proyecto (`source.yaml`/`project.yaml`) define `onError` y `onInterrupt`, no `report`**
   (core v3, P5): atienden lo que nadie de la pipeline atiende. Un `report` del proyecto no carga:
   el reporte de cierre es del agente o de la pipeline.
 - **Las salidas de un agente van en `exits`** (core v3, P4): `exits.<salida>: { description, input,
-  default, report }` — `description` es lo que el modelo lee para elegirla, `input` los campos
+  default, report, optional }` — `description` es lo que el modelo lee para elegirla, `input` los campos
   propios que entrega (en la raíz de `submit_<salida>`; viajan en el payload de
   `agent.<id>.<salida>`), `default` lo que corre si la pipeline no la reclama (pasos, o `end`) y
   `report` su reporte de cierre. Una salida sin `default` es vocabulario: la pipeline la reclama en
@@ -102,8 +112,19 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
 - **La fuente declara eventos propios en `events/`** (`EventDoc`: `id`, `fields` por ruta con tipo,
   `open`, `extends` de uno ya conocido): se suman al catálogo de la app para esa fuente. Un
   `extends` a un evento que no existe rompe la carga.
-- **`{ ref: <id> }`** reusa un paso declarado ANTES en el `do` de la misma pipeline (ej. como
-  destino de una ruta). Un agente (`{ agent: <id> }`) es uno por fuente, compartido.
+- **`{ ref: <id> }` es dos cosas según dónde va.** Como paso (en un `do` o un `to`) reusa un
+  paso declarado ANTES en el `do` de la misma pipeline (ej. como destino de una ruta). Como fila
+  de un `when` es una **condición con nombre** de `conditions:` (abajo). Un agente
+  (`{ agent: <id> }`) es uno por fuente, compartido.
+- **`conditions:`** (en `source.yaml`, o un documento por archivo en `SourceDocs.conditions`):
+  condiciones con nombre, `<id>: <nodo>` con `description` y `on` opcionales. `SourceBuilder.build`
+  arma el catálogo (`conditionCatalog`: un id repetido entre archivos o un `ref` roto tiran,
+  diciendo dónde) y, ANTES de todo lo demás, reemplaza cada `ref` de cada `when`
+  (`resolveConditionRefs`): el resto del armado, y quien valide los campos de cada fila, ve
+  árboles sin `ref`. Un `when` hereda el `on` del nodo más cercano que lo declara (la pipeline, un
+  filtro, una rama de una pausa); una condición con `on` que no lo cubre rompe la carga.
+- **`ConditionRowsWithoutRefs`** es el schema de los `when` que la app arma fuera de una fuente (el
+  `when` de un proyecto, sus `taskActions`): ahí un `ref` no carga, en vez de fallar al evaluar.
 - **Dos momentos de plantilla.** `{{vars.x}}` se sustituye AL CARGAR en cualquier archivo (también
   en un `when`, que no se resuelve al correr); una var que no existe rompe la carga. Las vars salen
   de `source.yaml` sobre `catalogs.sourceVars(sourceId)`. El resto de los `{{...}}` de `http`,
@@ -132,10 +153,24 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   repo), corre el primero cuyo `when` pasa. Es lo que permite una pipeline por momento del flujo
   en vez de una por variante.
 - **`parallel`** (`ParallelStepFactory`): `{ parallel: [pasos], id, until: { all|any: salida o
-  [salidas] }, advisory?: [ids], routes: { passed?: { to, report? }, failed?: { to, report? } },
-  report? }`. El `id` es obligatorio. `advisory` nombra miembros consultivos: reportan pero no
+  [salidas] }, advisory?: [ids], exits: { passed?: { default?, report? }, failed?: { default?,
+  report? } }, report? }`. El `id` es obligatorio. `exits` (core v3) es lo mismo que la forma vieja
+  `routes: { passed?: { to, report? }, … }` (`default` → `to`; sin él, termina ahí), sin
+  `description` ni `input` (el veredicto lo saca `until`, no un modelo); la pipeline reclama un
+  veredicto en `outcomes.<grupo>.<passed|failed>`. **`routes` sigue cargando, con un aviso**; con
+  `exits` a la vez no carga. `advisory` nombra miembros consultivos: reportan pero no
   votan ni hacen fallar al grupo. Su `onError`/`onInterrupt` son los de la pipeline o, si no, los del proyecto — el YAML del
   grupo no los declara. Ver "grupo `parallel`" en el CLAUDE.md del core.
+- **`choose`** (`ChooseStepFactory`): `{ choose: [pasos], id?, when?, whenText? }`, al menos dos
+  alternativas: corre la primera cuyo `when`/`whenText` pasa, y lo que sigue en `do` corre igual
+  (`firstMatch: true` sigue valiendo para toda la lista). Las alternativas con `id` se pueden
+  reusar por `ref` como cualquier paso del `do`. Ver `ChooseStep` en el CLAUDE.md del core.
+- **Una política con nombre** (`policies.<id>` en `source.yaml`, `PolicyNode`) junta cómo convive
+  una pipeline con las demás corridas de su task: `exclusive`, `ifRunning`, `interruptOn`,
+  `ifPaused`, `ifQueued`, `supersedes`, `maxRuns`. Una pipeline la nombra en
+  `policy: <id>` (o la trae inline, `policy: { … }`) y lo que declara suelto pisa lo de la
+  política campo por campo; un id que no existe rompe la carga diciendo cuáles hay. Sin `policy`,
+  los campos sueltos valen como siempre. `firstMatch` no es de la política: es forma del `do`.
 - **`maxRuns`** en una pipeline: `{ max, counter?, counts?: [{ on, when }], resetOn?: [{ on, when }],
   window?: 24h, onExhausted?: [pasos] }`. Los filtros se arman como `interruptOn`; `onExhausted`, como
   cualquier paso (acciones: un agente no carga). Sin `onExhausted`, el tope lo atiende un flujo

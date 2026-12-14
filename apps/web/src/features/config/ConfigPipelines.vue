@@ -4,7 +4,9 @@ import { computed } from 'vue';
 
 // Las pipelines de cada fuente —la global del runner y una por proyecto—, en el
 // orden en que el engine las evalúa. Cada una, plegada: qué escucha y qué corre;
-// abierta, sus condiciones una por renglón, escritas como en el YAML.
+// abierta, sus condiciones una por renglón, escritas como en el YAML. Los flujos que
+// arma el engine (el default de una salida, lo que atiende el proyecto) van con
+// «implícito»: no están en el YAML, pero corren.
 
 const props = defineProps<{ pipelines: ConfigSummary['pipelines']; source: string | null }>();
 
@@ -36,6 +38,7 @@ const groups = computed(() => {
             <span class="cp__main">
               <span class="cp__line">
                 <span class="mono cp__id">{{ p.id }}</span>
+                <span v-if="p.implicit" class="cp__tag" data-test="implicit">implícito</span>
                 <span v-if="p.exclusive" class="cp__tag">exclusive</span>
                 <span class="cp__dim mono">{{ p.on.join(' · ') }}</span>
               </span>

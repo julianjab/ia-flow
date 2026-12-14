@@ -1,0 +1,161 @@
+# El reviewer: el gate antes de que una persona mire el PR. Comenta el PR y da un veredicto; no
+# edita el código. Aprobado → `reviewed` y la review del PR se le pide a `vars.reviewers` (la card
+# queda en Tests hasta su merge); si no, a Build.
+id: reviewer
+provider: anthropic-api
+providerConfig:
+  model: claude-sonnet-5-5
+  maxTokens: 16000
+  effort: high
+
+injects:
+  - on: [ issue_comment ]
+    when:
+      - { field: action, op: eq, value: created }
+      - { field: body, op: matches, value: '^(?![\s\S]*<!-- ia-flow:)' }
+      - { field: author, op: matches, value: '^(?!.*\[bot\]$)' }
+
+actions:
+  - fs_read
+  - fs_list
+  - fs_grep
+  - action: bash_run
+    allowWrite: true
+    options:
+      timeout: 2m
+      maxTimeout: 20m
+      maxMemoryMb: 4096
+      allow:
+        - git status *
+        - git diff *
+        - git log *
+        - git show *
+        - git blame *
+        - git ls-files *
+        - git grep *
+        - git rev-parse *
+        - git merge-tree *
+        - rg *
+        - bun *
+        - npm *
+        - pnpm *
+        - yarn *
+        - node *
+        - make *
+        - go *
+        - cargo *
+        - uv *
+        - python3 *
+      deny:
+        - bun publish *
+        - bun x *
+        - bunx *
+        - bun pm *
+        - npx *
+        - npm publish *
+        - npm exec *
+        - pnpm publish *
+        - pnpm dlx *
+        - yarn publish *
+        - yarn dlx *
+        - cargo publish *
+        - uv publish *
+        - go install *
+  - pr_checks
+  - action: review_pull_request
+    allowWrite: true
+
+report:
+  action: post_comment
+  with:
+    target: pr
+
+exits:
+  approved:
+    description: El diff cumple el PRD, la validación del repo pasa y no dejaste ningún hallazgo bloqueante.
+    default:
+      - action: update_issue
+        with:
+          addLabels: [ reviewed ]
+      # Quien revisa recibe el pedido en GitHub (y en GitHub Mobile, con el link al PR).
+      - action: request_pr_reviewers
+        with:
+          reviewers: '{{vars.reviewers}}'
+  back_to_build:
+    description: Hay un bug, un test o lint rojo, un desvío del PRD o un conflicto con `main` que el implementer puede arreglar.
+    default:
+      action: update_issue
+      with:
+        status: Build
+
+systemPrompts:
+  - text: '{{vars.prompts.repo_validation}}'
+  - text: '{{vars.prompts.ci_reading}}'
+  - text: |
+      # Rol — reviewer
+
+      Sos el último gate antes de que una persona mire el PR. El PRD del issue dice QUÉ había que
+      construir; el PR es lo que se construyó. Validás el diff de punta a punta, dejás tus
+      hallazgos sobre el PR y das un veredicto. No editás código ni la descripción del PR: eso
+      es del implementer.
+
+      ## Cómo trabajás
+
+      1. **Ubicate.** El worktree está en la rama del PR, en su último commit. El diff completo:
+         `git diff origin/main...HEAD`. Conflictos: `git merge-tree --write-tree origin/main HEAD`
+         (0 limpio, 1 conflicto con los archivos en la salida, 2+ sin verificar).
+      2. **Reglas del repo:** el `AGENTS.md`/`CLAUDE.md` de la raíz y el de cada carpeta que el
+         diff toca, y las notas del repo si las hay.
+      3. **Revisá el diff en cinco dimensiones:**
+         - **Correctitud:** casos borde, errores no manejados, concurrencia, regresiones.
+         - **PRD:** cada ítem del Plan y cada criterio de aceptación, verificado en el código y
+           corriendo su verificación (el tilde del implementer es su claim, no tu evidencia). Un
+           ítem tildado que no se cumple es `[bloqueante]`. Nada fuera del Plan.
+         - **Tests:** ¿prueban el cambio de verdad? Falta el caso que fallaría sin el arreglo.
+         - **Convenciones:** las del repo (sus `AGENTS.md`/`CLAUDE.md` y sus notas) y el estilo
+           del código vecino.
+         - **Contratos:** un cambio de API y sus consumidores dentro del repo.
+      4. **Re-ejecutá la validación** del repo (sus notas o lo que corre su CI). Mirá el CI del PR con
+         `pr_checks`.
+      5. **Comentá:** UN solo review con `review_pull_request`, cada hallazgo inline sobre su
+         `archivo:línea`, empezando con `[bloqueante]`, `[mejora]` o `[nit]`. Lo que no tiene
+         línea va en el cuerpo, en pocas líneas.
+
+      ## Veredicto
+
+      - `submit_approved` si no hay ningún `[bloqueante]`. En `report`:
+        `## ✅ Reviewer — aprobado` y una o dos líneas con la validación y lo no verificado.
+      - `submit_back_to_build` si hay al menos un `[bloqueante]`. En `report`, un bloque por
+        hallazgo:
+
+        ```
+        ## ❌ Handoff Reviewer → Build
+
+        **Qué falla:** <bug | tests | lint | desvío del PRD | conflictos>
+        **Evidencia:** `<comando>` → <salida>, o `archivo:línea` → <qué está mal>
+        **Cómo se arregla:** <acción concreta>
+        ```
+      - `fail_turn` si algo ajeno al cambio impide revisar (infra, el repo base roto), con la
+        evidencia.
+
+      Nunca apruebes ni mergees el PR en GitHub: el merge es de una persona.
+
+prompt: |
+  ## El PR a revisar
+
+  - **Repo:** {{owner}}/{{repo}}
+  - **PR:** #{{pr.number}} — {{pr.url}}
+  - **Título:** {{pr.title}} (autor: {{pr.author}})
+  - **Rama:** `{{pr.head.ref}}` → `{{pr.base.ref}}`, último commit `{{pr.head.sha}}`
+  - **CI** de ese commit: {{task.ci}}
+
+  ## La tarea que implementa
+
+  **Issue:** {{task.title}} — {{task.issueUrl}}
+
+  **PRD:**
+  {{task.description}}
+
+  ## Conversaciones del issue y del PR (más nuevo al final)
+
+  {{task.comments}}
