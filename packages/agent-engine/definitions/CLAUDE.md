@@ -132,8 +132,12 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   repo), corre el primero cuyo `when` pasa. Es lo que permite una pipeline por momento del flujo
   en vez de una por variante.
 - **`parallel`** (`ParallelStepFactory`): `{ parallel: [pasos], id, until: { all|any: salida o
-  [salidas] }, advisory?: [ids], routes: { passed?: { to, report? }, failed?: { to, report? } },
-  report? }`. El `id` es obligatorio. `advisory` nombra miembros consultivos: reportan pero no
+  [salidas] }, advisory?: [ids], exits: { passed?: { default?, report? }, failed?: { default?,
+  report? } }, report? }`. El `id` es obligatorio. `exits` (core v3) es lo mismo que la forma vieja
+  `routes: { passed?: { to, report? }, … }` (`default` → `to`; sin él, termina ahí), sin
+  `description` ni `input` (el veredicto lo saca `until`, no un modelo); la pipeline reclama un
+  veredicto en `outcomes.<grupo>.<passed|failed>`. **`routes` sigue cargando, con un aviso**; con
+  `exits` a la vez no carga. `advisory` nombra miembros consultivos: reportan pero no
   votan ni hacen fallar al grupo. Su `onError`/`onInterrupt` son los de la pipeline o, si no, los del proyecto — el YAML del
   grupo no los declara. Ver "grupo `parallel`" en el CLAUDE.md del core.
 - **`maxRuns`** en una pipeline: `{ max, counter?, counts?: [{ on, when }], resetOn?: [{ on, when }],
