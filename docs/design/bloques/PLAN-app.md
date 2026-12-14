@@ -49,6 +49,10 @@ el formato de importación (plantillas) y de exportación.
 - **Plantilla de fábrica:** prender el flujo en un ámbito copia la plantilla en su fuente, leída con el mismo `YamlDefinitionSource`. Se versiona en el repo como plantilla
   genérica (`apps/runner-v2/templates/desarrollo/`), revisada a partir de la que hoy sólo está en la
   config local del 3091. Por la decisión recomendada (`t90-herencia` A), se **copia**.
+- **El código ejecutable nunca vive en el store**, que es lo que editan las organizaciones. Las
+  actions `.ts` de una plantilla (`templates/<plantilla>/actions/`) se cargan al arrancar como un
+  scope «plantilla», compartido por todas las fuentes sembradas desde ella. El store guarda sólo la
+  referencia por nombre, y validar falla si una fuente nombra una action que su plantilla no trae.
 - **Exportar** (`GET …/export`) devuelve el YAML de la instalación con el layout de un proyecto. Es lo
   que muestra «Ver por dentro».
 
@@ -216,6 +220,10 @@ Backend B0–B6: unas tres semanas. B7: unos 3 días. La UI se estima con el dis
 - **Cadenas entre ejecuciones.** Un flujo sobre `agent.*` que vuelve a lanzar al mismo agente arma un
   loop. Lo frenan `maxRuns` y `maxEventDepth`; además, `validate` avisa.
 - **Runner propio y webhooks**: ver §2 y la pregunta de §9.
+- **Replay contra una base vieja.** La migración 5 (`definition_docs`/`definition_revs`, B1) cambia
+  el esquema de `runner.sqlite`, y `--replay-events` abre la copia en sólo lectura: con código de
+  esta pila, la copia de una base de un runner sin B1 (el dev, el 3091) se migra antes de reproducir.
+  La base viva no se toca nunca; la copia sale de `sqlite3 <base> ".backup <copia>"`.
 
 ## 9. Abierto
 
