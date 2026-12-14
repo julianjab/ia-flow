@@ -52,6 +52,8 @@ confirmá en el archivo antes de nombrar uno. Las actions propias de un deploy v
 | `slack_read_thread` | `apps/runner-v2/src/actions/builtin/slack.ts` |
 | `slack_read_thread` | `packages/slack/tools/src/actions/SlackReadThreadAction.ts` |
 | `stop_agent` | `apps/runner-v2/src/actions/builtin/tasks.ts` |
+| `suggest_owners` | `apps/runner-v2/src/actions/builtin/github.ts` |
+| `suggest_owners` | `packages/github/tools/src/actions/SuggestOwnersAction.ts` |
 | `update_issue` | `apps/runner-v2/src/actions/builtin/github.ts` |
 | `view_image` | `apps/runner-v2/src/actions/builtin/github.ts` |
 | `view_image` | `packages/github/tools/src/actions/ViewImageAction.ts` |
