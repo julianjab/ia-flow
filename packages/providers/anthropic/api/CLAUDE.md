@@ -23,6 +23,9 @@ src/
 │                         thinking/task budgets, checkpointing.
 ├── runConfig.ts          las perillas de una corrida (`AnthropicRunConfig`): defaults, validación
 │                         del `providerConfig` y resolución agente → provider → default.
+├── limits.ts             lo que el modelo ve de su tope de vueltas (`maxToolRounds`): el aviso
+│                         al 75 %, al 90 % y en la última, como texto detrás de los
+│                         `tool_result` de esa vuelta (no toca el prefijo cacheado).
 ├── context.ts            cuánto pesa lo que se reenvía: el tope de cada resultado de tool y el
 │                         `context_management` (borrado server-side de resultados viejos).
 ├── conversation.ts       cómo se arma lo que se reenvía: llamadas server-side colgadas (MCP y
