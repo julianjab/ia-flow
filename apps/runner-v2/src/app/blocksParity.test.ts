@@ -16,10 +16,11 @@ import {
   FlowBlockSchema,
   SourceBlockSchema,
 } from '@ia-flow/shared'
-import { readTemplate, TEMPLATES_DIR } from '../config/RunnerConfig.js'
+import { readTemplate } from '../config/RunnerConfig.js'
+import { templatesDir } from '../config/templatesDir.js'
 import { templateDocs } from './seedScope.js'
 
-const docs = templateDocs('parity', readTemplate(join(TEMPLATES_DIR, 'desarrollo')), {
+const docs = templateDocs('parity', readTemplate(join(templatesDir(), 'desarrollo')), {
   reviewers: ['someone'],
 })
 

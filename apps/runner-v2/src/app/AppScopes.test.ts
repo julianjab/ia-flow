@@ -3,12 +3,8 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type MountedRunner, mountRunner } from '../boot.js'
-import {
-  loadRunnerConfig,
-  type RunnerConfig,
-  readTemplate,
-  TEMPLATES_DIR,
-} from '../config/RunnerConfig.js'
+import { loadRunnerConfig, type RunnerConfig, readTemplate } from '../config/RunnerConfig.js'
+import { templatesDir } from '../config/templatesDir.js'
 import { memoryDriver } from '../engine/mountEngine.js'
 import { openAppStore } from '../storage/SqliteAppScopes.js'
 import { scopeSourceId } from './AppScope.js'
@@ -43,7 +39,7 @@ function config(): RunnerConfig {
 function brokenTemplate(): string {
   mkdirSync(ROOT, { recursive: true })
   const dir = join(mkdtempSync(join(ROOT, 'template-')), 'rota')
-  cpSync(join(TEMPLATES_DIR, 'desarrollo'), dir, { recursive: true })
+  cpSync(join(templatesDir(), 'desarrollo'), dir, { recursive: true })
   const agent = join(dir, 'agents', '20-implementer.yaml')
   writeFileSync(
     agent,
