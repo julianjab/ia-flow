@@ -1,10 +1,13 @@
 import type { GithubClient } from '@ia-flow/github-api'
 import { type BoardWriter, type IssueRef, issuePath } from '@ia-flow/github-tools'
 import { fieldLabel, isStatusField, type LabelScheme, labelsOfField } from './labelScheme.js'
+import { statusName } from './nativeStatus.js'
 
 interface RawIssue {
   labels?: Array<string | { name?: string }>
   pull_request?: unknown
+  /** El Status nativo del issue (`{ category, id, name }`), en un repo con «repository boards». */
+  status?: unknown
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -26,14 +29,19 @@ export class IssueLabelFields implements BoardWriter {
     private readonly scheme: LabelScheme,
   ) {}
 
-  /** Los labels del issue, y si en realidad es un PR (la API de issues también los devuelve). */
-  async read(issue: IssueRef): Promise<{ labels: string[]; isPullRequest: boolean }> {
+  /** Los labels del issue, si en realidad es un PR (la API de issues también los devuelve) y su
+   *  Status nativo, si tiene. */
+  async read(
+    issue: IssueRef,
+  ): Promise<{ labels: string[]; isPullRequest: boolean; status?: string }> {
     const raw = await this.client.requestJson<RawIssue>(pathOf(issue))
+    const status = statusName(raw.status)
     return {
       labels: (raw.labels ?? []).map((label) =>
         typeof label === 'string' ? label : (label.name ?? ''),
       ),
       isPullRequest: raw.pull_request != null,
+      ...(status ? { status } : {}),
     }
   }
 
