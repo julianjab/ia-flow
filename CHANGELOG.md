@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.45.0](https://github.com/julianjab/ia-flow/compare/v2.44.0...v2.45.0) (2026-12-14)
+
+
+### Features
+
+* **agent-engine:** catálogo de eventos y validación de los when al cargar, con los eventos del engine (T117, reemplaza [#418](https://github.com/julianjab/ia-flow/issues/418)) ([#432](https://github.com/julianjab/ia-flow/issues/432)) ([599a5f6](https://github.com/julianjab/ia-flow/commit/599a5f6c842fea76936859fbc37d489bec67b991))
+* **agent-engine:** cómo terminó un agente, como eventos agent.&lt;id&gt;.&lt;salida&gt; (T98 P1) ([#426](https://github.com/julianjab/ia-flow/issues/426)) ([671c943](https://github.com/julianjab/ia-flow/commit/671c9433971b9090f42441182bcb9ce226d1fd1c))
+* **agent-engine:** el default de una salida es un flujo implícito (T98 P3) ([#428](https://github.com/julianjab/ia-flow/issues/428)) ([dc4fbc8](https://github.com/julianjab/ia-flow/commit/dc4fbc8f52323b2cd4b91d96b002d28ae93ba40c))
+* **agent-engine:** el onError y el onInterrupt del proyecto como flujos implícitos (T98 P3b) ([#429](https://github.com/julianjab/ia-flow/issues/429)) ([2661331](https://github.com/julianjab/ia-flow/commit/2661331154d217d6d9c36bb4d3b968c277c50b18))
+* **agent-engine:** exits en el YAML del agente, con routes como forma vieja avisada (T98 P4) ([#430](https://github.com/julianjab/ia-flow/issues/430)) ([9c63d19](https://github.com/julianjab/ia-flow/commit/9c63d198f30d67125458424028d84bd33319b200))
+* **agent-engine:** retirar la cascada de rutas — el proyecto sólo atiende fallos e interrupciones (T116, core v3 P5) ([#431](https://github.com/julianjab/ia-flow/issues/431)) ([4384398](https://github.com/julianjab/ia-flow/commit/438439859e51716491d344e2c480f5a5234fe129))
+* **definitions:** outcomes en la pipeline, azúcar de routes (T98 P2) ([#427](https://github.com/julianjab/ia-flow/issues/427)) ([23691c1](https://github.com/julianjab/ia-flow/commit/23691c189b8b38505b2b7fbd395e538506514dbc))
+* **runner:** `--replay-events` reproduce los eventos guardados contra el engine, en seco (T100) ([#420](https://github.com/julianjab/ia-flow/issues/420)) ([7757875](https://github.com/julianjab/ia-flow/commit/7757875abc231f451df261238e6c7bb2835a2617))
+
+
+### Bug Fixes
+
+* **github-tools:** request_pr_reviewers no le pide review al autor del PR ([#414](https://github.com/julianjab/ia-flow/issues/414)) ([a800de0](https://github.com/julianjab/ia-flow/commit/a800de050eb91f22cc91d6de315a27348b2a1750))
+
 ## [2.44.0](https://github.com/julianjab/ia-flow/compare/v2.43.3...v2.44.0) (2026-12-12)
 
 
