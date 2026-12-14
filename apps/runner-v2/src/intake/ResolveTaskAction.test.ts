@@ -521,6 +521,8 @@ describe('resolve_task notifyParentOfStatus', () => {
       repo: 'r',
       number: 7,
     },
+    /** El repo del issue detrás del item. */
+    item: { owner: string; repo: string } = { owner: 'o', repo: 'r' },
   ) {
     const base = reader([]) as unknown as Record<string, unknown>
     const asked: string[] = []
@@ -530,8 +532,7 @@ describe('resolve_task notifyParentOfStatus', () => {
       withStacking: () => fake,
       issueOfItem: async () => ({
         board: { owner: 'o', number: 1 },
-        owner: 'o',
-        repo: 'r',
+        ...item,
         number: 12,
       }),
       parentOf: async (owner: string, repo: string, number: number) => {
@@ -576,6 +577,17 @@ describe('resolve_task notifyParentOfStatus', () => {
     expect(published).toEqual([])
     expect(asked).toEqual([])
     expect('skipped' in result && result.skipped).toMatch(/no es un cambio de columna/)
+  })
+
+  it('an item of a repo outside the catalog is not a task, even on the board (T212)', async () => {
+    // Un Project suma issues de cualquier repo; uno público de otra cuenta no es de este proyecto.
+    const { result, published, asked } = await notify(toRefined, undefined, {
+      owner: 'other',
+      repo: 'public',
+    })
+    expect(published).toEqual([])
+    expect(asked).toEqual([])
+    expect(result).toEqual({ skipped: 'p: other/public no es del catálogo de p' })
   })
 
   it('an issue without a parent publishes nothing', async () => {

@@ -230,7 +230,7 @@ describe('a shared runner with scopes of two installations', () => {
 })
 
 describe('bash_run with githubAuth in the global source (T212)', () => {
-  it('a command on the task of a scope gets the token of its installation; on a repo without scope, the runner one', async () => {
+  it('a command gets the token of the installation of its task repo or its account; a foreign account, none (T212)', async () => {
     const { mounted, app } = await mount()
     try {
       mounted.app?.enable(repoScope(77, '2002', 'two'))
@@ -262,18 +262,23 @@ describe('bash_run with githubAuth in the global source (T212)', () => {
         projects: () => [],
         services,
       }) as Action
-      const task = (repo: string) =>
+      const task = (repo: string, owner = 'acme') =>
         context('task.moved', {
-          owner: 'acme',
+          owner,
           repo,
           number: 8,
-          task: { id: `acme/${repo}#8`, branch: 'ia-flow/8' },
+          task: { id: `${owner}/${repo}#8`, branch: 'ia-flow/8' },
         })
 
       // Un remote que no existe: git falla, pero antes pide la credencial.
       await bash.run(task('two'), { command: 'git ls-remote nope' })
+      // Sin ámbito, pero de la cuenta de la 77: nunca el token del runner.
       await bash.run(task('three'), { command: 'git ls-remote nope' })
-      expect(received).toEqual(['tok-77', 'test'])
+      // De ninguna instalación ni de una cuenta del YAML: sin token (el del runner llega a sus repos).
+      await bash.run(task('x', 'evil'), { command: 'git ls-remote nope' })
+      // Sin repo en el evento: el del runner, como antes.
+      await bash.run(context('task.moved', {}), { command: 'git ls-remote nope' })
+      expect(received).toEqual(['tok-77', 'tok-77', undefined, 'test'])
     } finally {
       mounted.stop()
       app.close()
