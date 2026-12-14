@@ -82,6 +82,41 @@ export function installationClients(options: InstallationClientsOptions): Instal
   }
 }
 
+/** De qué instalación es `owner/repo` (`ProjectRegistry.installationOf`); ninguna, la del runner. */
+export type InstallationOfRepo = (owner: string, repo: string) => number | undefined
+
+/** Lo mismo que `InstallationClients`, para quien sabe el repo y no el proyecto. */
+export interface RepoClients {
+  /** El cliente de la instalación de `owner/repo`. */
+  clientFor(owner: string, repo: string): GithubClient
+  /** El token de los `git` de red de `repo`; sin repo, el del runner. Lo pide cada operación del
+   *  workspace (`githubToken` de `@ia-flow/workspace`). */
+  credentialFor(repo?: { owner: string; repo: string }): Promise<string>
+}
+
+/** Un cliente fijo (tests, un host remoto con una sola identidad) o el de cada repo
+ *  (`MountedRunner.githubForRepo`): lo que recibe quien lee un repo sin pasar por un proyecto. */
+export type GithubOfRepo<C> = C | ((owner: string, repo: string) => C)
+
+/** El cliente de `owner/repo` según `source`. */
+export function githubOf<C>(source: GithubOfRepo<C>, owner: string, repo: string): C {
+  return typeof source === 'function'
+    ? (source as (owner: string, repo: string) => C)(owner, repo)
+    : source
+}
+
+/** Del repo a su instalación, en cada llamada (los ámbitos entran y salen en vivo). */
+export function repoClients(
+  clients: InstallationClients,
+  installationOf: InstallationOfRepo,
+): RepoClients {
+  return {
+    clientFor: (owner, repo) => clients.clientFor(installationOf(owner, repo)),
+    credentialFor: (repo) =>
+      clients.credentialFor(repo ? installationOf(repo.owner, repo.repo) : undefined)(),
+  }
+}
+
 /** Lo que cambia de los servicios de una action según la instalación de su proyecto. */
 interface GithubServices {
   github: GithubClient

@@ -259,7 +259,8 @@ function sweepClosedPrWorktrees(mounted: MountedRunner, log: (line: string) => v
     shell: new NodeShellRunner(),
     workspace: mounted.services.workspace,
     reposBase: join(process.env.WORKSPACE_DIR || defaultWorkspaceRoot(), 'repos'),
-    pullRequests: githubPullRequests(mounted.services.github),
+    // Los PRs de cada repo, con el cliente de su instalación.
+    pullRequests: githubPullRequests((owner, repo) => mounted.githubForRepo(owner, repo)),
     log: { info: log, warn: log },
   })
   const sweep = () => {

@@ -99,7 +99,8 @@ export function mountInbox(
   const specs = () => boardSpecs(mounted)
   const projectBoards = () => specs().map((spec) => ({ id: spec.projectId, board: spec.board }))
   const boards = mounted.boards
-  const repoIssues = new RepoIssuesReader(mounted.github)
+  // Cada repo, con el cliente de su instalación.
+  const repoIssues = new RepoIssuesReader((owner, repo) => mounted.githubForRepo(owner, repo))
   const inbox = new InboxService({
     projects: specs,
     board: boards,
@@ -334,8 +335,9 @@ export function mountInbox(
     inbox,
     actions,
     moves,
-    epics: new EpicReader(mounted.github, async () =>
-      (await Promise.all(specs().map((spec) => boards.cards(spec)))).flat(),
+    epics: new EpicReader(
+      (owner, repo) => mounted.githubForRepo(owner, repo),
+      async () => (await Promise.all(specs().map((spec) => boards.cards(spec)))).flat(),
     ),
     assistant,
     conversations: store.conversations,

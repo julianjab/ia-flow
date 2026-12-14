@@ -1,10 +1,12 @@
 /**
  * Los issues abiertos de un repo del catálogo (`projects[].repos`), sin PRs, el más reciente
- * primero: lo que la bandeja cruza con los boards para mostrar lo que todavía no tiene card. Con la
- * identidad del runner y un cache corto por repo, que un webhook `issues.*` de ese repo suelta.
+ * primero: lo que la bandeja cruza con los boards para mostrar lo que todavía no tiene card. Con el
+ * cliente de la instalación de cada repo (el del runner si no es de ninguna) y un cache corto por
+ * repo, que un webhook `issues.*` de ese repo suelta.
  */
 import type { GithubClient } from '@ia-flow/github-api'
 import { memoize, type RepoIssues } from '@ia-flow/shared'
+import { type GithubOfRepo, githubOf } from '../github/InstallationClients.js'
 
 /** Un issue abierto de un repo, con lo que muestra la vista. */
 export interface RepoIssueRow {
@@ -120,7 +122,7 @@ export class RepoIssuesReader {
   /** Sube con cada `invalidate` del repo: es parte de la clave del cache, así se suelta sólo ese. */
   private readonly generations = new Map<string, number>()
 
-  constructor(private readonly client: GithubClient) {}
+  constructor(private readonly github: GithubOfRepo<Pick<GithubClient, 'request'>>) {}
 
   /** Los issues abiertos de `owner/repo`, cacheados un minuto por repo. Nunca falla: un repo que
    *  no se puede leer trae su `error`. */
@@ -150,8 +152,10 @@ export class RepoIssuesReader {
     const issues: RepoIssueRow[] = []
     let path: string | undefined =
       `/repos/${repo}/issues?state=open&sort=updated&direction=desc&per_page=${PER_PAGE}`
+    const [owner = '', name = ''] = repo.split('/')
+    const client = githubOf(this.github, owner, name)
     for (let page = 0; page < MAX_PAGES && path; page++) {
-      const res = await this.client.request(path)
+      const res = await client.request(path)
       if (!res.ok) {
         // Un repo que sí se leyó a medias (falló una página siguiente) vale como truncado.
         if (page > 0) return { issues, more: true }
