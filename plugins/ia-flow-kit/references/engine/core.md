@@ -285,8 +285,8 @@ el `onInterrupt` que nadie de la cascada define ni corta con `null` (`withProjec
   `onError`, salvo un transitorio que el engine reintenta; `agent.<id>.interrupted` (con lo de
   `steps.interruption`) antes del `onInterrupt`; `pipeline.<id>.exhausted` (`counter`, `max`)
   antes del `onExhausted`. Nadie tiene que escucharlos: los destinos siguen corriendo en la misma
-  ejecución. Son derivados del evento de la corrida (`depth + 1`, su `executionId`: no la esperan)
-  y publicar nunca tumba la corrida. Sólo los agentes publican: un grupo transiciona, un miembro
+  ejecución. Son derivados del evento de la corrida (`depth + 1`, su `executionId`: no la esperan;
+  del payload heredan la task, `INHERITED_PAYLOAD_KEYS`) y publicar nunca tumba la corrida. Sólo los agentes publican: un grupo transiciona, un miembro
   vota. `failed` e `interrupted` están reservadas: un agente no las declara (`Agent` tira).
 - **El default de una salida es un flujo** (`pipeline/DefaultFlow.ts`, core v3 pieza P3): por cada
   salida cuyos destinos base (los del agente) no pausan, el engine arma una pipeline implícita
@@ -587,8 +587,11 @@ Reglas que no son obvias al leer el código:
     lee el board, que puede no reflejar todavía lo que la corrida anterior movió hace un segundo.
 - **`maxRuns`: el tope de corridas de una pipeline por task** (`MaxRuns`). Lo cuenta el engine en
   el `ExecutionStore` (`admitRun`), por clave de ejecución y contador (`counter`, default el id de la
-  pipeline; dos pipelines con el mismo nombre comparten la cuenta). Pasado `max`, corre
-  `onExhausted` (sólo acciones) en vez de la pipeline. Reglas no obvias:
+  pipeline; dos pipelines con el mismo nombre comparten la cuenta). Pasado `max`, publica
+  `pipeline.<id>.exhausted` y corre `onExhausted` (sólo acciones, opcional) en vez de la pipeline.
+  Sin `onExhausted`, lo atiende un flujo `on: [pipeline.<id>.exhausted]`: el evento trae la task del
+  que la agotó (`deriveEvent`), así que una acción que lee la task del payload sabe dónde actuar. Reglas no
+  obvias:
   - **Se cuenta al arrancar, con el turno tomado** (`ExecutionCoordinator`, después de
     `executions.start`): una corrida reemplazada (`ifQueued`), salteada (`ifRunning: skip`) o una
     reanudación de una pausa no cuenta.
