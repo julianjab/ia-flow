@@ -70,6 +70,14 @@ export const AppRunnerRemovalSchema = z.object({
   removed: z.literal(true),
 })
 
+/** `POST /api/app/installations/:i/runner/token` (B7b): el token de GitHub de ESA instalación que
+ *  el runner compartido (el que tiene la clave de la App) le emite a su runner propio. Lo pide el
+ *  propio firmando con su secreto de registro; `expires_at` es el de GitHub (ISO 8601, ~1 h). */
+export const AppRunnerTokenSchema = z.object({
+  token: z.string().min(1),
+  expires_at: z.string().min(1),
+})
+
 export type AppInfo = z.infer<typeof AppInfoSchema>
 export type AppTokenRequest = z.infer<typeof AppTokenRequestSchema>
 export type AppToken = z.infer<typeof AppTokenSchema>
@@ -80,3 +88,4 @@ export type AppRepos = z.infer<typeof AppReposSchema>
 export type AppRunnerRegistrationRequest = z.infer<typeof AppRunnerRegistrationRequestSchema>
 export type AppRunnerRegistration = z.infer<typeof AppRunnerRegistrationSchema>
 export type AppRunnerRemoval = z.infer<typeof AppRunnerRemovalSchema>
+export type AppRunnerToken = z.infer<typeof AppRunnerTokenSchema>

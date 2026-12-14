@@ -25,6 +25,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { GithubWebhookVerifier } from '@ia-flow/github-webhook'
 
 import type { Delivery } from '../intake/dispatch.js'
+import { signedBytes, stampInWindow } from './runnerSignature.js'
 
 export type { Delivery }
 
@@ -35,10 +36,8 @@ export const FORWARDED_PATH = '/api/app/forwarded'
  *  secreto de registro. */
 export const FORWARD_SIGNATURE_HEADER = 'x-ia-flow-forward-signature'
 /** Cuándo se firmó un reenvío (segundos unix): entra en la firma, así un reenvío capturado no se
- *  puede repetir fuera de la ventana. */
+ *  puede repetir fuera de la ventana (`FORWARD_WINDOW_SECONDS`, `runnerSignature.ts`). */
 export const FORWARD_TIMESTAMP_HEADER = 'x-ia-flow-forward-timestamp'
-/** Cuánto puede diferir el timestamp de un reenvío del reloj del runner propio, para cada lado. */
-export const FORWARD_WINDOW_SECONDS = 300
 const STATUS_PATH = '/api/webhooks/status'
 export const HEALTH_PATH = '/health'
 export const METRICS_PATH = '/metrics'
@@ -178,14 +177,13 @@ export function createWebhookServer(opts: WebhookServerOptions): Server {
       send(res, 400, { error: 'un reenvío necesita x-github-delivery' })
       return undefined
     }
-    const ts = Number(header(req, FORWARD_TIMESTAMP_HEADER))
-    const nowSeconds = Math.floor((opts.now ?? Date.now)() / 1000)
-    if (!Number.isInteger(ts) || Math.abs(nowSeconds - ts) > FORWARD_WINDOW_SECONDS) {
+    const ts = stampInWindow(header(req, FORWARD_TIMESTAMP_HEADER), (opts.now ?? Date.now)())
+    if (ts === undefined) {
       opts.log(`reenvío rechazado: timestamp fuera de la ventana (delivery ${deliveryId})`)
       send(res, 401, { error: 'timestamp fuera de la ventana' })
       return undefined
     }
-    return Buffer.concat([Buffer.from(`${ts}.`), raw])
+    return signedBytes(ts, raw)
   }
 
   /** Si GitHub ya mandó este delivery (un reintento); si no, lo recuerda. */

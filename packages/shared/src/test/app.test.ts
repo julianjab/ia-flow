@@ -3,6 +3,7 @@ import {
   AppInfoSchema,
   AppRunnerRegistrationRequestSchema,
   AppRunnerRegistrationSchema,
+  AppRunnerTokenSchema,
 } from '../app.js'
 
 describe('the own runner contract (B7)', () => {
@@ -32,5 +33,13 @@ describe('the own runner contract (B7)', () => {
         rotated: false,
       }),
     ).toMatchObject({ secret: 'abc' })
+  })
+
+  it('a brokered token carries the token and when GitHub says it expires', () => {
+    expect(
+      AppRunnerTokenSchema.parse({ token: 'ghs_x', expires_at: '2026-12-14T19:00:00Z' }),
+    ).toEqual({ token: 'ghs_x', expires_at: '2026-12-14T19:00:00Z' })
+    expect(AppRunnerTokenSchema.safeParse({ token: '', expires_at: 'x' }).success).toBe(false)
+    expect(AppRunnerTokenSchema.safeParse({ token: 'ghs_x' }).success).toBe(false)
   })
 })
