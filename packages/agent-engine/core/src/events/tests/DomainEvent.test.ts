@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEvent, deriveEvent } from '../DomainEvent.js'
+import { createEvent, type DomainEvent, deriveEvent } from '../DomainEvent.js'
 
 describe('createEvent', () => {
   it('defaults depth to 0 and stamps occurredAt', () => {
@@ -73,5 +73,53 @@ describe('event ids', () => {
     const child = deriveEvent(parent, 'b', {})
     expect(child.parentId).toBe(parent.id)
     expect(child.id).not.toBe(parent.id)
+  })
+})
+
+describe('deriveEvent — the task of the parent payload', () => {
+  it('inherits the task of the parent payload (owner, repo, number, item, task, pr) and nothing else', () => {
+    const parent = createEvent('issue.labeled', {
+      owner: 'acme',
+      repo: 'tienda-web',
+      number: 7,
+      item: { labels: ['ai-flow'] },
+      task: { branch: 'feat/x' },
+      pr: { number: 12 },
+      label: 'ai-flow',
+      body: 'hola',
+    })
+    const child = deriveEvent(parent, 'pipeline.build.exhausted', { counter: 'loop', max: 3 })
+    expect(child.payload).toEqual({
+      owner: 'acme',
+      repo: 'tienda-web',
+      number: 7,
+      item: { labels: ['ai-flow'] },
+      task: { branch: 'feat/x' },
+      pr: { number: 12 },
+      counter: 'loop',
+      max: 3,
+    })
+  })
+
+  it('the derived event own fields win over the inherited ones', () => {
+    const parent = createEvent('a', { owner: 'acme', repo: 'tienda-web', number: 7 })
+    const child = deriveEvent(parent, 'b', { repo: 'otro', number: 9 })
+    expect(child.payload).toEqual({ owner: 'acme', repo: 'otro', number: 9 })
+  })
+
+  it('a field the derived event declares as undefined stays its own', () => {
+    const parent = createEvent('a', { number: 7 })
+    const child = deriveEvent(parent, 'b', { number: undefined })
+    expect(child.payload).toEqual({ number: undefined })
+  })
+
+  it('leaves a non-object payload (or parent payload) as is', () => {
+    const parent = createEvent('a', { number: 7 })
+    expect(deriveEvent(parent, 'b', ['x']).payload).toEqual(['x'])
+    expect(
+      deriveEvent(createEvent<unknown>('a', 'texto') as DomainEvent, 'b', { x: 1 }).payload,
+    ).toEqual({
+      x: 1,
+    })
   })
 })

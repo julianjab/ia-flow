@@ -85,8 +85,14 @@ do:
     await engine.dispatch(createEvent('a', { repo: 'la-haus/y', number: 1 }))
     await engine.dispatch(createEvent('a', { repo: 'la-haus/x', number: 2 }))
 
+    // `repo` y `number` los hereda del evento que lo emitió (`deriveEvent`).
     expect(emitted.filter((e) => e.type === 'b').map((e) => e.payload)).toEqual([
-      { branch: 'ia-flow/2', board: { owner: 'la-haus', number: 119 } },
+      {
+        repo: 'la-haus/x',
+        number: 2,
+        branch: 'ia-flow/2',
+        board: { owner: 'la-haus', number: 119 },
+      },
     ])
   })
 

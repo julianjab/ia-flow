@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Agent } from '../../agent/Agent.js'
 import { ProviderRegistry } from '../../agent/Provider.js'
+import { Condition } from '../../condition/Condition.js'
 import { createEvent, type DomainEvent } from '../../events/DomainEvent.js'
 import { EventBus } from '../../events/EventBus.js'
 import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
@@ -172,5 +173,34 @@ describe('Engine — cómo terminó un agente, como eventos', () => {
       /Agent\(x\): la salida "failed" está reservada — la publica el engine \(agent\.x\.failed\)/,
     )
     expect(() => agent('x', async () => ({}), { routes: { interrupted: {} } })).toThrow(/reservada/)
+  })
+
+  it('sin onExhausted, un flujo sobre pipeline.<id>.exhausted atiende el tope con la task del evento', async () => {
+    const { log, bus } = journal()
+    const fix = agent('fix', async () => ({ outcome: 'success' }))
+    const seen: unknown[] = []
+    const flow = new Pipeline({
+      id: 'build-capped',
+      on: ['pipeline.build.exhausted'],
+      when: [new Condition({ field: 'item.labels', op: 'contains', value: 'ai-flow' })],
+      do: [new FunctionAction({ id: 'notice', fn: (ctx) => void seen.push(ctx.event.payload) })],
+    })
+    const engine = engineWith(
+      bus,
+      [new Pipeline({ id: 'build', on: ['build'], do: [fix], maxRuns: { max: 1 } }), flow],
+      true,
+    )
+    engine.start()
+    const task = { owner: 'acme', repo: 'tienda-web', number: 7, item: { labels: ['ai-flow'] } }
+    await engine.dispatch(event('build', task))
+    await engine.dispatch(event('build', task))
+
+    expect(log).toContain('event:pipeline.build.exhausted')
+    // El flujo nace adentro de la ejecución que agotó el tope: corre después, sin que dispatch lo espere.
+    await vi.waitFor(() =>
+      expect(seen).toEqual([
+        { ...task, pipeline: 'build', execution: expect.any(String), counter: 'build', max: 1 },
+      ]),
+    )
   })
 })
