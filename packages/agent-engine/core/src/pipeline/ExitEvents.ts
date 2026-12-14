@@ -2,6 +2,7 @@ import { createLogger } from '@ia-flow/telemetry'
 import type { AgentRunResult } from '../agent/Agent.js'
 import { deriveEvent } from '../events/DomainEvent.js'
 import type { ResolvedExit } from '../routing/ExitRoutes.js'
+import { rememberOuterRun } from './ExitDelegation.js'
 import type { MaxRuns } from './MaxRuns.js'
 import type { InterruptionReport, PipelineExecutionContext, Runnable } from './Runnable.js'
 
@@ -97,14 +98,20 @@ export class ExitEvents {
   ): Promise<void> {
     if (step.kind !== 'agent') return
     const summary = (output as AgentRunResult | undefined)?.output?.summary
-    await this.publish(ctx, agentEventType(idOf(step), exit.name), {
-      ...this.base(ctx),
-      agent: idOf(step),
-      exit: exit.name,
-      payload,
-      ...(summary ? { summary } : {}),
-      claimed: exit.origin === 'step',
-    } satisfies AgentExitPayload)
+    await this.publish(
+      ctx,
+      agentEventType(idOf(step), exit.name),
+      {
+        ...this.base(ctx),
+        agent: idOf(step),
+        exit: exit.name,
+        payload,
+        ...(summary ? { summary } : {}),
+        claimed: exit.origin === 'step',
+      } satisfies AgentExitPayload,
+      // Su flujo default, si lo despachan ahora, corre los destinos con ESTA corrida.
+      true,
+    )
   }
 
   /** Cuando un agente tiró y el error es suyo (no un transitorio que el engine reintenta). */
@@ -159,10 +166,12 @@ export class ExitEvents {
     ctx: PipelineExecutionContext,
     type: string,
     payload: Record<string, unknown>,
+    rememberRun = false,
   ): Promise<void> {
     const event = deriveEvent(ctx.event, type, payload, {
       ...(ctx.execution ? { executionId: ctx.execution.id } : {}),
     })
+    if (rememberRun) rememberOuterRun(event, ctx)
     try {
       await ctx.bus.publish(event)
     } catch (err) {

@@ -71,6 +71,7 @@ export { EventFilter } from './condition/EventFilter.js'
 export type { TextClassifier, TextVerdict, WhenText } from './condition/TextClassifier.js'
 export type { Slot } from './engine/ConcurrencyLimits.js'
 export { ConcurrencyLimits } from './engine/ConcurrencyLimits.js'
+export { DefaultFlowsSource } from './engine/DefaultFlowsSource.js'
 export type {
   DispatchDecision,
   DispatchJournal,
@@ -134,6 +135,17 @@ export type { PauseJSON } from './pipeline/actions/Pause.js'
 export { Pause, TIMEOUT_BRANCH } from './pipeline/actions/Pause.js'
 export type { PauseActionProps, PauseBranchProps } from './pipeline/actions/PauseAction.js'
 export { PauseAction } from './pipeline/actions/PauseAction.js'
+export type { DefaultFlowStepProps } from './pipeline/DefaultFlow.js'
+export { DefaultFlowStep, defaultFlowsOf } from './pipeline/DefaultFlow.js'
+export type { ImplicitFlow } from './pipeline/ExitDelegation.js'
+export {
+  DEFAULT_FLOW_PREFIX,
+  defaultFlowId,
+  delegatesToFlow,
+  outerRunOf,
+  rememberOuterRun,
+  runsByFlow,
+} from './pipeline/ExitDelegation.js'
 export type {
   AgentExitPayload,
   AgentFailedPayload,
