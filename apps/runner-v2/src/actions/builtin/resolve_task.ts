@@ -6,7 +6,7 @@
 import { GithubTaskReader } from '@ia-flow/github-tools'
 import type { Board } from '../../board/Board.js'
 import { ResolveTaskAction } from '../../intake/ResolveTaskAction.js'
-import { defineAction } from '../defineAction.js'
+import { type ActionContext, defineAction } from '../defineAction.js'
 import { repoPrompts, repoRefs, reposText } from './project.js'
 
 /** Lo que el board del proyecto aporta al intake: cómo lee la card, cómo traduce sus webhooks y sus
@@ -20,10 +20,25 @@ function boardEvents(board: Board) {
   }
 }
 
+/** El lector de cada instalación (sin `githubFor`, ninguno: todos con el del intake). */
+function installationReaders(ctx: ActionContext): (installationId: number) => GithubTaskReader {
+  const readers = new Map<number, GithubTaskReader>()
+  return (installationId) => {
+    let reader = readers.get(installationId)
+    if (!reader) {
+      const client = ctx.services.githubFor?.(installationId) ?? ctx.services.github
+      reader = new GithubTaskReader(client)
+      readers.set(installationId, reader)
+    }
+    return reader
+  }
+}
+
 export default defineAction({
   id: 'resolve_task',
-  create: (ctx) =>
-    new ResolveTaskAction(
+  create: (ctx) => {
+    const readerOf = installationReaders(ctx)
+    return new ResolveTaskAction(
       () =>
         ctx.projects().map((project) => ({
           id: project.id,
@@ -34,8 +49,9 @@ export default defineAction({
           repos: repoRefs(project),
           reposText: reposText(project),
           repoPrompts: repoPrompts(project),
+          // Un ámbito de la App lee su task con el token de SU instalación.
           ...(project.installationId !== undefined
-            ? { installationId: project.installationId }
+            ? { installationId: project.installationId, reader: readerOf(project.installationId) }
             : {}),
         })),
       new GithubTaskReader(ctx.services.github),
@@ -59,5 +75,6 @@ export default defineAction({
       ctx.services.localClaims,
       // `task.news`: lo que llegó desde la última corrida cerrada de la task.
       (ref) => ctx.services.tasks.lastRunAt(ref),
-    ),
+    )
+  },
 })

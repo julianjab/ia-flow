@@ -58,6 +58,12 @@ import { withRepoPrompts } from './engine/withRepoPrompts.js'
 import { withScope } from './engine/withScope.js'
 import { trackWorking } from './engine/workingMarker.js'
 import { resolveGithubAuth, verifyGithubAuth } from './github/githubAuth.js'
+import {
+  type AppCredentials,
+  type InstallationClients,
+  installationClients,
+  installationServices,
+} from './github/InstallationClients.js'
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
@@ -79,7 +85,13 @@ export interface MountOptions {
   mcpHost?: McpHost
   /** Sólo tests: la API de GitHub la contesta `githubFetch` (con un token de prueba), no se
    *  resuelven los MCP y las ejecuciones van a `storeDriver` en vez del driver de runner.yaml. */
-  testing?: { githubFetch: typeof fetch; storeDriver: StoreDriver }
+  testing?: {
+    githubFetch: typeof fetch
+    storeDriver: StoreDriver
+    /** La App de prueba (una clave efímera): con esto, cada instalación pide su token por
+     *  `githubFetch`. La del runner (`installationId`) sigue con el token de prueba. */
+    app?: AppCredentials & { installationId?: number }
+  }
   /** Sin red ni base: identidad de GitHub de prueba, sin MCP, ejecuciones en memoria y un `fetch`
    *  que tira. Para armar el engine de una config y preguntarle en seco (`--replay-events`). */
   offline?: boolean
@@ -201,12 +213,48 @@ const offlineFetch = (async (input: string | URL | Request) => {
   throw new Error(`offline: no hay red para ${typeof input === 'string' ? input : 'un request'}`)
 }) as unknown as typeof fetch
 
-async function githubIdentity(opts: MountOptions): Promise<{ auth: GithubAuth; mode: string }> {
-  if (opts.testing) return { auth: { getToken: async () => 'test' }, mode: 'test' }
+interface GithubIdentity {
+  auth: GithubAuth
+  mode: string
+  /** Con la App: cómo pedir el token de otra instalación, y cuál es la del runner. */
+  app?: AppCredentials & { installationId?: number }
+}
+
+async function githubIdentity(opts: MountOptions): Promise<GithubIdentity> {
+  if (opts.testing) {
+    const { app } = opts.testing
+    return { auth: { getToken: async () => 'test' }, mode: 'test', ...(app ? { app } : {}) }
+  }
   if (opts.offline) return { auth: { getToken: async () => 'offline' }, mode: 'offline' }
   const resolved = await resolveGithubAuth()
   await verifyGithubAuth(resolved)
-  return { auth: resolved.auth, mode: resolved.mode }
+  return {
+    auth: resolved.auth,
+    mode: resolved.mode,
+    ...(resolved.app ? { app: resolved.app } : {}),
+  }
+}
+
+/** El cliente del runner y, a partir de él, el de cada instalación de la App: cada ámbito actúa
+ *  con el token de la suya (`github/InstallationClients.ts`). */
+function githubClients(
+  identity: GithubIdentity,
+  opts: MountOptions,
+): { github: GithubClient; installations: InstallationClients } {
+  const fetchImpl = opts.testing?.githubFetch ?? (opts.offline ? offlineFetch : undefined)
+  const fetchOption = fetchImpl ? { fetchImpl } : {}
+  const github = new GithubClient({ auth: identity.auth, ...fetchOption })
+  const { app } = identity
+  const installations = installationClients({
+    runner: {
+      client: github,
+      auth: identity.auth,
+      ...(app?.installationId !== undefined ? { installationId: app.installationId } : {}),
+    },
+    ...(app ? { app: { appId: app.appId, privateKey: app.privateKey } } : {}),
+    ...fetchOption,
+  })
+  return { github, installations }
 }
 
 /** La fuente de un proyecto: sus pipelines con `scope.projectId` y, si algún repo de su catálogo
@@ -301,12 +349,9 @@ function templateActions(cfg: RunnerConfig): Record<string, string[]> {
 
 export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promise<MountedRunner> {
   const warnings: string[] = []
-  const { auth, mode: githubAuthMode } = await githubIdentity(opts)
-  const github = new GithubClient({
-    auth,
-    ...(opts.testing ? { fetchImpl: opts.testing.githubFetch } : {}),
-    ...(opts.offline ? { fetchImpl: offlineFetch } : {}),
-  })
+  const identity = await githubIdentity(opts)
+  const { auth, mode: githubAuthMode } = identity
+  const { github, installations } = githubClients(identity, opts)
   const mcpServers: Record<string, McpServerRef> =
     opts.testing || opts.offline
       ? {}
@@ -320,9 +365,12 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
 
   const registry = new ProjectRegistry(cfg.projects)
   const projects = () => registry.list()
-  const boards = createBoards(registry, github, cfg.inbox.labels.blocked)
+  const boards = createBoards(registry, github, cfg.inbox.labels.blocked, (installationId) =>
+    installations.clientFor(installationId),
+  )
   const services: RunnerServices = {
     github,
+    githubFor: (installationId) => installations.clientFor(installationId),
     boards,
     workspace,
     session,
@@ -336,10 +384,12 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     localClaims: new LocalClaims(cfg.inbox.labels.local),
     log: opts.log,
   }
+  // La fuente de un ámbito arma sus actions con el GitHub de su instalación.
+  const servicesOf = installationServices(services, installations)
   const actions = await loadActions(
     cfg.actions,
     projects,
-    services,
+    (project) => servicesOf(project?.installationId),
     BUILTIN_ACTIONS,
     templateActions(cfg),
   )
@@ -399,7 +449,13 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
   services.localClaims.connect(mounted.executions)
   // `Working = Yes` en la card mientras su ejecución corre (ver `project.yaml` → workingMarker).
   const stopWorking = mounted.executions
-    ? trackWorking(mounted.executions, projects, github, boards, opts.log)
+    ? trackWorking(
+        mounted.executions,
+        projects,
+        (project) => installations.clientFor(project.installationId),
+        boards,
+        opts.log,
+      )
     : () => {}
   const stopSamples = subscribeSamples(mounted.bus, app.app ? opts.app?.samples : undefined)
   const pipelines = () => sources.flatMap((entry) => entry.source.list())

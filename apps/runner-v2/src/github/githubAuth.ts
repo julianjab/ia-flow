@@ -14,6 +14,9 @@ export interface ResolvedGithubAuth {
   mode: string
   /** Con la App: qué App, qué instalación y qué PEM (con su fingerprint). */
   detail?: string
+  /** Con la App: lo que hace falta para pedir el token de otra instalación
+   *  (`InstallationClients`). La clave queda en memoria: nunca se loguea ni sale por la API. */
+  app?: { appId: string; installationId: number; privateKey: string }
 }
 
 function expandHome(path: string): string {
@@ -48,7 +51,11 @@ export async function resolveGithubAuth(env = process.env): Promise<ResolvedGith
       )
     }
     const detail = `appId ${appId}, installation ${installationId}, PEM ${pemPath} (${pemFingerprint(privateKey)})`
-    return { auth: new GithubAppAuth({ appId, installationId, privateKey }), detail }
+    return {
+      auth: new GithubAppAuth({ appId, installationId, privateKey }),
+      detail,
+      app: { appId, installationId: Number(installationId), privateKey },
+    }
   }
   const staticToken = () => {
     if (!env.GITHUB_TOKEN) throw new Error('github.mode=static pero GITHUB_TOKEN no está seteado')
