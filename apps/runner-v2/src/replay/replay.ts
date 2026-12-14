@@ -130,17 +130,35 @@ function decisionDiff(
   }
 }
 
+/** Una salida elegida en la corrida guardada: de qué agente, en qué pipeline, en qué traza (la del
+ *  evento que la despachó) y a dónde llevó. */
+export interface StoredRoute {
+  agentId: string
+  exit: string
+  route: Route
+  /** `ia.pipeline.id` del span del agente: la pipeline que de verdad lo corrió. */
+  pipelineId?: string
+  traceId?: string
+}
+
 /** Qué agentes eligieron salida en la corrida guardada, y a dónde llevó: los spans `agent <id>` con
  *  `ia.agent.exit`, y lo que corrió por esa salida (ver `routeOf`). */
-export function storedRoutes(
-  records: readonly StoredTraceRecord[],
-): Array<{ agentId: string; exit: string; route: Route }> {
+export function storedRoutes(records: readonly StoredTraceRecord[]): StoredRoute[] {
   const spans = finalSpans(records)
   return [...spans.values()].flatMap((span) => {
     const exit = span.attributes['ia.agent.exit']
     if (typeof exit !== 'string' || !span.name.startsWith('agent ')) return []
     const agentId = String(span.attributes['ia.step.id'] ?? span.name.slice('agent '.length))
-    return [{ agentId, exit, route: routeOf(span, agentId, exit, spans) }]
+    const pipelineId = span.attributes['ia.pipeline.id']
+    return [
+      {
+        agentId,
+        exit,
+        route: routeOf(span, agentId, exit, spans),
+        ...(typeof pipelineId === 'string' ? { pipelineId } : {}),
+        ...(span.traceId ? { traceId: span.traceId } : {}),
+      },
+    ]
   })
 }
 
@@ -228,9 +246,15 @@ function compareRoutes(
   report: ReplayReport,
 ) {
   const ran = stored.decisions.filter((d) => d.verdict === 'ran').map((d) => d.pipelineId)
-  for (const { agentId, exit, route: before } of storedRoutes(trace(executionId))) {
+  // Sólo las salidas de la traza de ESTE evento: uno que retomó una ejecución pausada (`resumed`)
+  // no repite las que eligieron los agentes de antes de la pausa, que ya comparó su evento.
+  const own = storedRoutes(trace(executionId)).filter(
+    (entry) => !stored.traceId || !entry.traceId || entry.traceId === stored.traceId,
+  )
+  for (const { agentId, exit, route: before, pipelineId } of own) {
     report.exits++
-    const now = routeNow(engine, ran, agentId, exit)
+    // La pipeline que lo corrió, de su span; sin ella (una traza vieja), la que decidió `ran`.
+    const now = routeNow(engine, pipelineId ? [pipelineId] : ran, agentId, exit)
     if (now.after && sameRoute(before, now.after)) continue
     report.routeDiffs.push({
       eventId: stored.id,
@@ -244,16 +268,16 @@ function compareRoutes(
   }
 }
 
-/** A dónde llevaría hoy la salida `exit` de `agentId`, en la pipeline que corrió entonces (la
- *  primera de las que decidieron `ran` y hoy corren a ese agente). */
+/** A dónde llevaría hoy la salida `exit` de `agentId`, en la pipeline que la corrió entonces (la
+ *  primera de `candidates` que hoy corre a ese agente). */
 function routeNow(
   engine: ReplayEngine,
-  ran: string[],
+  candidates: string[],
   agentId: string,
   exit: string,
 ): { pipeline?: string; after?: Route } {
   for (const pipeline of engine.pipelines()) {
-    if (!ran.includes(pipeline.id)) continue
+    if (!candidates.includes(pipeline.id)) continue
     const routes = safeRoutes(engine, pipeline, agentId)
     if (!routes) continue
     const resolved = routes.exits.find((e) => e.name === exit)
