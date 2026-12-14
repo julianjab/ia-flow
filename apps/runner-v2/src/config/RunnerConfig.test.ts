@@ -2,7 +2,14 @@ import { describe, expect, it } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadRunnerConfig, type RunnerConfig, runnerPathOf } from './RunnerConfig.js'
+import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
+import { resolveConditionRefs } from '@ia-flow/agent-engine-definitions'
+import {
+  loadRunnerConfig,
+  ProjectFileSchema,
+  type RunnerConfig,
+  runnerPathOf,
+} from './RunnerConfig.js'
 
 /** Una config mínima en el tmp del sistema: un proyecto inline con `project`. */
 function config(project: string): string {
@@ -326,5 +333,42 @@ describe('project.yaml board: { kind: issues }', () => {
 
   it('rejects a board kind it does not know', () => {
     expect(() => loadRunnerConfig(withIssuesBoard('        kind: trello\n', repo))).toThrow()
+  })
+})
+
+describe('project.yaml conditions', () => {
+  it('sus pipelines usan con ref las condiciones con nombre del proyecto', () => {
+    const dir = config('      conditions: ./conditions\n      pipelines: ./pipelines\n')
+    mkdirSync(join(dir, 'conditions'))
+    mkdirSync(join(dir, 'pipelines'))
+    writeFileSync(
+      join(dir, 'conditions', 'task.yaml'),
+      'conditions:\n  epic: { field: item.type, op: eq, value: functional }\n',
+    )
+    writeFileSync(
+      join(dir, 'pipelines', 'p.yaml'),
+      'id: p\non: [x]\nwhen: [ { not: { ref: epic } } ]\ndo: [ { function: noop } ]\n',
+    )
+    const project = loadRunnerConfig(dir).projects[0]
+    const docs = new YamlDefinitionSource({ id: 'p', ...project?.source }).read()
+
+    expect(docs.conditions?.map(({ doc }) => Object.keys(doc.conditions))).toEqual([['epic']])
+    expect(resolveConditionRefs(docs).pipelines[0]?.doc.when).toEqual([
+      { not: { field: 'item.type', op: 'eq', value: 'functional' } },
+    ])
+  })
+
+  it('el when del proyecto todavía no resuelve ref: rompe la carga', () => {
+    const parsed = ProjectFileSchema.safeParse({
+      board: 'https://github.com/orgs/o/projects/1',
+      when: [{ ref: 'epic' }],
+    })
+
+    expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([
+      expect.stringMatching(/sin ref/),
+    ])
+    expect(() => loadRunnerConfig(config('      when:\n        - { ref: epic }\n'))).toThrow(
+      /inválido/,
+    )
   })
 })
