@@ -197,7 +197,13 @@ export class SourceBuilder {
             ...(variant.whenText
               ? { whenText: variant.whenText }
               : located(where('whenText'), () => this.whenText(doc.whenText))),
-            routes: this.agentExits(doc, context, path),
+            routes: this.offeredExits(
+              this.agentExits(doc, context, path),
+              doc,
+              variant.exits,
+              context,
+              path,
+            ),
             ...this.defaults(doc, context, path),
             ...(variant.withoutReport ? { report: null } : {}),
           },
@@ -244,6 +250,65 @@ export class SourceBuilder {
                 }
               : {}),
           },
+        ]
+      }),
+    )
+  }
+
+  /**
+   * Las salidas que el agente ofrece en este paso. Sin `exits` del paso, todas menos las
+   * `optional`; con `exits`, sólo ésas (lista blanca), con su `description`/`report` del paso
+   * encima de los del agente. Un paso no inventa salidas ni se queda sin ninguna.
+   */
+  private offeredExits(
+    declared: Record<string, ExitRoute>,
+    doc: AgentDoc,
+    step: AgentVariant['exits'],
+    context: StepBuildContext,
+    path: string,
+  ): Record<string, ExitRoute> {
+    const names = Object.keys(declared)
+    if (!step) {
+      const offered = names.filter((name) => !doc.exits?.[name]?.optional)
+      if (names.length > 0 && offered.length === 0) {
+        throw new Error(
+          `${path}: todas sus salidas son optional — un paso tiene que nombrar en exits las que ofrece`,
+        )
+      }
+      return Object.fromEntries(offered.map((name) => [name, declared[name] as ExitRoute]))
+    }
+    const wanted = Object.keys(step)
+    if (wanted.length === 0) {
+      throw new Error(`${path}: exits del paso vacío — el agente tiene que poder salir por algo`)
+    }
+    const unknown = wanted.filter((name) => !names.includes(name))
+    if (unknown.length > 0) {
+      throw new Error(
+        `${path}: exits del paso nombra ${unknown.join(', ')}, que el agente no declara — declara: ${names.join(', ') || 'ninguna'}`,
+      )
+    }
+    // En el orden del agente: el que ve el modelo en sus `submit_*`.
+    return Object.fromEntries(
+      names.flatMap((name) => {
+        const own = step[name]
+        if (!own) return []
+        const report = own.report
+        return [
+          [
+            name,
+            {
+              ...declared[name],
+              ...(own.description !== undefined ? { when: own.description } : {}),
+              ...(report !== undefined
+                ? {
+                    report:
+                      report === null
+                        ? null
+                        : context.step(report, `${path}: exits.${name}.report (del paso)`),
+                  }
+                : {}),
+            },
+          ],
         ]
       }),
     )
