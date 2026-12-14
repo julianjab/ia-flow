@@ -272,6 +272,7 @@ todas, comentadas: copialo a `.env`. Las principales:
 | `FIGMA_MCP_TOKEN` | el token del MCP de Figma (`runner.yaml` lo nombra como `${FIGMA_MCP_TOKEN}`) |
 | `RUNNER_CONFIG` | el `runner.yaml` a correr, o su carpeta (default: `.config`, local y no versionada; alias `RUNNER_CONFIG_DIR`) |
 | `IA_FLOW_HOME` | el estado de esta máquina, fuera del repo: `runner.sqlite`, `workspaces/`, `memory.json` (default: `~/.local/state/ia-flow/runner`) |
+| `IA_FLOW_TEMPLATES_DIR` | sólo con `app:`: la carpeta de plantillas a usar en vez de las que trae el runner (default: `apps/runner-v2/templates/` desde el repo; en el bundle, las embebidas en `<IA_FLOW_HOME>/templates/<hash>/`) |
 | `WORKSPACE_DIR` | dónde van clones y worktrees (default: `<IA_FLOW_HOME>/workspaces`; con `--host`, `<IA_FLOW_HOME>/host-workspaces`) |
 | `IA_FLOW_GIT_AUTHOR_NAME`, `IA_FLOW_GIT_AUTHOR_EMAIL`, `IA_FLOW_GIT_SIGNING_KEY` | con quién commitean los agentes en los clones de esta máquina (runner o host) y la llave SSH con que firman: ver [La identidad de los commits](#la-identidad-de-los-commits-y-su-firma) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | trazas y logs por OTLP — `bun run otel` levanta el Grafana local con los dashboards ([otel/](otel/README.md)) |
@@ -775,6 +776,18 @@ la trae cada deploy (`--config` o `RUNNER_CONFIG`), en cualquier carpeta. Sus ac
 importan `@ia-flow/*` y `zod`, y el bundle se los sirve como módulos virtuales
 (`src/bundle/modules.ts`) — con las mismas instancias que usa el runner. Un paquete que no esté en
 esa lista rompe el arranque del deploy.
+
+Las plantillas de proyecto (`templates/`, las que nombra `app: { templates }`) **sí** van adentro:
+una macro de Bun (`src/config/templateSources.ts`, importada por `templateFiles.ts` con
+`with { type: 'macro' }`) las inlinea al construir; desde el repo, la misma macro las lee al cargar.
+`templatesDir()` elige la carpeta en este orden: `IA_FLOW_TEMPLATES_DIR` si está; corriendo desde el
+fuente, `apps/runner-v2/templates/`; en el bundle, las embebidas materializadas en
+`<IA_FLOW_HOME>/templates/<hash del contenido>/` (no se reescriben si ya están; se arman en un tmp
+hermano y se renombran, y se borran las carpetas de otros hashes). Sus actions `.ts` cargan con los
+mismos módulos virtuales que las de la config. `release:package` falla si el bundle no las trae, y
+corre `scripts/smoke-release-bundle.ts`: arranca el `.js` construido, offline
+(`--replay-events` sobre una base vacía), con `app: { templates: [desarrollo] }` y con la plantilla
+materializada copiada como proyecto.
 
 `GET /health` contesta 200 mientras el proceso vive: es la probe de k8s y del balanceador.
 

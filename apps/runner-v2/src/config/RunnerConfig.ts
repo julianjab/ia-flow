@@ -51,6 +51,7 @@ import { type TaskActionDefs, TaskActionsSchema } from '../inbox/TaskActionDef.j
 import { type McpHostEntry, McpHostEntrySchema } from '../mcp/mcpHost.js'
 import { BoardSchema, type ProjectBoard, readBoard } from './boardConfig.js'
 import { defaultDatabasePath, runnerHome } from './runnerHome.js'
+import { templatesDir } from './templatesDir.js'
 
 const McpEntrySchema = z.strictObject({
   id: z.string().min(1),
@@ -489,8 +490,11 @@ function projectSettings(project: ProjectFile): ProjectSettings {
   }
 }
 
-/** Las plantillas de proyecto que trae el runner (`apps/runner-v2/templates/`). */
-export const TEMPLATES_DIR = resolve(import.meta.dir, '..', '..', 'templates')
+/** Las plantillas que nombra `app: { templates }`, de la carpeta de `templatesDir()`. */
+function appTemplates(names: string[]): ProjectTemplate[] {
+  const dir = templatesDir()
+  return names.map((name) => readTemplate(join(dir, name)))
+}
 
 /** La plantilla de `dir` (su `project.yaml`). Tira si no existe o no es un proyecto válido. */
 export function readTemplate(dir: string): ProjectTemplate {
@@ -624,7 +628,7 @@ export function loadRunnerConfig(path: string): RunnerConfig {
     ...(file.app
       ? {
           app: {
-            templates: file.app.templates.map((name) => readTemplate(join(TEMPLATES_DIR, name))),
+            templates: appTemplates(file.app.templates),
             ...(file.app.publicUrl ? { publicUrl: file.app.publicUrl } : {}),
           },
         }
