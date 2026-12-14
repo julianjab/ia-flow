@@ -31,6 +31,7 @@ src/
 ├── factories/               una por tipo incluido: agent, action, emit, http, pause, parallel, function
 ├── Catalogs.ts              lo que una definición nombra y la app registra en código
 ├── EventCatalog.ts          qué eventos existen y qué campos trae cada uno: valida los `when` al cargar
+├── engineEvents.ts          los eventos que publica el engine (agent.*, pipeline.*.exhausted) para el catálogo
 ├── located.ts               anteponer dónde (archivo, fila…) y ruta a un error
 └── tests/                   con un datasource en memoria (`tests/memory.ts`)
 ```
@@ -88,6 +89,13 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   catálogo no conoce no se juzga (un evento que nadie declaró no puede romper una carga), y un
   tipo `open` acepta cualquier campo (un webhook crudo). NO se valida el `when` de un agente ni el
   de sus `providers`: sin `on` propio, no hay contra qué. Sin `catalogs.events`, nada cambia.
+- **Los eventos que publica el engine también están** (`engineEvents.ts`, core v3): por cada agente
+  de la fuente, `agent.<id>.<salida>` de cada salida que declara (`done` si ninguna; campos
+  `pipeline`, `execution`, `agent`, `exit`, `payload` —lo que entregó en `submit_<salida>`—,
+  `summary`, `claimed`), `agent.<id>.failed` (`error`, `handledBy`, `origin`) y
+  `agent.<id>.interrupted` (`interruption`, `origin`); por cada pipeline con `maxRuns`,
+  `pipeline.<id>.exhausted` (`counter`, `max`). Se suman al catálogo de la app, debajo de los
+  `events/` de la fuente. Sin catálogo de la app, tampoco se declaran.
 - **La fuente declara eventos propios en `events/`** (`EventDoc`: `id`, `fields` por ruta con tipo,
   `open`, `extends` de uno ya conocido): se suman al catálogo de la app para esa fuente. Un
   `extends` a un evento que no existe rompe la carga.

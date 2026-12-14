@@ -16,12 +16,6 @@ export const IssuesBoardSchema = z.strictObject({
   statuses: z.array(z.string().min(1)).min(1),
   /** El prefijo de los labels de columna. Default: `status:`. */
   statusPrefix: z.string().min(1).optional(),
-  /** De dónde salen los repos: `dev-flow` = los que el admin prende desde la web (T69), leídos en
-   *  cada despacho; sin esto, los de `repos/`. */
-  catalog: z.literal('dev-flow').optional(),
-  /** El dueño del board con `catalog: dev-flow` (la cuenta de la instalación): sin repos fijos no
-   *  hay un primer repo de donde sacarlo. */
-  owner: z.string().min(1).optional(),
 })
 export type IssuesBoardConfig = z.infer<typeof IssuesBoardSchema>
 
@@ -59,8 +53,6 @@ export interface ProjectBoard {
   boardKind: 'projects-v2' | 'issues'
   /** Sólo con `boardKind: issues`: las columnas y el prefijo de sus labels. */
   issuesBoard?: { statuses: string[]; statusPrefix?: string }
-  /** `dev-flow`: sus repos son los prendidos en la web, no los de `repos/` (ver `catalog`). */
-  catalog?: 'dev-flow'
 }
 
 /** Los repos del catálogo, en lo que un board de issues necesita de ellos. */
@@ -84,24 +76,6 @@ export function readBoard(board: BoardFile, repos: CatalogRepo[], where: string)
   if (typeof board === 'string') {
     return { board: parseProjectUrl(board), boardKind: 'projects-v2' }
   }
-  const issuesBoard = {
-    statuses: board.statuses,
-    ...(board.statusPrefix ? { statusPrefix: board.statusPrefix } : {}),
-  }
-  if (board.catalog === 'dev-flow') {
-    if (!board.owner) throw new Error(`${where}: board: { catalog: dev-flow } necesita \`owner\``)
-    if (repos.length > 0) {
-      throw new Error(
-        `${where}: board: { catalog: dev-flow } toma los repos de la web: saca los de \`repos\``,
-      )
-    }
-    return {
-      board: { owner: board.owner, number: 0 },
-      boardKind: 'issues',
-      issuesBoard,
-      catalog: 'dev-flow',
-    }
-  }
   const first = repos[0]
   if (!first) throw new Error(`${where}: board: { kind: issues } necesita algún repo en \`repos\``)
   const missing = repos.find((repo) => !repo.githubOwner || !repo.githubRepo)
@@ -113,6 +87,9 @@ export function readBoard(board: BoardFile, repos: CatalogRepo[], where: string)
   return {
     board: { owner: first.githubOwner as string, number: 0 },
     boardKind: 'issues',
-    issuesBoard,
+    issuesBoard: {
+      statuses: board.statuses,
+      ...(board.statusPrefix ? { statusPrefix: board.statusPrefix } : {}),
+    },
   }
 }
