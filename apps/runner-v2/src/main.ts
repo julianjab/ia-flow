@@ -159,6 +159,9 @@ async function startServing(
   await serve(mounted, {
     // `applyRunnerEnv` ya volcó settings.port a este env var.
     port: positiveInt(process.env.IA_FLOW_SERVER_PORT, 3001),
+    ...(process.env.IA_FLOW_SERVER_HOST?.trim()
+      ? { host: process.env.IA_FLOW_SERVER_HOST.trim() }
+      : {}),
     secret: process.env.IA_FLOW_WEBHOOK_SECRET,
     log: (line) => {
       console.log(line)
