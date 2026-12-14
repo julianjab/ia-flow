@@ -29,8 +29,11 @@ Nada se descubre por carpeta: `runner.yaml`/`project.yaml` declaran cada directo
 Leé `runner.yaml`, cada `project.yaml`, y los agents/pipelines del scope de la pregunta. Con eso:
 
 - **Flujo:** por cada pipeline, `on` → `scope` → `when`/`whenText` → pasos `do[]` → agente →
-  salidas (`routes`) → destino (`update_issue`, `pause`, …). El cambio que hace una salida vuelve
-  como webhook y dispara otra pipeline: seguí la cadena hasta que se cierre.
+  salidas (`exits`; `routes` en una config vieja) → destino: `outcomes.<agente>.<salida>` de la
+  pipeline, o si no lo reclama, el `default` de la salida (`update_issue`, `pause`, …). Cada
+  salida se publica como evento `agent.<id>.<salida>`: buscá también las pipelines con ese `on`.
+  El cambio que hace una salida vuelve como webhook y dispara otra pipeline: seguí la cadena
+  hasta que se cierre.
 - **Quién gana** entre pipelines que matchean el mismo evento: `exclusive`, `position`,
   `firstMatch`.
 - **Qué puede hacer cada agente:** su `actions` (más `allowWrite`/`allowWrites`), `mcpServers`,

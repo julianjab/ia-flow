@@ -50,40 +50,61 @@ Entrada: `<id>` o `{ action, allowWrite?, with?, options? }`.
 | `maxConcurrent` | Tope de corridas de este agente entre todas las tasks |
 | `when` / `whenText` | Filtro del agente donde sea que corra (el del paso gana) |
 
-## Salidas (`routes`)
+## Salidas (`exits`)
 
 El turno termina con UNA de estas tools:
 
-- `submit_<salida>` por cada entrada de `routes` (sin `routes`: `submit_done`). Su input es el
-  texto del `report` más el input de los destinos que lo aceptan.
+- `submit_<salida>` por cada entrada de `exits` (sin `exits`: `submit_done`). Su input es el
+  texto del `report`, los campos propios de la salida (`input`) y el input de los destinos que lo
+  aceptan.
 - `fail_turn` → la cascada `onError`.
 - `yield_turn` (sólo si lo interrumpieron) → la cascada `onInterrupt`.
 - `wait_for_event` (sólo con `waits`) → pausa; al volver sigue el mismo turno.
 
 ```yaml
-routes:
+exits:
   done:
-    when: >-            # texto para el modelo: cuándo elegirla
+    description: >-     # texto para el modelo: cuándo elegirla
       Implementaste, validaste y pusheaste.
-    to:                 # acciones, una pausa o `end` — encadenar AGENTES va en la pipeline
+    default:            # lo que corre si la pipeline no la reclama: acciones, una pausa o `end`
       - { action: ensure_pull_request }
       - pause: wait-ci
         branches:
           green: { on: [check_suite, workflow_run], when: [...], to: { action: update_issue, with: { status: Review } } }
         timeout: { after: 30m, to: { action: update_issue, with: { status: Review } } }
   repo_broken:
-    when: El repo base ya estaba roto y creaste el issue del arreglo.
-    to: { action: update_issue, with: { status: Build } }
+    description: El repo base ya estaba roto y creaste el issue del arreglo.
+    input:              # campos propios: van en submit_repo_broken y en el evento
+      issue: { type: string, description: URL del issue del arreglo }
+    default: { action: update_issue, with: { status: Build } }
+  doubt:
+    description: Falta una decisión de producto.   # sin default: vocabulario, la pipeline la reclama
 ```
 
-Reglas (detalle en `packages/agent-engine/core/CLAUDE.md` § "Salidas de un agente"):
+| Campo | Qué |
+| --- | --- |
+| `description` | Cuándo elegirla: lo único que el modelo lee de la salida |
+| `default` | Lo que corre si la pipeline no la reclama: pasos (acciones, una `pause`) o `end`. Sin él, la salida es vocabulario y la pipeline tiene que reclamarla en `outcomes` o no carga |
+| `input` | Campos propios que entrega (`{ <campo>: { type, description, optional? } }` o un schema del catálogo por nombre). Van en la raíz de `submit_<salida>` y en el `payload` del evento; `report` está reservado |
+| `report` | El reporte de cierre sólo para esta salida (`null`: ninguno) |
 
-- **Cascada paso > pipeline > agente > proyecto.** El agente declara las salidas; la pipeline
-  sólo cambia destinos o las elimina. Una salida sin `to` es vocabulario: la pipeline tiene que
-  darle destino o no carga.
+`routes` (`<salida>: { when, to, report }`) es la forma vieja de `exits`: sigue cargando igual,
+con un aviso en el log; las dos a la vez no cargan. Lo nuevo va en `exits`.
+
+Reglas (detalle en `packages/agent-engine/core/CLAUDE.md` § "Salidas de un agente" y
+`packages/agent-engine/definitions/CLAUDE.md`):
+
+- **El agente declara las salidas; la pipeline reclama las que le importan** con
+  `outcomes.<agente>.<salida>: pasos | end` (ver `pipelines.md`). Nunca crea salidas. Encadenar
+  agentes va en `outcomes`: el `default` de un agente sólo apunta a acciones.
+- **Cada salida se publica como evento** `agent.<id>.<salida>` (`payload` = lo que entregó en
+  `submit_<salida>`, `summary`, `claimed`), y también `agent.<id>.failed` y
+  `agent.<id>.interrupted`. El `default` corre como un flujo implícito que escucha ese evento
+  cuando la pipeline no la reclamó; otra pipeline puede reaccionar con `on: [agent.<id>.<salida>]`.
+  Un `default` que pausa (`wait-ci`) no puede ser flujo: corre dentro de la ejecución.
 - **`report` corre antes que los destinos** (el comentario queda antes de mover la card).
   Defínelo en el agente (`report: { action: post_comment, with: { target: pr-else-issue } }`) o
-  `report: null` para no comentar.
+  `report: null` para no comentar. El proyecto no define `report`.
 - **Una `pause` va última** en su lista de destinos y nunca en un `onError`. Siempre con
   `timeout`: sin él, una pausa que no despierta espera para siempre.
 - **`onError`** (`{ to, input?, report? }`, mappers por nombre) y **`onInterrupt`** (`{ to }`,
