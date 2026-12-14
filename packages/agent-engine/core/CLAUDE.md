@@ -239,7 +239,9 @@ declara `input` (un `z.strictObject`), implementa `execute(input: z.infer<S>)`, 
 Reemplaza a `exits`/`comment`/`emitOn` (el modelo de ia-flow). Un agente termina eligiendo una
 SALIDA con una tool `submit_<salida>`, cuyo schema es el input de los pasos a los que lleva — ver
 `submitSchemaFor`. Qué salidas hay y a dónde llevan se resuelve en cascada, **paso > pipeline >
-agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvias al leer el código:
+agente**, con `resolveRoutes` (pura, sin I/O). El proyecto no es un nivel: atiende el `onError` y
+el `onInterrupt` que nadie de la cascada define ni corta con `null` (`withProject`, origen
+`project`), y nunca las salidas ni su reporte. Reglas que no son obvias al leer el código:
 
 - **`firstMatch: true` hace de `do` una lista de alternativas.** Corre sólo el primer paso cuyo
   `when`/`whenText` pasa, y al reanudar una pausa de ese paso no sigue con los demás (el checkpoint
@@ -254,8 +256,8 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
 - **El engine no sabe de proyectos: sabe de fuentes.** `PipelineSource` (`list`, `id`,
   `defaults`, `explainMismatch`) es todo lo que el planner necesita; "un proyecto" es cómo una
   app agrupa pipelines (ej. una carpeta YAML) y lo expone como una fuente — en código,
-  `new StaticPipelineSource(pipelines, { id, defaults })`. El "nivel proyecto" de la cascada de
-  rutas es el `defaults` de la fuente.
+  `new StaticPipelineSource(pipelines, { id, defaults })`. Lo que el proyecto atiende
+  (`ProjectDefaults`: `onError`, `onInterrupt`) es el `defaults` de la fuente.
 - **Sólo el agente crea salidas** (vocabulario + `when`). Un override de una salida no declarada
   tira: un typo tiene que romper al construir, no quedar como config muerta.
 - **Una salida puede tener campos propios** (`ExitRoute.input`): van en la raíz de `submit_<salida>`
@@ -307,8 +309,11 @@ agente > proyecto**, con `resolveRoutes` (pura, sin I/O). Reglas que no son obvi
   evento); re-despachado más tarde sólo tiene el mensaje. Los `onError`/`onInterrupt` de paso,
   pipeline y agente siguen en la ejecución. Una fuente sin `id` no tiene flujos del proyecto.
 
-`PipelineGraph` valida todo el cableado al construir la pipeline, llamando a `resolveRoutes` sin
-el nivel proyecto (que llega en runtime vía `ctx.defaults` y sólo aporta `onError`/`report`).
+`PipelineGraph` valida todo el cableado al construir la pipeline con `resolveRoutes`. Lo del
+proyecto llega en runtime vía `ctx.defaults` (`onError`/`onInterrupt`) y lo aplica `withProject`.
+Los ciclos entre agentes se siguen rechazando: un agente no apunta a otro desde sus rutas base
+(`Agent` lo rechaza), así que un ciclo sólo puede armarse con las rutas de la pipeline, que corren
+enteras en la ejecución; un loop pasa por un evento.
 
 **Un grupo `parallel` (`ParallelGroup`) corre varios pasos A LA VEZ** dentro de la misma ejecución
 y combina su veredicto (`until: { all | any: [salidas] }`) en una de dos salidas propias, `passed`
@@ -530,8 +535,8 @@ Reglas que no son obvias al leer el código:
   El agente lo lee en su próxima vuelta y cede con `yield_turn` (`YieldTool`, que `TurnProtocol`
   sólo ofrece dentro de una ejecución y rechaza si nadie lo interrumpió) contando en qué quedó. Al
   volver, `StepRunner` NO corre sus salidas (su ruta movería la tarjeta y pisaría la del humano) ni
-  `Pipeline` el resto de `do[]`: corre el `onInterrupt` de la cascada (paso > pipeline > agente >
-  proyecto, como `onError`) con `steps.interruption` (`InterruptionReport`: `by`, `event`,
+  `Pipeline` el resto de `do[]`: corre el `onInterrupt` de la cascada (paso > pipeline > agente,
+  y si nadie lo define, el del proyecto, como `onError`) con `steps.interruption` (`InterruptionReport`: `by`, `event`,
   `reason`, `agent`, `progress`), y la ejecución cierra `superseded` (`interrupted by <regla>`).
   Si el agente ignora el aviso y elige una salida igual, pasa lo mismo — con su `summary` como
   `progress`. Reglas no obvias:

@@ -120,6 +120,13 @@ declara como esperado.
 - Verificación: diff cero; la suite del core como especificación (los tests de rutas se reescriben
   a `outcomes`/default, mismos casos).
 
+**Hecho (T116).** `resolveRoutes` queda en paso > pipeline > agente; el proyecto atiende sólo el
+`onError`/`onInterrupt` que nadie define ni corta (`withProject`), y su `report` ya no carga.
+`PipelineGraph` **sigue** rechazando ciclos entre agentes: un agente no puede apuntar a otro
+desde sus rutas base (`Agent` lo rechaza desde antes del v3), así que el único ciclo posible es
+por `outcomes`, que corre entero en la ejecución y no tiene tope. El adaptador de `routes` sigue
+hasta que claw-agents corra `exits` (T119).
+
 ## Qué pasa con #417, #418 y #419
 
 - #418 (catálogo): P1 le suma los eventos `agent.*`; el `when` de un flujo sobre una salida se
