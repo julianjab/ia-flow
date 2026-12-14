@@ -142,6 +142,29 @@ describe('configSummary', () => {
     expect(implementer?.routes.done).toBe('publish → wait-ci')
   })
 
+  it('a pipeline the engine builds (a default flow) is marked implicit; a declared one is not', () => {
+    const pipeline = (id: string) => ({
+      id,
+      on: ['e'],
+      trigger: { when: [] },
+      exclusive: false,
+      position: 0,
+      do: [],
+    })
+    const summary = configSummary({
+      projects: [],
+      pipelines: () => [
+        { pipeline: pipeline('build') as never, sourceId: 'p' },
+        { pipeline: pipeline('agent-default/fix/done') as never, sourceId: 'p', implicit: true },
+      ],
+      routesOf: () => ({ exits: [] }) as never,
+    })
+    expect(summary.pipelines.map((p) => [p.id, p.implicit])).toEqual([
+      ['build', false],
+      ['agent-default/fix/done', true],
+    ])
+  })
+
   describe('what each agent has', () => {
     const long = 'Reglas. '.repeat(400)
     const refiner = {

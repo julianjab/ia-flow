@@ -10,6 +10,7 @@ import ConfigPanel from '../ConfigPanel.vue'
 const pipeline = (over: Partial<ConfigSummary['pipelines'][number]>) => ({
   id: 'review',
   source_id: 'core',
+  implicit: false,
   on: ['issue.status_changed'],
   when: ['to eq "Review"', 'task.pr.number exists'],
   exclusive: true,
@@ -204,5 +205,28 @@ describe('ConfigPanel', () => {
       'approved → (nada)',
       'changes → implementer',
     ])
+  })
+
+  it('un flujo que arma el engine va marcado «implícito»; una pipeline del YAML no', async () => {
+    getConfig.mockResolvedValue({
+      ...config,
+      pipelines: [
+        pipeline({ implicit: false }),
+        pipeline({
+          id: 'agent-default/reviewer/approved',
+          implicit: true,
+          on: ['agent.reviewer.approved'],
+          agents: [],
+          actions: ['DefaultFlowStep'],
+        }),
+      ],
+    })
+    const w = mount(ConfigPanel)
+    await flushPromises()
+    const row = (id: string) => w.findAll('.cp__item').find((d) => d.find('.cp__id').text() === id)
+    expect(row('agent-default/reviewer/approved')?.find('[data-test="implicit"]').exists()).toBe(
+      true,
+    )
+    expect(row('review')?.find('[data-test="implicit"]').exists()).toBe(false)
   })
 })
