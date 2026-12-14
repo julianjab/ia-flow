@@ -389,7 +389,14 @@ class ProjectResolver {
   /** El issue detrás de un item, si el item es del board de este proyecto. */
   private async itemTask(itemId: string): Promise<TaskRef | { skipped: string }> {
     const found = await this.intake.issueOfItem(itemId)
-    return 'skipped' in found ? found : found.issue
+    if ('skipped' in found) return found
+    // Un Project suma issues de cualquier repo (uno público de otra cuenta también): como en
+    // `issueTask`, sólo es task un issue de un repo del catálogo.
+    const { owner, repo } = found.issue
+    if (!this.inCatalog(owner, repo)) {
+      return { skipped: `${owner}/${repo} no es del catálogo de ${this.project.id}` }
+    }
+    return found.issue
   }
 
   private async issueTask(

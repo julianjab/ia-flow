@@ -61,8 +61,9 @@ export interface RunnerServices {
    *  disco y los providers que corren en él (`claude-cli`). */
   session: WorkspaceSession
   /** La credencial de los `git` de red. En la fuente global, la de la instalación de `repo` (el
-   *  de la task sobre la que trabaja el comando); sin repo o de un repo sin ámbito, la del runner.
-   *  En la fuente de un ámbito, siempre la de su instalación (ignora `repo`). */
+   *  de la task sobre la que trabaja el comando, o la de su cuenta); la del runner sólo sin repo o
+   *  con uno de una cuenta de sus proyectos del YAML; de una cuenta ajena, ninguna. En la fuente
+   *  de un ámbito, siempre la de su instalación (ignora `repo`). */
   gitCredential: (repo?: { owner: string; repo: string }) => Promise<string | undefined>
   /** Slack con el bot token (`SLACK_BOT_TOKEN`); sin token, `enabled` es false. */
   slack: SlackClient

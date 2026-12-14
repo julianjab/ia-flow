@@ -387,7 +387,11 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
 
   const registry = new ProjectRegistry(cfg.projects)
   // Un repo habla con GitHub con la instalación del proyecto que lo tiene (en vivo).
-  const repos = repoClients(installations, (owner, repo) => registry.installationOf(owner, repo))
+  const repos = repoClients(
+    installations,
+    (owner, repo) => registry.installationOf(owner, repo),
+    (owner, repo) => registry.runsAsRunner(owner, repo),
+  )
   const testWorkspace = opts.testing?.workspace
   const { workspace, session } = mountWorkspace({
     ...(opts.workspaceDir ? { root: opts.workspaceDir } : {}),
