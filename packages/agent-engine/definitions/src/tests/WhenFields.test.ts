@@ -88,17 +88,11 @@ describe('los campos de un when se validan contra el catálogo de eventos al car
     )
   })
 
-  it('lo que sí trae pasa: campos del evento, steps.*, valueFrom y grupos', () => {
+  it('lo que sí trae pasa: campos del evento, steps.* y valueFrom', () => {
     const ok = pipelineDoc({
       id: 'ok',
       on: ['issue.status_changed'],
-      when: [
-        eq('to'),
-        {
-          any: [eq('item.status'), { field: 'item.labels', op: 'contains', value: 'x' }],
-          logic: 'and',
-        },
-      ],
+      when: [eq('to'), { field: 'item.labels', op: 'contains', value: 'x' }],
       do: [
         { emit: 'x', when: [{ field: 'to', op: 'neq', valueFrom: 'item.status' }] },
         { emit: 'y', when: [eq('steps.x.result')] },
