@@ -220,6 +220,11 @@ Backend B0–B6: unas tres semanas. B7: unos 3 días. La UI se estima con el dis
 - **Cadenas entre ejecuciones.** Un flujo sobre `agent.*` que vuelve a lanzar al mismo agente arma un
   loop. Lo frenan `maxRuns` y `maxEventDepth`; además, `validate` avisa.
 - **Runner propio y webhooks**: ver §2 y la pregunta de §9.
+- **Projects v2 de una cuenta personal.** GitHub no emite `projects_v2_item` para un Project de
+  usuario (sí para uno de organización): un ámbito `project` de una cuenta personal no recibe
+  cambios de columna por webhook. Lo confirmó la prueba de B2c (#452). El diseño (T187/T183) decide
+  si la App ofrece Projects personales; el intake del runner tiene que escuchar
+  `github.projects_v2_item`.
 - **Replay contra una base vieja.** La migración 5 (`definition_docs`/`definition_revs`, B1) cambia
   el esquema de `runner.sqlite`, y `--replay-events` abre la copia en sólo lectura: con código de
   esta pila, la copia de una base de un runner sin B1 (el dev, el 3091) se migra antes de reproducir.
