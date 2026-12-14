@@ -101,7 +101,15 @@ function openApp(cfg: RunnerConfig): AppStore | undefined {
 
 /** Lo que `mountRunner` recibe de la App: sus ámbitos y sus definiciones, si hay base abierta. */
 function appOptions(appStore: AppStore | undefined): Pick<MountOptions, 'app'> {
-  return appStore ? { app: { definitions: appStore.definitions, scopes: appStore.scopes } } : {}
+  return appStore
+    ? {
+        app: {
+          definitions: appStore.definitions,
+          scopes: appStore.scopes,
+          samples: appStore.samples,
+        },
+      }
+    : {}
 }
 
 /** Cierra las bases que estén abiertas. */

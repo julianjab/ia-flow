@@ -144,6 +144,16 @@ export class ScopeBlocks {
     }
   }
 
+  /** Los documentos de la fuente: los guardados o, con `changes`, con ese borrador aplicado
+   *  (lo que arma `validate`). 422 con los problemas si el borrador no pasa. */
+  docs(key: ScopeKey, changes?: readonly DocChange[]): SourceDocs {
+    const sourceId = this.sourceOf(key)
+    if (!changes) return this.docsOf(sourceId)
+    const problems = errorsIn(this.check(sourceId, changes))
+    if (problems.length > 0) throw new BlockError(422, `${sourceId}: el borrador no pasa`, problems)
+    return withChanges(this.docsOf(sourceId), changes)
+  }
+
   /** La fuente en YAML, con el layout de un proyecto. */
   export(key: ScopeKey): BlockExport {
     return { files: exportFiles(this.docsOf(this.sourceOf(key))) }

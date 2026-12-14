@@ -42,7 +42,9 @@ import type { RunnerServices } from './actions/defineAction.js'
 import { GLOBAL_SOURCE, type LoadedActions, loadActions, templateScope } from './actions/loader.js'
 import type { AppScopeStore } from './app/AppScope.js'
 import { AppScopes, type AppScopesOptions, type ScopeDefinitions } from './app/AppScopes.js'
+import { type EventSamples, recordSamples } from './app/EventSamples.js'
 import { type BlockDefinitions, ScopeBlocks } from './app/ScopeBlocks.js'
+import { ScopeCatalog } from './app/ScopeCatalog.js'
 import { AssistantDesk } from './assistant/AssistantDesk.js'
 import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
@@ -82,7 +84,12 @@ export interface MountOptions {
   offline?: boolean
   /** La App (`app:` de runner.yaml): dónde están sus ámbitos y sus definiciones (`main.ts` abre la
    *  base; los tests, en memoria). Sin esto —o `offline`—, no se monta ningún ámbito. */
-  app?: { definitions: ScopeDefinitions & BlockDefinitions; scopes: AppScopeStore }
+  app?: {
+    definitions: ScopeDefinitions & BlockDefinitions
+    scopes: AppScopeStore
+    /** Dónde guardar las muestras de eventos de task de cada instalación (el dry-run). */
+    samples?: EventSamples
+  }
 }
 
 /** Una fuente montada: la global (`runner`) o la de un proyecto. */
@@ -133,6 +140,9 @@ export interface MountedRunner {
   /** Los bloques de la fuente de cada ámbito de la App (leer, guardar, validar, exportar). Con
    *  `app`. */
   blocks?: ScopeBlocks
+  /** Probar la fuente de cada ámbito en seco: sus eventos, sus muestras, sus acciones. Con
+   *  `app`. */
+  catalog?: ScopeCatalog
   /** Deja de escuchar el bus y de vencer pausas, y cierra la base de ejecuciones. */
   stop(): void
 }
@@ -218,7 +228,7 @@ function mountApp(
     executions: () => ExecutionStore | undefined
   },
   warnings: string[],
-): { app?: AppScopes; blocks?: ScopeBlocks } {
+): { app?: AppScopes; blocks?: ScopeBlocks; catalog?: ScopeCatalog } {
   if (!cfg.app || !opts.app || opts.offline) return {}
   const { sources, registered, executions, ...rest } = parts
   const validatorFor = agentConfigValidator(cfg.providers)
@@ -259,7 +269,23 @@ function mountApp(
         (execution) => execution.toRecord().checkpoint?.sourceId === sourceId,
       ).length,
   })
-  return { app, blocks }
+  const catalog = new ScopeCatalog({
+    blocks,
+    catalogs: rest.catalogs,
+    scopes: opts.app.scopes,
+    actionNames: (template) => [
+      ...(registered[GLOBAL_SOURCE] ?? []),
+      ...(registered[templateScope(template)] ?? []),
+    ],
+    ...(opts.app.samples ? { samples: opts.app.samples } : {}),
+    paused: (installationId) => app.isPaused(installationId),
+  })
+  return { app, blocks, catalog }
+}
+
+/** Las muestras de eventos de task de los ámbitos de la App (sólo con la App montada). */
+function subscribeSamples(bus: EventBus, samples: EventSamples | undefined): () => void {
+  return samples ? bus.subscribe('*', recordSamples(samples)) : () => {}
 }
 
 /** Las actions de cada plantilla de la App: un scope por plantilla (`actions/loader.ts`). */
@@ -371,6 +397,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
   const stopWorking = mounted.executions
     ? trackWorking(mounted.executions, projects, github, boards, opts.log)
     : () => {}
+  const stopSamples = subscribeSamples(mounted.bus, app.app ? opts.app?.samples : undefined)
   const pipelines = () => sources.flatMap((entry) => entry.source.list())
   try {
     validateProviderDefaults(cfg.providers)
@@ -409,6 +436,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     services,
     ...app,
     stop: () => {
+      stopSamples()
       stopWorking()
       mounted.stop()
     },

@@ -6,6 +6,7 @@
  *   POST …/scopes/:kind/:id/flow     prender o apagar el flujo (separar un repo / volver al proyecto)
  *   POST …/pause                     «pausar todo» la instalación
  *   …/scopes/:kind/:id/{blocks,…}    los bloques de la fuente de un ámbito (`blocksApi.ts`)
+ *   …/scopes/:kind/:id/{events,catalog,dry-run}  probarla en seco (`catalogApi.ts`)
  *
  * Sin la App en este runner (`app:` en runner.yaml), 404. Las rutas son públicas en el router: el
  * acceso pasa por `AppAccess.authorize` (el operador con `x-ia-flow-token`, o una persona con
@@ -23,11 +24,12 @@ import {
   type AppScopeSummary,
 } from '@ia-flow/shared'
 import { type ApiRequest, type ApiRouter, HttpError } from '../http/ApiRouter.js'
-import { AppAccess } from './AppAccess.js'
+import { type AccessNeed, AppAccess } from './AppAccess.js'
 import { type AppScope, type ScopeBoard, type ScopeKey, sourceIdOf } from './AppScope.js'
 import type { AppScopes } from './AppScopes.js'
 import { type AppAccessApi, appAccessApi } from './appAccessApi.js'
 import { blocksApi, type ScopeBlocksApi } from './blocksApi.js'
+import { catalogApi, type ScopeCatalogApi } from './catalogApi.js'
 import { type AppLoginConfig, GithubUserApi } from './GithubUserApi.js'
 
 /** Lo que la API usa de `AppScopes`. */
@@ -41,11 +43,14 @@ export interface AppApi extends AppAccessApi {
   scopes: AppScopesApi
   /** Los bloques de la fuente de cada ámbito (`blocksApi.ts`); sin ellos, sus rutas dan 404. */
   blocks?: ScopeBlocksApi
+  /** Probar la fuente de cada ámbito en seco (`catalogApi.ts`); sin él, sus rutas dan 404. */
+  catalog?: ScopeCatalogApi
 }
 
 export interface AppApiOptions {
   scopes: AppScopesApi
   blocks?: ScopeBlocksApi
+  catalog?: ScopeCatalogApi
   /** El OAuth de personas: sin él, `login_available: false` y `auth/token` 503. */
   login?: AppLoginConfig
   /** `app.publicUrl` de runner.yaml. */
@@ -63,6 +68,7 @@ export function createAppApi(options: AppApiOptions): AppApi {
   return {
     scopes: options.scopes,
     ...(options.blocks ? { blocks: options.blocks } : {}),
+    ...(options.catalog ? { catalog: options.catalog } : {}),
     github,
     access: new AppAccess({ github, ...(login?.slug ? { slug: login.slug } : {}) }),
     ...(login
@@ -172,17 +178,27 @@ export function appApi(router: ApiRouter, app: AppApi | undefined): void {
     return app
   }
   appAccessApi(router, appOf, installationOf)
+  const scope = async (req: ApiRequest, need: AccessNeed) => {
+    const installationId = installationOf(req)
+    await appOf().access.authorize(req, installationId, need)
+    return scopeKeyOf(req, installationId)
+  }
+  // Antes que `blocksApi`: `…/events/types` también calza con `…/:blockKind/:blockId`.
+  catalogApi(router, {
+    catalog: () => {
+      const { catalog } = appOf()
+      if (!catalog) throw new HttpError(404, 'este runner no prueba flujos en seco')
+      return catalog
+    },
+    scope,
+  })
   blocksApi(router, {
     blocks: () => {
       const { blocks } = appOf()
       if (!blocks) throw new HttpError(404, 'este runner no edita bloques')
       return blocks
     },
-    scope: async (req, need) => {
-      const installationId = installationOf(req)
-      await appOf().access.authorize(req, installationId, need)
-      return scopeKeyOf(req, installationId)
-    },
+    scope,
   })
 
   // Sólo los ámbitos con flujo: los repos de la instalación, con y sin flujo, están en `…/repos`.

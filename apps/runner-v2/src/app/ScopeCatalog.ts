@@ -1,0 +1,135 @@
+/**
+ * Probar el flujo de un ámbito sin correr nada (T180 B5): su catálogo de eventos (la proyección
+ * del `EventCatalog` que valida sus `when`, `eventTypes.ts`), las muestras de la instalación
+ * (`EventSamples`), las acciones que puede nombrar (`actionCatalog.ts`) y un evento en seco contra
+ * la fuente guardada o un borrador (`dryRun.ts`). Lee; no escribe nada. La API es `catalogApi.ts`.
+ */
+import {
+  type Catalogs,
+  EventCatalog,
+  type SourceDocs,
+  sourceEventCatalog,
+} from '@ia-flow/agent-engine-definitions'
+import type {
+  ActionCatalog,
+  DryRunRequest,
+  DryRunResult,
+  EventSampleList,
+  EventTypeInfo,
+  EventTypeList,
+} from '@ia-flow/shared'
+import type { AppScopeStore, ScopeKey } from './AppScope.js'
+import { sourceIdOf } from './AppScope.js'
+import { actionInfos } from './actionCatalog.js'
+import type { DocChange } from './blockDocs.js'
+import { dryRun } from './dryRun.js'
+import type { EventSamples, StoredSample } from './EventSamples.js'
+import { type EventTypeContext, eventTypeInfo, eventTypeInfos } from './eventTypes.js'
+import { BlockError, type ScopeBlocks } from './ScopeBlocks.js'
+
+export interface ScopeCatalogOptions {
+  /** Los documentos de la fuente de un ámbito (404 sin flujo; 422 si el borrador no pasa). */
+  blocks: Pick<ScopeBlocks, 'docs'>
+  /** Los del runner: con lo que se arma cada fuente (y su catálogo de eventos). */
+  catalogs: Catalogs
+  /** La plantilla de cada ámbito. */
+  scopes: Pick<AppScopeStore, 'get'>
+  /** Las acciones que ve una fuente sembrada de `template`: las globales y las de la plantilla. */
+  actionNames: (template: string) => string[]
+  /** Sin esto, no hay muestras (ni dry-run con `sample`). */
+  samples?: EventSamples
+  /** Si la instalación está en «pausar todo». */
+  paused?: (installationId: number) => boolean
+}
+
+const NO_SAMPLES: EventSamples = { record: () => {}, list: () => [], counts: () => ({}) }
+
+const sampleOut = (sample: StoredSample) => ({
+  type: sample.type,
+  recorded_at: sample.recordedAt,
+  payload: sample.payload,
+})
+
+export class ScopeCatalog {
+  private readonly samples: EventSamples
+
+  constructor(private readonly opts: ScopeCatalogOptions) {
+    this.samples = opts.samples ?? NO_SAMPLES
+  }
+
+  /** `GET …/events/types`. */
+  eventTypes(key: ScopeKey): EventTypeList {
+    const docs = this.opts.blocks.docs(key)
+    return {
+      source_id: sourceIdOf(key),
+      types: eventTypeInfos(this.catalogOf(docs), this.context(key, docs)),
+    }
+  }
+
+  /** `GET …/events/types/:type`; 404 si el catálogo no lo tiene. */
+  eventType(key: ScopeKey, type: string): EventTypeInfo {
+    const docs = this.opts.blocks.docs(key)
+    const info = eventTypeInfo(this.catalogOf(docs), type, this.context(key, docs))
+    if (!info) throw new BlockError(404, `${sourceIdOf(key)}: no hay un evento "${type}"`)
+    return info
+  }
+
+  /** `GET …/events/types/:type/samples`, de la más nueva a la más vieja. */
+  sampleList(key: ScopeKey, type: string): EventSampleList {
+    this.eventType(key, type)
+    return {
+      type,
+      samples: this.samples.list(key.installationId, type).map(sampleOut),
+    }
+  }
+
+  /** `GET …/catalog/actions`. */
+  actions(key: ScopeKey): ActionCatalog {
+    this.opts.blocks.docs(key)
+    const template = this.opts.scopes.get(key)?.template ?? ''
+    return {
+      actions: actionInfos(
+        this.opts.catalogs.actions,
+        this.opts.actionNames(template),
+        sourceIdOf(key),
+      ),
+    }
+  }
+
+  /** `POST …/dry-run`. */
+  async dryRun(key: ScopeKey, request: DryRunRequest): Promise<DryRunResult> {
+    const changes = request.draft?.changes as DocChange[] | undefined
+    const docs = this.opts.blocks.docs(key, changes)
+    const event = 'event' in request ? request.event : this.sampleEvent(key, request.sample)
+    return {
+      against: changes ? 'draft' : 'saved',
+      event,
+      paused: this.opts.paused?.(key.installationId) ?? false,
+      decisions: await dryRun(docs, this.opts.catalogs, event),
+    }
+  }
+
+  private sampleEvent(key: ScopeKey, sample: { type: string; index: number }) {
+    const found = this.samples.list(key.installationId, sample.type)[sample.index]
+    if (!found) {
+      throw new BlockError(
+        404,
+        `la instalación ${key.installationId} no tiene la muestra ${sample.index} de "${sample.type}"`,
+      )
+    }
+    return { type: found.type, payload: found.payload }
+  }
+
+  /** El mismo catálogo que valida los `when` de la fuente al armarla. */
+  private catalogOf(docs: SourceDocs): EventCatalog {
+    return sourceEventCatalog(docs, this.opts.catalogs) ?? new EventCatalog()
+  }
+
+  private context(key: ScopeKey, docs: SourceDocs): EventTypeContext {
+    return {
+      sourceEvents: (docs.events ?? []).map(({ doc }) => doc),
+      counts: this.samples.counts(key.installationId),
+      samples: (type) => this.samples.list(key.installationId, type).map((s) => s.payload),
+    }
+  }
+}
