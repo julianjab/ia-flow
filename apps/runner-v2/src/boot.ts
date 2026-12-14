@@ -44,6 +44,7 @@ import { GLOBAL_SOURCE, type LoadedActions, loadActions, templateScope } from '.
 import type { AppScopeStore } from './app/AppScope.js'
 import { AppScopes, type AppScopesOptions, type ScopeDefinitions } from './app/AppScopes.js'
 import { type EventSamples, recordSamples } from './app/EventSamples.js'
+import { checkAppIntake } from './app/intakeCoverage.js'
 import { type BlockDefinitions, ScopeBlocks } from './app/ScopeBlocks.js'
 import { ScopeCatalog } from './app/ScopeCatalog.js'
 import type { ScopeEvents } from './app/scopeReplay.js'
@@ -488,6 +489,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     mounted.stop()
     throw err
   }
+  // Con `app:`, el intake tiene que escuchar lo que necesitan los ámbitos (avisa, no falla).
+  warnings.push(...checkAppIntake(cfg, () => globalSource.list()))
 
   return {
     engine: mounted.engine,

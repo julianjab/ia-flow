@@ -240,6 +240,39 @@ Lo que el YAML nombra (del runner, salvo las marcadas como del proyecto):
 | `resolve_task` | el intake: de un webhook crudo al evento de su task (`unblockDependents` para el unblock; `notifyParent`, `notifyParentOfStatus`, `notifyParentOfLabels` para avisarle a la épica) |
 | `link_branch`, `ensure_pull_request`, `retarget_pr` | la rama de la task (apilada con `task.stack`), su PR, y el PR apilado que pasa a la base de su prerrequisito mergeado (`issue.base_merged`) |
 
+### El intake de la App (`app:`)
+
+Con `app:` en runner.yaml, los ámbitos de una instalación (un repo o un Project, `src/app/`) no
+traen intake propio: sus webhooks entran por el de la fuente global. Ese intake tiene que escuchar
+todo lo que un ámbito necesita —las columnas de un board por labels (`issues`) y las de un Project
+(`projects_v2_item`), los comentarios, los PRs, los reviews y el CI—, aunque hoy no haya ningún
+ámbito `project` prendido: uno se prende en caliente desde la web, sin reiniciar.
+
+```yaml
+# runner.yaml
+app:
+  templates: [desarrollo]
+sources:
+  pipelines:
+    - id: intake
+      on:
+        - github.issues
+        - github.issue_comment
+        - github.pull_request
+        - github.pull_request_review
+        - github.check_suite
+        - github.workflow_run
+        - github.projects_v2_item
+      do:
+        - action: resolve_task
+```
+
+Al arrancar, el runner suma el `on:` de las pipelines de `sources.pipelines` con un paso
+`resolve_task` y, si falta alguno de esos tipos, lo avisa (en `warnings` y en el log) nombrando
+los que faltan y qué agregar al `on:`. No falla: sin el tipo, sólo esos eventos no llegan (sin
+`github.projects_v2_item`, un ámbito `project` no ve los cambios de columna). Sin `app:`, no se
+revisa nada.
+
 ## Correr
 
 Los paquetes del engine (`@ia-flow/agent-engine`, `@ia-flow/github-*`, `@ia-flow/workspace`, …)
