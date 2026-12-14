@@ -153,13 +153,22 @@ function appLoginFromEnv(): AppLoginConfig | undefined {
   return { clientId, clientSecret, ...(slug ? { slug } : {}) }
 }
 
-/** Los runners propios que este registra y a los que reenvía (B7). `IA_FLOW_APP_ALLOW_LOOPBACK_RUNNERS=1`
- *  (sólo desarrollo) acepta `http://127.0.0.1|localhost`. */
-function ownRunnersOf(appStore: AppStore | undefined): OwnRunners | undefined {
+/** Los runners propios que este registra, a los que reenvía (B7) y a los que les emite el token de
+ *  su instalación (B7b). `IA_FLOW_APP_ALLOW_LOOPBACK_RUNNERS=1` (sólo desarrollo) acepta
+ *  `http://127.0.0.1|localhost`. */
+function ownRunnersOf(
+  appStore: AppStore | undefined,
+  mounted: MountedRunner,
+): OwnRunners | undefined {
   if (!appStore) return undefined
   const allowLoopback = process.env.IA_FLOW_APP_ALLOW_LOOPBACK_RUNNERS?.trim() === '1'
   if (allowLoopback) console.log('→ aviso: runners propios en loopback habilitados (sólo dev)')
-  return new OwnRunners({ store: appStore.runners, client: new OwnRunnerClient({ allowLoopback }) })
+  return new OwnRunners({
+    store: appStore.runners,
+    client: new OwnRunnerClient({ allowLoopback }),
+    // El token de cada instalación para su runner propio (B7b): sólo si este es la App.
+    tokens: (installationId) => mounted.installationToken(installationId),
+  })
 }
 
 /** El servidor de webhooks. Un servidor no termina solo: al salir cierra la base y exporta lo
@@ -191,7 +200,7 @@ async function startServing(
   // telemetría, que se anota y reexporta como la del runner.
   const hosts = mountRemoteHosts(hostIngest(journal))
   const appLogin = cfg.app ? appLoginFromEnv() : undefined
-  const ownRunners = ownRunnersOf(appStore)
+  const ownRunners = ownRunnersOf(appStore, mounted)
   const inbox = mountInbox(mounted, cfg, store, {
     version: VERSION,
     log,

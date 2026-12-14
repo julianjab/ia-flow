@@ -10,11 +10,29 @@
  *   esquema que GitHub (`x-ia-flow-forward-signature: sha256=<hex>`). Si no contesta, un reintento
  *   y se anota el fallo en la fila (sin timers).
  *
+ * - **Emitir su token** (`issueToken`, B7b): el propio no tiene la clave de la App; para escribir
+ *   en GitHub pide el token de SU instalación, firmando con el mismo secreto de registro
+ *   (`http/runnerSignature.ts`, con un nonce y el alcance `POST /api/app/installations/<i>/runner/
+ *   token`). Sale el de esa instalación y sólo esa, con el `expires_at` de GitHub; el mismo pedido
+ *   (su nonce) no se atiende dos veces (`SeenNonces`, en memoria: si el compartido se reinicia,
+ *   un pedido capturado podría repetirse una vez dentro de su ventana). El token nunca va a un log.
+ *
  * Toda llamada al otro lado pasa por `OwnRunnerClient` (la guarda contra SSRF).
  */
-import { createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { AppInfoSchema } from '@ia-flow/shared'
+import { randomBytes, randomUUID } from 'node:crypto'
+import type { InstallationToken } from '@ia-flow/github-auth'
+import { AppInfoSchema, type AppRunnerToken } from '@ia-flow/shared'
 import { createLogger } from '@ia-flow/telemetry'
+import { NotAnAppError } from '../github/InstallationClients.js'
+import {
+  FORWARD_WINDOW_SECONDS,
+  requestScope,
+  runnerTokenPath,
+  type StampedRequest,
+  stampedSignature,
+  stampInWindow,
+  verifyStamped,
+} from '../http/runnerSignature.js'
 import {
   FORWARD_SIGNATURE_HEADER,
   FORWARD_TIMESTAMP_HEADER,
@@ -26,8 +44,12 @@ import {
   RunnerUnreachableError,
   UrlNotAllowedError,
 } from './OwnRunnerClient.js'
+import { SeenNonces } from './SeenNonces.js'
 
 const log = createLogger('ia-flow-runner-v2.own-runners')
+
+/** El nonce de un pedido de token: hex, de 16 a 64 bytes. */
+const NONCE = /^[0-9a-f]{32,128}$/
 
 /** Cuántas veces se intenta un reenvío (el primero y un reintento, sin espera). */
 const FORWARD_ATTEMPTS = 2
@@ -54,6 +76,16 @@ export interface OwnRunnerStore {
 /** La URL no sirve como runner propio de esa instalación: el registro responde 422. */
 export class RunnerRejectedError extends Error {}
 
+/** Un pedido de token que no vale (firma, ventana, instalación sin runner propio): 401, con un
+ *  mensaje que no dice cuál de todos. */
+export class TokenRequestRefusedError extends Error {}
+
+/** El compartido no puede emitir tokens (no es una App, o no se le dio cómo): 503. */
+export class TokenUnavailableError extends Error {}
+
+/** GitHub no canjeó el token (la App perdió la instalación, GitHub caído): 502. */
+export class TokenNotIssuedError extends Error {}
+
 export interface Registration {
   url: string
   secret: string
@@ -63,7 +95,7 @@ export interface Registration {
 /** La firma de un reenvío: `sha256=<hex>` del HMAC-SHA256 de `${timestamp}.${cuerpo crudo}` con
  *  el secreto. El timestamp (segundos unix) va además en `x-ia-flow-forward-timestamp`. */
 export function forwardSignature(secret: string, body: string | Buffer, timestamp: number): string {
-  return `sha256=${createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex')}`
+  return stampedSignature(secret, timestamp, body)
 }
 
 /** El `installation.id` de un webhook de la App, si lo trae. */
@@ -78,11 +110,19 @@ export interface OwnRunnersOptions {
   now?: () => Date
   /** El secreto nuevo (32 bytes en hex). Inyectable en tests. */
   newSecret?: () => string
+  /** El token de una instalación con la App de este runner (`InstallationClients.tokenFor`). Sin
+   *  esto, `issueToken` es `TokenUnavailableError`. */
+  tokens?: (installationId: number) => Promise<InstallationToken>
 }
+
+/** Un pedido de token tal cual llegó: los headers crudos y el cuerpo. */
+export type TokenRequest = Omit<StampedRequest, 'scope'>
 
 export class OwnRunners {
   private readonly now: () => Date
   private readonly newSecret: () => string
+  /** Los nonces de los pedidos de token ya atendidos (en memoria: un reinicio los olvida). */
+  private readonly nonces = new SeenNonces(FORWARD_WINDOW_SECONDS)
 
   constructor(private readonly options: OwnRunnersOptions) {
     this.now = options.now ?? (() => new Date())
@@ -164,6 +204,59 @@ export class OwnRunners {
       'error.message': failure,
     })
     return false
+  }
+
+  /**
+   * El token de `installationId` para su runner propio, si el pedido viene firmado con el secreto
+   * de registro de ESA instalación, para esta ruta y dentro de la ventana. Si no,
+   * `TokenRequestRefusedError` (sin decir si la instalación está registrada).
+   */
+  async issueToken(installationId: number, request: TokenRequest): Promise<AppRunnerToken> {
+    const refused = this.refusal(installationId, request)
+    if (refused) {
+      log.warn('pedido de token rechazado', {
+        'app.installation': installationId,
+        'app.reason': refused,
+      })
+      throw new TokenRequestRefusedError(refused)
+    }
+    const { tokens } = this.options
+    if (!tokens) throw new TokenUnavailableError('este runner no emite tokens de instalación')
+    let issued: InstallationToken
+    try {
+      issued = await tokens(installationId)
+    } catch (error) {
+      if (error instanceof NotAnAppError) throw new TokenUnavailableError(error.message)
+      // El mensaje es de GitHub al rechazar el canje: nunca trae un token.
+      log.warn('GitHub no emitió el token del runner propio', {
+        'app.installation': installationId,
+        'error.message': (error as Error).message,
+      })
+      throw new TokenNotIssuedError(`GitHub no emitió el token de la instalación ${installationId}`)
+    }
+    log.info('token emitido para el runner propio', {
+      'app.installation': installationId,
+      'app.token_expires_at': issued.expiresAt,
+    })
+    return { token: issued.token, expires_at: issued.expiresAt }
+  }
+
+  /**
+   * Por qué un pedido de token no vale, o `undefined`. Sin runner propio, la misma respuesta que
+   * con la firma mala (no se revela qué está registrado). El nonce se anota sólo con la firma
+   * buena: nadie sin el secreto puede gastar el de otro.
+   */
+  private refusal(installationId: number, request: TokenRequest): string | undefined {
+    const runner = this.options.store.get(installationId)
+    const nowMs = this.now().getTime()
+    const timestamp = stampInWindow(request.timestamp, nowMs)
+    if (timestamp === undefined) return 'timestamp fuera de la ventana'
+    const nonce = request.nonce
+    if (!runner || nonce === undefined || !NONCE.test(nonce)) return 'firma inválida'
+    const scope = requestScope('POST', runnerTokenPath(installationId))
+    if (verifyStamped(runner.secret, { ...request, scope }, nowMs) !== 'ok') return 'firma inválida'
+    const fresh = this.nonces.claim(installationId, nonce, timestamp, Math.floor(nowMs / 1000))
+    return fresh ? undefined : 'pedido repetido'
   }
 
   private async verify(installationId: number, url: string): Promise<void> {

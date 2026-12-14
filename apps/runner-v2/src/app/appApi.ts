@@ -6,6 +6,7 @@
  *   POST …/scopes/:kind/:id/flow     prender o apagar el flujo (separar un repo / volver al proyecto)
  *   POST …/pause                     «pausar todo» la instalación
  *   PUT|DELETE …/runner              registrar o quitar su runner propio (`ownRunnerApi.ts`)
+ *   POST …/runner/token              el token de la instalación para su runner propio, firmado
  *   …/scopes/:kind/:id/{blocks,…}    los bloques de la fuente de un ámbito (`blocksApi.ts`)
  *   …/scopes/:kind/:id/{events,catalog,dry-run}  probarla en seco (`catalogApi.ts`)
  *
