@@ -21,8 +21,9 @@ export interface ConfigSource {
   providers?: Record<string, Record<string, unknown>>
   /** `mcp:` de runner.yaml: de cada uno, su id y el host de su URL. */
   mcp?: Array<{ id: string; config: { url?: string } }>
-  /** Cada pipeline con el id de su fuente (la global `runner` o un proyecto). */
-  pipelines(): Array<{ pipeline: Pipeline; sourceId: string }>
+  /** Cada pipeline con el id de su fuente (la global `runner` o un proyecto), y si es un flujo
+   *  implícito que arma el engine. */
+  pipelines(): Array<{ pipeline: Pipeline; sourceId: string; implicit?: boolean }>
   routesOf(pipeline: Pipeline, agentId: string): ResolvedRoutes
 }
 
@@ -160,7 +161,7 @@ export function configSummary(
 ): ConfigSummary {
   const agents = new Map<string, ConfigSummary['agents'][number]>()
   const exits = new Map<string, Map<string, ExitSummary>>()
-  const pipelines = source.pipelines().map(({ pipeline, sourceId }) => {
+  const pipelines = source.pipelines().map(({ pipeline, sourceId, implicit }) => {
     // Los miembros de un grupo `parallel` son agentes de la pipeline como cualquier otro.
     const steps = pipeline.do.flatMap(withMembers)
     for (const step of steps.filter(isAgent)) {
@@ -181,6 +182,7 @@ export function configSummary(
     return {
       id: pipeline.id,
       source_id: sourceId,
+      implicit: implicit === true,
       on: pipeline.on,
       when: pipeline.trigger.when.map(conditionText),
       exclusive: pipeline.exclusive,

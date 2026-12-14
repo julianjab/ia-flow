@@ -381,6 +381,9 @@ export const ConfigSummarySchema = z.object({
     z.object({
       id: z.string(),
       source_id: z.string(),
+      /** Un flujo que arma el engine, no el YAML: el default de una salida
+       *  (`agent-default/<agente>/<salida>`) o lo que atiende el proyecto (`project-default/…`). */
+      implicit: z.boolean().default(false),
       name: z.string().optional(),
       on: z.array(z.string()),
       when: z.array(z.string()),
