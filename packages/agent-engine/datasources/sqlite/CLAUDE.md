@@ -17,6 +17,7 @@ src/
 ├── SqliteDispatchJournal.ts      `event_log`: el DispatchJournal del Engine + `append` (lo que la app ignora)
 ├── SqliteTraceJournal.ts         `execution_trace`: el TraceJournal de `traceRecorder` (+ `onWrite`)
 ├── SqliteActivityReader.ts       el lado de lectura: eventos, traza, ejecuciones por task, usage, agentOutcome, prune
+├── SqliteDefinitionSource.ts     `definition_docs`/`definition_revs`: DefinitionSource por fuente + DefinitionWriter (put/remove/replaceAll con ifRev)
 ├── node.ts                       entry `./node`: openNodeSqlite + `sqliteStoreDriver` (un store sobre node:sqlite)
 ├── migrations.ts                 el esquema por versión (PRAGMA user_version)
 └── tests/                        el contrato del store + reinicios reales sobre un archivo
@@ -51,6 +52,12 @@ src/
 - **Las corridas en espera** (migración 4, `execution_queue`): una fila por corrida que espera
   turno o lugar, con el evento que la disparó (`queued`/`unqueued`). Se borra al arrancar o ser
   reemplazada; las que quedan al reiniciar las re-despacha el store por `takeOrphaned`.
+- **Las definiciones** (migración 5): un documento por fila (`source_id`, `kind`, `id`, JSON) y un
+  `rev` por fuente en `definition_revs`. `version()` de la fuente es su `rev`, y cada escritura lo
+  sube en la misma transacción (`BEGIN IMMEDIATE`); un `ifRev` viejo tira `RevConflictError`. El
+  store sólo valida cada documento con su schema (al escribir y al leer); que la fuente entera arme
+  lo valida quien escribe, con `SourceBuilder`. `kind` no tiene CHECK: condiciones y políticas se
+  suman en `DOC_SCHEMAS` sin migración. El orden es el `rowid` (un UPSERT no lo mueve).
 - `node:sqlite` imprime un `ExperimentalWarning` al cargarse.
 
 ## Antes de commitear

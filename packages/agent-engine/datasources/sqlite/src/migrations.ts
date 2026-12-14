@@ -105,6 +105,23 @@ const MIGRATIONS: string[] = [
     event_json  TEXT NOT NULL
   );
   `,
+  // 5 — las definiciones editables (`SqliteDefinitionSource`): un documento por fila y un `rev`
+  // por fuente. `kind` sin CHECK: una clase nueva de documento no pide migración.
+  `
+  CREATE TABLE definition_docs (
+    source_id  TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    id         TEXT NOT NULL,
+    doc_json   TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (source_id, kind, id)
+  );
+
+  CREATE TABLE definition_revs (
+    source_id TEXT PRIMARY KEY,
+    rev       INTEGER NOT NULL
+  );
+  `,
 ]
 
 /** Lleva la base a la última versión del esquema (`PRAGMA user_version`). */
