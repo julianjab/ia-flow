@@ -17,7 +17,9 @@ function ctxFor(payload: Record<string, unknown> = ISSUE): PipelineExecutionCont
 }
 
 /** Un GitHub falso: el proyecto la-haus#7 con los campos Status y Task Type. */
-function fakeGithub(options: { inProject?: boolean; labelDeleteStatus?: number } = {}) {
+function fakeGithub(
+  options: { inProject?: boolean; labelDeleteStatus?: number; assigned?: string[] } = {},
+) {
   const calls: Call[] = []
   const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(init.body as string) : undefined
@@ -59,6 +61,9 @@ function fakeGithub(options: { inProject?: boolean; labelDeleteStatus?: number }
         })
       }
       return json({ data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: 'ITEM' } } } })
+    }
+    if (url.endsWith('/assignees') && init.method === 'POST') {
+      return json({ assignees: (options.assigned ?? []).map((login) => ({ login })) }, 201)
     }
     if (init.method === 'DELETE') {
       return new Response('{}', { status: options.labelDeleteStatus ?? 200 })
@@ -135,6 +140,28 @@ describe('UpdateIssueAction', () => {
       'DELETE https://api.github.com/repos/la-haus/subscriptions/issues/42/labels/ci%20checked',
     ])
     expect(calls[0]?.body).toEqual({ labels: ['blocked'] })
+  })
+
+  it('assigns the issue and reports the logins GitHub skipped as not assignable', async () => {
+    const { client, calls } = fakeGithub({ assigned: ['Ana'] })
+    const action = new UpdateIssueAction({ client })
+
+    const result = await action.run(ctxFor(), {
+      addAssignees: ['ana', 'externo'],
+      removeAssignees: ['beto'],
+    })
+
+    expect(result).toBe(
+      'la-haus/subscriptions#42: +@ana, @externo sin asignar (no es asignable), -@beto',
+    )
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      'POST https://api.github.com/repos/la-haus/subscriptions/issues/42/assignees',
+      'DELETE https://api.github.com/repos/la-haus/subscriptions/issues/42/assignees',
+    ])
+    expect(calls.map((call) => call.body)).toEqual([
+      { assignees: ['ana', 'externo'] },
+      { assignees: ['beto'] },
+    ])
   })
 
   it('fails when removing a label errors with something other than 404', async () => {
@@ -226,9 +253,11 @@ describe('UpdateIssueAction', () => {
     const toBuild = new UpdateIssueAction({ client }).bind({ status: 'Build' })
 
     expect(Object.keys(toBuild.input.shape).sort()).toEqual([
+      'addAssignees',
       'addLabels',
       'clearFields',
       'fields',
+      'removeAssignees',
       'removeLabels',
       'state',
     ])
