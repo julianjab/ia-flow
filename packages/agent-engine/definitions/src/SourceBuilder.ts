@@ -27,8 +27,7 @@ import {
 import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
 import { type Catalogs, lookup, type ToolLookup } from './Catalogs.js'
-import { EventCatalog, type EventSchema } from './EventCatalog.js'
-import { type EngineEventSources, engineEventSchemas } from './engineEvents.js'
+import type { EventCatalog } from './EventCatalog.js'
 import { located } from './located.js'
 import type { AgentVariant, StepBuildContext } from './StepFactory.js'
 import { StepFactoryRegistry } from './StepFactoryRegistry.js'
@@ -43,6 +42,7 @@ import {
   type SourceDoc,
   type WhenTextNode,
 } from './schema.js'
+import { sourceEventCatalog } from './sourceEvents.js'
 
 /** Un documento con el archivo del que salió. */
 export interface Located<T> {
@@ -103,14 +103,7 @@ export class SourceBuilder {
       }
       this.agentDocs.set(located.doc.id, located)
     }
-    this.events = this.eventCatalog(docs.events ?? [], {
-      agents: docs.agents.map(({ doc }) => ({
-        id: doc.id,
-        exits: Object.keys(doc.exits ?? doc.routes ?? {}),
-      })),
-      exhaustible: docs.pipelines.filter(({ doc }) => doc.maxRuns).map(({ doc }) => doc.id),
-      ...(this.catalogs.inheritedFields ? { inherited: this.catalogs.inheritedFields } : {}),
-    })
+    this.events = sourceEventCatalog(docs, this.catalogs)
     const pipelines = docs.pipelines.map((located) => this.pipeline(located))
     const { path, doc } = docs.source
     const context = this.context(path, new Map())
@@ -460,37 +453,6 @@ export class SourceBuilder {
       return
     }
     throw new Error(`${where}: ${text}`)
-  }
-
-  /** El catálogo de la app, con los eventos que el engine publica por los agentes y pipelines de
-   *  la fuente (`engineEventSchemas`) y los que la fuente declara encima. `extends` suma los campos
-   *  de un evento ya conocido (de la app, del engine o declarado antes en la misma fuente). */
-  private eventCatalog(
-    docs: Located<EventDoc>[],
-    engine: EngineEventSources,
-  ): EventCatalog | undefined {
-    const base = this.catalogs.events
-    if (!base && docs.length === 0) return undefined
-    let catalog = (base ?? new EventCatalog()).with(engineEventSchemas(engine))
-    for (const { path, doc } of docs) {
-      const parent = doc.extends === undefined ? undefined : catalog.get(doc.extends)
-      if (doc.extends !== undefined && !parent) {
-        throw new Error(
-          `${path}: el evento "${doc.id}" extiende "${doc.extends}", que no está en el catálogo`,
-        )
-      }
-      const own = Object.entries(doc.fields ?? {}).map(([field, spec]) => ({
-        path: field,
-        type: typeof spec === 'string' ? spec : spec.type,
-      }))
-      const schema: EventSchema = {
-        type: doc.id,
-        fields: [...(parent?.fields ?? []), ...own],
-        ...(doc.open || parent?.open ? { open: true } : {}),
-      }
-      catalog = catalog.with([schema])
-    }
-    return catalog
   }
 
   private routeTo(node: unknown, context: StepBuildContext): RouteTo | undefined {

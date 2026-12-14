@@ -40,6 +40,9 @@ export interface AppScopeStore {
   save(scope: AppScope): void
   /** `false` si no estaba. */
   remove(key: ScopeKey): boolean
+  /** Las instalaciones en pausa («pausar todo»): sobreviven a un reinicio. */
+  pausedInstallations(): number[]
+  setPaused(installationId: number, paused: boolean): void
 }
 
 /** El id de la fuente (y del proyecto) de un ámbito: `app-<instalación>-<kind>-<id>`. */
