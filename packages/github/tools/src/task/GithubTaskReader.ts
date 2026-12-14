@@ -31,6 +31,7 @@ export interface RawTaskContext {
     body?: string | null
     html_url: string
     labels: Array<{ name: string } | string>
+    assignees?: Array<{ login: string }> | null
   }
   blockers: Array<{ number: number; title: string; state: string; html_url: string }>
   issueComments: RawComment[]

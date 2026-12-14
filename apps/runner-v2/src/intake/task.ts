@@ -59,6 +59,7 @@ export interface TaskInput {
     body?: string | null
     html_url: string
     labels: Array<{ name: string } | string>
+    assignees?: Array<{ login: string }> | null
   }
   blockers?: Array<{ number: number; title: string; state: string; html_url: string }>
   issueComments?: RawComment[]
@@ -104,9 +105,32 @@ function sinceLastRun(input: TaskInput) {
 function itemExtra(input: TaskInput, blocked: boolean) {
   return {
     blocked,
+    assignees: assigneesOf(input),
     kind: input.pullRequestOnly ? 'pr' : 'issue',
     ...(input.blockersRefined !== undefined ? { blockersRefined: input.blockersRefined } : {}),
   }
+}
+
+/** `item.assignees`: los logins asignados al issue. */
+function assigneesOf(input: TaskInput): string[] {
+  return (input.issue.assignees ?? []).map((assignee) => assignee.login)
+}
+
+/** El login de GitHub de quien comentó: el autor de un comentario de GitHub; el de una respuesta de
+ *  Slack, sólo si `slack.users` lo mapea (`authorLogin`) — su nombre de Slack no es un login. */
+function commenterLogin(input: TaskInput): string | undefined {
+  if (!input.comment) return undefined
+  if (input.extra?.source !== 'slack') return input.comment.author
+  return typeof input.extra.authorLogin === 'string' ? input.extra.authorLogin : undefined
+}
+
+/** `isAssignee` de un comentario: lo escribió alguien asignado al issue. Lo que mira el `when` de
+ *  una pipeline que sólo acepta la aprobación de un asignado. */
+function commentExtra(input: TaskInput): Input {
+  if (!input.comment) return {}
+  const login = commenterLogin(input)?.toLowerCase()
+  const assigned = assigneesOf(input).map((assignee) => assignee.toLowerCase())
+  return { isAssignee: login !== undefined && assigned.includes(login) }
 }
 
 export function taskPayload(input: TaskInput) {
@@ -118,10 +142,11 @@ export function taskPayload(input: TaskInput) {
   const blockers = pending ? open.filter((b) => pending.has(refOfUrl(b.html_url))) : open
   const status = input.status ?? input.card.status
   // Un `to` sin valor (GitHub no siempre lo manda en un cambio de Status) es el status que quedó.
-  const own =
+  const fixed =
     input.extra && 'to' in input.extra && input.extra.to === undefined
       ? { ...input.extra, to: status }
       : input.extra
+  const own = input.comment ? { ...fixed, ...commentExtra(input) } : fixed
   // Un evento sin PR propio (la card que llega a Review) ve el PR abierto de la task en `pr.*`,
   // con la forma de un evento de PR: un prompt que lo lee no depende de qué lo disparó.
   const extra = input.pr === undefined && input.openPr ? { pr: eventPr(input.openPr), ...own } : own

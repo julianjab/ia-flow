@@ -80,7 +80,8 @@ export async function locateSlack(raw: Raw, deps: SlackLocateDeps): Promise<Loca
   const [, owner, repo] = (issue ?? pr) as unknown as [string, string, string]
   const prNumber = pr ? Number(pr[3]) : undefined
   const thread = await deps.threads.permalink(channel, threadTs)
-  const name = githubLoginOf(author, deps.users) ?? (await deps.threads.userName(author))
+  const login = githubLoginOf(author, deps.users)
+  const name = login ?? (await deps.threads.userName(author))
   return {
     owner,
     repo,
@@ -92,6 +93,8 @@ export async function locateSlack(raw: Raw, deps: SlackLocateDeps): Promise<Loca
     extra: {
       action: 'created',
       source: 'slack',
+      // Sólo con el login de GitHub (`slack.users`) se sabe si quien contesta está asignado.
+      ...(login ? { authorLogin: login } : {}),
       slack: { channel, threadTs, thread },
       replyInstructions: replyInstructions(channel, thread),
     },

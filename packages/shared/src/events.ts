@@ -154,6 +154,7 @@ export const TASK_EVENTS: readonly TaskEvent[] = [
       { path: 'body', type: 'string', label: 'Texto del comentario' },
       { path: 'author', type: 'string', label: 'Autor del comentario' },
       { path: 'commentId', type: 'number', label: 'Id del comentario' },
+      { path: 'isAssignee', type: 'boolean', label: 'Lo escribió un asignado del issue' },
       { path: 'pr.number', type: 'number', label: 'PR comentado', optional: true },
       { path: 'prNumber', type: 'number', label: 'PR comentado', optional: true },
     ],
@@ -354,6 +355,7 @@ export const TASK_FIELDS: readonly EventField[] = [
   { path: 'item.repos', type: 'list', label: 'Repos de la task' },
   { path: 'item.labels', type: 'list', label: 'Labels' },
   { path: 'item.blocked', type: 'boolean', label: 'Tiene prerrequisitos abiertos' },
+  { path: 'item.assignees', type: 'list', label: 'Asignados del issue' },
   { path: 'item.kind', type: 'string', label: 'Es un issue o sólo un PR', values: ['issue', 'pr'] },
   {
     path: 'item.blockersRefined',
