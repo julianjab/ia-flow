@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { generateKeyPairSync } from 'node:crypto'
 import { GithubClient } from '@ia-flow/github-api'
 import type { GithubAuth } from '@ia-flow/github-auth'
-import { installationClients, installationServices } from './InstallationClients.js'
+import { installationClients, installationServices, NotAnAppError } from './InstallationClients.js'
 
 /** Una clave efímera: ningún PEM real. */
 const privateKey = generateKeyPairSync('rsa', {
@@ -91,6 +91,28 @@ describe('InstallationClients', () => {
     await expect(clients.credentialFor(42)()).rejects.toThrow(/instalación 42/)
     expect(github.requests).toHaveLength(1)
     expect(github.tokenRequests).toEqual([])
+  })
+
+  it('tokenFor answers the token of the installation with its expires_at, cached while it lasts', async () => {
+    const github = fakeGithub()
+    const clients = installationClients({
+      runner: { ...runnerIdentity(github.fetchImpl), installationId: 1 },
+      app: { appId: '123', privateKey },
+      fetchImpl: github.fetchImpl,
+    })
+    const first = await clients.tokenFor(42)
+    expect(first.token).toBe('tok-42')
+    expect(new Date(first.expiresAt).getTime()).toBeGreaterThan(Date.now() + 3_500_000)
+    expect(await clients.tokenFor(42)).toEqual(first)
+    // El mismo auth que el cliente de la 42: un solo canje para los dos.
+    await clients.clientFor(42).requestJson('/repos/acme/a')
+    expect(github.tokenRequests).toEqual(['42'])
+  })
+
+  it('tokenFor without the App is NotAnAppError', async () => {
+    const github = fakeGithub()
+    const clients = installationClients({ runner: runnerIdentity(github.fetchImpl) })
+    await expect(clients.tokenFor(42)).rejects.toBeInstanceOf(NotAnAppError)
   })
 
   it('installationServices swaps github and gitCredential, and keeps the rest', async () => {

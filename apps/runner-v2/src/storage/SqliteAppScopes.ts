@@ -8,6 +8,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { SqliteDefinitionSource } from '@ia-flow/agent-engine-datasource-sqlite'
 import type { AppScope, AppScopeStore, ScopeBoard, ScopeKey, ScopeKind } from '../app/AppScope.js'
+import { SqliteAppRunners } from './SqliteAppRunners.js'
 import { SqliteEventSamples } from './SqliteEventSamples.js'
 import { SqliteScopeEvents } from './SqliteScopeEvents.js'
 
@@ -137,6 +138,8 @@ export interface AppStore {
   samples: SqliteEventSamples
   /** Los eventos guardados de la fuente de cada ámbito (`event_log`, el replay). */
   events: SqliteScopeEvents
+  /** Los runners propios registrados por instalación (B7). */
+  runners: SqliteAppRunners
   close(): void
 }
 
@@ -150,6 +153,7 @@ export function openAppStore(path: string): AppStore {
     scopes: new SqliteAppScopes(database),
     samples: new SqliteEventSamples(database),
     events: new SqliteScopeEvents(database),
+    runners: new SqliteAppRunners(database),
     close: () => database.close(),
   }
 }
