@@ -46,8 +46,13 @@ export { SlackReviewSchema } from '../config/RunnerConfig.js'
 
 /** Lo que el runner monta y comparte con todas las actions. */
 export interface RunnerServices {
-  /** GitHub con la identidad del runner. */
+  /** GitHub con la identidad del runner; en la fuente de un ámbito de la App, la de SU
+   *  instalación. */
   github: GithubClient
+  /** GitHub con la identidad de una instalación de la App (sin instalación, `github`): para una
+   *  action global que actúa sobre proyectos de varias instalaciones (el intake). Sin esto, todos
+   *  con `github`. */
+  githubFor?: (installationId?: number) => GithubClient
   /** El board de cada proyecto: donde se escribe la columna de una card y se agregan issues. */
   boards: Boards
   /** Los clones y worktrees de las tasks. */
@@ -55,7 +60,7 @@ export interface RunnerServices {
   /** El worktree de CADA corrida, a demanda (`workspaceTargetFor`): lo comparten las tools de
    *  disco y los providers que corren en él (`claude-cli`). */
   session: WorkspaceSession
-  /** La credencial de los `git` de red (la de la App). */
+  /** La credencial de los `git` de red (la de la App; en un ámbito, la de su instalación). */
   gitCredential: () => Promise<string | undefined>
   /** Slack con el bot token (`SLACK_BOT_TOKEN`); sin token, `enabled` es false. */
   slack: SlackClient

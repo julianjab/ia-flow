@@ -17,6 +17,9 @@ export interface ApiRequest {
   header(name: string): string | undefined
   /** El body parseado como JSON (vacío: `{}`). */
   json(): Promise<unknown>
+  /** El body crudo, para quien verifica una firma sobre los bytes. Se lee una sola vez: o esto o
+   *  `json()`. */
+  body(): Promise<Buffer>
   raw: IncomingMessage
   /** Trae el token del runner (`IA_FLOW_API_TOKEN`) válido: es el operador. En una ruta pública
    *  también se calcula, para que la ruta decida (la App: el operador pasa siempre). */
@@ -70,7 +73,7 @@ function sameToken(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
@@ -78,7 +81,11 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
     if (size > MAX_BODY_BYTES) throw new HttpError(413, 'body demasiado grande')
     chunks.push(chunk as Buffer)
   }
-  const text = Buffer.concat(chunks).toString('utf-8').trim()
+  return Buffer.concat(chunks)
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const text = (await readBody(req)).toString('utf-8').trim()
   if (!text) return {}
   try {
     return JSON.parse(text)
@@ -109,6 +116,10 @@ export class ApiRouter {
     return this.add('POST', pattern, handler, opts)
   }
 
+  put(pattern: string, handler: ApiHandler, opts: { public?: boolean } = {}): this {
+    return this.add('PUT', pattern, handler, opts)
+  }
+
   delete(pattern: string, handler: ApiHandler, opts: { public?: boolean } = {}): this {
     return this.add('DELETE', pattern, handler, opts)
   }
@@ -134,7 +145,7 @@ export class ApiRouter {
     res.setHeader('access-control-allow-origin', origin)
     res.setHeader('vary', 'origin')
     res.setHeader('access-control-allow-headers', ALLOWED_HEADERS)
-    res.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS')
+    res.setHeader('access-control-allow-methods', 'GET, POST, PUT, DELETE, OPTIONS')
     res.setHeader('access-control-max-age', '600')
   }
 
@@ -190,6 +201,7 @@ export class ApiRouter {
         return Array.isArray(value) ? value[0] : value
       },
       json: () => readJson(req),
+      body: () => readBody(req),
       raw: req,
       operator,
     }

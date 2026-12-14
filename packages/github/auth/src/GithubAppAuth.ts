@@ -39,9 +39,15 @@ function buildAppJwt(appId: string, privateKeyPem: string, now: number): string 
   return `${signingInput}.${signature}`
 }
 
-interface CachedToken {
+/** Un installation token con su vencimiento, tal cual lo emitió GitHub. */
+export interface InstallationToken {
   token: string
-  expiresAt: number
+  /** El `expires_at` de GitHub (ISO 8601). */
+  expiresAt: string
+}
+
+interface CachedToken extends InstallationToken {
+  expiresAtMs: number
 }
 
 /**
@@ -56,9 +62,15 @@ export class GithubAppAuth implements GithubAuth {
   constructor(private readonly options: GithubAppAuthOptions) {}
 
   async getToken(now: number = Date.now()): Promise<string> {
+    return (await this.getInstallationToken(now)).token
+  }
+
+  /** El token y cuándo vence (el de GitHub): el cacheado mientras le quede más que el margen. Para
+   *  quien tiene que pasarle el token a otro y decirle hasta cuándo vale. */
+  async getInstallationToken(now: number = Date.now()): Promise<InstallationToken> {
     const refreshMargin = this.options.refreshMarginMs ?? 5 * 60_000
-    if (this.cached && this.cached.expiresAt - refreshMargin > now) {
-      return this.cached.token
+    if (this.cached && this.cached.expiresAtMs - refreshMargin > now) {
+      return { token: this.cached.token, expiresAt: this.cached.expiresAt }
     }
 
     const jwt = buildAppJwt(this.options.appId, this.options.privateKey, now)
@@ -79,8 +91,12 @@ export class GithubAppAuth implements GithubAuth {
       throw new Error(`GithubAppAuth: GitHub API → ${res.status}: ${body}`)
     }
     const data = (await res.json()) as { token: string; expires_at: string }
-    this.cached = { token: data.token, expiresAt: new Date(data.expires_at).getTime() }
-    return data.token
+    this.cached = {
+      token: data.token,
+      expiresAt: data.expires_at,
+      expiresAtMs: new Date(data.expires_at).getTime(),
+    }
+    return { token: data.token, expiresAt: data.expires_at }
   }
 
   invalidate(): void {

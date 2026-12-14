@@ -80,12 +80,17 @@ async function loadScope(files: string[], builtin: Definition[] = []): Promise<S
   return scope
 }
 
+/** Los servicios con que se arma una action para la fuente de `project` (la global: ninguno). */
+export type ServicesOf = (project: ProjectConfig | undefined) => RunnerServices
+
 export async function loadActions(
   globalFiles: string[],
   /** Los proyectos de ahora (en vivo). Los que están al cargar traen sus actions propias; uno que
    *  entra después, sin scope propio, usa las globales. */
   projects: () => ProjectConfig[],
-  services: RunnerServices,
+  /** Los mismos para todas, o según el proyecto de la fuente que la pide: uno de una instalación
+   *  de la App actúa con el GitHub de SU instalación (`github/InstallationClients.ts`). */
+  services: RunnerServices | ServicesOf,
   /** Las del runner (`BUILTIN_ACTIONS`): entran al scope global antes que las de la config. */
   builtin: Definition[] = [],
   /** Las plantillas de la App: nombre → los módulos de sus actions. */
@@ -128,10 +133,15 @@ export async function loadActions(
     }
     return made
   }
+  const servicesOf: ServicesOf = typeof services === 'function' ? services : () => services
   const provider =
     (name: string): ActionProvider =>
     (request: ActionRequest): Action | Action[] =>
-      create(name, request, services)
+      create(
+        name,
+        request,
+        servicesOf(projects().find((candidate) => candidate.id === request.sourceId)),
+      )
 
   const names = new Set([
     ...global.actions.keys(),

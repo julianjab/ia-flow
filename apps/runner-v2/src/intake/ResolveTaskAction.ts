@@ -75,6 +75,8 @@ export interface ResolveTaskProject {
   /** La instalación de la GitHub App de la que es el proyecto (un ámbito de la App): sólo toma
    *  los webhooks cuyo `installation.id` es éste. Sin esto (los del YAML), todos. */
   installationId?: number
+  /** Con qué identidad se lee su task (la de su instalación). Sin esto, el lector del intake. */
+  reader?: GithubTaskReader
 }
 
 /** El `installation.id` de un webhook de una GitHub App, o `undefined`. */
@@ -250,13 +252,23 @@ export class ResolveTaskAction extends Action<typeof Input, Resolved> {
       )
       if ('skip' in slackLocation) return { skipped: slackLocation.skip }
     }
-    // Un item del board se lee una vez aunque haya varios proyectos.
-    const reader = this.reader.withItemCache()
+    // Un item del board se lee una vez aunque haya varios proyectos (por identidad: cada lector
+    // lee con la suya).
+    const cached = new Map<GithubTaskReader, GithubTaskReader>()
+    const readerOf = (project: ResolveTaskProject) => {
+      const base = project.reader ?? this.reader
+      let reader = cached.get(base)
+      if (!reader) {
+        reader = base.withItemCache()
+        cached.set(base, reader)
+      }
+      return project.stacking ? reader.withStacking() : reader
+    }
     const results = await Promise.all(
       projects.map((project) =>
         new ProjectResolver(
           project,
-          project.stacking ? reader.withStacking() : reader,
+          readerOf(project),
           this.userComments,
           this.announced,
           this.localClaims,

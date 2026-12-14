@@ -5,6 +5,10 @@
  *   GET  …/scopes                    los ámbitos con el flujo prendido
  *   POST …/scopes/:kind/:id/flow     prender o apagar el flujo (separar un repo / volver al proyecto)
  *   POST …/pause                     «pausar todo» la instalación
+ *   PUT|DELETE …/runner              registrar o quitar su runner propio (`ownRunnerApi.ts`)
+ *   POST …/runner/token              el token de la instalación para su runner propio, firmado
+ *   …/scopes/:kind/:id/{blocks,…}    los bloques de la fuente de un ámbito (`blocksApi.ts`)
+ *   …/scopes/:kind/:id/{events,catalog,dry-run}  probarla en seco (`catalogApi.ts`)
  *
  * Sin la App en este runner (`app:` en runner.yaml), 404. Las rutas son públicas en el router: el
  * acceso pasa por `AppAccess.authorize` (el operador con `x-ia-flow-token`, o una persona con
@@ -22,11 +26,14 @@ import {
   type AppScopeSummary,
 } from '@ia-flow/shared'
 import { type ApiRequest, type ApiRouter, HttpError } from '../http/ApiRouter.js'
-import { AppAccess } from './AppAccess.js'
+import { type AccessNeed, AppAccess } from './AppAccess.js'
 import { type AppScope, type ScopeBoard, type ScopeKey, sourceIdOf } from './AppScope.js'
 import type { AppScopes } from './AppScopes.js'
 import { type AppAccessApi, appAccessApi } from './appAccessApi.js'
+import { blocksApi, type ScopeBlocksApi } from './blocksApi.js'
+import { catalogApi, type ScopeCatalogApi } from './catalogApi.js'
 import { type AppLoginConfig, GithubUserApi } from './GithubUserApi.js'
+import { type OwnRunnersApi, ownRunnerApi } from './ownRunnerApi.js'
 
 /** Lo que la API usa de `AppScopes`. */
 export type AppScopesApi = Pick<
@@ -37,14 +44,26 @@ export type AppScopesApi = Pick<
 /** La App de este runner, como la ve su API: sus ámbitos y el acceso de personas. */
 export interface AppApi extends AppAccessApi {
   scopes: AppScopesApi
+  /** Los bloques de la fuente de cada ámbito (`blocksApi.ts`); sin ellos, sus rutas dan 404. */
+  blocks?: ScopeBlocksApi
+  /** Probar la fuente de cada ámbito en seco (`catalogApi.ts`); sin él, sus rutas dan 404. */
+  catalog?: ScopeCatalogApi
+  /** Los runners propios de las instalaciones (`ownRunnerApi.ts`); sin ellos, sus rutas dan 404. */
+  runners?: OwnRunnersApi
 }
 
 export interface AppApiOptions {
   scopes: AppScopesApi
+  blocks?: ScopeBlocksApi
+  catalog?: ScopeCatalogApi
   /** El OAuth de personas: sin él, `login_available: false` y `auth/token` 503. */
   login?: AppLoginConfig
   /** `app.publicUrl` de runner.yaml. */
   publicUrl?: string
+  /** `app.ownInstallation` de runner.yaml: este es el runner propio de esa instalación. */
+  ownInstallation?: number
+  /** El registro de runners propios (el compartido). */
+  runners?: OwnRunnersApi
   fetchImpl?: typeof fetch
 }
 
@@ -57,12 +76,16 @@ export function createAppApi(options: AppApiOptions): AppApi {
   })
   return {
     scopes: options.scopes,
+    ...(options.blocks ? { blocks: options.blocks } : {}),
+    ...(options.catalog ? { catalog: options.catalog } : {}),
     github,
     access: new AppAccess({ github, ...(login?.slug ? { slug: login.slug } : {}) }),
     ...(login
       ? { login: { clientId: login.clientId, ...(login.slug ? { slug: login.slug } : {}) } }
       : {}),
     ...(options.publicUrl ? { publicUrl: options.publicUrl } : {}),
+    ...(options.ownInstallation !== undefined ? { ownInstallation: options.ownInstallation } : {}),
+    ...(options.runners ? { runners: options.runners } : {}),
   }
 }
 
@@ -166,6 +189,44 @@ export function appApi(router: ApiRouter, app: AppApi | undefined): void {
     return app
   }
   appAccessApi(router, appOf, installationOf)
+  ownRunnerApi(router, {
+    access: () => appOf().access,
+    runners: () => {
+      const { runners } = appOf()
+      if (!runners) throw new HttpError(404, 'este runner no registra runners propios')
+      return runners
+    },
+    installationOf,
+  })
+  const scope = async (req: ApiRequest, need: AccessNeed) => {
+    const installationId = installationOf(req)
+    await appOf().access.authorize(req, installationId, need)
+    return scopeKeyOf(req, installationId)
+  }
+  const reader = async (req: ApiRequest) => {
+    const installationId = installationOf(req)
+    const { access } = appOf()
+    const actor = await access.authorize(req, installationId, 'read')
+    return { key: scopeKeyOf(req, installationId), repos: () => access.visibleRepos(actor) }
+  }
+  // Antes que `blocksApi`: `…/events/types` también calza con `…/:blockKind/:blockId`.
+  catalogApi(router, {
+    catalog: () => {
+      const { catalog } = appOf()
+      if (!catalog) throw new HttpError(404, 'este runner no prueba flujos en seco')
+      return catalog
+    },
+    scope,
+    reader,
+  })
+  blocksApi(router, {
+    blocks: () => {
+      const { blocks } = appOf()
+      if (!blocks) throw new HttpError(404, 'este runner no edita bloques')
+      return blocks
+    },
+    scope,
+  })
 
   // Sólo los ámbitos con flujo: los repos de la instalación, con y sin flujo, están en `…/repos`.
   router.get(
