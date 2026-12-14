@@ -103,7 +103,8 @@ const envelope = (text = 'hola', ts = '1.1', envelopeId = 'e1') => ({
 
 function ingress(
   opts: {
-    listens?: boolean
+    listens?: boolean | string[]
+    requests?: { channels: string[] }
     dispatch?: (event: DomainEvent<any>) => Promise<string>
     openResult?: { ok: boolean; url?: string; error?: string }
     token?: string | undefined
@@ -114,7 +115,10 @@ function ingress(
   const dispatched: DomainEvent<any>[] = []
   const logs: string[] = []
   const mounted = {
-    pipelines: () => (opts.listens === false ? [] : [{ on: ['slack.message'] }]) as never,
+    pipelines: () =>
+      (opts.listens === false
+        ? []
+        : [{ on: Array.isArray(opts.listens) ? opts.listens : ['slack.message'] }]) as never,
     engine: {
       dispatch:
         opts.dispatch ??
@@ -129,6 +133,7 @@ function ingress(
     startSlackIngress(mounted as never, slack, {
       appToken: () => ('token' in opts ? opts.token : 'xapp-1'),
       log: (line) => logs.push(line),
+      ...(opts.requests ? { requests: opts.requests } : {}),
       socket: {
         fetchImpl: (async () =>
           new Response(
@@ -171,6 +176,26 @@ describe('startSlackIngress', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(i.dispatched).toEqual([])
     expect(socket.sent).toEqual([{ envelope_id: 'e1' }])
+  })
+
+  it('a root message in a request channel is also a slack.request', async () => {
+    const i = ingress({
+      listens: ['slack.message', 'slack.request'],
+      requests: { channels: ['C1'] },
+    })
+    const { socket } = await started(i)
+    socket.receive(envelope('<@UBOT> el envío no se calcula'))
+    await waitFor(() => expect(i.dispatched).toHaveLength(2))
+    expect(i.dispatched.map((event) => event.type)).toEqual(['slack.message', 'slack.request'])
+    expect(i.dispatched[1]?.payload).toMatchObject({ text: 'el envío no se calcula', ts: '1.1' })
+  })
+
+  it('a message outside the request channels is no slack.request', async () => {
+    const i = ingress({ listens: ['slack.request'], requests: { channels: ['C0OTHER'] } })
+    const { socket } = await started(i)
+    socket.receive(envelope('<@UBOT> hola'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(i.dispatched).toEqual([])
   })
 
   it('logs a failed dispatch with its cause and keeps listening', async () => {

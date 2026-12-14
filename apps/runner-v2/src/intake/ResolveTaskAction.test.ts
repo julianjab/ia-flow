@@ -85,6 +85,17 @@ async function run(
   return { result, published, branchNamer }
 }
 
+describe('resolve_task slack.request', () => {
+  it('skips a new Slack request before reading anything: it has no task yet', async () => {
+    const calls: string[] = []
+    const request = createEvent('slack.request', { text: 'x', channel: 'C1', ts: '1.1' })
+    const { result, published } = await run({}, [], calls, request)
+    expect(result).toEqual({ skipped: 'un pedido nuevo de Slack no tiene task' })
+    expect(published).toEqual([])
+    expect(calls).toEqual([])
+  })
+})
+
 describe('resolve_task when', () => {
   it('without when, every task of the board publishes its event', async () => {
     const { result, published } = await run({}, ['blocked'])
