@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createLogger, type TraceJournal } from '@ia-flow/telemetry'
 import { NodeShellRunner } from '@ia-flow/workspace'
+import type { AppLoginConfig } from './app/GithubUserApi.js'
 import { type MountedRunner, type MountOptions, mountRunner } from './boot.js'
 import { registerVirtualModules } from './bundle/register.js'
 import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
@@ -129,6 +130,18 @@ function reportTraces(telemetry: Telemetry): void {
   }
 }
 
+/** El OAuth de personas de la App, del ambiente. Sin client id y secret, no hay login. */
+function appLoginFromEnv(): AppLoginConfig | undefined {
+  const clientId = process.env.IA_FLOW_APP_CLIENT_ID?.trim()
+  const clientSecret = process.env.IA_FLOW_APP_CLIENT_SECRET?.trim()
+  if (!clientId || !clientSecret) {
+    console.log('→ aviso: sin IA_FLOW_APP_CLIENT_ID/_SECRET la App no tiene login de personas')
+    return undefined
+  }
+  const slug = process.env.IA_FLOW_APP_SLUG?.trim()
+  return { clientId, clientSecret, ...(slug ? { slug } : {}) }
+}
+
 /** El servidor de webhooks. Un servidor no termina solo: al salir cierra la base y exporta lo
  *  pendiente. */
 async function startServing(
@@ -157,9 +170,11 @@ async function startServing(
   // Los hosts que se suscriben (`remote:<name>`), en el mismo puerto que los webhooks — y su
   // telemetría, que se anota y reexporta como la del runner.
   const hosts = mountRemoteHosts(hostIngest(journal))
+  const appLogin = cfg.app ? appLoginFromEnv() : undefined
   const inbox = mountInbox(mounted, cfg, store, {
     version: VERSION,
     log,
+    ...(appLogin ? { appLogin } : {}),
     resources: () => ({
       runner: machineResources({
         diskPath: runnerHome(),

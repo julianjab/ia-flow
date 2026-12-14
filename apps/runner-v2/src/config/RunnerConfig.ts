@@ -270,6 +270,9 @@ export const RunnerFileSchema = z.strictObject({
     .strictObject({
       /** Las plantillas con las que se puede prender un ámbito: carpetas de `templates/`. */
       templates: z.array(TemplateName).min(1),
+      /** La URL con la que la web le habla a este runner: va en `runner.url` de cada instalación
+       *  (`GET /api/app/installations`). */
+      publicUrl: z.url().optional(),
     })
     .optional(),
   /** Qué corre: la composición del runner, que el engine sólo ve como fuentes ya armadas. */
@@ -382,7 +385,7 @@ export interface RunnerConfig {
   projects: ProjectConfig[]
   repos: RepoDef[]
   /** `app:` de runner.yaml, con sus plantillas ya leídas. Sin esto, no hay App. */
-  app?: { templates: ProjectTemplate[] }
+  app?: { templates: ProjectTemplate[]; publicUrl?: string }
 }
 
 function readYaml(path: string): unknown {
@@ -622,6 +625,7 @@ export function loadRunnerConfig(path: string): RunnerConfig {
       ? {
           app: {
             templates: file.app.templates.map((name) => readTemplate(join(TEMPLATES_DIR, name))),
+            ...(file.app.publicUrl ? { publicUrl: file.app.publicUrl } : {}),
           },
         }
       : {}),

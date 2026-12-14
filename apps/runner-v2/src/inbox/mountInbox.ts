@@ -6,6 +6,8 @@
 import { createEvent } from '@ia-flow/agent-engine'
 import type { RunnerCapacity, RunnerResources, RunnerStreamEvent } from '@ia-flow/shared'
 import { addLogSink } from '@ia-flow/telemetry'
+import { createAppApi } from '../app/appApi.js'
+import type { AppLoginConfig } from '../app/GithubUserApi.js'
 import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
 import type { MountedRunner } from '../boot.js'
@@ -89,6 +91,8 @@ export function mountInbox(
     log: (line: string) => void
     /** `GET /api/resources` (lo arma `main.ts`: necesita los hosts). */
     resources?: () => RunnerResources
+    /** El OAuth de personas de la App (`IA_FLOW_APP_CLIENT_ID`/`_SECRET`, lo lee `main.ts`). */
+    appLogin?: AppLoginConfig
   },
 ): MountedInbox {
   // En vivo: los proyectos pueden entrar o salir con el runner andando.
@@ -375,7 +379,15 @@ export function mountInbox(
         }
       : {}),
     config,
-    ...(mounted.app ? { app: mounted.app } : {}),
+    ...(mounted.app
+      ? {
+          app: createAppApi({
+            scopes: mounted.app,
+            ...(options.appLogin ? { login: options.appLogin } : {}),
+            ...(cfg.app?.publicUrl ? { publicUrl: cfg.app.publicUrl } : {}),
+          }),
+        }
+      : {}),
     hub,
     log: options.log,
   })

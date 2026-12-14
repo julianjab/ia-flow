@@ -18,6 +18,9 @@ export interface ApiRequest {
   /** El body parseado como JSON (vacío: `{}`). */
   json(): Promise<unknown>
   raw: IncomingMessage
+  /** Trae el token del runner (`IA_FLOW_API_TOKEN`) válido: es el operador. En una ruta pública
+   *  también se calcula, para que la ruta decida (la App: el operador pasa siempre). */
+  operator: boolean
 }
 
 /** Lo que devuelve un handler va como JSON 200; `undefined`, que ya respondió él (un stream). */
@@ -171,9 +174,10 @@ export class ApiRouter {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
+    const operator = this.authorized(req, url.searchParams)
     if (!route.public) {
       if (!this.token) return sendJson(res, 503, { error: 'IA_FLOW_API_TOKEN no está configurado' })
-      if (!this.authorized(req, url.searchParams))
+      if (!operator)
         return sendJson(res, 401, { error: 'token inválido', code: RUNNER_TOKEN_REJECTED })
     }
     const request: ApiRequest = {
@@ -187,6 +191,7 @@ export class ApiRouter {
       },
       json: () => readJson(req),
       raw: req,
+      operator,
     }
     try {
       const body = await route.handler(request, res)

@@ -17,7 +17,7 @@ no código de acá. El modelo completo (pipelines, intake, providers, MCP) está
 | `providers/` | providers, hosts remotos y su telemetría | un provider nuevo o un cambio de hosts |
 | `mcp/` | catálogo de MCP y `mcpHost` | un MCP nuevo o cómo se publica |
 | `github/` | la identidad de GitHub del runner y el login de la web (device flow) | cambia cómo se autentica el runner o una persona |
-| `app/` | la App: ámbitos de una instalación, su fuente, su proyecto sintético, «pausar todo» y su API (`appApi.ts`, `/api/app/installations/…`) | cambia cómo se prende, se siembra o se monta el flujo de un repo o un Project de una instalación |
+| `app/` | la App: ámbitos de una instalación, su fuente, su proyecto sintético, «pausar todo», su API (`appApi.ts`, `/api/app/installations/…`) y el acceso de personas (`AppAccess`, `appAccessApi.ts`: login, `can_admin`, 404/403) | cambia cómo se prende, se siembra o se monta el flujo de un repo o un Project de una instalación, o quién puede hacerlo |
 | `board/` | el `Board` de cada proyecto: Project v2 o issues con labels, y su registro (`Boards`) | cambia dónde vive el estado de una task o cómo se traducen sus webhooks (`project.yaml` → `board:`) |
 | `inbox/` | la bandeja de la web, su API, tareas, ingresos | la web necesita ver o hacer algo |
 | `assistant/` | el asistente de la web | cambia el asistente |

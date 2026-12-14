@@ -286,6 +286,8 @@ todas, comentadas: copialo a `.env`. Las principales:
 | `IA_FLOW_API_TOKEN` | el token de la API de la web (`x-ia-flow-token`); sin él, la API responde 503 |
 | `IA_FLOW_GITHUB_CLIENT_ID` | (o `github.clientId`) el client id del login de cada persona en la web (device flow). De una GitHub App: el token actúa donde la App está instalada. De una OAuth App (con «Enable Device Flow»): actúa en todo lo que la persona ve, en cualquier cuenta |
 | `IA_FLOW_GITHUB_SCOPES` | (o `github.scopes`) sólo con una OAuth App: los scopes del login, p. ej. `repo project read:org` (`project` para mover cards del board; `repo` para issues y PRs privados). Una GitHub App los ignora |
+| `IA_FLOW_APP_CLIENT_ID`, `IA_FLOW_APP_CLIENT_SECRET` | sólo con `app:` en runner.yaml: el OAuth de personas de la App (`POST /api/app/auth/token`). Sin los dos, `GET /api/app/info` dice `login_available: false` y el canje responde 503 |
+| `IA_FLOW_APP_SLUG` | el slug de la GitHub App: va en `/api/app/info` y deja en `/api/app/installations` sólo las de esta App |
 
 ### La identidad de los commits y su firma
 

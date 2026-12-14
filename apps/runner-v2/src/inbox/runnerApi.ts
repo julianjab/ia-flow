@@ -38,7 +38,7 @@ import {
 } from '@ia-flow/shared'
 import { parseLogLevel } from '@ia-flow/telemetry'
 import { z } from 'zod'
-import { type AppScopesApi, appApi } from '../app/appApi.js'
+import { type AppApi, appApi } from '../app/appApi.js'
 import type { Assistant } from '../assistant/Assistant.js'
 import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
@@ -82,8 +82,9 @@ export interface RunnerApiOptions {
   /** Sin `github.clientId` no hay login desde la web. */
   deviceFlow?: DeviceFlow
   config: () => ConfigSummary
-  /** Los ámbitos de la App (`app:` en runner.yaml): `/api/app/installations/…`. Sin esto, 404. */
-  app?: AppScopesApi
+  /** La App (`app:` en runner.yaml): sus ámbitos y el acceso de personas, `/api/app/…`. Sin
+   *  esto, 404. */
+  app?: AppApi
   hub: SseHub<RunnerStreamEvent>
   log: (line: string) => void
   fetchImpl?: typeof fetch
