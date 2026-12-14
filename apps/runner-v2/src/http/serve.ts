@@ -36,6 +36,12 @@ export interface ServeOptions {
   api?: { handle: NonNullable<Parameters<typeof createWebhookServer>[0]['api']>['handle'] }
   /** Cada delivery verificado, antes de despacharlo (la bandeja relee el board). */
   onDelivery?: (delivery: Delivery) => void
+  /** El secreto de registro de este runner propio (`IA_FLOW_APP_FORWARD_SECRET`): con él acepta
+   *  los webhooks que le reenvía el compartido (`POST /api/app/forwarded`). */
+  forwardSecret?: string | undefined
+  /** El compartido: si un webhook de GitHub es de una instalación con runner propio, lo reenvía
+   *  y devuelve `true` — este runner no lo despacha ni lo ve la bandeja. */
+  forward?: (delivery: Delivery, raw: Buffer) => boolean
   /** Un delivery que no llega al engine: queda anotado igual, con por qué. */
   onIgnored?: (event: DomainEvent<any>, reason: string) => void
 }
@@ -51,6 +57,17 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
         project.workingMarker ? [project.workingMarker.field] : [],
       ),
     )
+
+  // Un reenviado ya pasó por el compartido: el servidor no lo vuelve a ofrecer.
+  const divert = opts.forward
+    ? (delivery: Delivery, raw: Buffer) => {
+        const forwarded = opts.forward?.(delivery, raw) ?? false
+        if (forwarded) {
+          log(`→ ${delivery.event} (${delivery.id ?? 'sin id'}): reenviado al runner propio`)
+        }
+        return forwarded
+      }
+    : undefined
 
   const onDelivery = async (delivery: Delivery) => {
     const type = `${RAW_PREFIX}${delivery.event}`
@@ -89,6 +106,8 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
 
   const server = createWebhookServer({
     secret: opts.secret,
+    forwardSecret: opts.forwardSecret,
+    ...(divert ? { divert } : {}),
     onDelivery,
     status: () => ({
       projects: mounted.projects.map((p) => ({
