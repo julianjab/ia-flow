@@ -80,7 +80,8 @@ export interface TrackWorkingOptions {
  */
 export function trackWorking(
   executions: ExecutionStore,
-  projects: ProjectConfig[],
+  /** Los proyectos de ahora (en vivo: se leen en cada cambio de una ejecución). */
+  projects: () => ProjectConfig[],
   github: GithubClient,
   boards: Pick<Boards, 'writerFor'>,
   log: (line: string) => void,
@@ -95,7 +96,7 @@ export function trackWorking(
   const marked = new Set<string>()
   const stop = executions.observe((record: ExecutionRecord) => {
     const task = taskOfKey(record.key)
-    const project = task && projects.find((candidate) => candidate.id === task.projectId)
+    const project = task && projects().find((candidate) => candidate.id === task.projectId)
     const marker = project?.workingMarker
     if (!task || !project || !marker) return
     if (record.status === 'running') {

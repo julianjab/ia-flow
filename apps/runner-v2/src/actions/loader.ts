@@ -77,21 +77,23 @@ async function loadScope(files: string[], builtin: Definition[] = []): Promise<S
 
 export async function loadActions(
   globalFiles: string[],
-  projects: ProjectConfig[],
+  /** Los proyectos de ahora (en vivo). Los que están al cargar traen sus actions propias; uno que
+   *  entra después, sin scope propio, usa las globales. */
+  projects: () => ProjectConfig[],
   services: RunnerServices,
   /** Las del runner (`BUILTIN_ACTIONS`): entran al scope global antes que las de la config. */
   builtin: Definition[] = [],
 ): Promise<LoadedActions> {
   const global = await loadScope(globalFiles, builtin)
   const own = new Map<string, Scope>()
-  for (const project of projects) own.set(project.id, await loadScope(project.actions))
+  for (const project of projects()) own.set(project.id, await loadScope(project.actions))
 
   const create = (
     name: string,
     request: ActionRequest,
     withServices: RunnerServices,
   ): Action | Action[] => {
-    const project = projects.find((candidate) => candidate.id === request.sourceId)
+    const project = projects().find((candidate) => candidate.id === request.sourceId)
     const found = (project && own.get(project.id)?.actions.get(name)) ?? global.actions.get(name)
     if (!found) {
       throw new Error(`la action "${name}" no está en ${request.sourceId} ni entre las globales`)
@@ -101,7 +103,7 @@ export async function loadActions(
       ...(request.agentId ? { agentId: request.agentId } : {}),
       options: request.options,
       ...(project ? { project } : {}),
-      projects: () => projects,
+      projects,
       services: withServices,
     })
     // Con qué se armó: un host remoto rearma así las tools de workspace sobre su worktree.

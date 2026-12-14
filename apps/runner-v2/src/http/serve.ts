@@ -44,18 +44,20 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
   const { log } = opts
   // Leído en cada delivery: las pipelines se recargan en caliente como el resto de `.config/`.
   const listened = () => listenedTypes(mounted)
-  const markerFields = new Set(
-    mounted.projects.flatMap((project) =>
-      project.workingMarker ? [project.workingMarker.field] : [],
-    ),
-  )
+  // También en cada delivery: los proyectos pueden entrar o salir con el runner andando.
+  const markerFields = () =>
+    new Set(
+      mounted.projects.flatMap((project) =>
+        project.workingMarker ? [project.workingMarker.field] : [],
+      ),
+    )
 
   const onDelivery = async (delivery: Delivery) => {
     const type = `${RAW_PREFIX}${delivery.event}`
     const action = typeof delivery.payload.action === 'string' ? `.${delivery.payload.action}` : ''
     const event = createEvent(type, delivery.payload, { scope: deliveryScope(delivery) })
     // El eco de la marca Working del propio runner: ni la bandeja ni el intake leen GitHub por él.
-    const echo = markerEcho(delivery, markerFields, mounted.ownSenders)
+    const echo = markerEcho(delivery, markerFields(), mounted.ownSenders)
     if (echo) {
       opts.onIgnored?.(event, echo)
       return

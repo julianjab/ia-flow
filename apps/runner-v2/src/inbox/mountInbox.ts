@@ -44,8 +44,19 @@ export interface MountedInbox {
 }
 
 /** Las `taskActions` que declaró un proyecto; sin proyecto o sin declaraciones, ninguna. */
-const taskActionsOf = (cfg: RunnerConfig, projectId: string) =>
-  cfg.projects.find((project) => project.id === projectId)?.taskActions ?? {}
+const taskActionsOf = (mounted: Pick<MountedRunner, 'registry'>, projectId: string) =>
+  mounted.registry.get(projectId)?.taskActions ?? {}
+
+/** El board de cada proyecto de ahora, como lo lee la bandeja. */
+const boardSpecs = (mounted: Pick<MountedRunner, 'projects'>): BoardSpec[] =>
+  mounted.projects.map((project) => ({
+    projectId: project.id,
+    board: project.board,
+    when: project.when,
+    repos: project.repos.flatMap((repo) =>
+      repo.githubOwner && repo.githubRepo ? [`${repo.githubOwner}/${repo.githubRepo}`] : [],
+    ),
+  }))
 
 /** Lo que tiene el runner para correr: sus corridas y los lugares que le quedan. */
 function capacityOf(
@@ -80,14 +91,9 @@ export function mountInbox(
     resources?: () => RunnerResources
   },
 ): MountedInbox {
-  const specs: BoardSpec[] = cfg.projects.map((project) => ({
-    projectId: project.id,
-    board: project.board,
-    when: project.when,
-    repos: project.repos.flatMap((repo) =>
-      repo.githubOwner && repo.githubRepo ? [`${repo.githubOwner}/${repo.githubRepo}`] : [],
-    ),
-  }))
+  // En vivo: los proyectos pueden entrar o salir con el runner andando.
+  const specs = () => boardSpecs(mounted)
+  const projectBoards = () => specs().map((spec) => ({ id: spec.projectId, board: spec.board }))
   const boards = mounted.boards
   const repoIssues = new RepoIssuesReader(mounted.github)
   const inbox = new InboxService({
@@ -108,7 +114,7 @@ export function mountInbox(
       }))
     },
     settings: cfg.inbox,
-    taskActions: (projectId) => taskActionsOf(cfg, projectId),
+    taskActions: (projectId) => taskActionsOf(mounted, projectId),
     capacity: () => capacityOf(mounted.executions?.stats, cfg.engine.executions?.maxConcurrent),
     liveness: (executions, withAgents) =>
       withLiveness(executions, store.traceInsight, new Date(), withAgents),
@@ -238,7 +244,7 @@ export function mountInbox(
     inbox,
     boards,
     settings: cfg.inbox,
-    taskActions: (projectId) => taskActionsOf(cfg, projectId),
+    taskActions: (projectId) => taskActionsOf(mounted, projectId),
     instantiate: (projectId, name, client) =>
       mounted.instantiateAction(name, projectId, actingAs(mounted.services, client)),
     noteUserComment: (id) => mounted.services.userComments.note(id),
@@ -266,7 +272,7 @@ export function mountInbox(
       store.activity.executions({ taskRef: ref, statuses: ['running', 'paused'], limit: 1 })
         .length > 0,
     board: (projectId) => boards.of(projectId),
-    projects: specs.map((spec) => spec.projectId),
+    projects: () => specs().map((spec) => spec.projectId),
     todo: cfg.inbox.statuses.todo,
     changed: (ref) => {
       boards.markStale()
@@ -277,7 +283,7 @@ export function mountInbox(
   const config = (options?: { fullPromptOf?: string }) =>
     configSummary(
       {
-        projects: specs.map((spec) => ({ id: spec.projectId, board: spec.board })),
+        projects: projectBoards(),
         providers: cfg.providers,
         mcp: cfg.mcp,
         pipelines: () =>
@@ -298,9 +304,11 @@ export function mountInbox(
     improvements: store.improvements,
     traces: store.traceInsight,
     status: () => ({
-      projects: specs.map((spec) => `${spec.projectId} (${boards.of(spec.projectId).describe()})`),
+      projects: specs().map(
+        (spec) => `${spec.projectId} (${boards.of(spec.projectId).describe()})`,
+      ),
       // Donde se abre un issue para el board de cada proyecto (`assistant_draft_issue`).
-      repos: Object.fromEntries(specs.map((spec) => [spec.projectId, spec.repos ?? []])),
+      repos: Object.fromEntries(specs().map((spec) => [spec.projectId, spec.repos ?? []])),
       providers: Object.keys(cfg.providers),
       executions: mounted.executions?.stats,
       webhookSecret: Boolean(process.env.IA_FLOW_WEBHOOK_SECRET?.trim()),
@@ -318,12 +326,12 @@ export function mountInbox(
   const api = runnerApi({
     token: process.env.IA_FLOW_API_TOKEN,
     version: options.version,
-    projects: specs.map((spec) => ({ id: spec.projectId, board: spec.board })),
+    projects: projectBoards,
     inbox,
     actions,
     moves,
     epics: new EpicReader(mounted.github, async () =>
-      (await Promise.all(specs.map((spec) => boards.cards(spec)))).flat(),
+      (await Promise.all(specs().map((spec) => boards.cards(spec)))).flat(),
     ),
     assistant,
     conversations: store.conversations,

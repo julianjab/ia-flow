@@ -55,8 +55,8 @@ import { TaskActionError, type TaskActions } from './TaskActions.js'
 export interface RunnerApiOptions {
   token: string | undefined
   version: string
-  /** Los proyectos y su board, de la config. */
-  projects: InboxProject[]
+  /** Los proyectos y su board, como están ahora (se lee en cada pedido). */
+  projects: () => InboxProject[]
   inbox: InboxService
   actions: TaskActions
   /** Sumar un issue al board, mover una card de columna y cambiarle labels. Sin esto, 501. */
@@ -189,7 +189,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
     return {
       service: 'ia-flow-runner',
       version: options.version,
-      projects: options.projects,
+      projects: options.projects(),
       github_login: { device_flow: options.deviceFlow !== undefined },
       assistant: options.assistant.available,
       assistant_agents: options.assistant.available ? options.assistant.agents() : [],

@@ -11,7 +11,8 @@ export type IssueBoard =
   | { kind: 'labels'; columns: string[]; labels: Record<string, string> }
 
 export interface IssueBoardSources {
-  projects: Array<{ projectId: string; repos?: string[] }>
+  /** Los proyectos de ahora (se lee en cada issue). */
+  projects: () => Array<{ projectId: string; repos?: string[] }>
   /** Las columnas del board de un proyecto (las lee el board, con su cache). */
   statuses: (projectId: string) => Promise<string[]>
   /** `inbox.issueBoards`: repo → { columna: label }. */
@@ -20,7 +21,7 @@ export interface IssueBoardSources {
 
 export function issueBoards(sources: IssueBoardSources) {
   return async (repo: string): Promise<IssueBoard | undefined> => {
-    const project = sources.projects.find((spec) => spec.repos?.includes(repo))
+    const project = sources.projects().find((spec) => spec.repos?.includes(repo))
     if (project) {
       const columns = await sources.statuses(project.projectId).catch(() => [])
       return { kind: 'project', project_id: project.projectId, columns }

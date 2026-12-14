@@ -78,6 +78,20 @@ export class Boards implements InboxBoards {
     for (const cache of this.caches.values()) cache.markStale()
   }
 
+  /** Monta el board de un proyecto nuevo; uno que ya tiene board es un error. */
+  add(board: Board): void {
+    if (this.byProject.has(board.projectId)) {
+      throw new Error(`el proyecto "${board.projectId}" ya tiene board`)
+    }
+    this.byProject.set(board.projectId, board)
+  }
+
+  /** Suelta el board de un proyecto y lo que la bandeja tenía leído de él. `false` si no tenía. */
+  remove(projectId: string): boolean {
+    this.caches.delete(projectId)
+    return this.byProject.delete(projectId)
+  }
+
   /** El board de un proyecto; uno que el runner no monta es un error de quien lo pide. */
   of(projectId: string): Board {
     const board = this.byProject.get(projectId)

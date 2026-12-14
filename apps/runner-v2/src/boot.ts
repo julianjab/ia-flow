@@ -39,6 +39,7 @@ import { GLOBAL_SOURCE, type LoadedActions, loadActions } from './actions/loader
 import { AssistantDesk } from './assistant/AssistantDesk.js'
 import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
+import { ProjectRegistry } from './config/ProjectRegistry.js'
 import type { ProjectConfig, RunnerConfig } from './config/RunnerConfig.js'
 import { LocalClaims } from './engine/LocalClaims.js'
 import { memoryDriver, mountEngine, type StoreDriver } from './engine/mountEngine.js'
@@ -95,7 +96,10 @@ export interface MountedRunner {
   /** Las rutas efectivas de un agente de `pipeline`, con los defaults de su fuente (su
    *  `onError`/`report`) — lo que de verdad va a correr. */
   routesOf(pipeline: Pipeline, agentId: string): ResolvedRoutes
-  projects: ProjectConfig[]
+  /** Los proyectos de ahora (`registry.list()`): leelo en cada uso, no lo guardes. */
+  readonly projects: ProjectConfig[]
+  /** Los proyectos en vivo: los del YAML al arrancar y los que entren o salgan después. */
+  registry: ProjectRegistry
   /** Los logins del propio runner (`engine.interrupt.ownSenders`; sin eso, cualquier App): un
    *  webhook suyo de la marca Working es un eco y se descarta en el borde. */
   ownSenders: RegExp
@@ -147,8 +151,7 @@ function validateProviderConfigs(
 
 /** El tope de cada proyecto (`maxConcurrent` de su `project.yaml`): el grupo de una task es su
  *  `projectId`, que viene en la clave de la ejecución (el scope que publica `resolve_task`). */
-function projectGroups(projects: ProjectConfig[]): ExecutionGroups {
-  const caps = new Map(projects.map((project) => [project.id, project.maxConcurrent]))
+function projectGroups(registry: ProjectRegistry): ExecutionGroups {
   return {
     of: (key) => {
       try {
@@ -158,7 +161,8 @@ function projectGroups(projects: ProjectConfig[]): ExecutionGroups {
         return undefined
       }
     },
-    max: (group) => caps.get(group),
+    // En cada llamada: el tope de un proyecto que entró después también vale.
+    max: (group) => registry.get(group)?.maxConcurrent,
   }
 }
 
@@ -204,7 +208,9 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     log: opts.log,
   })
 
-  const boards = createBoards(cfg.projects, github, cfg.inbox.labels.blocked)
+  const registry = new ProjectRegistry(cfg.projects)
+  const projects = () => registry.list()
+  const boards = createBoards(registry, github, cfg.inbox.labels.blocked)
   const services: RunnerServices = {
     github,
     boards,
@@ -220,7 +226,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     localClaims: new LocalClaims(cfg.inbox.labels.local),
     log: opts.log,
   }
-  const actions = await loadActions(cfg.actions, cfg.projects, services, BUILTIN_ACTIONS)
+  const actions = await loadActions(cfg.actions, projects, services, BUILTIN_ACTIONS)
   assertTaskActionsRegistered(cfg.projects, actions.registered, GLOBAL_SOURCE)
   // `systemPrompts`: los de la config (`runner.yaml`), que cualquier agente nombra por id.
   const catalogs = {
@@ -254,7 +260,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
       'bun-sqlite':
         opts.testing?.storeDriver ?? (opts.offline ? memoryDriver : bunSqliteStoreDriver),
     },
-    groups: projectGroups(cfg.projects),
+    groups: projectGroups(registry),
     // Las de la fuente global, en vivo: editar `sources.capabilities` recarga sin reiniciar.
     capabilities: (name) => globalSource.capabilities[name],
     ...(opts.textClassifier ? { textClassifier: opts.textClassifier } : {}),
@@ -265,7 +271,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
   services.localClaims.connect(mounted.executions)
   // `Working = Yes` en la card mientras su ejecución corre (ver `project.yaml` → workingMarker).
   const stopWorking = mounted.executions
-    ? trackWorking(mounted.executions, cfg.projects, github, boards, opts.log)
+    ? trackWorking(mounted.executions, projects, github, boards, opts.log)
     : () => {}
   const pipelines = () => sources.flatMap((entry) => entry.source.list())
   try {
@@ -290,7 +296,10 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
       const owner = sources.find((entry) => entry.source.list().includes(pipeline))
       return pipeline.routesOf(agentId, owner?.source.defaults)
     },
-    projects: cfg.projects,
+    get projects() {
+      return registry.list()
+    },
+    registry,
     ownSenders: new RegExp(cfg.engine.interrupt?.ownSenders ?? DEFAULT_OWN_SENDERS),
     github,
     boards,
