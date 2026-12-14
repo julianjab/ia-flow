@@ -5,6 +5,7 @@
  */
 import {
   type Agent,
+  delegatesToFlow,
   END,
   isAgent,
   type Pipeline,
@@ -37,11 +38,14 @@ function conditionText(condition: { field: string; op: string; value?: unknown; 
   return `${condition.logic === 'or' ? 'o ' : ''}${condition.field} ${condition.op}${value}`
 }
 
+type ExitSummary = ConfigSummary['agents'][number]['exits'][number]
+
+const targetsText = (targets: Runnable[]) =>
+  targets.map((target) => stepId(target)).join(' → ') || '(nada)'
+
 function routeText(routes: ResolvedRoutes): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const exit of routes.exits) {
-    out[exit.name] = exit.targets.map((target) => stepId(target)).join(' → ') || '(nada)'
-  }
+  for (const exit of routes.exits) out[exit.name] = targetsText(exit.targets)
   // Sólo los ids de los pasos: serializar el `ErrorRoute` vuelca las acciones vivas con su cliente
   // (y el `auth` de GitHub: privateKey, token) a una respuesta que lee la web.
   if (routes.onError) {
@@ -49,6 +53,25 @@ function routeText(routes: ResolvedRoutes): Record<string, string> {
     out.onError = steps.map((target) => stepId(target as Runnable)).join(' → ') || '(nada)'
   }
   return out
+}
+
+/** Suma las salidas del agente en `pipeline` a las que ya juntó: una variante por destino y
+ *  quién lo decide, con las pipelines que la resuelven así. */
+function addExits(exits: Map<string, ExitSummary>, routes: ResolvedRoutes, pipeline: string) {
+  for (const exit of routes.exits) {
+    const variant = {
+      to: targetsText(exit.targets),
+      claimed: exit.origin !== 'agent',
+      flow: delegatesToFlow(exit),
+    }
+    const entry = exits.get(exit.name) ?? { name: exit.name, variants: [] }
+    exits.set(exit.name, entry)
+    const same = entry.variants.find(
+      (v) => v.to === variant.to && v.claimed === variant.claimed && v.flow === variant.flow,
+    )
+    if (same) same.pipelines.push(pipeline)
+    else entry.variants.push({ ...variant, pipelines: [pipeline] })
+  }
 }
 
 /** Un provider sin nada que pueda ser un secreto: una lista de claves permitidas, no una de
@@ -136,16 +159,22 @@ export function configSummary(
   options: { fullPromptOf?: string } = {},
 ): ConfigSummary {
   const agents = new Map<string, ConfigSummary['agents'][number]>()
+  const exits = new Map<string, Map<string, ExitSummary>>()
   const pipelines = source.pipelines().map(({ pipeline, sourceId }) => {
     // Los miembros de un grupo `parallel` son agentes de la pipeline como cualquier otro.
     const steps = pipeline.do.flatMap(withMembers)
     for (const step of steps.filter(isAgent)) {
       const id = stepId(step)
+      const routes = source.routesOf(pipeline, id)
+      const own = exits.get(id) ?? new Map<string, ExitSummary>()
+      exits.set(id, own)
+      addExits(own, routes, pipeline.id)
       if (agents.has(id)) continue
       agents.set(id, {
         id,
         providers: step.candidates.map((candidate) => candidate.id),
-        routes: routeText(source.routesOf(pipeline, id)),
+        routes: routeText(routes),
+        exits: [],
         ...agentDetails(step, source.providers ?? {}, options.fullPromptOf === id),
       })
     }
@@ -163,7 +192,10 @@ export function configSummary(
   return {
     projects: source.projects,
     pipelines,
-    agents: [...agents.values()],
+    agents: [...agents.values()].map((agent) => ({
+      ...agent,
+      exits: [...(exits.get(agent.id)?.values() ?? [])],
+    })),
     providers: Object.entries(source.providers ?? {}).map(([id, config]) =>
       providerSummary(id, config),
     ),
