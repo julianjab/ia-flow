@@ -39,7 +39,7 @@ import type { GithubAuth } from '@ia-flow/github-auth'
 import { SlackClient } from '@ia-flow/slack-api'
 import { BUILTIN_ACTIONS } from './actions/builtin/index.js'
 import type { RunnerServices } from './actions/defineAction.js'
-import { GLOBAL_SOURCE, type LoadedActions, loadActions } from './actions/loader.js'
+import { GLOBAL_SOURCE, type LoadedActions, loadActions, templateScope } from './actions/loader.js'
 import type { AppScopeStore } from './app/AppScope.js'
 import { AppScopes, type AppScopesOptions, type ScopeDefinitions } from './app/AppScopes.js'
 import { AssistantDesk } from './assistant/AssistantDesk.js'
@@ -207,13 +207,28 @@ function projectSource(project: ProjectConfig): DefinitionSource {
 function mountApp(
   cfg: RunnerConfig,
   opts: MountOptions,
-  parts: Pick<AppScopesOptions, 'catalogs' | 'registry'> & { sources: MountedSource[] },
+  parts: Pick<AppScopesOptions, 'catalogs' | 'registry'> & {
+    sources: MountedSource[]
+    registered: Record<string, string[]>
+  },
   warnings: string[],
 ): { app?: AppScopes } {
   if (!cfg.app || !opts.app || opts.offline) return {}
-  const { sources } = parts
+  const { sources, registered, ...rest } = parts
+  const validatorFor = agentConfigValidator(cfg.providers)
   const app = new AppScopes({
-    ...parts,
+    ...rest,
+    // Lo mismo que se valida al arrancar, para un ámbito que se prende en caliente: la config de
+    // cada provider y las `taskActions` del proyecto (con las actions de su plantilla).
+    validate: (pipelines, project) => {
+      validateProviderConfigs(pipelines, {}, validatorFor)
+      const own = project.template ? registered[templateScope(project.template)] : undefined
+      assertTaskActionsRegistered(
+        [project],
+        { ...registered, [project.id]: own ?? registered[project.id] ?? [] },
+        GLOBAL_SOURCE,
+      )
+    },
     templates: cfg.app.templates,
     store: opts.app.scopes,
     definitions: opts.app.definitions,
@@ -310,7 +325,12 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
 
   // Los ámbitos de la App, antes del engine: una pausa suya que se retoma al arrancar ya tiene su
   // fuente.
-  const app = mountApp(cfg, opts, { catalogs, registry, sources }, warnings)
+  const app = mountApp(
+    cfg,
+    opts,
+    { catalogs, registry, sources, registered: actions.registered },
+    warnings,
+  )
 
   const mounted = mountEngine(cfg.engine, {
     baseDir: cfg.dir,

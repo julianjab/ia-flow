@@ -375,6 +375,7 @@ export function mountInbox(
         }
       : {}),
     config,
+    ...(mounted.app ? { app: mounted.app } : {}),
     hub,
     log: options.log,
   })

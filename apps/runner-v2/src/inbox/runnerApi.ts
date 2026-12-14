@@ -38,6 +38,7 @@ import {
 } from '@ia-flow/shared'
 import { parseLogLevel } from '@ia-flow/telemetry'
 import { z } from 'zod'
+import { type AppScopesApi, appApi } from '../app/appApi.js'
 import type { Assistant } from '../assistant/Assistant.js'
 import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
@@ -81,6 +82,8 @@ export interface RunnerApiOptions {
   /** Sin `github.clientId` no hay login desde la web. */
   deviceFlow?: DeviceFlow
   config: () => ConfigSummary
+  /** Los ámbitos de la App (`app:` en runner.yaml): `/api/app/installations/…`. Sin esto, 404. */
+  app?: AppScopesApi
   hub: SseHub<RunnerStreamEvent>
   log: (line: string) => void
   fetchImpl?: typeof fetch
@@ -460,6 +463,8 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
   })
 
   router.get('/api/config', async () => options.config())
+
+  appApi(router, options.app)
 
   router.get('/api/ingress', async () => {
     if (!options.ingress) throw new HttpError(501, 'Este runner no expone sus entradas')
