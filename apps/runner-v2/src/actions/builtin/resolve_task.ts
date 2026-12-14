@@ -34,6 +34,9 @@ export default defineAction({
           repos: repoRefs(project),
           reposText: reposText(project),
           repoPrompts: repoPrompts(project),
+          ...(project.installationId !== undefined
+            ? { installationId: project.installationId }
+            : {}),
         })),
       new GithubTaskReader(ctx.services.github),
       {

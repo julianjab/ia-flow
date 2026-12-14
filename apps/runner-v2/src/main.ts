@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createLogger, type TraceJournal } from '@ia-flow/telemetry'
 import { NodeShellRunner } from '@ia-flow/workspace'
-import { type MountedRunner, mountRunner } from './boot.js'
+import { type MountedRunner, type MountOptions, mountRunner } from './boot.js'
 import { registerVirtualModules } from './bundle/register.js'
 import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
 import { applyRunnerEnv, loadRunnerConfig, type RunnerConfig } from './config/RunnerConfig.js'
@@ -47,7 +47,8 @@ import {
   nodeHandler,
 } from './providers/remoteHosts.js'
 import { runReplay } from './replay/runReplay.js'
-import { type ActivityStore, openActivityStore } from './storage/activityStore.js'
+import { type ActivityStore, databasePath, openActivityStore } from './storage/activityStore.js'
+import { type AppStore, openAppStore } from './storage/SqliteAppScopes.js'
 import { startHeartbeat } from './telemetry/heartbeat.js'
 import { RunnerMetrics } from './telemetry/metrics.js'
 import { machineResources } from './telemetry/resources.js'
@@ -92,6 +93,21 @@ function reportBoot(mounted: MountedRunner, env: ReturnType<typeof applyRunnerEn
   for (const line of mounted.warnings) console.log(`→ aviso: ${line}`)
 }
 
+/** La parte de la App de la base del runner, sólo si runner.yaml la prende (`app:`). */
+function openApp(cfg: RunnerConfig): AppStore | undefined {
+  return cfg.app ? openAppStore(databasePath(cfg)) : undefined
+}
+
+/** Lo que `mountRunner` recibe de la App: sus ámbitos y sus definiciones, si hay base abierta. */
+function appOptions(appStore: AppStore | undefined): Pick<MountOptions, 'app'> {
+  return appStore ? { app: { definitions: appStore.definitions, scopes: appStore.scopes } } : {}
+}
+
+/** Cierra las bases que estén abiertas. */
+function closeAll(...stores: Array<{ close(): void } | undefined>): void {
+  for (const store of stores) store?.close()
+}
+
 /** La del bundle publicado (`scripts/package-release.ts` la fija con `--define`); desde el árbol
  *  de trabajo, `dev`. */
 const VERSION = process.env.IA_FLOW_RUNNER_VERSION ?? 'dev'
@@ -122,6 +138,7 @@ async function startServing(
   store: ActivityStore,
   mcpHost: McpHost | undefined,
   log: (line: string) => void,
+  appStore: AppStore | undefined,
 ): Promise<void> {
   registerProviders(cfg.providers, { cwd: (ctx) => mounted.services.session.dirFor(ctx), log })
   // `GET /metrics`: de lo mismo que se anota en la base, lo del runner y lo de sus hosts.
@@ -202,7 +219,7 @@ async function startServing(
       hosts.close()
       inbox.close()
       mounted.stop()
-      store.close()
+      closeAll(appStore, store)
       void telemetry.shutdown().finally(() => process.exit(0))
     })
   }
@@ -382,16 +399,19 @@ async function main(): Promise<'serving' | 'done'> {
       : undefined
   await mcpHost?.ready()
 
+  // La App (`app:`): sus ámbitos y sus definiciones, en la misma base, antes de montar el runner.
+  const appStore = openApp(cfg)
   const mounted = await mountRunner(cfg, {
     workspaceDir: process.env.WORKSPACE_DIR,
     log,
     dispatchJournal: store.dispatchJournal,
     ...(mcpHost ? { mcpHost } : {}),
+    ...appOptions(appStore),
   })
   reportBoot(mounted, envReport)
 
   if (args.serve) {
-    await startServing(mounted, cfg, started, store, mcpHost, log)
+    await startServing(mounted, cfg, started, store, mcpHost, log, appStore)
     return 'serving'
   }
   try {
@@ -400,7 +420,7 @@ async function main(): Promise<'serving' | 'done'> {
     return 'done'
   } finally {
     mounted.stop()
-    store.close()
+    closeAll(appStore, store)
   }
 }
 

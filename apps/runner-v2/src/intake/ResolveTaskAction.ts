@@ -72,6 +72,15 @@ export interface ResolveTaskProject {
   /** Cómo se traduce un webhook crudo a la task y al evento de este proyecto. Sin esto, el `locate`
    *  de `@ia-flow/github-webhook`. */
   locate?: (type: string, raw: Record<string, unknown>) => Location
+  /** La instalación de la GitHub App de la que es el proyecto (un ámbito de la App): sólo toma
+   *  los webhooks cuyo `installation.id` es éste. Sin esto (los del YAML), todos. */
+  installationId?: number
+}
+
+/** El `installation.id` de un webhook de una GitHub App, o `undefined`. */
+function installationOf(payload: unknown): number | undefined {
+  const installation = (payload as { installation?: { id?: unknown } } | undefined)?.installation
+  return typeof installation?.id === 'number' ? installation.id : undefined
 }
 
 const Input = z.strictObject({
@@ -219,8 +228,18 @@ export class ResolveTaskAction extends Action<typeof Input, Resolved> {
     if (input.notifyBlockersRefined && !input.refinedStatuses) {
       throw new Error('resolve_task: `notifyBlockersRefined` necesita `refinedStatuses`')
     }
-    const projects = this.projects()
-    if (projects.length === 0) return { skipped: 'no hay proyectos montados' }
+    // Un proyecto de una instalación sólo ve los webhooks de esa instalación.
+    const mounted = this.projects()
+    if (mounted.length === 0) return { skipped: 'no hay proyectos montados' }
+    const installation = installationOf(ctx.event.payload)
+    const projects = mounted.filter(
+      (project) => project.installationId === undefined || project.installationId === installation,
+    )
+    if (projects.length === 0) {
+      return {
+        skipped: `ningún proyecto es de la instalación ${installation ?? '(sin installation)'}`,
+      }
+    }
     // Slack se lee una vez, aunque haya varios proyectos: dice de qué repo y PR es el hilo.
     let slackLocation: Location | undefined
     if (ctx.event.type.startsWith('slack.')) {

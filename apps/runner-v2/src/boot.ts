@@ -10,8 +10,12 @@
  *      (`engine/withScope.ts`) y, si algún repo del catálogo trae notas, sus agentes las suman al
  *      prompt (`engine/withRepoPrompts.ts`); las arma `DefinitionPipelineSource`, y releen su índice
  *      si cambia.
- *   4. El engine, desde `engine:` de runner.yaml (`engine/mountEngine.ts`): el store de
- *      ejecuciones en SQLite (`bun-sqlite`), el tick y el clasificador de los `whenText`.
+ *   4. Con `app:` en runner.yaml (y la base que abre `main.ts`), los ámbitos de la App
+ *      (`app/AppScopes.ts`): una fuente en SQLite por repo o Project con el flujo prendido, y su
+ *      proyecto sintético en el registro. Entran y salen con el runner corriendo.
+ *   5. El engine, desde `engine:` de runner.yaml (`engine/mountEngine.ts`): el store de
+ *      ejecuciones en SQLite (`bun-sqlite`), el tick y el clasificador de los `whenText`. Lee las
+ *      fuentes en cada evento: las fijas y las de los ámbitos prendidos.
  */
 import {
   type DispatchJournal,
@@ -36,6 +40,8 @@ import { SlackClient } from '@ia-flow/slack-api'
 import { BUILTIN_ACTIONS } from './actions/builtin/index.js'
 import type { RunnerServices } from './actions/defineAction.js'
 import { GLOBAL_SOURCE, type LoadedActions, loadActions } from './actions/loader.js'
+import type { AppScopeStore } from './app/AppScope.js'
+import { AppScopes, type AppScopesOptions, type ScopeDefinitions } from './app/AppScopes.js'
 import { AssistantDesk } from './assistant/AssistantDesk.js'
 import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
@@ -73,6 +79,9 @@ export interface MountOptions {
   /** Sin red ni base: identidad de GitHub de prueba, sin MCP, ejecuciones en memoria y un `fetch`
    *  que tira. Para armar el engine de una config y preguntarle en seco (`--replay-events`). */
   offline?: boolean
+  /** La App (`app:` de runner.yaml): dónde están sus ámbitos y sus definiciones (`main.ts` abre la
+   *  base; los tests, en memoria). Sin esto —o `offline`—, no se monta ningún ámbito. */
+  app?: { definitions: ScopeDefinitions; scopes: AppScopeStore }
 }
 
 /** Una fuente montada: la global (`runner`) o la de un proyecto. */
@@ -89,7 +98,8 @@ export interface MountedRunner {
   engine: Engine
   bus: EventBus
   executions?: ExecutionStore
-  /** La global primero, después una por proyecto (se recargan en caliente). */
+  /** La global primero, después una por proyecto (se recargan en caliente) y una por ámbito de la
+   *  App prendido (entran y salen en vivo): leelo en cada uso. */
   sources: MountedSource[]
   /** Todas las pipelines, como están ahora. */
   pipelines(): Pipeline[]
@@ -116,6 +126,9 @@ export interface MountedRunner {
   warnings: string[]
   /** Lo que reciben las actions — y los providers que lo necesitan (el worktree). */
   services: RunnerServices
+  /** La App: prender o apagar el flujo de un ámbito. Sólo con `app:` en runner.yaml y
+   *  `MountOptions.app`. */
+  app?: AppScopes
   /** Deja de escuchar el bus y de vencer pausas, y cierra la base de ejecuciones. */
   stop(): void
 }
@@ -189,6 +202,42 @@ function projectSource(project: ProjectConfig): DefinitionSource {
   return project.repos.some((repo) => repo.prompt?.trim()) ? withRepoPrompts(scoped) : scoped
 }
 
+/** La App, si runner.yaml la prende (`app:`) y hay dónde guardarla (`MountOptions.app`): sus
+ *  ámbitos suman y sacan su fuente de `sources` (la lista que lee el engine en cada evento). */
+function mountApp(
+  cfg: RunnerConfig,
+  opts: MountOptions,
+  parts: Pick<AppScopesOptions, 'catalogs' | 'registry'> & { sources: MountedSource[] },
+  warnings: string[],
+): { app?: AppScopes } {
+  if (!cfg.app || !opts.app || opts.offline) return {}
+  const { sources } = parts
+  const app = new AppScopes({
+    ...parts,
+    templates: cfg.app.templates,
+    store: opts.app.scopes,
+    definitions: opts.app.definitions,
+    sources: {
+      add: (id, source) => {
+        sources.push({ id, source })
+      },
+      remove: (id) => {
+        const at = sources.findIndex((entry) => entry.id === id)
+        if (at >= 0) sources.splice(at, 1)
+      },
+    },
+  })
+  warnings.push(...app.mountAll())
+  return { app }
+}
+
+/** Las actions de cada plantilla de la App: un scope por plantilla (`actions/loader.ts`). */
+function templateActions(cfg: RunnerConfig): Record<string, string[]> {
+  return Object.fromEntries(
+    (cfg.app?.templates ?? []).map((template) => [template.name, template.actions]),
+  )
+}
+
 export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promise<MountedRunner> {
   const warnings: string[] = []
   const { auth, mode: githubAuthMode } = await githubIdentity(opts)
@@ -226,7 +275,13 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     localClaims: new LocalClaims(cfg.inbox.labels.local),
     log: opts.log,
   }
-  const actions = await loadActions(cfg.actions, projects, services, BUILTIN_ACTIONS)
+  const actions = await loadActions(
+    cfg.actions,
+    projects,
+    services,
+    BUILTIN_ACTIONS,
+    templateActions(cfg),
+  )
   assertTaskActionsRegistered(cfg.projects, actions.registered, GLOBAL_SOURCE)
   // `systemPrompts`: los de la config (`runner.yaml`), que cualquier agente nombra por id.
   const catalogs = {
@@ -253,9 +308,14 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     })),
   ]
 
+  // Los ámbitos de la App, antes del engine: una pausa suya que se retoma al arrancar ya tiene su
+  // fuente.
+  const app = mountApp(cfg, opts, { catalogs, registry, sources }, warnings)
+
   const mounted = mountEngine(cfg.engine, {
     baseDir: cfg.dir,
-    sources: sources.map((entry) => entry.source),
+    // En cada evento: las fijas y las de los ámbitos que estén prendidos ahora.
+    sources: () => sources.map((entry) => entry.source),
     drivers: {
       'bun-sqlite':
         opts.testing?.storeDriver ?? (opts.offline ? memoryDriver : bunSqliteStoreDriver),
@@ -309,6 +369,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     instantiateAction: actions.instantiate,
     warnings,
     services,
+    ...app,
     stop: () => {
       stopWorking()
       mounted.stop()

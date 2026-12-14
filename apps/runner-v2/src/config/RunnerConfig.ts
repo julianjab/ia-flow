@@ -23,7 +23,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { ConditionRow, SystemPromptCatalog } from '@ia-flow/agent-engine'
 import { expandPath, type YamlSourceSpec } from '@ia-flow/agent-engine-datasource-yaml'
 import { ConditionRows } from '@ia-flow/agent-engine-definitions'
@@ -144,7 +144,12 @@ export const ProjectFileSchema = z.strictObject({
   /** El catálogo de repos del proyecto. */
   repos: Entries.optional(),
 })
-type ProjectFile = z.infer<typeof ProjectFileSchema>
+export type ProjectFile = z.infer<typeof ProjectFileSchema>
+
+/** El nombre de una plantilla: una carpeta de `apps/runner-v2/templates/`. */
+const TemplateName = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]*$/, 'el nombre de una carpeta de templates/')
 
 export const RunnerFileSchema = z.strictObject({
   /** Slack: quién es cada persona allá. `users` mapea el login de GitHub al usuario de Slack, para
@@ -258,6 +263,15 @@ export const RunnerFileSchema = z.strictObject({
         .prefault({}),
     })
     .prefault({}),
+  /** La App: los ámbitos (repos y Projects) de las instalaciones de la GitHub App, cada uno con su
+   *  fuente en la base y sembrado desde una de estas plantillas (`src/app/`). Sin esto, el runner
+   *  no monta ninguno (ni abre sus tablas). */
+  app: z
+    .strictObject({
+      /** Las plantillas con las que se puede prender un ámbito: carpetas de `templates/`. */
+      templates: z.array(TemplateName).min(1),
+    })
+    .optional(),
   /** Qué corre: la composición del runner, que el engine sólo ve como fuentes ya armadas. */
   sources: z
     .strictObject({
@@ -290,10 +304,25 @@ export const RepoDefSchema = z.looseObject({
 export type RepoDef = z.infer<typeof RepoDefSchema> & { projectId: string }
 
 /** Un proyecto: lo que el runner sabe de él, sus actions y cómo leer su fuente. */
-export interface ProjectConfig extends ProjectBoard {
+export interface ProjectConfig extends ProjectBoard, ProjectSettings {
   id: string
   /** Contra qué se resuelven sus rutas: la carpeta de su `project.yaml`. */
   dir: string
+  repos: RepoDef[]
+  /** Los módulos de sus actions. */
+  actions: string[]
+  /** Su fuente, releída del índice cuando cambia (`watch`). */
+  source: { spec: () => YamlSourceSpec; watch: string[] }
+  /** Sólo un ámbito de la App (`src/app/`): la instalación de la GitHub App de la que es. El intake
+   *  le pasa sólo los webhooks de esa instalación. */
+  installationId?: number
+  /** Sólo un ámbito de la App: la plantilla de la que se sembró (sus actions, después de las
+   *  propias y antes de las globales). */
+  template?: string
+}
+
+/** Los ajustes de un proyecto que no son su board, sus repos ni su fuente. */
+export interface ProjectSettings {
   branchPrefix?: string
   /** Ver `when` en `project.yaml`: vacío, todas las cards del board. */
   when: ConditionRow[]
@@ -307,11 +336,21 @@ export interface ProjectConfig extends ProjectBoard {
   taskActions: TaskActionDefs
   /** Ver `slackReview*` en `project.yaml`. */
   slackReview: SlackReviewConfig
-  repos: RepoDef[]
-  /** Los módulos de sus actions. */
+}
+
+/** Una plantilla de proyecto (`templates/<nombre>/project.yaml`), leída una vez al arrancar. */
+export interface ProjectTemplate {
+  name: string
+  dir: string
+  /** Su `project.yaml`: el board (las columnas de uno de issues) y los ajustes. Sus `repos` no se
+   *  leen: los pone cada ámbito. */
+  file: ProjectFile
+  /** Los ajustes de un proyecto sembrado desde ella. */
+  settings: ProjectSettings
+  /** Los módulos de sus actions: un scope propio, compartido por los proyectos sembrados de ella. */
   actions: string[]
-  /** Su fuente, releída del índice cuando cambia (`watch`). */
-  source: { spec: () => YamlSourceSpec; watch: string[] }
+  /** Su fuente, con `vars` encima de las suyas (las de `vars` ganan). */
+  spec(vars?: Record<string, unknown>): YamlSourceSpec
 }
 
 export interface RunnerConfig {
@@ -342,6 +381,8 @@ export interface RunnerConfig {
   assistantAgents: () => AssistantAgent[]
   projects: ProjectConfig[]
   repos: RepoDef[]
+  /** `app:` de runner.yaml, con sus plantillas ya leídas. Sin esto, no hay App. */
+  app?: { templates: ProjectTemplate[] }
 }
 
 function readYaml(path: string): unknown {
@@ -427,6 +468,43 @@ function locateProject(runnerPath: string, id: string, entry: string | ProjectFi
   return { file, base: dirname(file), origin: file, inline: false }
 }
 
+/** Los ajustes de un `project.yaml` que no son su board, sus repos ni su fuente. */
+function projectSettings(project: ProjectFile): ProjectSettings {
+  return {
+    ...(project.branchPrefix ? { branchPrefix: project.branchPrefix } : {}),
+    when: project.when ?? [],
+    workingMarker:
+      project.workingMarker === undefined ? DEFAULT_WORKING_MARKER : project.workingMarker,
+    ...(project.maxConcurrent !== undefined ? { maxConcurrent: project.maxConcurrent } : {}),
+    ...(project.stacking ? { stacking: project.stacking } : {}),
+    taskActions: project.taskActions ?? {},
+    slackReview: {
+      ...(project.slackReviewChannel ? { slackReviewChannel: project.slackReviewChannel } : {}),
+      ...(project.slackReviewers ? { slackReviewers: project.slackReviewers } : {}),
+      ...(project.slackReviewMessage ? { slackReviewMessage: project.slackReviewMessage } : {}),
+    },
+  }
+}
+
+/** Las plantillas de proyecto que trae el runner (`apps/runner-v2/templates/`). */
+export const TEMPLATES_DIR = resolve(import.meta.dir, '..', '..', 'templates')
+
+/** La plantilla de `dir` (su `project.yaml`). Tira si no existe o no es un proyecto válido. */
+export function readTemplate(dir: string): ProjectTemplate {
+  const path = join(dir, 'project.yaml')
+  if (!existsSync(path)) throw new Error(`${dir}: no es una plantilla (falta project.yaml)`)
+  const file = parse(path, ProjectFileSchema)
+  return {
+    name: basename(dir),
+    dir,
+    file,
+    settings: projectSettings(file),
+    actions: actionFiles(file.actions, dir, path),
+    spec: (vars) =>
+      sourceSpec(vars ? { ...file, vars: { ...(file.vars ?? {}), ...vars } } : file, dir, path),
+  }
+}
+
 function readProject(runnerPath: string, id: string, entry: string | ProjectFile): ProjectConfig {
   const at = locateProject(runnerPath, id, entry)
   const read = (): ProjectFile => {
@@ -442,18 +520,7 @@ function readProject(runnerPath: string, id: string, entry: string | ProjectFile
     id,
     dir: at.base,
     ...board,
-    ...(project.branchPrefix ? { branchPrefix: project.branchPrefix } : {}),
-    when: project.when ?? [],
-    workingMarker:
-      project.workingMarker === undefined ? DEFAULT_WORKING_MARKER : project.workingMarker,
-    ...(project.maxConcurrent !== undefined ? { maxConcurrent: project.maxConcurrent } : {}),
-    ...(project.stacking ? { stacking: project.stacking } : {}),
-    taskActions: project.taskActions ?? {},
-    slackReview: {
-      ...(project.slackReviewChannel ? { slackReviewChannel: project.slackReviewChannel } : {}),
-      ...(project.slackReviewers ? { slackReviewers: project.slackReviewers } : {}),
-      ...(project.slackReviewMessage ? { slackReviewMessage: project.slackReviewMessage } : {}),
-    },
+    ...projectSettings(project),
     repos,
     actions: actionFiles(project.actions, at.base, at.origin),
     source: { spec: () => sourceSpec(read(), at.base, at.origin), watch: [at.file] },
@@ -551,6 +618,13 @@ export function loadRunnerConfig(path: string): RunnerConfig {
     assistantAgents: () => assistants,
     projects,
     repos: projects.flatMap((project) => project.repos),
+    ...(file.app
+      ? {
+          app: {
+            templates: file.app.templates.map((name) => readTemplate(join(TEMPLATES_DIR, name))),
+          },
+        }
+      : {}),
   }
 }
 
