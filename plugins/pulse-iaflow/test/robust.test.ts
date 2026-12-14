@@ -264,10 +264,10 @@ describe('pulse-iaflowd cuando algo falla', () => {
 
 describe('la config', () => {
   test('7b · el runner va por https, o http sólo a esta Mac', () => {
-    expect(safeRunnerUrl('https://ia-flow.ss.lahaus.com')).toBe(true)
+    expect(safeRunnerUrl('https://ia-flow.ss.acme.dev')).toBe(true)
     expect(safeRunnerUrl('http://127.0.0.1:4100')).toBe(true)
     expect(safeRunnerUrl('http://localhost:4100')).toBe(true)
-    expect(safeRunnerUrl('http://ia-flow.ss.lahaus.com')).toBe(false)
+    expect(safeRunnerUrl('http://ia-flow.ss.acme.dev')).toBe(false)
     expect(() => loadConfig(null, { IA_FLOW_API_URL: 'http://runner.example.com' })).toThrow(
       ConfigError,
     )

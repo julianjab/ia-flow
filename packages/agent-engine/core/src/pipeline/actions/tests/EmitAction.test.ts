@@ -53,7 +53,7 @@ describe('EmitAction', () => {
 
   it('sets the scope a previous step resolved, for an event that arrived without one', async () => {
     const ctx = makeCtx()
-    ctx.steps.resolve = { projectId: 'lahaus' }
+    ctx.steps.resolve = { projectId: 'acme' }
 
     const event = await new EmitAction({
       type: 'issue_comment',
@@ -62,7 +62,7 @@ describe('EmitAction', () => {
 
     expect(event).toMatchObject({
       type: 'issue_comment',
-      scope: { projectId: 'lahaus' },
+      scope: { projectId: 'acme' },
       depth: 2,
     })
   })

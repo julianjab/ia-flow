@@ -14,10 +14,10 @@ import { item } from '@/features/inbox/test/fixtures'
 const NOW = Date.parse('2026-01-02T10:00:00.000Z')
 
 const card = (n: number, blocked_by?: string[]) => ({
-  ref: `la-haus/subscriptions#${n}`,
+  ref: `acme/subscriptions#${n}`,
   project_id: 'p',
   title: `Card ${n}`,
-  url: `https://github.com/la-haus/subscriptions/issues/${n}`,
+  url: `https://github.com/acme/subscriptions/issues/${n}`,
   status: 'Todo',
   labels: [],
   updated_at: '2026-01-01T10:00:00Z',
@@ -25,7 +25,7 @@ const card = (n: number, blocked_by?: string[]) => ({
 })
 const feed: InboxFeed = {
   ready: [card(1), card(2)],
-  waiting: [card(3, ['la-haus/subscriptions#1579'])],
+  waiting: [card(3, ['acme/subscriptions#1579'])],
 }
 const pipeline = { running: 1, queued: 2, paused: 0, capacity: 5, free: 4 }
 
@@ -34,13 +34,11 @@ describe('el feed y el pipeline del runner', () => {
     const f = runnerFeed(feed)
     expect(f?.title).toBe(RUNNER_FEED_TITLE)
     expect(f?.entries.map((e) => [e.ref, e.waitingOn?.short])).toEqual([
-      ['la-haus/subscriptions#1', undefined],
-      ['la-haus/subscriptions#2', undefined],
-      ['la-haus/subscriptions#3', 'subs#1579'],
+      ['acme/subscriptions#1', undefined],
+      ['acme/subscriptions#2', undefined],
+      ['acme/subscriptions#3', 'subs#1579'],
     ])
-    expect(f?.entries[2]?.waitingOn?.url).toBe(
-      'https://github.com/la-haus/subscriptions/issues/1579',
-    )
+    expect(f?.entries[2]?.waitingOn?.url).toBe('https://github.com/acme/subscriptions/issues/1579')
     expect(runnerFeed(undefined)).toBeNull()
   })
 
@@ -65,7 +63,7 @@ describe('el feed y el pipeline del runner', () => {
 describe('en cola vs. esperan a otra tarea', () => {
   const dep = (n: number, blocker: string) =>
     item({
-      ref: `la-haus/subscriptions#${n}`,
+      ref: `acme/subscriptions#${n}`,
       title: `Dep ${n}`,
       group: 'queue',
       kind: 'dep',
@@ -79,15 +77,15 @@ describe('en cola vs. esperan a otra tarea', () => {
   })
 
   it('blockedOf: cada una con su primer bloqueante, en link corto', () => {
-    expect(blockedOf([turn, dep(1580, 'la-haus/subscriptions#1579')])).toEqual([
+    expect(blockedOf([turn, dep(1580, 'acme/subscriptions#1579')])).toEqual([
       {
-        ref: 'la-haus/subscriptions#1580',
+        ref: 'acme/subscriptions#1580',
         short: 'subs#1580',
         url: 'https://github.com/acme/api/issues/7',
         title: 'Dep 1580',
         waitingOn: {
           short: 'subs#1579',
-          url: 'https://github.com/la-haus/subscriptions/issues/1579',
+          url: 'https://github.com/acme/subscriptions/issues/1579',
         },
       },
     ])
@@ -96,7 +94,7 @@ describe('en cola vs. esperan a otra tarea', () => {
   it('con los datos del :3011 — 0 en cola y 3 dep — el número y la lista dicen lo mismo', () => {
     const q = buildQueue({
       now: NOW,
-      items: [dep(1580, 'la-haus/subscriptions#1579'), dep(1776, 'la-haus/subscriptions#1775')],
+      items: [dep(1580, 'acme/subscriptions#1579'), dep(1776, 'acme/subscriptions#1775')],
       capacity: { running: 0, waiting: 0, paused: 0, max_concurrent: 5, free: 5 },
     })
     expect(q.pipeline.waiting).toBe(0)

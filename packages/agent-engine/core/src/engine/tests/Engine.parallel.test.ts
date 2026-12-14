@@ -13,7 +13,7 @@ import { Engine, scopeExecutionKey } from '../Engine.js'
 import { InMemoryExecutionStore } from '../InMemoryExecutionStore.js'
 import { StaticPipelineSource } from '../PipelineSource.js'
 
-const TASK = { projectId: 'p', repo: 'la-haus/lh-seller-v2-frontend', issue: 4200 }
+const TASK = { projectId: 'p', repo: 'acme/tienda-web', issue: 4200 }
 const event = (type: string, payload: Record<string, unknown> = {}): DomainEvent =>
   createEvent(type, payload, { scope: TASK, depth: 1 })
 

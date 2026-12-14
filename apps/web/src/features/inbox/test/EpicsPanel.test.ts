@@ -17,14 +17,14 @@ const mountPanel = (props: { epics: EpicLine[]; folded?: boolean }) =>
   mount(EpicsPanel, { props, global: { plugins: [pinia] } })
 
 const line = (over: Partial<EpicLine> = {}): EpicLine => ({
-  ref: 'la-haus/subscriptions#1100',
+  ref: 'acme/subscriptions#1100',
   title: 'Calidad de leads',
-  url: 'https://github.com/la-haus/subscriptions/issues/1100',
+  url: 'https://github.com/acme/subscriptions/issues/1100',
   done: 2,
   total: 6,
   pct: 33,
   neck: '#1179 espera tu respuesta',
-  blockedAt: 'la-haus/subscriptions#1179',
+  blockedAt: 'acme/subscriptions#1179',
   ...over,
 })
 
@@ -40,7 +40,7 @@ describe('EpicsPanel', () => {
     expect(open.classes()).toContain('link')
     expect(open.attributes('title')).toBe('Calidad de leads')
     await open.trigger('click')
-    expect(useInboxStore().epicRef).toBe('la-haus/subscriptions#1100')
+    expect(useInboxStore().epicRef).toBe('acme/subscriptions#1100')
     expect(items[0]!.get('.mono').text()).toBe('2/6')
     const bar = items[0]!.get('[aria-hidden="true"]')
     expect(bar.get('div').attributes('style')).toContain('width: 33%')

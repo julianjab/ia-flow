@@ -4,11 +4,11 @@ import type { EventFields, Location } from '@ia-flow/github-webhook'
 import { type IssueRef, type ParentPort, statusToParent } from './parentEvents.js'
 
 const ctx = {} as PipelineExecutionContext
-const child: IssueRef = { owner: 'la-haus', repo: 'api', number: 2041 }
-const epic: IssueRef = { owner: 'la-haus', repo: 'api', number: 1762 }
+const child: IssueRef = { owner: 'acme', repo: 'api', number: 2041 }
+const epic: IssueRef = { owner: 'acme', repo: 'api', number: 1762 }
 
 const moved = (to: string): Location => ({
-  owner: 'la-haus',
+  owner: 'acme',
   repo: 'api',
   number: 2041,
   emit: 'issue.status_changed',
@@ -32,7 +32,7 @@ function port(withText = true) {
       : {}),
     publish: async (_ctx, _task, fields) => {
       published.push(fields)
-      return { scope: { issue: 'la-haus/api#1762' } } as unknown as DomainEvent<unknown>
+      return { scope: { issue: 'acme/api#1762' } } as unknown as DomainEvent<unknown>
     },
   }
   return { p, published, reads }
@@ -44,7 +44,7 @@ describe('statusToParent — childPrdOn', () => {
     await statusToParent(p, ctx, moved('Refined'), async () => child, ['refined'])
     expect(published[0]?.extra).toMatchObject({
       to: 'Refined',
-      child: 'la-haus/api#2041',
+      child: 'acme/api#2041',
       childTitle: 'API del override',
       childPrd: '## PRD\n...',
     })

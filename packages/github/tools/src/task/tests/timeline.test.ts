@@ -49,7 +49,7 @@ describe('rollupCi', () => {
   })
 
   it('a check counts only by its latest run: a cancelled duplicate superseded by a success is green', () => {
-    // El caso de lh-seller-v2-frontend#4377: dos "Semantic Pull Requests" en el mismo commit.
+    // El caso de tienda-web#4377: dos "Semantic Pull Requests" en el mismo commit.
     const runs = [
       {
         id: 115992292789,

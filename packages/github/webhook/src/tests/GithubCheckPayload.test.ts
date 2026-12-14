@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseGithubCheckPayload } from '../GithubCheckPayload.js'
 
-const repository = { name: 'subscriptions', owner: { login: 'la-haus' } }
+const repository = { name: 'subscriptions', owner: { login: 'acme' } }
 
 describe('parseGithubCheckPayload', () => {
   it('flattens a workflow_run, keeping which event it came from', () => {
@@ -13,21 +13,21 @@ describe('parseGithubCheckPayload', () => {
         conclusion: 'failure',
         head_branch: 'ia-flow/7',
         head_sha: 'abc123',
-        html_url: 'https://github.com/la-haus/subscriptions/actions/runs/1',
+        html_url: 'https://github.com/acme/subscriptions/actions/runs/1',
         pull_requests: [{ number: 12 }],
       },
       repository,
     })
     expect(payload).toEqual({
       kind: 'workflow_run',
-      owner: 'la-haus',
+      owner: 'acme',
       repo: 'subscriptions',
       name: 'CI',
       status: 'completed',
       conclusion: 'failure',
       branch: 'ia-flow/7',
       sha: 'abc123',
-      url: 'https://github.com/la-haus/subscriptions/actions/runs/1',
+      url: 'https://github.com/acme/subscriptions/actions/runs/1',
       prNumbers: [12],
     })
   })
@@ -40,7 +40,7 @@ describe('parseGithubCheckPayload', () => {
         conclusion: null,
         head_branch: 'main',
         head_sha: 'def456',
-        url: 'https://api.github.com/repos/la-haus/subscriptions/check-suites/9',
+        url: 'https://api.github.com/repos/acme/subscriptions/check-suites/9',
         app: { name: 'GitHub Actions' },
         pull_requests: [],
       },

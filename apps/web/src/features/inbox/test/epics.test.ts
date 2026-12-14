@@ -14,15 +14,15 @@ import { item } from '@/features/inbox/test/fixtures'
 const NOW = Date.parse('2026-01-02T10:00:00.000Z')
 
 const filtros = {
-  ref: 'la-haus/lh-seller-v2-frontend#4200',
+  ref: 'acme/tienda-web#4200',
   title: 'Filtros del listado',
   done: 3,
   total: 5,
 }
-const leads = { ref: 'la-haus/subscriptions#1100', title: 'Calidad de leads', done: 2, total: 6 }
+const leads = { ref: 'acme/subscriptions#1100', title: 'Calidad de leads', done: 2, total: 6 }
 
 const task = (n: number, over: Partial<InboxItem> = {}) =>
-  item({ ref: `la-haus/lh-seller-v2-frontend#${n}`, title: `Tarea ${n}`, ...over })
+  item({ ref: `acme/tienda-web#${n}`, title: `Tarea ${n}`, ...over })
 
 describe('epicsOf — dónde se traba cada épica', () => {
   it('una entrada por épica, en el orden de su primera decisión, con la que la traba', () => {
@@ -33,13 +33,13 @@ describe('epicsOf — dónde se traba cada épica', () => {
     ])
     expect(lines.map((l) => l.title)).toEqual(['Calidad de leads', 'Filtros del listado'])
     expect(lines[0]).toMatchObject({
-      ref: 'la-haus/subscriptions#1100',
-      url: 'https://github.com/la-haus/subscriptions/issues/1100',
+      ref: 'acme/subscriptions#1100',
+      url: 'https://github.com/acme/subscriptions/issues/1100',
       done: 2,
       total: 6,
       pct: 33,
       neck: '#1170 espera tu respuesta',
-      blockedAt: 'la-haus/lh-seller-v2-frontend#1170',
+      blockedAt: 'acme/tienda-web#1170',
     })
     expect(lines[1]).toMatchObject({ pct: 60, neck: '#4281 espera tu merge' })
   })
@@ -75,8 +75,8 @@ describe('el chip de la épica', () => {
     const chip = epicReason(filtros)
     expect(chip).toEqual({
       text: 'épica #4200 Filtros del listado 3/5',
-      full: 'épica la-haus/lh-seller-v2-frontend#4200 Filtros del listado 3/5',
-      epic: 'la-haus/lh-seller-v2-frontend#4200',
+      full: 'épica acme/tienda-web#4200 Filtros del listado 3/5',
+      epic: 'acme/tienda-web#4200',
     })
     expect(withEpic([{ text: 'a' }], [filtros], 2)).toEqual([{ text: 'a' }, chip])
     expect(withEpic([{ text: 'a' }, { text: 'b' }], [filtros], 2)).toEqual([

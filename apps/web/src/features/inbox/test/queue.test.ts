@@ -10,15 +10,15 @@ const NOW = Date.parse('2026-01-02T10:00:00.000Z')
 
 const merge = (n: number, over: Partial<InboxItem> = {}) =>
   item({
-    ref: `la-haus/lh-seller-v2-frontend#${n}`,
-    url: `https://github.com/la-haus/lh-seller-v2-frontend/issues/${n}`,
+    ref: `acme/lh-seller-v2-frontend#${n}`,
+    url: `https://github.com/acme/lh-seller-v2-frontend/issues/${n}`,
     title: `Merge ${n}`,
     pr: { number: n + 1000, url: 'https://github.com/x/pull/1' },
     ...over,
   })
 const prd = (n: number) =>
   item({
-    ref: `la-haus/subscriptions#${n}`,
+    ref: `acme/subscriptions#${n}`,
     kind: 'prd',
     actions: ['approve_prd', 'back_to_refine'],
   })
@@ -218,7 +218,7 @@ describe('buildQueue — runner viejo (/api/inbox con priority y reasons)', () =
       { ...crash(6), priority: 2, since: '2026-01-01T00:00:00.000Z' },
       { ...doubt(7), priority: 3 },
     ])
-    expect(q.first?.ref).toBe('la-haus/lh-seller-v2-frontend#5')
+    expect(q.first?.ref).toBe('acme/lh-seller-v2-frontend#5')
     expect(q.rest.map((r) => (r as QueueEntry).ref)).toEqual(['acme/api#6', 'acme/api#7'])
   })
 })
@@ -372,7 +372,7 @@ describe('pipeline, corriendo y feed', () => {
         title: 'Qué le das al pipeline',
         entries: [
           {
-            ref: 'la-haus/subscriptions#1203',
+            ref: 'acme/subscriptions#1203',
             title: 'Auditoría',
             url: 'u',
             action: { id: 'to_refine', label: '→ Refine' },
@@ -385,7 +385,7 @@ describe('pipeline, corriendo y feed', () => {
       free: 1,
       entries: [
         {
-          ref: 'la-haus/subscriptions#1203',
+          ref: 'acme/subscriptions#1203',
           short: 'subs#1203',
           url: 'u',
           title: 'Auditoría',

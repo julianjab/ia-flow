@@ -5,16 +5,16 @@ const blocker = (repo: string, number: number) => ({
   number,
   title: `t${number}`,
   state: 'open',
-  html_url: `https://github.com/la-haus/${repo}/issues/${number}`,
+  html_url: `https://github.com/acme/${repo}/issues/${number}`,
 })
 
 const base: TaskInput = {
   emit: 'issue.status_changed',
-  owner: 'la-haus',
+  owner: 'acme',
   repo: 'api',
   number: 5,
   card: { itemId: 'PVTI_5', type: 'technical', status: 'Build' },
-  issue: { title: 'B', html_url: 'https://github.com/la-haus/api/issues/5', labels: [] },
+  issue: { title: 'B', html_url: 'https://github.com/acme/api/issues/5', labels: [] },
   blockers: [blocker('api', 1), blocker('web', 2)],
   projectId: 'p',
   branch: 'feat/b',
@@ -36,7 +36,7 @@ describe('taskPayload — stack', () => {
   it('apilada, los blockers construidos no la bloquean y la base va en task.stack', () => {
     const stack = {
       pending: [],
-      base: { branch: 'feat/a', pr: 10, issue: 'la-haus/api#1' },
+      base: { branch: 'feat/a', pr: 10, issue: 'acme/api#1' },
     }
     const { blocked, payload } = taskPayload({ ...base, stack })
     expect(blocked).toBe(false)
@@ -46,9 +46,9 @@ describe('taskPayload — stack', () => {
   })
 
   it('apilada, sólo los pendientes la bloquean y son los que lista task.blockers', () => {
-    const { blocked, payload } = taskPayload({ ...base, stack: { pending: ['la-haus/web#2'] } })
+    const { blocked, payload } = taskPayload({ ...base, stack: { pending: ['acme/web#2'] } })
     expect(blocked).toBe(true)
-    expect(task(payload).blockers).toBe('#2 t2 (https://github.com/la-haus/web/issues/2)')
+    expect(task(payload).blockers).toBe('#2 t2 (https://github.com/acme/web/issues/2)')
   })
 })
 
@@ -93,8 +93,8 @@ describe('taskPayload — news', () => {
 
 describe('taskPayload — repo_prompts', () => {
   const repoPrompts = [
-    { name: 'api', githubOwner: 'la-haus', githubRepo: 'api', prompt: 'Notas de api.' },
-    { name: 'web', githubOwner: 'la-haus', githubRepo: 'web', prompt: 'Notas de web.' },
+    { name: 'api', githubOwner: 'acme', githubRepo: 'api', prompt: 'Notas de api.' },
+    { name: 'web', githubOwner: 'acme', githubRepo: 'web', prompt: 'Notas de web.' },
   ]
   const notes = (payload: Record<string, unknown>) =>
     (payload.task as { repo_prompts: string }).repo_prompts

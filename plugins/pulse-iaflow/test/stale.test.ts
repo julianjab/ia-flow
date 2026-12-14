@@ -26,7 +26,7 @@ function snapshot(down?: number): Snapshot {
       ...(down !== undefined ? { down_since: down } : {}),
     },
     cards: buildCards(t, inbox(), new Map(t.tasks.map((x) => [x.ref, detail(x.ref)]))),
-    epics: { 'la-haus/subscriptions#2440': epic() },
+    epics: { 'acme/subscriptions#2440': epic() },
     explains: {},
   }
 }

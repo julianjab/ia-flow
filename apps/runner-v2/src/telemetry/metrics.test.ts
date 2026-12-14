@@ -5,8 +5,8 @@ import { type CostOf, RunnerMetrics } from './metrics.js'
 const TASK = {
   'ia.execution.id': 'e1',
   'ia.pipeline.id': 'build-arrival',
-  'ia.projectId': 'lahaus-ai-flow',
-  'ia.repo': 'la-haus/subscriptions',
+  'ia.projectId': 'acme-ai-flow',
+  'ia.repo': 'acme/subscriptions',
 }
 
 function span(
@@ -73,7 +73,7 @@ describe('RunnerMetrics', () => {
     expect(value(text, 'ia_flow_llm_tokens_total', ...labels, 'type="output"')).toBe(25)
     expect(value(text, 'ia_flow_llm_tokens_total', ...labels, 'type="cache_read"')).toBe(2000)
     expect(value(text, 'ia_flow_llm_cost_usd_total', ...labels, 'billing="api"')).toBe(25)
-    expect(text).toContain('repo="la-haus/subscriptions"')
+    expect(text).toContain('repo="acme/subscriptions"')
     expect(text).toContain('# TYPE ia_flow_llm_tokens_total counter')
   })
 

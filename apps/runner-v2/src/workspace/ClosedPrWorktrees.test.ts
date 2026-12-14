@@ -46,7 +46,7 @@ describe('ClosedPrWorktrees', () => {
   let clone: string
   beforeEach(async () => {
     reposBase = await mkdtemp(join(tmpdir(), 'closed-prs-'))
-    clone = join(reposBase, 'la-haus', 'eks')
+    clone = join(reposBase, 'acme', 'eks')
     await mkdir(clone, { recursive: true })
   })
   afterEach(() => rm(reposBase, { recursive: true, force: true }))
@@ -107,7 +107,7 @@ describe('ClosedPrWorktrees', () => {
       { 'feat/x': [merged()] },
     )
     expect(await janitor.sweep()).toEqual(['/wt/task-7'])
-    expect(asked).toEqual(['la-haus/eks:feat/x'])
+    expect(asked).toEqual(['acme/eks:feat/x'])
     // `removeWorktree` borra también los carriles y la branch local.
     expect(removed).toEqual([['task-7', clone, 'feat/x', '/wt/task-7']])
     expect(lines).toEqual([
@@ -177,7 +177,7 @@ describe('ClosedPrWorktrees', () => {
       },
     )
     expect(await janitor.sweep()).toEqual(['/wt/task-7'])
-    const dest = join(reposBase, '..', 'salvage', 'la-haus', 'eks', 'task-7-pr3')
+    const dest = join(reposBase, '..', 'salvage', 'acme', 'eks', 'task-7-pr3')
     expect(saves).toEqual([['/wt/task-7', 'feat/x', dest]])
     expect(removed).toEqual([['task-7', clone, 'feat/x', '/wt/task-7']])
     expect(lines).toEqual([
@@ -234,7 +234,7 @@ describe('ClosedPrWorktrees', () => {
       },
     )
     expect(await janitor.sweep()).toEqual(['/wt/task-9--reviewer', '/wt/task-8--e2e-backend-qa'])
-    expect(asked).toEqual(['la-haus/eks:sha-merged', 'la-haus/eks:sha-closed'])
+    expect(asked).toEqual(['acme/eks:sha-merged', 'acme/eks:sha-closed'])
     // Es de lectura: ni `isWorktreeSafeToRemove` ni branch que borrar.
     expect(removed).toEqual([])
     expect(commands).toContain(`git worktree remove --force /wt/task-9--reviewer @ ${clone}`)
@@ -272,7 +272,7 @@ describe('ClosedPrWorktrees', () => {
       {},
     )
     expect(await janitor.sweep()).toEqual([])
-    expect(asked).toEqual(['la-haus/eks:feat/x'])
+    expect(asked).toEqual(['acme/eks:feat/x'])
   })
 
   it('nothing cloned yet: nothing to sweep', async () => {
@@ -331,14 +331,14 @@ describe('githubPullRequests', () => {
         ] as T
       },
     })
-    expect(await lookup.ofBranch('la-haus', 'eks', 'feat/x')).toEqual([
+    expect(await lookup.ofBranch('acme', 'eks', 'feat/x')).toEqual([
       { number: 4, open: false, merged: true, closedAt: AN_HOUR_AGO },
       { number: 5, open: true, merged: false },
     ])
-    await lookup.ofCommit('la-haus', 'eks', 'abc123')
+    await lookup.ofCommit('acme', 'eks', 'abc123')
     expect(paths).toEqual([
-      '/repos/la-haus/eks/pulls?head=la-haus%3Afeat%2Fx&state=all&per_page=20',
-      '/repos/la-haus/eks/commits/abc123/pulls?per_page=20',
+      '/repos/acme/eks/pulls?head=acme%3Afeat%2Fx&state=all&per_page=20',
+      '/repos/acme/eks/commits/abc123/pulls?per_page=20',
     ])
   })
 })

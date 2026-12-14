@@ -16,7 +16,7 @@ function snapshot(): Snapshot {
     at: NOW,
     runner: { url: 'http://runner', live: true, slow: false, version: '0.41.2' },
     cards: buildCards(t, inbox(), new Map(t.tasks.map((x) => [x.ref, detail(x.ref)]))),
-    epics: { 'la-haus/subscriptions#2440': epic() },
+    epics: { 'acme/subscriptions#2440': epic() },
     explains: {},
   }
 }
@@ -105,8 +105,8 @@ describe('lo que entiende el Runner', () => {
       (
         runnerView({ snap: snapshot(), query, cfg: DEFAULTS, now: NOW }) as any
       ).sections[0].rows.map((r: any) => r.id)
-    expect(q('is:failed')).toEqual(['la-haus/lh-seller#4858'])
-    expect(q('is:failed repo:lh-seller')).toEqual(['la-haus/lh-seller#4858'])
+    expect(q('is:failed')).toEqual(['acme/lh-seller#4858'])
+    expect(q('is:failed repo:lh-seller')).toEqual(['acme/lh-seller#4858'])
     expect(q('is:failed -repo:lh')).toEqual([])
   })
 })
@@ -156,7 +156,7 @@ describe('session:', () => {
         id: 'pulse-9',
         name: 'lh',
         owners: {
-          'pulse-github': { meta: { github_follow: { refs: ['la-haus/lh-seller#4858'] } } },
+          'pulse-github': { meta: { github_follow: { refs: ['acme/lh-seller#4858'] } } },
         },
       },
       { id: 'pulse-3', name: 'vacía' },
@@ -165,7 +165,7 @@ describe('session:', () => {
         id: 'pulse-12',
         name: 'Agente: ajustar\n\n1. tags',
         owners: {
-          x: { meta: { github: { refs: [{ repo: 'la-haus/ai-mobile-app', number: 917 }] } } },
+          x: { meta: { github: { refs: [{ repo: 'acme/ai-mobile-app', number: 917 }] } } },
         },
       },
     ],
@@ -179,12 +179,12 @@ describe('session:', () => {
     expect(rows('session:"ia-flow 88"')).toEqual(['julianjab/ia-flow#88'])
     expect(rows('session:current')).toEqual(['julianjab/ia-flow#88'])
     expect(rows('sesión:pulse-7')).toEqual(['julianjab/ia-flow#88'])
-    expect(rows('is:failed session:lh')).toEqual(['la-haus/lh-seller#4858'])
+    expect(rows('is:failed session:lh')).toEqual(['acme/lh-seller#4858'])
     expect(rows('-session:current')).not.toContain('julianjab/ia-flow#88')
     // una sesión abierta sin cards, o una que no está, es un vacío
     expect(rows('session:vacía')).toEqual([])
     // un nombre con saltos se busca por su primera línea (T728)
-    expect(rows('session:"agente: ajustar"')).toEqual(['la-haus/ai-mobile-app#917'])
+    expect(rows('session:"agente: ajustar"')).toEqual(['acme/ai-mobile-app#917'])
     expect(rows('session:nadie')).toEqual([])
     // sin saber de las sesiones (sin pulse-termd), tampoco
     expect(rows('session:current', { panes: [] })).toEqual([])

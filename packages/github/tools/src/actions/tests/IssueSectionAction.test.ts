@@ -7,8 +7,8 @@ import { CheckSectionItemsAction } from '../CheckSectionItemsAction.js'
 import { IssueSectionAction } from '../IssueSectionAction.js'
 import { wrapSection } from '../issueSection.js'
 
-const ISSUE = { owner: 'la-haus', repo: 'subscriptions', number: 42 }
-const ISSUE_URL = 'https://api.github.com/repos/la-haus/subscriptions/issues/42'
+const ISSUE = { owner: 'acme', repo: 'subscriptions', number: 42 }
+const ISSUE_URL = 'https://api.github.com/repos/acme/subscriptions/issues/42'
 
 function ctxFor(payload: Record<string, unknown> = ISSUE): PipelineExecutionContext {
   return { event: createEvent('e', payload), steps: {}, bus: new EventBus(), pipelineId: 'p' }
@@ -58,7 +58,7 @@ describe('IssueSectionAction', () => {
       zona: ['`a.ts` — uno'],
     })
 
-    expect(result).toMatch(/^PRD técnico actualizado en la-haus\/subscriptions#42/)
+    expect(result).toMatch(/^PRD técnico actualizado en acme\/subscriptions#42/)
     expect(issue.body()).toBe(
       'Lo que pidió el humano.\n\n<!-- ia-flow:prd -->\n## 🎯 Objetivo\nQue X\n\n## Zona\n<!-- ia-flow:prd.zona -->\n- [ ] `a.ts` — uno\n<!-- /ia-flow:prd.zona -->\n<!-- /ia-flow:prd -->\n',
     )

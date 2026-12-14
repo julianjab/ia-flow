@@ -49,9 +49,9 @@ describe('touched', () => {
 })
 
 describe('notifyRelatedMerged', () => {
-  const merged = { owner: 'la-haus', repo: 'front', pr: 4502 }
+  const merged = { owner: 'acme', repo: 'front', pr: 4502 }
   const card = (n: number, status: string, extra: Partial<BoardCard> = {}): BoardCard => ({
-    ref: `la-haus/front#${n}`,
+    ref: `acme/front#${n}`,
     projectId: 'p',
     title: `t${n}`,
     url: '',
@@ -72,7 +72,7 @@ describe('notifyRelatedMerged', () => {
       publish: async (_ctx, task, fields) => {
         published.push({ task: task.number, fields })
         return {
-          scope: { issue: `la-haus/front#${task.number}` },
+          scope: { issue: `acme/front#${task.number}` },
         } as unknown as DomainEvent<unknown>
       },
     }
@@ -87,13 +87,13 @@ describe('notifyRelatedMerged', () => {
       4508: prd('- `layers/otra/z.vue`'),
     })
     const result = await notifyRelatedMerged(p, ctx, merged, STATUSES)
-    expect(result).toEqual({ emitted: ['la-haus/front#4507'] })
+    expect(result).toEqual({ emitted: ['acme/front#4507'] })
     expect(published).toEqual([
       {
         task: 4507,
         fields: {
           emit: 'issue.related_merged',
-          extra: { mergedPr: 'la-haus/front#4502', files: ['layers/crm/a.vue'] },
+          extra: { mergedPr: 'acme/front#4502', files: ['layers/crm/a.vue'] },
         },
       },
     ])
@@ -105,21 +105,21 @@ describe('notifyRelatedMerged', () => {
       [
         card(1, 'Build', { pr: { number: 9, url: '' } }),
         card(2, 'Review'),
-        { ...card(3, 'Refined'), ref: 'la-haus/api#3' },
+        { ...card(3, 'Refined'), ref: 'acme/api#3' },
         card(4, 'Refined'),
       ],
       { 1: body, 2: body, 3: body, 4: body },
-      [{ owner: 'la-haus', repo: 'front', number: 4 }],
+      [{ owner: 'acme', repo: 'front', number: 4 }],
     )
     const result = await notifyRelatedMerged(p, ctx, merged, STATUSES)
-    expect(result).toEqual({ skipped: 'ninguna task de la-haus/front#4502 espera sin PR' })
+    expect(result).toEqual({ skipped: 'ninguna task de acme/front#4502 espera sin PR' })
     expect(published).toEqual([])
   })
 
   it('sin intersección, lo dice', async () => {
     const { p } = port([card(4507, 'Refine')], { 4507: prd('- `x/y.ts`') })
     expect(await notifyRelatedMerged(p, ctx, merged, STATUSES)).toEqual({
-      skipped: 'la-haus/front#4502 no toca la zona de impacto de ningún PRD',
+      skipped: 'acme/front#4502 no toca la zona de impacto de ningún PRD',
     })
   })
 })

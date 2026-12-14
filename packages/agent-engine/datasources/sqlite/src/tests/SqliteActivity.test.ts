@@ -21,7 +21,7 @@ import { SqliteExecutionRepository } from '../SqliteExecutionRepository.js'
 import { SqliteExecutionStore } from '../SqliteExecutionStore.js'
 import { SqliteTraceJournal } from '../SqliteTraceJournal.js'
 
-const REF = 'la-haus/eks#7'
+const REF = 'acme/eks#7'
 const SCOPE = { projectId: 'p1', issue: REF, deliveryId: 'd-1' }
 
 function setup(options: Partial<ConstructorParameters<typeof SqliteDispatchJournal>[0]> = {}) {

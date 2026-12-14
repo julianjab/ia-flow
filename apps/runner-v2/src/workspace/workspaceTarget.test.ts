@@ -13,17 +13,17 @@ const ctx = (payload: Record<string, unknown>): PipelineExecutionContext => ({
 })
 
 const base = {
-  owner: 'la-haus',
+  owner: 'acme',
   repo: 'subscriptions',
   number: 7,
-  task: { id: 'la-haus/subscriptions#7', title: 'paginar leads', branch: 'ia-flow-local/7' },
+  task: { id: 'acme/subscriptions#7', title: 'paginar leads', branch: 'ia-flow-local/7' },
 }
 
 describe('workspaceTargetFor', () => {
   it('names the worktree after the task and clones its repo', () => {
     expect(workspaceTargetFor(ctx(base))).toEqual({
-      task: { id: 'la-haus/subscriptions#7', issueNumber: 7, title: 'paginar leads' },
-      repo: { name: 'subscriptions', githubOwner: 'la-haus', githubRepo: 'subscriptions' },
+      task: { id: 'acme/subscriptions#7', issueNumber: 7, title: 'paginar leads' },
+      repo: { name: 'subscriptions', githubOwner: 'acme', githubRepo: 'subscriptions' },
       branch: 'ia-flow-local/7',
     })
   })

@@ -13,22 +13,22 @@ describe('boardItem', () => {
 
   it('picks the item of the board and reads Status and Task Type (technical by default)', () => {
     const items = [
-      item(1, 'la-haus', [['Status', 'Done']]),
-      item(119, 'La-Haus', [
+      item(1, 'acme', [['Status', 'Done']]),
+      item(119, 'Acme', [
         ['Status', 'Build'],
         ['Task Type', 'Functional'],
       ]),
     ]
-    expect(boardItem(items, { owner: 'la-haus', number: 119 })).toEqual({
+    expect(boardItem(items, { owner: 'acme', number: 119 })).toEqual({
       itemId: 'PVTI_119',
       status: 'Build',
       type: 'functional',
     })
-    expect(boardItem([item(119, 'la-haus', [])], { owner: 'la-haus', number: 119 })?.type).toBe(
+    expect(boardItem([item(119, 'acme', [])], { owner: 'acme', number: 119 })?.type).toBe(
       'technical',
     )
-    expect(boardItem(items, { owner: 'la-haus', number: 7 })).toBeUndefined()
-    expect(boardItem(undefined, { owner: 'la-haus', number: 7 })).toBeUndefined()
+    expect(boardItem(items, { owner: 'acme', number: 7 })).toBeUndefined()
+    expect(boardItem(undefined, { owner: 'acme', number: 7 })).toBeUndefined()
   })
 })
 
@@ -38,16 +38,16 @@ describe('issueRefs', () => {
     expect(
       issueRefs(
         [
-          { number: 9, state: 'open', repository_url: `${api}/la-haus/subscriptions` },
-          { number: 10, state: 'closed', repository_url: `${api}/la-haus/subscriptions` },
-          { number: 11, state: 'open', repository_url: `${api}/la-haus/otro` },
-          { number: 12, state: 'open', repository_url: `${api}/La-Haus/Frontend` },
+          { number: 9, state: 'open', repository_url: `${api}/acme/subscriptions` },
+          { number: 10, state: 'closed', repository_url: `${api}/acme/subscriptions` },
+          { number: 11, state: 'open', repository_url: `${api}/acme/otro` },
+          { number: 12, state: 'open', repository_url: `${api}/Acme/Frontend` },
         ],
-        ['la-haus/subscriptions', 'la-haus/frontend'],
+        ['acme/subscriptions', 'acme/frontend'],
       ),
     ).toEqual([
-      { owner: 'la-haus', repo: 'subscriptions', number: 9 },
-      { owner: 'La-Haus', repo: 'Frontend', number: 12 },
+      { owner: 'acme', repo: 'subscriptions', number: 9 },
+      { owner: 'Acme', repo: 'Frontend', number: 12 },
     ])
   })
 })

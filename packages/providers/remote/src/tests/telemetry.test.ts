@@ -60,14 +60,12 @@ describe('la traza de una corrida remota', () => {
     host.start()
     await until(() => registry.resolve('remote:laptop') !== undefined)
 
-    await withInheritedAttributes(
-      { 'ia.execution.id': 'exec-1', 'ia.issue': 'la-haus/eks#7' },
-      () =>
-        withSpan('agent implementer', {}, () =>
-          (registry.resolve('remote:laptop') as Provider).run(
-            runContext({ tools: [tool('submit_done', () => 'ok', { terminal: true })] }),
-          ),
+    await withInheritedAttributes({ 'ia.execution.id': 'exec-1', 'ia.issue': 'acme/eks#7' }, () =>
+      withSpan('agent implementer', {}, () =>
+        (registry.resolve('remote:laptop') as Provider).run(
+          runContext({ tools: [tool('submit_done', () => 'ok', { terminal: true })] }),
         ),
+      ),
     )
     await until(() => span('host.run implementer') !== undefined)
 
@@ -75,7 +73,7 @@ describe('la traza de una corrida remota', () => {
     const run = span('host.run implementer')
     const workspace = span('workspace.prepare')
     expect(seen[0]?.trace).toMatchObject({
-      attributes: { 'ia.execution.id': 'exec-1', 'ia.issue': 'la-haus/eks#7' },
+      attributes: { 'ia.execution.id': 'exec-1', 'ia.issue': 'acme/eks#7' },
     })
     expect(run?.spanContext().traceId).toBe(agent?.spanContext().traceId)
     expect(run?.parentSpanContext?.spanId).toBe(agent?.spanContext().spanId)

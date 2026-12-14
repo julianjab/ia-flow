@@ -4,7 +4,7 @@ import { GithubTokenAuth } from '@ia-flow/github-auth'
 import { describe, expect, it, vi } from 'vitest'
 import { PostCommentAction, REPORT_MARKER } from '../PostCommentAction.js'
 
-const ISSUE = { owner: 'la-haus', repo: 'subscriptions', number: 42 }
+const ISSUE = { owner: 'acme', repo: 'subscriptions', number: 42 }
 
 function ctxFor(payload: Record<string, unknown> = ISSUE): PipelineExecutionContext {
   return { event: createEvent('e', payload), steps: {}, bus: new EventBus(), pipelineId: 'p' }
@@ -67,9 +67,7 @@ describe('PostCommentAction', () => {
 
     await new PostCommentAction({ client }).run(ctxFor({ ...ISSUE, pr: { number: 99 } }), report)
 
-    expect(calls[0]?.url).toBe(
-      'https://api.github.com/repos/la-haus/subscriptions/issues/99/comments',
-    )
+    expect(calls[0]?.url).toBe('https://api.github.com/repos/acme/subscriptions/issues/99/comments')
   })
 
   it('pr-else-issue falls back to the issue without a PR', async () => {
@@ -77,9 +75,7 @@ describe('PostCommentAction', () => {
 
     await new PostCommentAction({ client }).run(ctxFor(), report)
 
-    expect(calls[0]?.url).toBe(
-      'https://api.github.com/repos/la-haus/subscriptions/issues/42/comments',
-    )
+    expect(calls[0]?.url).toBe('https://api.github.com/repos/acme/subscriptions/issues/42/comments')
   })
 
   it('issue ignores the PR even when there is one', async () => {

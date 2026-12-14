@@ -674,8 +674,8 @@ describe('ensureLocalClone', () => {
     const shell = new StubShell(() => ok())
     const mgr = new WorkspaceManager(shell, {
       reposBase: REPOS_BASE,
-      gitAuthorName: 'ai-agents-lahaus',
-      gitAuthorEmail: 'ai-agents@lahaus.com',
+      gitAuthorName: 'ai-agents-acme',
+      gitAuthorEmail: 'ai-agents@acme.dev',
     })
 
     await mgr.ensureLocalClone({
@@ -689,13 +689,13 @@ describe('ensureLocalClone', () => {
       'git',
       'config',
       'user.name',
-      'ai-agents-lahaus',
+      'ai-agents-acme',
     ])
     expect(shell.find(['git', 'config', 'user.email'])?.args).toEqual([
       'git',
       'config',
       'user.email',
-      'ai-agents@lahaus.com',
+      'ai-agents@acme.dev',
     ])
   })
 
