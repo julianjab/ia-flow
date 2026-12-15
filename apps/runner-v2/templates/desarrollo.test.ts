@@ -21,7 +21,7 @@ function instance(): string {
   const file = join(project, 'project.yaml')
   writeFileSync(
     file,
-    readFileSync(file, 'utf8').replace('  # reviewers: [ <login> ]', '  reviewers: [ someone ]'),
+    readFileSync(file, 'utf8').replace('  reviewers: []', '  reviewers: [ someone ]'),
   )
   mkdirSync(join(project, 'repos'), { recursive: true })
   writeFileSync(
@@ -138,16 +138,22 @@ describe('la plantilla desarrollo', () => {
     }
   })
 
-  it('sin vars.reviewers no carga: la instancia tiene que decir a quién pedirle la review', async () => {
+  it('sin revisores (vars.reviewers vacío, lo que trae la App) carga y arma igual', async () => {
     const dir = instance()
     const file = join(dir, 'projects', 'desarrollo', 'project.yaml')
     writeFileSync(
       file,
-      readFileSync(file, 'utf8').replace('  reviewers: [ someone ]', '  # reviewers: [ <login> ]'),
+      readFileSync(file, 'utf8').replace('  reviewers: [ someone ]', '  reviewers: []'),
     )
-    await expect(
-      mountRunner(loadRunnerConfig(dir), { log: () => undefined, offline: true }),
-    ).rejects.toThrow(/reviewers/)
+    const mounted = await mountRunner(loadRunnerConfig(dir), {
+      log: () => undefined,
+      offline: true,
+    })
+    try {
+      expect(mounted.projects.map((project) => project.id)).toContain('desarrollo')
+    } finally {
+      mounted.stop()
+    }
   })
 
   it('no trae nada de una organización ni de un deploy', () => {
