@@ -30,6 +30,8 @@ const counted = computed(() => {
 });
 
 const set = (patch: Doc) => emit('update', { ...props.step, ...patch });
+/** Los agentes que ya están en otro lugar del grupo: un agente vota una sola vez. */
+const taken = (index: number) => new Set(members.value.filter((_, i) => i !== index).map(agentOf).filter(Boolean));
 const agentOf = (member: Step) => (typeof member.agent === 'string' ? member.agent : '');
 
 function setMembers(next: Step[]) {
@@ -78,7 +80,7 @@ const VERDICTS = [
         >
           <option value="" disabled>Elige un agente</option>
           <option v-if="agentOf(m) && !agents.includes(agentOf(m))" :value="agentOf(m)">{{ agentOf(m) }}</option>
-          <option v-for="a in agents" :key="a" :value="a">{{ a }}</option>
+          <option v-for="a in agents" :key="a" :value="a" :disabled="taken(i).has(a)">{{ a }}</option>
         </select>
         <div class="seg group__vote" role="radiogroup" :aria-label="`Qué hace ${agentOf(m) || `el agente ${i + 1}`}`">
           <button
@@ -173,9 +175,13 @@ const VERDICTS = [
   flex: 1 1 12rem;
   min-height: var(--tap-h);
 }
-.group__vote,
-.group__mode {
+.group__vote {
   flex: 0 1 12rem;
+}
+/* Dentro de `.ff-row` (una columna): un ancho, no un `flex-basis`, que ahí sería alto. */
+.group__mode {
+  width: 100%;
+  max-width: 16rem;
 }
 .group__vote .seg__btn,
 .group__mode .seg__btn {
