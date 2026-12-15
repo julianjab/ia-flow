@@ -124,6 +124,23 @@ export function annotation(
   return meta
 }
 
+/**
+ * Lo que decide si hay algo nuevo que anotar: el `meta` sin los `at` que son «ahora» (el de `needs`
+ * cambia en cada llamada y re-anotaba en bucle, T288) y con el resumen reducido a su texto. El `at`
+ * de `runner` es `down_since` (estable) y se queda.
+ */
+export function annotationKey(meta: Record<string, unknown>, pane: string): string {
+  const indicators = meta.indicators as Record<string, Indicator> | null | undefined
+  const needs = indicators?.needs
+  const stable = needs ? { ...indicators, needs: { ...needs, at: undefined } } : indicators
+  return JSON.stringify({
+    ...meta,
+    indicators: stable,
+    summary: (meta.summary as { text?: string } | undefined)?.text ?? null,
+    pane,
+  })
+}
+
 function compact(map: Record<string, Indicator | null>): Record<string, Indicator> | null {
   const out = Object.fromEntries(Object.entries(map).filter(([, v]) => v)) as Record<
     string,
