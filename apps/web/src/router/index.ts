@@ -1,6 +1,8 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { historySettled } from '@/composables/useBackClose'
 import { hasChosenServer } from '@/features/servers/selection'
+import AppFailuresView from '@/views/AppFailuresView.vue'
+import AppLibraryView from '@/views/AppLibraryView.vue'
 import AppLoginView from '@/views/AppLoginView.vue'
 import AppOrgsView from '@/views/AppOrgsView.vue'
 import AppRulesView from '@/views/AppRulesView.vue'
@@ -55,6 +57,16 @@ const routes: RouteRecordRaw[] = [
         path: 'configurar/:inst(\\d+)/:kind(repo|project)/:scope/reglas/:flow/paso/:step(\\d+)',
         name: 'app-step',
         component: AppRuleView,
+      },
+      {
+        path: 'configurar/:inst(\\d+)/:kind(repo|project)/:scope/fallas',
+        name: 'app-failures',
+        component: AppFailuresView,
+      },
+      {
+        path: 'configurar/:inst(\\d+)/:kind(repo|project)/:scope/biblioteca',
+        name: 'app-library',
+        component: AppLibraryView,
       },
       { path: 'config', redirect: { name: 'app-orgs' } },
       { path: 'webhooks', name: 'webhooks', component: WebhooksView },

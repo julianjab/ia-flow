@@ -2,9 +2,8 @@
 import type { ActionInfo } from '@ia-flow/shared';
 import { computed } from 'vue';
 import ToggleSwitch from '@/ui/ToggleSwitch.vue';
-import StepCard from '../blocks/StepCard.vue';
-import { chainOf, type NewStepKind, newStep, type Step } from '../model/steps';
-import StepPalette from './StepPalette.vue';
+import StepChain from '../blocks/StepChain.vue';
+import { chainOf, type Step } from '../model/steps';
 
 // Máximo de corridas (`maxRuns`): Veces, Ventana, Comparte cuenta y Al agotar (los pasos que
 // corren en vez de la regla). `counts` y `resetOn` se conservan y se ven en «Ver por dentro».
@@ -38,7 +37,6 @@ const hours = computed(() => {
 });
 const chain = computed(() => chainOf(props.value?.onExhausted));
 const setChain = (steps: Step[]) => set({ onExhausted: steps.length > 0 ? steps : undefined });
-const add = (kind: NewStepKind) => setChain([...chain.value, newStep(kind, 'agotado')]);
 </script>
 
 <template>
@@ -85,19 +83,15 @@ const add = (kind: NewStepKind) => setChain([...chain.value, newStep(kind, 'agot
       </div>
       <div class="maxruns__exhausted">
         <span class="uc-label">Al agotar</span>
-        <p v-if="chain.length === 0" class="ff-hint">Sin pasos: lo toma una regla sobre «tope agotado».</p>
-        <StepCard
-          v-for="(s, i) in chain"
-          :key="i"
-          :step="s"
-          :number="`T${i + 1}`"
+        <StepChain
+          :steps="chain"
+          prefix="T"
           :agents="agents"
           :actions="actions"
           :disabled="disabled"
-          @update="(next) => setChain(chain.map((c, j) => (j === i ? next : c)))"
-          @remove="setChain(chain.filter((_, j) => j !== i))"
+          empty="Sin pasos: lo toma una regla sobre «tope agotado»."
+          @update="setChain"
         />
-        <StepPalette :disabled="disabled" @pick="add" />
       </div>
     </template>
   </div>

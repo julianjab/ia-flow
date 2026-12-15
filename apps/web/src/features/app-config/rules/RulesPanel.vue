@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppLogin from '../AppLogin.vue';
+import { isFailureFlow } from '../model/failures';
 import { useRuleStore } from '../ruleStore';
 import { useAppConfigStore } from '../store';
 import RuleList from './RuleList.vue';
@@ -13,6 +14,8 @@ const props = defineProps<{ params: Record<string, string>; back: string }>();
 const app = useAppConfigStore();
 const rules = useRuleStore();
 const scope = computed(() => scopeOfParams(props.params));
+/** Las reglas, sin las de «Si algo sale mal» (se editan en su pantalla). */
+const ownFlows = computed(() => rules.flows.filter((f) => !isFailureFlow(f.id)));
 
 watch(
   () => [scope.value, app.token] as const,
@@ -41,8 +44,11 @@ watch(
         <div class="section-head-text">
           <h2 class="rules-panel__title">Reglas</h2>
         </div>
-        <div v-if="app.canAdmin" class="section-head-actions">
-          <RouterLink :to="{ name: 'app-rule', params: { ...params, flow: 'nueva' } }" class="btn btn--primary" data-test="new-rule">
+        <div class="section-head-actions">
+          <RouterLink :to="{ name: 'app-failures', params }" class="btn" data-test="failures">Si algo sale mal</RouterLink>
+          <RouterLink :to="{ name: 'app-library', params }" class="btn" data-test="library">Bloques propios</RouterLink>
+          <RouterLink
+            v-if="app.canAdmin" :to="{ name: 'app-rule', params: { ...params, flow: 'nueva' } }" class="btn btn--primary" data-test="new-rule">
             + Regla
           </RouterLink>
         </div>
@@ -56,8 +62,8 @@ watch(
         <div v-for="i in 3" :key="i" class="skeleton rules-panel__bone" aria-hidden="true" />
       </div>
       <template v-else-if="rules.summary">
-        <p v-if="rules.flows.length === 0" class="rules-panel__empty">Todavía no hay reglas.</p>
-        <RuleList v-else :flows="rules.flows" :problems="rules.summary.problems" :params="params" />
+        <p v-if="ownFlows.length === 0" class="rules-panel__empty">Todavía no hay reglas.</p>
+        <RuleList v-else :flows="ownFlows" :problems="rules.summary.problems" :params="params" />
       </template>
     </template>
   </div>
@@ -92,7 +98,10 @@ watch(
 .rules-panel .btn {
   min-height: var(--tap-h);
 }
-.rules-panel .btn--primary:hover {
+.rules-panel .section-head-actions {
+  flex-wrap: wrap;
+}
+.rules-panel .section-head-actions .btn:hover {
   text-decoration: none;
 }
 .rules-panel__empty {
