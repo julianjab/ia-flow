@@ -1,16 +1,28 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { type NewStepKind, STEP_TYPES } from '../model/steps';
+import { useSavedSteps } from '../blocks/savedSteps';
+import { type NewStepKind, STEP_TYPES, type Step } from '../model/steps';
 
-// El menú «+ Paso»: se abre en flujo, debajo del botón (R6), con cada tipo y lo que hace.
+// El menú «+ Paso»: se abre en flujo, debajo del botón (R6), con cada tipo y lo que hace, y abajo
+// los pasos guardados de la fuente (si la pantalla los provee), que se insertan como copia.
 
 defineProps<{ disabled?: boolean; label?: string }>();
-const emit = defineEmits<{ pick: [kind: NewStepKind] }>();
+const emit = defineEmits<{ pick: [kind: NewStepKind]; insert: [steps: Step[]] }>();
 const open = ref(false);
+const saved = useSavedSteps();
+const failed = ref(false);
 
 function pick(kind: NewStepKind) {
   open.value = false;
   emit('pick', kind);
+}
+
+async function insert(id: string) {
+  const steps = await saved?.copy(id);
+  failed.value = !steps;
+  if (!steps) return;
+  open.value = false;
+  emit('insert', steps);
 }
 </script>
 
@@ -26,6 +38,16 @@ function pick(kind: NewStepKind) {
           <span class="palette__hint">{{ t.hint }}</span>
         </button>
       </li>
+      <template v-if="saved && saved.list.value.length > 0">
+        <li class="palette__group" aria-hidden="true">Guardados</li>
+        <li v-for="s in saved.list.value" :key="s.id">
+          <button type="button" class="palette__item" data-test="saved-steps" @click="insert(s.id)">
+            <span class="palette__name">{{ s.name ?? s.id }}</span>
+            <span class="palette__hint">Se inserta una copia: lo que cambies acá no cambia el guardado.</span>
+          </button>
+        </li>
+      </template>
+      <li v-if="failed" class="palette__error" role="alert">No se pudieron leer los pasos guardados.</li>
     </ul>
   </div>
 </template>
@@ -76,6 +98,16 @@ function pick(kind: NewStepKind) {
 }
 .palette__hint {
   color: var(--fg-dim);
+  font-size: var(--fs-body-sm);
+}
+.palette__group {
+  padding: 0.4rem 0.6rem 0;
+  color: var(--fg-dim);
+  font-size: var(--fs-chrome);
+}
+.palette__error {
+  padding: 0.35rem 0.6rem;
+  color: var(--danger);
   font-size: var(--fs-body-sm);
 }
 </style>
