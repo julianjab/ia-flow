@@ -321,6 +321,20 @@ la instalación— y le da un **secreto de registro**, una sola vez (registrar d
 Desde ahí, los webhooks de esa instalación no corren en el compartido: se reenvían firmados a
 `<url>/api/app/forwarded`.
 
+El compartido guarda ese secreto **cifrado** (AES-256-GCM, atado a la fila de su instalación) con
+una clave que no vive en la base:
+
+```bash
+IA_FLOW_APP_SECRETS_KEY=…            # 32 bytes en base64 (openssl rand -base64 32): cifra y descifra
+IA_FLOW_APP_SECRETS_KEY_PREVIOUS=…   # sólo al rotar: la clave anterior, que sólo descifra
+```
+
+Sin la clave, el compartido no registra runners propios (`PUT …/runner` responde 503), y si la
+base ya tiene algún secreto, no arranca. Al arrancar, lo que esté en claro (de antes de cifrar) o
+con la clave anterior se recifra con la actual, en una transacción, y se avisa cuántos. Rotar es
+arrancar una vez con la nueva en `IA_FLOW_APP_SECRETS_KEY` y la vieja en `…_PREVIOUS`; después, la
+vieja se saca.
+
 El propio **no tiene la clave de la App**. Para escribir en GitHub le pide al compartido el token
 de SU instalación (el broker): `POST <compartido>/api/app/installations/:i/runner/token`, firmado
 con el secreto de registro —HMAC-SHA256 de
