@@ -119,12 +119,26 @@ describe('request_slack_review', () => {
     const sl = slack()
     await expect(
       action(github({ checks: [{ status: 'in_progress', conclusion: null }] }), sl).run(ctx(), {}),
-    ).rejects.toThrow(/todavía corre/)
+    ).rejects.toMatchObject({
+      name: 'CiRunningError',
+      status: 409,
+      message: expect.stringMatching(/^CI corriendo en el PR #12 \(ci\); reintentá/),
+    })
     const red = github({ checks: [{ status: 'completed', conclusion: 'failure' }] })
     await expect(action(red, sl).run(ctx(), {})).rejects.toThrow(/rojo/)
     expect(sl.posted).toEqual([])
     await action(red, sl).run(ctx(), { allowFailedCi: true })
     expect(sl.posted).toHaveLength(1)
+  })
+
+  it('warns when the PR head moved after the gate reviewed it (a push during the review)', async () => {
+    const sl = slack()
+    await action(github({}), sl).run(ctx(), { reviewedSha: 'f00dbeef1' })
+    expect(String(sl.posted[0]?.text)).toContain('fue sobre `f00dbee`; el PR ya está en `abc`')
+
+    const same = slack()
+    await action(github({}), same).run(ctx(), { reviewedSha: 'abc' })
+    expect(String(same.posted[0]?.text)).not.toContain('⚠️')
   })
 
   it('a cancelled run superseded by a later success of the same check is not red CI', async () => {
