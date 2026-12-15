@@ -26,7 +26,7 @@ import {
   type AppScopeSummary,
 } from '@ia-flow/shared'
 import { type ApiRequest, type ApiRouter, HttpError } from '../http/ApiRouter.js'
-import { type AccessNeed, AppAccess } from './AppAccess.js'
+import { type AccessNeed, AppAccess, type AppActor } from './AppAccess.js'
 import { type AppScope, type ScopeBoard, type ScopeKey, sourceIdOf } from './AppScope.js'
 import type { AppScopes } from './AppScopes.js'
 import { type AppAccessApi, appAccessApi } from './appAccessApi.js'
@@ -160,6 +160,31 @@ function disableFlow(scopes: AppScopesApi, key: ScopeKey): AppFlowResult {
   return { enabled: false, action: returned ? 'returned' : 'disabled' }
 }
 
+/**
+ * Lo que una persona prende es de su instalación: el board, de la cuenta de la instalación, y cada
+ * repo, uno que la instalación le deja ver. Sin esto, un admin de una cuenta declararía un repo de
+ * otra, y ese repo tomaría la instalación de su ámbito (`ProjectRegistry.installationOf`): las
+ * credenciales de su dueño dejarían de servirle (T225). El operador del runner no pasa por acá.
+ */
+async function assertOwned(
+  access: AppAccess,
+  actor: AppActor,
+  body: Extract<AppFlowRequest, { enabled: true }>,
+): Promise<void> {
+  if (actor.kind === 'operator') return
+  const account = actor.installation.account.login.toLowerCase()
+  const { board } = body
+  if (board.owner.toLowerCase() !== account) {
+    throw new HttpError(422, `el board es de ${board.owner}, no de la cuenta de la instalación`)
+  }
+  const repos = 'number' in board ? (body.repos ?? []) : [`${board.owner}/${board.repo}`]
+  const visible = (await access.visibleRepos(actor)) ?? new Set<string>()
+  const foreign = repos.filter((repo) => !visible.has(repo.toLowerCase()))
+  if (foreign.length > 0) {
+    throw new HttpError(422, `repos que no son de la instalación: ${foreign.join(', ')}`)
+  }
+}
+
 /** Prende el flujo de un ámbito: lo siembra, o lo separa si es un repo de un Project con flujo. */
 function enableFlow(
   scopes: AppScopesApi,
@@ -249,11 +274,13 @@ export function appApi(router: ApiRouter, app: AppApi | undefined): void {
     async (req): Promise<AppFlowResult> => {
       const { scopes, access } = appOf()
       const installationId = installationOf(req)
-      await access.authorize(req, installationId, 'admin')
+      const actor = await access.authorize(req, installationId, 'admin')
       const key = scopeKeyOf(req, installationId)
       const body = parseBody(AppFlowRequestSchema, await req.json())
 
-      return body.enabled ? enableFlow(scopes, key, body) : disableFlow(scopes, key)
+      if (!body.enabled) return disableFlow(scopes, key)
+      await assertOwned(access, actor, body)
+      return enableFlow(scopes, key, body)
     },
     PUBLIC,
   )
