@@ -33,6 +33,7 @@ import {
   withChanges,
 } from './blockDocs.js'
 import { type ExtraValidation, sourceProblems, strictProblems } from './blockProblems.js'
+import { forgedEmits } from './scopeEmits.js'
 
 /** Las definiciones de los ámbitos, como las edita la API de bloques. */
 export interface BlockDefinitions extends Pick<DefinitionWriter, 'put' | 'remove'> {
@@ -160,7 +161,7 @@ export class ScopeBlocks {
   }
 
   private problems(docs: SourceDocs): BlockProblem[] {
-    return sourceProblems(docs, this.opts.catalogs, this.opts.validate)
+    return [...forgedEmits(docs), ...sourceProblems(docs, this.opts.catalogs, this.opts.validate)]
   }
 
   /** La fuente de un ámbito con el flujo prendido; 404 si no lo tiene. */
