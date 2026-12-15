@@ -250,6 +250,32 @@ describe('App API: blocks', () => {
     expect(problems[0]).toMatchObject({ ref: { kind: 'flows', id: 'after-review' }, path: 'on[0]' })
   })
 
+  it('an emit that picks its scope or the task of its payload is 422 with where (T226)', async () => {
+    const { call } = await start()
+    const { rev } = await read(call, 'agents/reviewer')
+    const res = await call('PUT', `${SCOPE}/flows/forged`, {
+      doc: {
+        on: ['agent.reviewer.done'],
+        do: [
+          {
+            emit: 'task.moved',
+            scope: { projectId: 'otro' },
+            payload: { owner: 'otra', repo: 'cuenta', note: '{{summary}}' },
+          },
+        ],
+      },
+      if_rev: rev,
+    })
+    const { problems } = await rejection(res)
+    const emits = problems.filter((problem) => problem.path.startsWith('do['))
+    expect(emits.map((problem) => problem.path)).toEqual([
+      'do[0].scope',
+      'do[0].payload.owner',
+      'do[0].payload.repo',
+    ])
+    expect(emits[0]?.ref).toEqual({ kind: 'flows', id: 'forged' })
+  })
+
   it('step 1: a document that is not valid is 422 with the path', async () => {
     const { call } = await start()
     const { doc, rev } = await read(call, 'agents/reviewer')

@@ -12,6 +12,8 @@ import {
   type PipelineExecutionContext,
 } from '@ia-flow/agent-engine'
 import { NodeShellRunner, type ShellResult, type ShellRunner } from '@ia-flow/workspace'
+import workspaceActions from '../actions/builtin/workspace.js'
+import type { ActionDefinition } from '../actions/defineAction.js'
 import { type MountedRunner, type MountOptions, mountRunner } from '../boot.js'
 import { loadRunnerConfig } from '../config/RunnerConfig.js'
 import { memoryDriver } from '../engine/mountEngine.js'
@@ -220,6 +222,63 @@ describe('a shared runner with scopes of two installations', () => {
       expect(touching('two').length).toBeGreaterThan(0)
       expect([...new Set(touching('one').map((seen) => seen.token))]).toEqual(['tok-42'])
       expect([...new Set(touching('two').map((seen) => seen.token))]).toEqual(['tok-77'])
+    } finally {
+      mounted.stop()
+      app.close()
+    }
+  })
+})
+
+describe('bash_run with githubAuth in the global source (T212)', () => {
+  it('a command gets the token of the installation of its task repo or its account; a foreign account, none (T212)', async () => {
+    const { mounted, app } = await mount()
+    try {
+      mounted.app?.enable(repoScope(77, '2002', 'two'))
+      // El worktree: un repo git vacío en el tmp (el clone no importa acá, sí la credencial).
+      const dir = mkdtempSync(join(tmpdir(), 'ia-flow-global-bash-'))
+      execFileSync('git', ['init', '-q', dir])
+      // Lo que recibe el comando: la credencial que resuelven los servicios globales del runner.
+      const received: Array<string | undefined> = []
+      const services = {
+        ...mounted.services,
+        session: {
+          ...mounted.services.session,
+          dirFor: async () => dir,
+          takeNotice: async () => undefined,
+        } as unknown as typeof mounted.services.session,
+        gitCredential: async (repo?: { owner: string; repo: string }) => {
+          const token = await mounted.services.gitCredential(repo)
+          received.push(token)
+          return token
+        },
+      } as typeof mounted.services
+      // Como la arma el loader para la fuente global (`runner`), con sus `options` del YAML.
+      const definition = (workspaceActions as ActionDefinition[]).find(
+        (candidate) => candidate.id === 'bash_run',
+      )
+      const bash = definition?.create({
+        sourceId: 'runner',
+        options: { githubAuth: true },
+        projects: () => [],
+        services,
+      }) as Action
+      const task = (repo: string, owner = 'acme') =>
+        context('task.moved', {
+          owner,
+          repo,
+          number: 8,
+          task: { id: `${owner}/${repo}#8`, branch: 'ia-flow/8' },
+        })
+
+      // Un remote que no existe: git falla, pero antes pide la credencial.
+      await bash.run(task('two'), { command: 'git ls-remote nope' })
+      // Sin ámbito, pero de la cuenta de la 77: nunca el token del runner.
+      await bash.run(task('three'), { command: 'git ls-remote nope' })
+      // De ninguna instalación ni de una cuenta del YAML: sin token (el del runner llega a sus repos).
+      await bash.run(task('x', 'evil'), { command: 'git ls-remote nope' })
+      // Sin repo en el evento: el del runner, como antes.
+      await bash.run(context('task.moved', {}), { command: 'git ls-remote nope' })
+      expect(received).toEqual(['tok-77', 'tok-77', undefined, 'test'])
     } finally {
       mounted.stop()
       app.close()

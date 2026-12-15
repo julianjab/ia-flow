@@ -14,7 +14,7 @@
  * `bash_run` para el `bash_run` de sus sub-agentes.
  */
 
-import type { Action } from '@ia-flow/agent-engine'
+import type { Action, PipelineExecutionContext } from '@ia-flow/agent-engine'
 import {
   CleanupWorkspaceAction,
   PublishBranchAction,
@@ -67,6 +67,21 @@ export const HOST_WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
   'workspace_reset',
 ])
 
+/** El repo de la task de la corrida (el que checkoutea su worktree: `workspaceTargetFor`). */
+function taskRepoOf(ctx?: PipelineExecutionContext): { owner: string; repo: string } | undefined {
+  const { owner, repo } = (ctx?.event.payload ?? {}) as { owner?: unknown; repo?: unknown }
+  return typeof owner === 'string' && owner && typeof repo === 'string' && repo
+    ? { owner, repo }
+    : undefined
+}
+
+/** La credencial de los `git` de red de cada comando, por el repo de SU task: en la fuente global
+ *  la corrida puede ser de una task de cualquier ámbito (T212). Sin repo en el evento no hay a qué
+ *  instalación pedirle: `gitCredential()` sin repo da la del runner, como antes. */
+const credentialByTaskRepo =
+  (gitCredential: WorkspaceToolDeps['gitCredential']) => (ctx?: PipelineExecutionContext) =>
+    gitCredential(taskRepoOf(ctx))
+
 /** Una tool de workspace con sus `options` del YAML, armada sobre `deps`. */
 export function workspaceTool(
   name: string,
@@ -83,7 +98,7 @@ function diskTool(name: string, options: Record<string, unknown>, deps: Workspac
   if (!parsed.success)
     throw new Error(`${name}: options inválidas\n${z.prettifyError(parsed.error)}`)
   const { allow, deny, githubAuth, timeout, maxTimeout, maxMemoryMb, env } = parsed.data
-  const publish = githubAuth ? deps.gitCredential : undefined
+  const publish = githubAuth ? credentialByTaskRepo(deps.gitCredential) : undefined
   return workspaceAction(
     name,
     deps.session,
@@ -122,7 +137,7 @@ function runAgent(ctx: ActionContext): Action {
     maxMemoryMb,
     env,
   } = parsed.data
-  const publish = githubAuth ? ctx.services.gitCredential : undefined
+  const publish = githubAuth ? credentialByTaskRepo(ctx.services.gitCredential) : undefined
   return new RunAgentAction(ctx.services.session, {
     provider,
     ...(write ? { write } : {}),
