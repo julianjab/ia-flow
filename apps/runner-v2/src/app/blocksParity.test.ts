@@ -9,11 +9,20 @@
  */
 import { describe, expect, it } from 'bun:test'
 import { join } from 'node:path'
-import { AgentDoc, EventDoc, PipelineDoc, SourceDoc } from '@ia-flow/agent-engine-definitions'
+import {
+  AgentDoc,
+  ConditionDoc,
+  EventDoc,
+  PipelineDoc,
+  PolicyDoc,
+  SourceDoc,
+} from '@ia-flow/agent-engine-definitions'
 import {
   AgentBlockSchema,
+  ConditionBlockSchema,
   EventBlockSchema,
   FlowBlockSchema,
+  PolicyBlockSchema,
   SourceBlockSchema,
 } from '@ia-flow/shared'
 import { readTemplate } from '../config/RunnerConfig.js'
@@ -66,6 +75,31 @@ const PAIRS: {
       { id: 'more', extends: 'issue.status_changed', description: 'd' },
     ],
     invalid: [{ fields: {} }, { id: 'x', open: 'yes' }],
+  },
+  {
+    name: 'ConditionBlock ↔ ConditionDoc (T241)',
+    strict: ConditionDoc,
+    block: ConditionBlockSchema,
+    valid: [
+      { id: 'epic', field: 'item.type', op: 'eq', value: 'functional', description: 'd' },
+      { id: 'busy', any: [{ field: 'item.blocked', op: 'eq', value: true }, { ref: 'epic' }] },
+      { id: 'not-epic', not: { ref: 'epic' }, on: ['issue.status_changed'] },
+    ],
+    invalid: [
+      { field: 'x', op: 'eq', value: 1 },
+      { id: '', ref: 'epic' },
+      { id: 'x', on: 'y' },
+    ],
+  },
+  {
+    name: 'PolicyBlock ↔ PolicyDoc (T241)',
+    strict: PolicyDoc,
+    block: PolicyBlockSchema,
+    valid: [
+      { id: 'calm', description: 'd', ifRunning: 'wait', ifQueued: 'keep', exclusive: true },
+      { id: 'capped', maxRuns: { max: 3 } },
+    ],
+    invalid: [{ ifRunning: 'wait' }, { id: 'x', ifRunning: 3 }, { id: 'x', maxRuns: 3 }],
   },
   {
     name: 'SourceBlock ↔ SourceDoc',
