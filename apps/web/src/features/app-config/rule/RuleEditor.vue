@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import type { EventFieldInfo } from '@ia-flow/shared';
-import { computed } from 'vue';
+import { computed, nextTick, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import PeekYaml from '../blocks/PeekYaml.vue';
 import type { Step } from '../model/steps';
 import { type FlowDoc, useRuleStore } from '../ruleStore';
 import { useAppConfigStore } from '../store';
 import DoBlock from './DoBlock.vue';
 import OnlyIfBlock from './OnlyIfBlock.vue';
+import PolicyBlock from './PolicyBlock.vue';
+import ProblemList from './ProblemList.vue';
+import SaveSheet from './SaveSheet.vue';
+import TryPanel from './TryPanel.vue';
 import WhenBlock from './WhenBlock.vue';
 
-// Una regla: nombre, Cuándo, Sólo si e IA decide, y Haz, con Guardar al pie. Cada bloque edita su
-// parte del documento; lo que la App no edita (topes, rutas viejas) se conserva. Sin `can_admin`,
-// todo se lee y nada se guarda.
+// Una regla: nombre, Cuándo, Sólo si e IA decide, Haz, Topes y Probar, con «Guardar…» al pie
+// (abre 7 · Guardar). Cada bloque edita su parte del documento; lo que la App no edita (rutas
+// viejas, filtros de conteo) se conserva. Sin `can_admin`, todo se lee y nada se guarda.
 
 const props = defineProps<{ runsIn: string }>();
 const emit = defineEmits<{ saved: [id: string] }>();
@@ -43,14 +48,38 @@ const fields = computed<EventFieldInfo[]>(() => {
 
 const problemsHere = computed(() => rules.problems.filter((p) => p.severity === 'error'));
 const warnings = computed(() => rules.problems.filter((p) => p.severity === 'warning'));
+const saving = ref(false);
+const route = useRoute();
+const stepTo = (index: number) => ({ name: 'app-step', params: { ...route.params, step: String(index + 1) } });
 
-async function save() {
-  if (await rules.save()) emit('saved', doc.value.id);
+function saved(id: string) {
+  saving.value = false;
+  emit('saved', id);
+}
+
+/** «Ir al paso»: cierra la hoja y lleva el foco a la tarjeta del paso. */
+async function go(anchor: string) {
+  saving.value = false;
+  await nextTick();
+  const target = document.getElementById(anchor);
+  target?.scrollIntoView({ block: 'center' });
+  target?.focus();
+}
+
+async function reopen() {
+  saving.value = false;
+  await rules.open(doc.value.id);
+}
+
+/** «Guardar como…» de Topes: se guardan con nombre y la regla pasa a nombrarlos. */
+async function savePolicy(id: string, policy: Record<string, unknown>) {
+  if (!(await rules.savePolicy(id, policy))) return;
+  patch({ policy: id, ...Object.fromEntries(Object.keys(policy).map((k) => [k, undefined])) });
 }
 </script>
 
 <template>
-  <form class="rule ff-col" @submit.prevent="save">
+  <form class="rule ff-col" @submit.prevent="saving = true">
     <fieldset class="rule__body" :disabled="readOnly">
       <label class="ff-row">
         <span class="uc-label">Nombre</span>
@@ -89,36 +118,36 @@ async function save() {
         :actions="rules.actions"
         :exits="rules.exits"
         :disabled="readOnly"
+        :step-to="stepTo"
         @update-steps="(steps) => patch({ do: steps })"
         @update-outcomes="(outcomes) => patch({ outcomes })"
         @need-exits="rules.loadExits"
       />
+      <PolicyBlock
+        :doc="doc"
+        :policies="rules.policies"
+        :agents="rules.agents"
+        :actions="rules.actions"
+        :disabled="readOnly"
+        @patch="patch"
+        @save-as="savePolicy"
+      />
     </fieldset>
+    <TryPanel />
 
     <PeekYaml :value="doc" label="La regla en YAML" />
 
-    <div v-if="rules.conflict" class="rule__conflict" role="alert" data-test="conflict">
-      <strong>Si alguien guardó antes que tú</strong>
-      <p>La regla cambió desde que la abriste. Ábrela de nuevo para ver la versión guardada.</p>
-    </div>
-    <div v-if="rules.error || problemsHere.length > 0" class="rule__problems" role="alert" data-test="problems">
-      <p v-if="rules.error" class="ff-error">✕ {{ rules.error }}</p>
-      <ul v-if="problemsHere.length > 0">
-        <li v-for="(p, i) in problemsHere" :key="i">
-          <span v-if="p.path" class="mono">{{ p.path }}</span> {{ p.message }}
-        </li>
-      </ul>
-    </div>
+    <p v-if="rules.error && !saving" class="ff-error" role="alert">✕ {{ rules.error }}</p>
+    <ProblemList v-if="!saving" :problems="problemsHere" @go="go" />
     <ul v-if="warnings.length > 0" class="rule__warnings">
       <li v-for="(p, i) in warnings" :key="i">{{ p.message }}</li>
     </ul>
 
     <footer v-if="!readOnly" class="rule__foot">
       <span class="rule__state">{{ rules.dirty ? 'Sin guardar' : 'Sin cambios' }}</span>
-      <button type="submit" class="btn btn--primary" :disabled="!rules.dirty || rules.saving" data-test="save">
-        {{ rules.saving ? 'Guardando…' : 'Guardar' }}
-      </button>
+      <button type="submit" class="btn btn--primary" :disabled="!rules.dirty" data-test="save">Guardar…</button>
     </footer>
+    <SaveSheet :open="saving" @close="saving = false" @saved="saved" @go="go" @reopen="reopen" />
   </form>
 </template>
 
@@ -142,19 +171,6 @@ async function save() {
 .rule__runs {
   margin: 0;
   color: var(--fg-dim);
-  font-size: var(--fs-body-sm);
-}
-.rule__conflict,
-.rule__problems {
-  padding: 0.6rem 0.75rem;
-  border-radius: var(--radius);
-  background: var(--red-bg);
-  color: var(--fg);
-}
-.rule__conflict p,
-.rule__problems ul {
-  margin: 0.25rem 0 0;
-  padding-left: 1rem;
   font-size: var(--fs-body-sm);
 }
 .rule__warnings {

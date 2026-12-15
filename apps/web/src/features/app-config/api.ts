@@ -15,17 +15,23 @@ import {
   AppScopeListSchema,
   type AppToken,
   AppTokenSchema,
+  type BlockChange,
   type BlockKind,
   type BlockRead,
   BlockReadSchema,
   type BlockSummary,
   BlockSummarySchema,
+  type DryRunRequest,
+  type DryRunResult,
+  DryRunResultSchema,
   type EventSampleList,
   EventSampleListSchema,
   type EventTypeList,
   EventTypeListSchema,
   type SaveBlockResult,
   SaveBlockResultSchema,
+  type ValidateResult,
+  ValidateResultSchema,
 } from '@ia-flow/shared'
 import axios from 'axios'
 
@@ -140,4 +146,28 @@ export async function getSamples(
 export async function getActions(token: string, scope: ScopeRef): Promise<ActionCatalog> {
   const { data } = await axios.get<unknown>(`${scopePath(scope)}/catalog/actions`, person(token))
   return ActionCatalogSchema.parse(data)
+}
+
+/** Valida un borrador (uno o varios bloques) contra la fuente guardada, sin guardar nada. */
+export async function validate(
+  token: string,
+  scope: ScopeRef,
+  changes: BlockChange[],
+): Promise<ValidateResult> {
+  const { data } = await axios.post<unknown>(
+    `${scopePath(scope)}/validate`,
+    { changes },
+    person(token),
+  )
+  return ValidateResultSchema.parse(data)
+}
+
+/** Qué pasaría con un aviso (una muestra guardada), con el borrador aplicado. Nada corre. */
+export async function dryRun(
+  token: string,
+  scope: ScopeRef,
+  request: DryRunRequest,
+): Promise<DryRunResult> {
+  const { data } = await axios.post<unknown>(`${scopePath(scope)}/dry-run`, request, person(token))
+  return DryRunResultSchema.parse(data)
 }
