@@ -92,4 +92,10 @@ describe('StepEditor', () => {
     expect(w.text()).toContain('Cambiaste el agente implementer')
     expect(w.get('[data-test="save"]').attributes('disabled')).toBeUndefined()
   })
+
+  it('«Salidas» se titula una sola vez', () => {
+    setup()
+    const w = render()
+    expect(w.findAll('h3, h5').filter((h) => h.text().startsWith('Salidas'))).toHaveLength(1)
+  })
 })
