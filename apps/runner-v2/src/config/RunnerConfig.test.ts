@@ -336,6 +336,59 @@ describe('project.yaml board: { kind: issues }', () => {
   })
 })
 
+describe('project.yaml board: { kind: issue-status }', () => {
+  const withBoard = (board: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))
+    writeFileSync(join(dir, 'runner.yaml'), 'sources:\n  projects:\n    p: ./project.yaml\n')
+    writeFileSync(
+      join(dir, 'project.yaml'),
+      `board:\n  kind: issue-status\n${board}repos:\n  - { name: ia-flow, githubOwner: acme, githubRepo: app }\n`,
+    )
+    return dir
+  }
+  const columns = '  statuses: [Todo, Refine, Build, Review, Done]\n'
+  const map =
+    '  statusMap:\n    Todo: Todo\n    Refine: In progress\n    Build: In progress\n    Review: In review\n    Done: Done\n'
+
+  it('takes the columns and the native Status of each, columns sharing a Status included', () => {
+    const project = loadRunnerConfig(withBoard(columns + map)).projects[0]
+    expect(project?.boardKind).toBe('issue-status')
+    expect(project?.board).toEqual({ owner: 'acme', number: 0 })
+    expect(project?.issuesBoard).toEqual({
+      statuses: ['Todo', 'Refine', 'Build', 'Review', 'Done'],
+      statusMap: {
+        Todo: 'Todo',
+        Refine: 'In progress',
+        Build: 'In progress',
+        Review: 'In review',
+        Done: 'Done',
+      },
+    })
+  })
+
+  it('needs the native Status of every column', () => {
+    const partial = '  statusMap:\n    Todo: Todo\n    Refine: In progress\n'
+    expect(() => loadRunnerConfig(withBoard(columns + partial))).toThrow(
+      /la columna "Build" no tiene Status nativo/,
+    )
+  })
+
+  it('rejects a Status GitHub does not have', () => {
+    const wrong = map.replace('Review: In review', 'Review: QA')
+    expect(() => loadRunnerConfig(withBoard(columns + wrong))).toThrow(/statusMap\.Review/)
+  })
+
+  it('rejects a mapped column that is not one of the statuses', () => {
+    expect(() => loadRunnerConfig(withBoard(`${columns + map}    Archive: Done\n`))).toThrow(
+      /"Archive" no es una columna de statuses/,
+    )
+  })
+
+  it('needs the map: without it, it is not an issue-status board', () => {
+    expect(() => loadRunnerConfig(withBoard(columns))).toThrow(/statusMap/)
+  })
+})
+
 describe('app.sharedRunnerUrl (B7b)', () => {
   const withApp = (lines: string[]) => {
     const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))

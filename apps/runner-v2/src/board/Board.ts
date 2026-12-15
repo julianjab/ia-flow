@@ -1,8 +1,8 @@
 /**
  * El board de un proyecto: dónde vive el estado de sus tasks (la columna, el tipo, la marca "en
- * curso") y cómo se entera el runner de que cambió. Hay dos —los issues de un repo, con el estado
- * en labels, y un Project v2 de GitHub— y el resto del runner (la bandeja, el intake, las acciones)
- * sólo habla con esta interfaz.
+ * curso") y cómo se entera el runner de que cambió. Hay tres —un Project v2 de GitHub, y los issues
+ * de un repo con la columna en un label o en el Status nativo del issue— y el resto del runner (la
+ * bandeja, el intake, las acciones) sólo habla con esta interfaz.
  *
  * La elige `project.yaml` (`board:`). El engine no sabe que existe: ve los eventos que el intake
  * ya armó (`item.status`, `item.labels`, …).
@@ -19,7 +19,7 @@ import type {
 import type { Location } from '@ia-flow/github-webhook'
 import type { ClosedCard } from '../inbox/ClosedCards.js'
 
-export type BoardKind = 'projects-v2' | 'issues'
+export type BoardKind = 'projects-v2' | 'issues' | 'issue-status'
 
 /** Un webhook crudo (`github.<tipo>` sin el prefijo) → de qué task es y qué evento le toca. */
 export type EventLocator = (type: string, raw: Record<string, unknown>) => Location

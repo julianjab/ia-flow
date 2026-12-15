@@ -9,10 +9,10 @@ import type {
   IssueRef,
   ItemLookup,
 } from '@ia-flow/github-tools'
-import { locate } from '@ia-flow/github-webhook'
+import { type Location, locate } from '@ia-flow/github-webhook'
 import { invalidateMemoized, memoize } from '@ia-flow/shared'
 import { createLogger } from '@ia-flow/telemetry'
-import type { Board, BoardRef, EventLocator, RawDelivery } from './Board.js'
+import type { Board, BoardKind, BoardRef, EventLocator, RawDelivery } from './Board.js'
 import { IssueLabelFields } from './IssueLabelFields.js'
 import {
   DEFAULT_STATUS_PREFIX,
@@ -56,6 +56,8 @@ export interface RawIssueCard {
   url: string
   updatedAt: string
   labels?: { nodes: Array<{ name: string }> }
+  /** El Status nativo del issue: sólo lo pide el board `kind: issue-status`. */
+  status?: { name: string } | null
   closedByPullRequestsReferences?: { nodes: RawRef[] }
   /** Las ramas vinculadas al issue y su PR abierto: el de un PR apilado, que GitHub no lista en
    *  `closedByPullRequestsReferences` (no vincula un PR que no apunta a la default branch). */
@@ -85,6 +87,7 @@ const LINKED_PR =
 const issuesQuery = (
   withBlockers: boolean,
   stacking: boolean,
+  nativeStatus: boolean,
 ) => `query($owner: String!, $repo: String!, $after: String) {
   repository(owner: $owner, name: $repo) {
     issues(states: OPEN, first: 100, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
@@ -92,6 +95,7 @@ const issuesQuery = (
       nodes {
         number title url updatedAt
         labels(first: 100) { nodes { name } }
+        ${nativeStatus ? 'status { name }' : ''}
         closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { ${REF} } }
         ${stacking ? LINKED_PR : ''}
         ${withBlockers ? `blockedBy(first: 20) { nodes { ${REF} } }` : ''}
@@ -99,6 +103,9 @@ const issuesQuery = (
     }
   }
 }`
+
+/** Lo que un board de issues necesita de quien escribe sus campos: escribir y leer el issue. */
+export type IssueWriter = BoardWriter & Pick<IssueLabelFields, 'read'>
 
 /** Tope de páginas por repo: 1000 issues abiertos. */
 const MAX_PAGES = 10
@@ -109,6 +116,8 @@ const refString = (issue: IssueRef) => `${issue.owner}/${issue.repo}#${issue.num
 const sameRepo = (a: { owner: string; repo: string }, b: { owner: string; repo: string }) =>
   a.owner.toLowerCase() === b.owner.toLowerCase() && a.repo.toLowerCase() === b.repo.toLowerCase()
 
+const labelsOf = (raw: RawIssueCard) => (raw.labels?.nodes ?? []).map((label) => label.name)
+
 /** Un issue abierto de un repo del catálogo, como card de la bandeja. */
 export function toIssueCard(
   raw: RawIssueCard,
@@ -116,9 +125,11 @@ export function toIssueCard(
   projectId: string,
   scheme: LabelScheme,
   blockedLabel = DEFAULT_BLOCKED_LABEL,
+  /** La columna ya leída, si no sale de los labels (el board `kind: issue-status`). */
+  column?: { status?: string | undefined },
 ): BoardCard {
-  const own = (raw.labels?.nodes ?? []).map((label) => label.name)
-  const status = statusOfLabels(own, scheme)
+  const own = labelsOf(raw)
+  const status = column ? column.status : statusOfLabels(own, scheme)
   // Un board de issues guarda la columna en un label: `status:blocked` ES "trabada". El label
   // `blocked` que ponen el `onError` y un Project v2 se deriva, así quien lee la card (la bandeja,
   // las guardas de una acción) no distingue de qué board viene.
@@ -169,12 +180,12 @@ export function toIssueCard(
  * cuenta personal no.
  */
 export class IssuesBoard implements Board {
-  readonly kind = 'issues' as const
+  readonly kind: BoardKind = 'issues'
   readonly ref: BoardRef
   readonly intake: IntakeBoard
-  private readonly scheme: LabelScheme
-  private readonly fields: IssueLabelFields
-  private readonly repos: Array<{ owner: string; repo: string }>
+  protected readonly scheme: LabelScheme
+  private ownFields?: IssueWriter
+  protected readonly repos: Array<{ owner: string; repo: string }>
   /** Los prefijos de los labels de los otros campos que escribe el runner (`task-type:`, `working:`). */
   private readonly fieldPrefixes: string[]
   private readonly blockedLabel: string
@@ -196,7 +207,6 @@ export class IssuesBoard implements Board {
       prefix: options.statusPrefix ?? DEFAULT_STATUS_PREFIX,
       statuses: options.statuses ?? [],
     }
-    this.fields = new IssueLabelFields(client, this.scheme)
     this.blockedLabel = options.blockedLabel ?? DEFAULT_BLOCKED_LABEL
     if (options.stackingLabel) this.stackingLabel = options.stackingLabel
     this.fieldPrefixes = (options.fields ?? []).map((field) => fieldPrefix(field, this.scheme))
@@ -204,6 +214,28 @@ export class IssuesBoard implements Board {
       cardOf: (issue) => this.cardOf(issue),
       issueOfItem: async (itemId) => this.issueOfItem(itemId),
     }
+  }
+
+  /** Quién escribe los campos con la identidad del runner (perezoso: un board derivado lo arma
+   *  con lo que su constructor agrega). */
+  protected get fields(): IssueWriter {
+    this.ownFields ??= this.writerWith(this.client)
+    return this.ownFields
+  }
+
+  /** Cómo se escriben los campos de una card: acá, todos como labels. */
+  protected writerWith(client: GithubClient): IssueWriter {
+    return new IssueLabelFields(client, this.scheme)
+  }
+
+  /** La columna de un issue: acá, la de sus labels de Status. */
+  protected columnOf(labels: string[], _nativeStatus: string | undefined, _ref: string) {
+    return statusOfLabels(labels, this.scheme)
+  }
+
+  /** Si la lectura de la bandeja pide el Status nativo del issue. */
+  protected readsNativeStatus(): boolean {
+    return false
   }
 
   describe(): string {
@@ -236,7 +268,7 @@ export class IssuesBoard implements Board {
   }
 
   writerFor(client: GithubClient): BoardWriter {
-    return client === this.client ? this.fields : new IssueLabelFields(client, this.scheme)
+    return client === this.client ? this.fields : this.writerWith(client)
   }
 
   /** Agregar tampoco hace nada con otra identidad: el issue entra al ponerle su columna. */
@@ -254,7 +286,9 @@ export class IssuesBoard implements Board {
    * (`issue.status_changed`, con la columna en `to`), y sacarlo no es nada (el nuevo llega por su
    * propio webhook). Cualquier otro label sigue siendo `issue.labeled`.
    */
-  readonly locate: EventLocator = (type, raw) => {
+  readonly locate: EventLocator = (type, raw) => this.locateEvent(type, raw)
+
+  protected locateEvent(type: string, raw: Record<string, unknown>): Location {
     const location = locate(type, raw)
     if (type !== 'issues' || 'skip' in location) return location
     const label = typeof location.extra.label === 'string' ? location.extra.label : undefined
@@ -327,9 +361,9 @@ export class IssuesBoard implements Board {
 
   private async cardOf(issue: IssueRef): Promise<Card | undefined> {
     if (!this.inCatalog(issue)) return undefined
-    const { labels, isPullRequest } = await this.fields.read(issue)
+    const { labels, isPullRequest, status: native } = await this.fields.read(issue)
     if (isPullRequest) return undefined
-    const status = statusOfLabels(labels, this.scheme)
+    const status = this.columnOf(labels, native, refString(issue))
     const type = valueOfField(labels, 'Task Type', this.scheme) ?? 'technical'
     return {
       itemId: refString(issue),
@@ -355,8 +389,13 @@ export class IssuesBoard implements Board {
         const data: IssuesPage = await this.page(repo, after)
         const issues = data.repository?.issues
         if (!issues) throw new Error(`repo ${repo.owner}/${repo.repo}: no existe o no hay acceso`)
-        for (const raw of issues.nodes)
-          cards.push(toIssueCard(raw, repo, this.projectId, this.scheme, this.blockedLabel))
+        for (const raw of issues.nodes) {
+          const ref = refString({ ...repo, number: raw.number })
+          const status = this.columnOf(labelsOf(raw), raw.status?.name, ref)
+          cards.push(
+            toIssueCard(raw, repo, this.projectId, this.scheme, this.blockedLabel, { status }),
+          )
+        }
         if (!issues.pageInfo.hasNextPage) break
         if (page === MAX_PAGES - 1) {
           this.log.warn(
@@ -373,14 +412,14 @@ export class IssuesBoard implements Board {
     const variables = { owner: repo.owner, repo: repo.repo, after }
     try {
       return await this.client.graphql<IssuesPage>(
-        issuesQuery(this.withBlockers, this.stackingLabel !== undefined),
+        issuesQuery(this.withBlockers, this.stackingLabel !== undefined, this.readsNativeStatus()),
         variables,
       )
     } catch (err) {
       if (!this.withBlockers || !/blockedBy/.test((err as Error).message)) throw err
       this.withBlockers = false
       return this.client.graphql<IssuesPage>(
-        issuesQuery(false, this.stackingLabel !== undefined),
+        issuesQuery(false, this.stackingLabel !== undefined, this.readsNativeStatus()),
         variables,
       )
     }
