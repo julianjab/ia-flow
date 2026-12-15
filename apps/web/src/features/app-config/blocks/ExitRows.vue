@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ActionInfo } from '@ia-flow/shared';
 import HintIcon from '@/ui/HintIcon.vue';
-import { chainOf, freshPauseId, type NewStepKind, newStep, type Step } from '../model/steps';
+import { chainOf, type NewStepKind, newStep, type Step } from '../model/steps';
 import StepPalette from '../rule/StepPalette.vue';
 import StepCard from './StepCard.vue';
 
@@ -28,7 +28,7 @@ const chain = (exit: string) => chainOf(props.routes[exit]);
 const claimed = (exit: string) => props.routes[exit] !== undefined;
 
 function add(exit: string, kind: NewStepKind) {
-  emit('update', exit, [...chain(exit), newStep(kind, freshPauseId(props.allSteps))]);
+  emit('update', exit, [...chain(exit), newStep(kind, props.allSteps)]);
 }
 function setAt(exit: string, index: number, step: Step) {
   emit(

@@ -2,6 +2,7 @@
 import type { EventFieldInfo } from '@ia-flow/shared';
 import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import { provideConditionContext } from '../blocks/conditionContext';
 import PeekYaml from '../blocks/PeekYaml.vue';
 import type { Step } from '../model/steps';
 import { type FlowDoc, useRuleStore } from '../ruleStore';
@@ -45,6 +46,8 @@ const fields = computed<EventFieldInfo[]>(() => {
   }
   return [...seen.values()];
 });
+
+provideConditionContext({ fields, saved: computed(() => rules.conditions) });
 
 const problemsHere = computed(() => rules.problems.filter((p) => p.severity === 'error'));
 const warnings = computed(() => rules.problems.filter((p) => p.severity === 'warning'));
