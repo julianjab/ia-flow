@@ -47,6 +47,8 @@ const full: Partial<TaskInput> = {
   stack: { pending: [], base: { branch: 'feat/a', pr: 8, issue: 'acme/api#4' } },
   blockersRefined: true,
   lastRunAt: '2026-01-01T00:00:00Z',
+  // `task.owner`: el primer assignee que es una persona.
+  issue: { ...base.issue, assignees: [{ login: 'owner', type: 'User' }] },
 }
 
 type Published = { fields: EventFields; pr?: number }
@@ -172,6 +174,12 @@ const BUILDERS: Record<string, () => Promise<Published[]>> = {
   'issue.unlabeled': async () => [
     webhook('issues', issueRaw('unlabeled', { label: { name: 'x' } })),
   ],
+  // `answerUnblocks`: el comentario de quien puede escribir, sobre una task trabada.
+  'issue.answered': async () => {
+    const [comment] = await (BUILDERS.issue_comment as () => Promise<Published[]>)()
+    const fields = (comment as Published).fields
+    return [{ fields: { ...fields, emit: 'issue.answered', extra: { label: 'blocked' } } }]
+  },
   'issue.unblocked': async () => unblock(false),
   'issue.base_merged': async () => unblock(true),
   'issue.blockers_refined': async () => {

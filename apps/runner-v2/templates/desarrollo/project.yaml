@@ -95,6 +95,15 @@ onError:
     - action: update_issue
       with:
         addLabels: [ blocked ]
+    # A quién le toca destrabarla (`task.owner`): contesta en el issue y la tarea sigue
+    # (pipeline `answered`). Sin una persona a quien mencionar, queda trabada sin aviso.
+    - action: post_notice
+      when:
+        - { field: task.owner, op: exists }
+      with:
+        target: issue
+        summary: "@{{task.owner}}, la tarea quedó trabada por un error del agente. Cuando lo revises, contesta aquí y la tarea sigue."
+        validations: []
 
 onInterrupt:
   to:
@@ -103,17 +112,3 @@ onInterrupt:
         target: pr-else-issue
         summary: "⏸️ **{{steps.interruption.agent}}** paró: {{steps.interruption.reason}}. La retoma `{{steps.interruption.by}}`.\n\n**En qué quedó:** {{steps.interruption.progress}}"
         validations: []
-
-taskActions:
-  answer_and_unblock:
-    label: Responder y destrabar
-    available:
-      - { field: item.labels, op: contains, value: blocked }
-      - { field: live.status, op: notExists, logic: and }
-    input: { comment: required }
-    confirm: ¿Publicar tu respuesta, quitar blocked y devolver la tarea a su etapa?
-    steps:
-      - { action: post_user_comment, with: { body: '{{input.comment}}' } }
-      - { action: reset_runs }
-      - { action: update_issue, with: { removeLabels: [ blocked, runs-cap ] } }
-      - { action: update_issue, with: { status: '{{task.resume_stage}}' } }
