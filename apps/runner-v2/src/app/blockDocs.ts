@@ -74,6 +74,10 @@ export function relocated(docs: SourceDocs): SourceDocs {
     agents: at('agents', docs.agents),
     pipelines: at('flows', docs.pipelines),
     ...(docs.events ? { events: at('events', docs.events) } : {}),
+    // Las condiciones y políticas con nombre guardadas aparte (una por fila) todavía no son una
+    // clase de bloque de la API: viajan con su ruta, para que un `ref` o una `policy` las vea.
+    ...(docs.conditions ? { conditions: docs.conditions } : {}),
+    ...(docs.policies ? { policies: docs.policies } : {}),
   }
 }
 

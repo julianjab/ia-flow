@@ -8,7 +8,11 @@ import {
 import { describe, expect, it } from 'vitest'
 import { openNodeSqlite } from '../node.js'
 import type { DefinitionDocs } from '../SqliteDefinitionSource.js'
-import { RevConflictError, SqliteDefinitionSource } from '../SqliteDefinitionSource.js'
+import {
+  definitionDocsOf,
+  RevConflictError,
+  SqliteDefinitionSource,
+} from '../SqliteDefinitionSource.js'
 
 const store = () => new SqliteDefinitionSource(openNodeSqlite(':memory:'))
 
@@ -160,5 +164,115 @@ describe('SqliteDefinitionSource', () => {
         .pipelines.map((p) => p.doc.id),
     ).toEqual(['solo'])
     expect(definitions.source('app-1').read().pipelines).toHaveLength(2)
+  })
+})
+
+describe('SqliteDefinitionSource: named conditions and policies, one per row (T186)', () => {
+  const epic = {
+    id: 'epic',
+    field: 'item.type',
+    op: 'eq',
+    value: 'functional',
+    description: 'Una épica',
+  } as const
+  const calm = {
+    id: 'calm',
+    description: 'Sin pisar',
+    ifRunning: 'wait',
+    ifQueued: 'keep',
+  } as const
+  /** Una pipeline que nombra a las dos. */
+  const uses = (): PipelineDoc => ({
+    id: 'refine',
+    on: ['issue.status_changed'],
+    when: [{ not: { ref: 'epic' } }],
+    policy: 'calm',
+    do: [{ function: 'record' }],
+  })
+
+  it('saves them, reads each back as its own file, and the source builds with them', () => {
+    const definitions = store()
+    definitions.put('app-1', 'condition', epic)
+    definitions.put('app-1', 'policy', calm)
+    const rev = definitions.put('app-1', 'pipeline', uses())
+    expect(rev).toBe(3)
+
+    const docs = definitions.source('app-1').read()
+    const { id: _c, ...epicNode } = epic
+    const { id: _p, ...calmNode } = calm
+    expect(docs.conditions).toEqual([
+      { path: 'sqlite:app-1/condition/epic', doc: { conditions: { epic: epicNode } } },
+    ])
+    expect(docs.policies).toEqual([
+      { path: 'sqlite:app-1/policy/calm', doc: { policies: { calm: calmNode } } },
+    ])
+
+    const [built] = new DefinitionPipelineSource(definitions.source('app-1'), catalogs([])).list()
+    expect(built?.id).toBe('refine')
+    expect(built?.ifRunning).toBe('wait')
+    expect(built?.ifQueued).toBe('keep')
+  })
+
+  it('validates each one on write, saying which block of which source', () => {
+    const definitions = store()
+    expect(() => definitions.put('app-1', 'condition', { ...epic, op: 'like' })).toThrow(
+      'sqlite:app-1/condition/epic: inválido',
+    )
+    expect(() => definitions.put('app-1', 'condition', { field: 'x', op: 'eq', value: 1 })).toThrow(
+      'sqlite:app-1/condition/?: inválido',
+    )
+    expect(() => definitions.put('app-1', 'policy', { ...calm, ifRunning: 'sometimes' })).toThrow(
+      'sqlite:app-1/policy/calm: inválido',
+    )
+    expect(definitions.rev('app-1')).toBe(0)
+  })
+
+  it('a policy named twice (in source and in its own row) does not build, and says where', () => {
+    const definitions = store()
+    definitions.replaceAll('app-1', {
+      source: { policies: { calm: { ifRunning: 'skip' } } },
+      policies: [calm],
+      pipelines: [{ ...uses(), when: [] }],
+    })
+    expect(() => new DefinitionPipelineSource(definitions.source('app-1'), catalogs([]))).toThrow(
+      'sqlite:app-1/policy/calm: la política "calm" ya está definida en sqlite:app-1/source/source',
+    )
+  })
+
+  it('removing one bumps the rev, and a flow that still names it stops building', () => {
+    const definitions = store()
+    definitions.replaceAll('app-1', { conditions: [epic], policies: [calm], pipelines: [uses()] })
+    const rev = definitions.remove('app-1', 'condition', 'epic')
+    expect(rev).toBe(2)
+    expect(definitions.source('app-1').read().conditions).toBeUndefined()
+    expect(() => new DefinitionPipelineSource(definitions.source('app-1'), catalogs([]))).toThrow(
+      /epic/,
+    )
+  })
+
+  it('definitionDocsOf splits the files of a source (YAML) into one doc per id, and back', () => {
+    const definitions = store()
+    definitions.replaceAll(
+      'app-1',
+      definitionDocsOf({
+        id: 'yaml',
+        source: { path: 'source.yaml', doc: {} },
+        agents: [],
+        pipelines: [{ path: 'p.yaml', doc: uses() }],
+        conditions: [
+          {
+            path: 'conditions/task.yaml',
+            doc: { conditions: { epic: { field: 'item.type', op: 'eq', value: 'functional' } } },
+          },
+        ],
+        policies: [{ path: 'policies.yaml', doc: { policies: { calm: { ifRunning: 'wait' } } } }],
+      }),
+    )
+    const docs = definitions.source('app-1').read()
+    expect(docs.conditions?.map(({ path }) => path)).toEqual(['sqlite:app-1/condition/epic'])
+    expect(docs.policies?.map(({ path }) => path)).toEqual(['sqlite:app-1/policy/calm'])
+    expect(
+      new DefinitionPipelineSource(definitions.source('app-1'), catalogs([])).list(),
+    ).toHaveLength(1)
   })
 })

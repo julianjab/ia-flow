@@ -144,6 +144,7 @@ acciones sólo hablan con la interfaz `Board` (`src/board/`).
 | `https://github.com/orgs/<org>/projects/<n>` | Project v2 de una organización | el campo `Status` de la card; GitHub avisa cada cambio (`projects_v2_item` → `issue.status_changed`) |
 | `https://github.com/users/<login>/projects/<n>` | Project v2 de una cuenta personal | igual, pero GitHub **no** emite `projects_v2_item` para un Project personal: un cambio de columna no llega, y el token de una GitHub App no ve el Project (hace falta un token de usuario: `gh-cli`) |
 | `{ kind: issues }` | los issues de los repos de `repos/` | labels del propio issue (`status:build`) |
+| `{ kind: issue-status }` | los issues de los repos de `repos/` (opt-in, public preview de GitHub) | el Status nativo del issue («repository boards»), y un label `status:*` sólo entre columnas que comparten Status |
 
 ```yaml
 # un board de issues: no hay Project, sirve el token de una GitHub App
@@ -174,6 +175,47 @@ Con `kind: issues`:
   `item.labels` los ve.
 - La web identifica el board como `{ owner, number: 0 }` y su link es la página de issues del
   repo.
+
+#### `kind: issue-status`: la columna en el Status nativo del issue
+
+GitHub tiene un Status nativo por issue («repository boards», **public preview** desde el 23 nov
+2026): un conjunto fijo e igual en todos los repos — `Draft`, `Backlog`, `Todo`, `In progress`,
+`In review`, `Done`, `Not planned`, `Duplicate`. Este board es **opt-in**: ningún proyecto cambia
+si no lo pide, y `kind: issues` sigue igual.
+
+```yaml
+board:
+  kind: issue-status
+  statuses: [Todo, Refine, Build, Review, Done]   # las columnas del proyecto, en orden
+  statusMap:                                      # cada columna → su Status nativo
+    Todo: Todo
+    Refine: In progress
+    Build: In progress
+    Review: In review
+    Done: Done
+  statusPrefix: "status:"                         # opcional: el de los labels de columna
+repos: ./repos
+```
+
+- **Validación**: cada columna de `statuses` tiene su Status en `statusMap`, cada valor es uno de
+  los 8 nativos y el mapa no nombra columnas que no están en `statuses`.
+- **La columna sale del Status** si ese Status es de una sola columna. Si lo comparten varias
+  (Refine y Build → `In progress`), la dice el label de columna de `kind: issues`
+  (`status:build`), que tiene que ser de una de ellas; sin él la card queda sin columna (ambigua, y
+  se loguea). Un Status que no está en el mapa (`Not planned`): sin columna.
+- **Mover**: a una columna de otro Status, `PATCH /repos/{owner}/{repo}/issues/{n}` con
+  `{ "status": "<Status>" }`; si la columna comparte Status, antes se pone su label y se sacan los
+  otros de columna. Entre columnas del mismo Status, sólo el label (sin `PATCH`). A una columna de
+  Status único se sacan los labels de columna que hayan quedado.
+- **El cambio de columna llega** por `issues` acción `status_changed` (`status` y
+  `changes.status.from`) → `issue.status_changed` con `from`/`to` en columnas, igual que los otros
+  boards. A un Status compartido, la columna sale del label que ya tiene el issue. Entre columnas
+  del mismo Status GitHub no manda `status_changed`: llega por el `issues.labeled` del label de
+  columna, que sólo cuenta si es de una columna que comparte el Status actual del issue (si no, la
+  columna la dice el Status y el label no despierta a nadie). En un board `kind: issues`,
+  `status_changed` se ignora.
+- `blocked`, `Task Type` y la marca Working siguen siendo labels, como en `kind: issues`.
+- Los issue fields custom de GitHub no se usan (quedan para más adelante).
 
 ### Las pipelines (`pipelines/`)
 
@@ -280,6 +322,20 @@ Una instalación puede correr su flujo en un runner suyo en vez del compartido. 
 la instalación— y le da un **secreto de registro**, una sola vez (registrar de nuevo lo rota).
 Desde ahí, los webhooks de esa instalación no corren en el compartido: se reenvían firmados a
 `<url>/api/app/forwarded`.
+
+El compartido guarda ese secreto **cifrado** (AES-256-GCM, atado a la fila de su instalación) con
+una clave que no vive en la base:
+
+```bash
+IA_FLOW_APP_SECRETS_KEY=…            # 32 bytes en base64 (openssl rand -base64 32): cifra y descifra
+IA_FLOW_APP_SECRETS_KEY_PREVIOUS=…   # sólo al rotar: la clave anterior, que sólo descifra
+```
+
+Sin la clave, el compartido no registra runners propios (`PUT …/runner` responde 503), y si la
+base ya tiene algún secreto, no arranca. Al arrancar, lo que esté en claro (de antes de cifrar) o
+con la clave anterior se recifra con la actual, en una transacción, y se avisa cuántos. Rotar es
+arrancar una vez con la nueva en `IA_FLOW_APP_SECRETS_KEY` y la vieja en `…_PREVIOUS`; después, la
+vieja se saca.
 
 El propio **no tiene la clave de la App**. Para escribir en GitHub le pide al compartido el token
 de SU instalación (el broker): `POST <compartido>/api/app/installations/:i/runner/token`, firmado

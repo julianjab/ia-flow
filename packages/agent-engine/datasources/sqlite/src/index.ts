@@ -17,7 +17,11 @@ export type {
   DefinitionWriter,
   WriteOptions,
 } from './SqliteDefinitionSource.js'
-export { RevConflictError, SqliteDefinitionSource } from './SqliteDefinitionSource.js'
+export {
+  definitionDocsOf,
+  RevConflictError,
+  SqliteDefinitionSource,
+} from './SqliteDefinitionSource.js'
 export type {
   EventLogOutcome,
   EventSummaryValue,

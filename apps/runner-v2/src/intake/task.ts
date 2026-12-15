@@ -14,6 +14,7 @@ import {
   taskNews,
   taskTimeline,
 } from '@ia-flow/github-tools'
+import { isHumanAuthor } from './heldComments.js'
 import { assemblePayload, type EventArgs } from './payload.js'
 import { type RepoPromptEntry, repoPromptsText } from './repoPrompts.js'
 import { refOfUrl } from './stack.js'
@@ -59,6 +60,8 @@ export interface TaskInput {
     body?: string | null
     html_url: string
     labels: Array<{ name: string } | string>
+    user?: { login: string; type?: string } | null
+    assignees?: Array<{ login: string; type?: string }> | null
   }
   blockers?: Array<{ number: number; title: string; state: string; html_url: string }>
   issueComments?: RawComment[]
@@ -99,6 +102,21 @@ function sinceLastRun(input: TaskInput) {
     lastRunAt: input.lastRunAt,
     news: taskNews({ ...input, pr: input.openPr?.number }, input.lastRunAt),
   }
+}
+
+/**
+ * A quién se le habla cuando la task necesita a una persona (`task.owner`): el primer assignee que
+ * es una persona y, si no hay, el autor del issue si lo es. Un bot nunca: sin persona, `undefined`.
+ */
+export function issueOwner(issue: TaskInput['issue']): string | undefined {
+  const people = [...(issue.assignees ?? []), ...(issue.user ? [issue.user] : [])]
+  return people.find((person) => isHumanAuthor(person.login, person.type))?.login
+}
+
+/** `{ owner }` si la task tiene una persona a quien mencionar; si no, el campo no viaja. */
+function ownerOf(issue: TaskInput['issue']): { owner?: string } {
+  const owner = issueOwner(issue)
+  return owner ? { owner } : {}
 }
 
 function itemExtra(input: TaskInput, blocked: boolean) {
@@ -153,6 +171,7 @@ export function taskPayload(input: TaskInput) {
       // `task.stack`: la rama del prerrequisito sobre la que sale la suya (`link_branch`,
       // `ensure_pull_request`).
       ...(input.stack?.base ? { stack: input.stack.base } : {}),
+      ...ownerOf(input.issue),
       ...sinceLastRun(input),
     },
     // Lo que filtran las pipelines en `item.*`.

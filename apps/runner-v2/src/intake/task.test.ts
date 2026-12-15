@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { type TaskInput, taskPayload } from './task.js'
+import { issueOwner, type TaskInput, taskPayload } from './task.js'
 
 const blocker = (repo: string, number: number) => ({
   number,
@@ -111,5 +111,36 @@ describe('taskPayload — repo_prompts', () => {
 
   it('sin catálogo con notas, la variable existe vacía', () => {
     expect(notes(taskPayload(base).payload)).toBe('')
+  })
+})
+
+describe('task.owner (T229)', () => {
+  const issue = (over: Partial<TaskInput['issue']>): TaskInput['issue'] => ({
+    title: 't',
+    html_url: 'https://github.com/acme/api/issues/5',
+    labels: [],
+    ...over,
+  })
+  const person = (login: string) => ({ login, type: 'User' })
+  const bot = (login: string) => ({ login, type: 'Bot' })
+
+  it('the first assignee who is a person; without one, the author if a person; else nobody', () => {
+    expect(
+      issueOwner(issue({ user: person('author'), assignees: [person('a'), person('b')] })),
+    ).toBe('a')
+    expect(issueOwner(issue({ user: person('author'), assignees: [bot('renovate[bot]')] }))).toBe(
+      'author',
+    )
+    expect(issueOwner(issue({ user: person('author'), assignees: [] }))).toBe('author')
+    // Una App que no declara `type` también es un bot por su login.
+    expect(issueOwner(issue({ user: { login: 'ia-flow[bot]' }, assignees: null }))).toBeUndefined()
+    expect(issueOwner(issue({}))).toBeUndefined()
+  })
+
+  it('travels in task.owner only when there is someone to mention', () => {
+    const owned = taskPayload({ ...base, issue: issue({ user: person('author') }) }).payload
+    expect((owned.task as Record<string, unknown>).owner).toBe('author')
+    const nobody = taskPayload({ ...base, issue: issue({ user: bot('x[bot]') }) }).payload
+    expect('owner' in (nobody.task as Record<string, unknown>)).toBe(false)
   })
 })

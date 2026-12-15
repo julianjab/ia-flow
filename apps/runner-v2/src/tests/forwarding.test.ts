@@ -5,7 +5,7 @@
  */
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, it } from 'bun:test'
-import { createHmac, generateKeyPairSync } from 'node:crypto'
+import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -22,6 +22,7 @@ import { serve } from '../http/serve.js'
 import type { Delivery } from '../intake/dispatch.js'
 import { SqliteAppRunners } from '../storage/SqliteAppRunners.js'
 import { openAppStore } from '../storage/SqliteAppScopes.js'
+import { aesGcmSealer } from '../storage/secretSealer.js'
 
 const WEBHOOK_SECRET = 'gh-s3cret'
 
@@ -84,7 +85,7 @@ describe('the shared runner forwards the webhooks of a registered installation',
   it('does not dispatch them and posts them signed with the registration secret', async () => {
     const database = new Database(':memory:')
     cleanups.push(() => database.close())
-    const store = new SqliteAppRunners(database)
+    const store = new SqliteAppRunners(database, aesGcmSealer({ current: randomBytes(32) }))
     store.save(42, 'https://own.example.test/base', 'reg-secret', '2026-12-14T00:00:00.000Z')
     const sent: Array<{ target: PinnedTarget; headers: Record<string, string>; body: string }> = []
     const request: RequestPort = async (target, req) => {
@@ -137,7 +138,7 @@ describe('the shared runner forwards the webhooks of a registered installation',
   it('notes the failure when the own runner does not answer, after one retry', async () => {
     const database = new Database(':memory:')
     cleanups.push(() => database.close())
-    const store = new SqliteAppRunners(database)
+    const store = new SqliteAppRunners(database, aesGcmSealer({ current: randomBytes(32) }))
     store.save(42, 'https://own.example.test', 'reg-secret', '2026-12-14T00:00:00.000Z')
     let attempts = 0
     const runners = new OwnRunners({
@@ -292,7 +293,7 @@ async function realRunner(ownInstallation?: number) {
     ].join('\n'),
   )
   const cfg = loadRunnerConfig(dir)
-  const app = openAppStore(':memory:')
+  const app = openAppStore(':memory:', aesGcmSealer({ current: randomBytes(32) }))
   const offline = (async () => Response.json({}, { status: 404 })) as unknown as typeof fetch
   const mounted = await mountRunner(cfg, {
     log: () => undefined,
