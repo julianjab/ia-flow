@@ -70,9 +70,11 @@ exits:
       Implementaste, validaste y pusheaste.
     default:            # lo que corre si la pipeline no la reclama: acciones, una pausa o `end`
       - { action: ensure_pull_request }
-      - pause: wait-ci
-        branches:
-          green: { on: [check_suite, workflow_run], when: [...], to: { action: update_issue, with: { status: Review } } }
+      - pause: wait-ci          # con "ci" en el id, la bandeja la muestra como "esperando el CI"
+        check: { action: pr_ci } # el CI del head ACTUAL: si ya terminó, sigue sin esperar
+        branches:               # con `check`, los `on` sólo dicen cuándo volver a mirar
+          green: { on: [check_suite, workflow_run], when: [{ field: action, op: eq, value: completed }], to: { action: update_issue, with: { status: Review } } }
+          red: { on: [check_suite, workflow_run], when: [{ field: action, op: eq, value: completed }] }
         timeout: { after: 30m, to: { action: update_issue, with: { status: Review } } }
   repo_broken:
     description: El repo base ya estaba roto y creaste el issue del arreglo.

@@ -1,4 +1,4 @@
-# Review: el CI del PR quedó en verde y la card pasó a Tests → el reviewer. Aprobado: `reviewed`
+# Review: la card pasó a Tests → se espera el CI del head actual del PR → el reviewer. Aprobado: `reviewed`
 # y la card queda en Tests para el merge de una persona. Si no, vuelve a Build con el handoff.
 id: review
 name: Tests · la card llega con PR → el reviewer da el veredicto
@@ -13,7 +13,25 @@ position: 10
 exclusive: true
 ifRunning: interrupt
 do:
+  # La card puede llegar a Tests sin que nadie haya esperado el CI del head actual: un evento viejo
+  # encolado, una persona que la mueve, un push en el medio. El reviewer corre sólo con el CI del
+  # head que el PR tiene ahora en verde; rojo, lo levanta `ci-red`; vencida, no revisa.
+  - pause: wait-ci-gate
+    check: { action: pr_ci }
+    branches:
+      green:
+        on: [ check_suite, workflow_run ]
+        when:
+          - { field: action, op: eq, value: completed }
+      red:
+        on: [ check_suite, workflow_run ]
+        when:
+          - { field: action, op: eq, value: completed }
+    timeout:
+      after: 40m
   - agent: reviewer
+    when:
+      - { field: steps.wait-ci-gate.branch, op: eq, value: green }
     brief: |-
       La tarea llegó a `Tests` con el PR #{{task.pr.number}} ({{task.pr.url}}) y su CI
       terminado. Si ya lo revisaste en un ciclo anterior, validá el diff completo de nuevo y

@@ -103,15 +103,23 @@ exits:
     default:
       - action: publish_branch
       - action: ensure_pull_request
+      # Espera el CI del head ACTUAL del PR (`pr_ci`): si ya terminó, sigue en el acto; si no,
+      # vuelve a mirar con cada suite o workflow que TERMINA. Rojo: no hace nada, lo levanta
+      # `ci-red` (que reemplaza esta pausa si llega mientras espera).
       - pause: wait-ci
+        check: { action: pr_ci }
         branches:
           green:
             on: [ check_suite, workflow_run ]
             when:
-              - { field: task.ci, op: eq, value: success }
+              - { field: action, op: eq, value: completed }
             to:
               action: update_issue
               with: { status: Tests }
+          red:
+            on: [ check_suite, workflow_run ]
+            when:
+              - { field: action, op: eq, value: completed }
         timeout:
           after: 40m
           to:
