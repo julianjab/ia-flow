@@ -89,6 +89,12 @@ exits:
 | `default` | Lo que corre si la pipeline no la reclama: pasos (acciones, una `pause`) o `end`. Sin él, la salida es vocabulario y la pipeline tiene que reclamarla en `outcomes` o no carga |
 | `input` | Campos propios que entrega (`{ <campo>: { type, description, optional? } }` o un schema del catálogo por nombre). Van en la raíz de `submit_<salida>` y en el `payload` del evento; `report` está reservado |
 | `report` | El reporte de cierre sólo para esta salida (`null`: ninguno) |
+| `optional` | `true`: el agente la declara, pero sólo la ofrece el paso que la nombra en su `exits` (ver `pipelines.md` § "Las salidas de un paso"). En el resto de las pipelines el modelo no la ve y `outcomes` no la puede reclamar |
+
+Una salida que sólo tiene sentido en una pipeline (el `resolved` de un custodio que sólo
+re-chequea una duda) va `optional: true` en el agente, y la pipeline que la quiere la pide en el
+`exits` de su paso. Así no hace falta borrarla con `null` en todas las demás. Un agente con todas
+sus salidas `optional` sólo corre en un paso que nombre alguna.
 
 `routes` (`<salida>: { when, to, report }`) es la forma vieja de `exits`: sigue cargando igual,
 con un aviso en el log; las dos a la vez no cargan. Lo nuevo va en `exits`.
