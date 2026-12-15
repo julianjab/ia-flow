@@ -22,6 +22,7 @@ import {
   PostCommentAction,
   PostUserCommentAction,
   PrChecksAction,
+  PrCiAction,
   ReactToCommentAction,
   RemoveBlockedByAction,
   ReplyPrReviewThreadAction,
@@ -139,6 +140,8 @@ export default [
     (ctx) => new DismissPullRequestApprovalAction(ctx.services.github),
   ),
   withClient('pr_checks', (ctx) => new PrChecksAction(ctx.services.github)),
+  // El sondeo de una pausa que espera el CI del head actual (`pause` + `check: { action: pr_ci }`).
+  withClient('pr_ci', (ctx) => new PrCiAction(ctx.services.github)),
   withClient('reply_pr_review_thread', (ctx) => new ReplyPrReviewThreadAction(ctx.services.github)),
   withClient(
     'resolve_pr_review_thread',

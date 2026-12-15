@@ -118,6 +118,50 @@ export function rollupCi(
   return 'success'
 }
 
+/** Lo que dice el CI de un commit para quien tiene que esperarlo (un gate, un pedido de review). */
+export interface CiVerdict {
+  /** `failure`: algo terminó en rojo (gana aunque otros sigan corriendo: no se va a poner verde).
+   *  `pending`: algo corre o está en cola. `success`: todo terminó y nada en rojo —un cancelado no
+   *  lo frena (`cancelled`)—. `none`: el commit todavía no tiene CI (recién pusheado, o un repo
+   *  sin CI). */
+  state: 'success' | 'failure' | 'pending' | 'none'
+  running: string[]
+  red: string[]
+  cancelled: string[]
+}
+
+/**
+ * El CI de un commit con el criterio de un pedido de review: de cada check cuenta su última
+ * corrida (`latestCheckRuns`); un check o un status pendiente, o un workflow run en cola (todavía
+ * sin check-runs), es `pending`; un check cancelado NO es pendiente —nadie lo va a terminar, y no
+ * dice nada del código— pero queda en `cancelled` para avisarlo. A diferencia de `rollupCi` (el
+ * `task.ci` del intake), que cuenta el cancelado como pendiente.
+ */
+export function ciVerdict(
+  checkRuns: Array<{ id?: number; name?: string; status: string; conclusion: string | null }>,
+  statuses: Array<{ context?: string; state: string }> = [],
+  workflowRuns: Array<{ name?: string | null; status: string }> = [],
+): CiVerdict {
+  const checks = latestCheckRuns(checkRuns)
+  const name = (value: string | null | undefined) => value ?? '(sin nombre)'
+  const running = [
+    ...checks.filter((run) => run.status !== 'completed').map((run) => name(run.name)),
+    ...statuses.filter((s) => s.state === 'pending').map((s) => name(s.context)),
+    ...workflowRuns.filter((run) => run.status !== 'completed').map((run) => name(run.name)),
+  ]
+  const red = [
+    ...checks.filter(isRedCheck).map((run) => name(run.name)),
+    ...statuses
+      .filter((s) => s.state === 'failure' || s.state === 'error')
+      .map((s) => name(s.context)),
+  ]
+  const cancelled = checks.filter(isCancelledCheck).map((run) => name(run.name))
+  const empty = checks.length === 0 && statuses.length === 0 && workflowRuns.length === 0
+  const state =
+    red.length > 0 ? 'failure' : running.length > 0 ? 'pending' : empty ? 'none' : 'success'
+  return { state, running: [...new Set(running)], red, cancelled }
+}
+
 /**
  * Un bloque por hilo SIN resolver — el hilo entero (pedido + respuestas), fechado por su último
  * mensaje. Un hilo resuelto no aparece: resolverlo es la forma de decir "atendido" (igual que en
