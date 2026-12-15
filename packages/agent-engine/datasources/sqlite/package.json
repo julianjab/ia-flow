@@ -2,7 +2,7 @@
   "name": "@ia-flow/agent-engine-datasource-sqlite",
   "private": true,
   "version": "0.1.0",
-  "description": "ExecutionRepository de @ia-flow/agent-engine sobre SQLite (node:sqlite o bun:sqlite): las ejecuciones pausadas sobreviven a un reinicio",
+  "description": "ExecutionRepository de @ia-flow/agent-engine sobre SQLite (node:sqlite o bun:sqlite): las ejecuciones pausadas sobreviven a un reinicio; y las definiciones editables (SqliteDefinitionSource)",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "@ia-flow/agent-engine": "workspace:*",
-    "@ia-flow/telemetry": "workspace:*"
+    "@ia-flow/agent-engine-definitions": "workspace:*",
+    "@ia-flow/telemetry": "workspace:*",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

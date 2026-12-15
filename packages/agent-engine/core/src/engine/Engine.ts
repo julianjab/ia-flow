@@ -33,8 +33,10 @@ export const DEFAULT_MAX_EVENT_DEPTH = 10
 export interface EngineOptions {
   bus: EventBus
   /** Una fuente, o varias (ej. una por proyecto de la app): cada una con su propio filtro y sus
-   *  defaults. La prioridad `exclusive`/`position` se decide entre TODAS. */
-  pipelines: PipelineSource | PipelineSource[]
+   *  defaults. La prioridad `exclusive`/`position` se decide entre TODAS. Una función se consulta
+   *  en cada evento: las fuentes que devuelve pueden cambiar con el proceso corriendo (una que se
+   *  suma recibe el próximo evento; una que se quita deja de recibirlos). */
+  pipelines: PipelineSource | PipelineSource[] | (() => PipelineSource[])
   maxEventDepth?: number
   /**
    * Con esto, cada corrida de una pipeline con agentes es una EJECUCIÓN de la task del evento:
@@ -143,8 +145,21 @@ export class Engine {
     this.capabilities = capabilities
     const classifier = opts.textClassifier ?? new CapabilityTextClassifier(capabilities)
     // Cada fuente, con los flujos default de las salidas de sus agentes (`DefaultFlowsSource`).
-    const sources = [opts.pipelines].flat().map((source) => new DefaultFlowsSource(source))
-    this.planner = new DispatchPlanner(sources, classifier)
+    // El envoltorio de cada fuente se arma una vez por instancia (sus flujos se cachean adentro).
+    const wrapped = new WeakMap<PipelineSource, DefaultFlowsSource>()
+    const wrap = (source: PipelineSource): DefaultFlowsSource => {
+      let flows = wrapped.get(source)
+      if (!flows) {
+        flows = new DefaultFlowsSource(source)
+        wrapped.set(source, flows)
+      }
+      return flows
+    }
+    const pipelines = opts.pipelines
+    this.planner = new DispatchPlanner(
+      typeof pipelines === 'function' ? () => pipelines().map(wrap) : [pipelines].flat().map(wrap),
+      classifier,
+    )
     // Una corrida que falló por infraestructura se reintenta más tarde (ver `TransientRetries`).
     this.launcher = new RunLauncher((event, pipelineId, error) =>
       this.retries.record(event, pipelineId, error),

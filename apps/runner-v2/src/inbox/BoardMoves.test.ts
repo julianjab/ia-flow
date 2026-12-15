@@ -76,7 +76,7 @@ function setup(
         },
       }),
     }),
-    projects: options.projects ?? ['p'],
+    projects: () => options.projects ?? ['p'],
     todo: 'Todo',
     changed: (ref) => changed.push(ref),
     fetchImpl: gh.fetchImpl,
@@ -231,7 +231,7 @@ describe('changing the labels of a card', () => {
       board: () => {
         throw new Error('labels no toca el board')
       },
-      projects: ['p'],
+      projects: () => ['p'],
       todo: 'Todo',
       changed: (ref) => changed.push(ref),
       fetchImpl: gh.fetchImpl,

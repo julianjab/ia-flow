@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { issueBoards, placement } from './issueBoards.js'
 
 const resolve = issueBoards({
-  projects: [{ projectId: 'p', repos: ['acme/subscriptions'] }],
+  projects: () => [{ projectId: 'p', repos: ['acme/subscriptions'] }],
   statuses: async () => ['Todo', 'Refine', 'Done'],
   labelBoards: {
     'julianjab/ia-flow': { Todo: 'status:todo', Refine: 'status:refine' },
@@ -32,7 +32,7 @@ describe('the board an improvement issue goes to', () => {
 
   it('a project whose board cannot be read offers no columns', async () => {
     const broken = issueBoards({
-      projects: [{ projectId: 'p', repos: ['o/r'] }],
+      projects: () => [{ projectId: 'p', repos: ['o/r'] }],
       statuses: async () => {
         throw new Error('sin red')
       },

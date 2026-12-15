@@ -139,6 +139,28 @@ describe('GithubAppAuth', () => {
     expect(calls).toBe(2)
   })
 
+  it("getInstallationToken answers GitHub's expires_at, and the cached one while it lasts", async () => {
+    const expiresAt = new Date(1_000_000 + 3600_000).toISOString()
+    const fetchImpl = vi.fn(async () => tokenResponse('ghs_with_expiry', expiresAt))
+    const auth = new GithubAppAuth({
+      appId: 'a',
+      installationId: 'i',
+      privateKey,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+
+    expect(await auth.getInstallationToken(1_000_000)).toEqual({
+      token: 'ghs_with_expiry',
+      expiresAt,
+    })
+    expect(await auth.getInstallationToken(1_000_000 + 60_000)).toEqual({
+      token: 'ghs_with_expiry',
+      expiresAt,
+    })
+    expect(await auth.getToken(1_000_000 + 120_000)).toBe('ghs_with_expiry')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it('throws with the response body on a non-ok exchange', async () => {
     const fetchImpl = vi.fn(async () => new Response('bad credentials', { status: 401 }))
     const auth = new GithubAppAuth({
