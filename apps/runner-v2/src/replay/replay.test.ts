@@ -9,7 +9,7 @@ import {
   StaticPipelineSource,
 } from '@ia-flow/agent-engine'
 import type { StoredEvent, StoredTraceRecord } from '@ia-flow/agent-engine-datasource-sqlite'
-import { type ReplayEngine, replayEvents, storedRoutes } from './replay.js'
+import { NO_PIPELINE, type ReplayEngine, replayEvents, storedRoutes } from './replay.js'
 
 const noop = () => new FunctionAction({ id: 'noop', fn: () => undefined })
 const onlyBack = [new Condition({ field: 'repo', op: 'eq', value: 'back' })]
@@ -306,6 +306,18 @@ describe('replayEvents: salidas', () => {
       },
     ])
   })
+  it('una salida sin pipeline a la que atribuirla (traza vieja, evento sin `ran`) lo dice', async () => {
+    const review = new Pipeline({ id: 'review', on: ['issue.status_changed'], do: [noop()] })
+    // Un evento que retomó una pausa no tiene `ran`, y esta traza no trae la pipeline en el span.
+    const report = await replayEvents(
+      engineOf([review], () => ({ exits: [] }) as unknown as ResolvedRoutes),
+      [stored({ executionId: 'x1', decisions: [] })],
+      () => trace,
+    )
+    expect(report.routeDiffs.map((diff) => diff.pipeline)).toEqual([NO_PIPELINE])
+    expect(NO_PIPELINE).toBe('(sin pipeline)')
+  })
+
   it('un evento que retomó una ejecución pausada no repite las salidas de antes de la pausa', async () => {
     // La traza de la ejecución trae al implementer de `build-arrival`, con la traza del evento
     // que la empezó (t); el workflow_run que la retomó (t2) no decidió `ran` para nadie.

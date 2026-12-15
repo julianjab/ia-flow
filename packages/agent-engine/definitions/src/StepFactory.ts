@@ -1,7 +1,7 @@
 import type { Action, Agent, Condition, RouteTo, Runnable, WhenText } from '@ia-flow/agent-engine'
 import type { z } from 'zod'
 import type { Catalogs } from './Catalogs.js'
-import type { WhenTextNode } from './schema.js'
+import type { StepExitNode, WhenTextNode } from './schema.js'
 
 /** Un agente de la fuente ajustado a UN paso de una pipeline. */
 export interface AgentVariant {
@@ -16,6 +16,9 @@ export interface AgentVariant {
   withoutReport?: boolean
   /** Ids de sus actions que en ESTE paso no recibe como tools (`withoutActions` del paso). */
   withoutActions?: string[]
+  /** Las salidas que ofrece en ESTE paso (`exits` del paso), con su texto o reporte propios: las
+   *  demás no las ve. Sin esto, ofrece las suyas menos las `optional`. */
+  exits?: Record<string, StepExitNode>
 }
 
 /** Lo que una factory puede pedir mientras arma un paso. */

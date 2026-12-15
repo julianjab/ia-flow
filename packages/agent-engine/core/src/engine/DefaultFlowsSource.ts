@@ -37,6 +37,12 @@ export class DefaultFlowsSource implements PipelineSource {
 
   async list(): Promise<Pipeline[]> {
     const declared = await this.source.list()
+    return [...declared, ...this.implicit(declared)]
+  }
+
+  /** Sólo los flujos implícitos de estas pipelines (las de la fuente): los default de cada
+   *  salida y los del proyecto. Síncrono, para quien ya tiene la lista (un resumen, el log). */
+  implicit(declared: Pipeline[]): Pipeline[] {
     const implicit = new Map<string, Pipeline>()
     const agentIds = new Set<string>()
     for (const pipeline of declared) {
@@ -47,7 +53,7 @@ export class DefaultFlowsSource implements PipelineSource {
         if (agent.kind === 'agent' && agent.id) agentIds.add(agent.id)
       }
     }
-    return [...declared, ...implicit.values(), ...this.projectFlows([...agentIds].sort())]
+    return [...implicit.values(), ...this.projectFlows([...agentIds].sort())]
   }
 
   private projectFlows(agentIds: string[]): Pipeline[] {

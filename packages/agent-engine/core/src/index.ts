@@ -62,8 +62,17 @@ export type {
 export { defineCapability } from './capability/Capability.js'
 export { RESULT_KEY, runForResult } from './capability/runForResult.js'
 export { CapabilityTextClassifier, WHEN_TEXT } from './condition/CapabilityTextClassifier.js'
-export type { ConditionOp, ConditionRow } from './condition/Condition.js'
-export { Condition } from './condition/Condition.js'
+export type {
+  ConditionCatalog,
+  ConditionGroup,
+  ConditionLeaf,
+  ConditionNot,
+  ConditionOp,
+  ConditionRef,
+  ConditionRow,
+  NamedCondition,
+} from './condition/Condition.js'
+export { Condition, checkCatalog, refsOf, resolveRefs } from './condition/Condition.js'
 export type { ConditionalProps } from './condition/Conditional.js'
 export { Conditional } from './condition/Conditional.js'
 export type { EventFilterProps } from './condition/EventFilter.js'
@@ -135,6 +144,8 @@ export type { PauseJSON } from './pipeline/actions/Pause.js'
 export { Pause, TIMEOUT_BRANCH } from './pipeline/actions/Pause.js'
 export type { PauseActionProps, PauseBranchProps } from './pipeline/actions/PauseAction.js'
 export { PauseAction } from './pipeline/actions/PauseAction.js'
+export type { ChoiceResult, ChooseStepProps } from './pipeline/ChooseStep.js'
+export { ChooseStep } from './pipeline/ChooseStep.js'
 export type { DefaultFlowStepProps } from './pipeline/DefaultFlow.js'
 export {
   DefaultFlowStep,

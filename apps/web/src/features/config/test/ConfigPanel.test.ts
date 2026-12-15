@@ -10,6 +10,7 @@ import ConfigPanel from '../ConfigPanel.vue'
 const pipeline = (over: Partial<ConfigSummary['pipelines'][number]>) => ({
   id: 'review',
   source_id: 'core',
+  implicit: false,
   on: ['issue.status_changed'],
   when: ['to eq "Review"', 'task.pr.number exists'],
   exclusive: true,
@@ -42,6 +43,8 @@ const config: ConfigSummary = {
       providers: ['claude-tmux', 'anthropic-api'],
       models: { 'claude-tmux': 'claude-sonnet-5-5', 'anthropic-api': 'claude-opus-5-5' },
       routes: { approved: '(nada)', changes: 'implementer' },
+      // Un runner viejo no manda `exits`: el schema lo deja en [].
+      exits: [],
       mcp_servers: [
         { id: 'github', mounted: true },
         { id: 'figma', mounted: false },
@@ -57,6 +60,36 @@ const config: ConfigSummary = {
   ],
   providers: [{ id: 'claude-tmux', type: 'claude-cli', mode: 'tmux', max_concurrent: 2 }],
   mcp: [{ id: 'github-mcp', host: 'api.githubcopilot.com' }],
+}
+
+/** Un implementer cuyo `done` la reclaman unas pipelines y en otra corre su default como flujo. */
+const implementer: ConfigSummary['agents'][number] = {
+  id: 'implementer',
+  providers: ['claude-tmux'],
+  models: {},
+  routes: { done: 'publish_branch → wait-ci', onError: 'update_issue' },
+  exits: [
+    {
+      name: 'done',
+      variants: [
+        {
+          to: 'publish_branch → wait-ci',
+          claimed: true,
+          flow: false,
+          pipelines: ['build', 'reentry'],
+        },
+        { to: 'publish_branch', claimed: false, flow: true, pipelines: ['ci-red'] },
+      ],
+    },
+    {
+      name: 'replied',
+      variants: [
+        { to: 'update_issue', claimed: false, flow: true, pipelines: ['build', 'ci-red'] },
+      ],
+    },
+  ],
+  mcp_servers: [],
+  actions: [],
 }
 
 describe('ConfigPanel', () => {
@@ -143,5 +176,57 @@ describe('ConfigPanel', () => {
     await w.find('.cfg__err .btn').trigger('click')
     await flushPromises()
     expect(w.findAll('.cp').length).toBe(3)
+  })
+
+  it('las salidas de un agente, pipeline por pipeline: quién decide cada destino y dónde', async () => {
+    getConfig.mockResolvedValue({ ...config, agents: [implementer] })
+    const w = mount(ConfigPanel)
+    await flushPromises()
+    await w.get('[data-test="tab-catalog"]').trigger('click')
+    expect(w.findAll('[data-test="exit-done"]').map((l) => l.text())).toEqual([
+      'done → publish_branch → wait-ci · la reclama la pipeline en build, reentry',
+      'done → publish_branch · default del agente, como flujo en ci-red',
+    ])
+    // Una salida que todas resuelven igual no lista pipelines.
+    expect(w.find('[data-test="exit-replied"]').text()).toBe(
+      'replied → update_issue · default del agente, como flujo',
+    )
+    // El onError sigue saliendo de routes; las salidas no se repiten desde ahí.
+    const routes = w.findAll('.cc__routes li').map((l) => l.text())
+    expect(routes).toContain('onError → update_issue')
+    expect(routes.filter((r) => r.startsWith('done'))).toHaveLength(2)
+  })
+
+  it('un runner viejo (sin exits) muestra las rutas de siempre', async () => {
+    const w = mount(ConfigPanel)
+    await flushPromises()
+    await w.get('[data-test="tab-catalog"]').trigger('click')
+    expect(w.findAll('.cc__routes li').map((l) => l.text())).toEqual([
+      'approved → (nada)',
+      'changes → implementer',
+    ])
+  })
+
+  it('un flujo que arma el engine va marcado «implícito»; una pipeline del YAML no', async () => {
+    getConfig.mockResolvedValue({
+      ...config,
+      pipelines: [
+        pipeline({ implicit: false }),
+        pipeline({
+          id: 'agent-default/reviewer/approved',
+          implicit: true,
+          on: ['agent.reviewer.approved'],
+          agents: [],
+          actions: ['DefaultFlowStep'],
+        }),
+      ],
+    })
+    const w = mount(ConfigPanel)
+    await flushPromises()
+    const row = (id: string) => w.findAll('.cp__item').find((d) => d.find('.cp__id').text() === id)
+    expect(row('agent-default/reviewer/approved')?.find('[data-test="implicit"]').exists()).toBe(
+      true,
+    )
+    expect(row('review')?.find('[data-test="implicit"]').exists()).toBe(false)
   })
 })
