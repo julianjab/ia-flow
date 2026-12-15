@@ -6,6 +6,7 @@ import type { TextClassifier } from '../../condition/TextClassifier.js'
 import { createEvent, type DomainEvent } from '../../events/DomainEvent.js'
 import { EventBus } from '../../events/EventBus.js'
 import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
+import type { Pause } from '../../pipeline/actions/Pause.js'
 import { PauseAction } from '../../pipeline/actions/PauseAction.js'
 import { Pipeline } from '../../pipeline/Pipeline.js'
 import { Engine, scopeExecutionKey } from '../Engine.js'
@@ -912,7 +913,7 @@ describe('PauseAction', () => {
   })
 
   it('its Pause says which branch an event wakes, and when it expires', async () => {
-    const pause = await new PauseAction({
+    const pause = (await new PauseAction({
       id: 'p',
       branches: {
         green: {
@@ -922,7 +923,7 @@ describe('PauseAction', () => {
         review: { on: ['pull_request_review'] },
       },
       timeout: { afterMs: 60_000 },
-    }).run({} as never)
+    }).run({} as never)) as Pause
 
     expect(pause.match(ci('success'))).toBe('green')
     expect(pause.match(event('pull_request_review'))).toBe('review')
