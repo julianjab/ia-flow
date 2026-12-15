@@ -11,6 +11,18 @@ when:
 scope:
   projectId: desarrollo
 position: 16
+# Un aviso por cancelado: no se repite con cada evento mientras siga así. Una vuelta nueva —un
+# push o el CI que deja de estar cancelado (relanzado)— le da otro aviso.
+maxRuns:
+  max: 1
+  counter: ci-cancelled
+  resetOn:
+    - on: [ pull_request ]
+      when:
+        - { field: action, op: eq, value: synchronize }
+    - on: [ check_suite, workflow_run, issue.status_changed ]
+      when:
+        - { field: task.ci, op: neq, value: cancelled }
 do:
   - action: post_notice
     with:
