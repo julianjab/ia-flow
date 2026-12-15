@@ -11,9 +11,11 @@ import { scopeOfParams } from '../rules/scopeRoute';
 import { useAppConfigStore } from '../store';
 import LibraryList, { type LibraryItem } from './LibraryList.vue';
 import SaveAsCondition from './SaveAsCondition.vue';
+import SavedStepsEditor from './SavedStepsEditor.vue';
 
-// 9 · Bloques propios del ámbito: las condiciones con nombre (se crean, se editan y se borran acá)
-// y los topes guardados (se guardan desde Topes de una regla con «Guardar como…»; acá se leen).
+// 9 · Bloques propios del ámbito: las condiciones con nombre y los pasos guardados (se crean, se
+// editan y se borran acá) y los topes guardados (se guardan desde Topes de una regla con «Guardar
+// como…»; acá se leen).
 
 const props = defineProps<{ params: Record<string, string>; back: string }>();
 const app = useAppConfigStore();
@@ -31,16 +33,18 @@ watch(
   { immediate: true },
 );
 
+const savedSteps = computed(() => (rules.summary?.blocks ?? []).filter((b) => b.kind === 'steps'));
 const items = computed<LibraryItem[]>(() => [
   ...rules.conditions.map((id) => ({ kind: 'conditions' as const, id })),
+  ...savedSteps.value.map((b) => ({ kind: 'steps' as const, id: b.id, ...(b.name ? { name: b.name } : {}) })),
   ...rules.policies.map((id) => ({ kind: 'policies' as const, id })),
 ]);
 
-/** Lo abierto: `conditions/<id>`, `policies/<id>` o `nueva`. */
+/** Lo abierto: `<kind>/<id>`, `nueva` (condición) o `nuevos` (pasos). */
 const open = ref<string | null>(null);
 const openDoc = computed(() => {
-  if (!open.value || open.value === 'nueva') return undefined;
-  const [kind, id] = open.value.split('/') as ['conditions' | 'policies', string];
+  if (!open.value || !open.value.includes('/')) return undefined;
+  const [kind, id] = open.value.split('/') as [LibraryItem['kind'], string];
   return library.docOf(kind, id);
 });
 
@@ -53,15 +57,20 @@ async function openItem(item: LibraryItem) {
   if (await library.read(item.kind, [item.id])) open.value = key;
 }
 
-async function save(id: string, doc: Record<string, unknown>) {
-  if (await library.apply([{ kind: 'conditions', id, doc }])) open.value = null;
+async function save(kind: 'conditions' | 'steps', id: string, doc: Record<string, unknown>) {
+  if (await library.apply([{ kind, id, doc }])) open.value = null;
 }
 
+/** Lo abierto que se puede borrar desde acá: una condición o unos pasos. */
+const removable = computed((): { kind: 'conditions' | 'steps'; id: string } | null => {
+  const [kind, id] = (open.value ?? '').split('/');
+  return (kind === 'conditions' || kind === 'steps') && id ? { kind, id } : null;
+});
 const removing = ref(false);
 async function remove() {
   removing.value = false;
-  const id = open.value?.split('/')[1];
-  if (id && (await library.apply([{ kind: 'conditions', id, doc: null }]))) open.value = null;
+  const target = removable.value;
+  if (target && (await library.apply([{ kind: target.kind, id: target.id, doc: null }]))) open.value = null;
 }
 </script>
 
@@ -78,6 +87,7 @@ async function remove() {
       <div class="section-header library__head">
         <div class="section-head-text"><h2 class="library__title">Bloques propios</h2></div>
         <div v-if="app.canAdmin" class="section-head-actions">
+          <button type="button" class="btn" data-test="new-steps" @click="open = 'nuevos'">+ Pasos</button>
           <button type="button" class="btn btn--primary" data-test="new-condition" @click="open = 'nueva'">+ Condición</button>
         </div>
       </div>
@@ -92,16 +102,27 @@ async function remove() {
         :saved="rules.conditions"
         :taken="rules.conditions"
         :disabled="!app.canAdmin || library.saving"
-        @save="save"
+        @save="(id, doc) => save('conditions', id, doc)"
+        @cancel="open = null"
+      />
+      <SavedStepsEditor
+        v-if="open === 'nuevos' || open?.startsWith('steps/')"
+        :key="open ?? ''"
+        :doc="openDoc"
+        :taken="savedSteps.map((b) => b.id)"
+        :agents="rules.agents"
+        :actions="rules.actions"
+        :disabled="!app.canAdmin || library.saving"
+        @save="(id, doc) => save('steps', id, doc)"
         @cancel="open = null"
       />
       <button
-        v-if="open?.startsWith('conditions/') && app.canAdmin"
+        v-if="removable && app.canAdmin"
         type="button"
         class="btn btn--danger library__remove"
         @click="removing = true"
       >
-        Borrar condición…
+        {{ removable.kind === 'steps' ? 'Borrar pasos…' : 'Borrar condición…' }}
       </button>
       <PeekYaml v-if="open?.startsWith('policies/') && openDoc" :value="openDoc" label="Los topes en YAML" />
 
@@ -113,8 +134,12 @@ async function remove() {
 
       <ConfirmDialog
         :open="removing"
-        title="Borrar la condición"
-        message="Las reglas que la usan dejan de cargar hasta que la quites de su Sólo si."
+        :title="removable?.kind === 'steps' ? 'Borrar los pasos' : 'Borrar la condición'"
+        :message="
+          removable?.kind === 'steps'
+            ? 'Las reglas que ya los copiaron no cambian: la copia es suya.'
+            : 'Las reglas que la usan dejan de cargar hasta que la quites de su Sólo si.'
+        "
         confirm-label="Borrar"
         danger
         @confirm="remove"

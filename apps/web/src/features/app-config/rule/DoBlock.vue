@@ -84,7 +84,7 @@ const setRoute = (agentId: string, exit: string, chain: Step[] | undefined) =>
         />
       </li>
     </ol>
-    <StepPalette :disabled="disabled" @pick="add" />
+    <StepPalette :disabled="disabled" @pick="add" @insert="(inserted) => emit('update-steps', [...steps, ...inserted])" />
   </BlockCard>
 </template>
 

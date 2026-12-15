@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provideScopeSavedSteps } from '../blocks/savedSteps';
 import { computed, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import AppLogin from '../AppLogin.vue';
@@ -17,6 +18,7 @@ const app = useAppConfigStore();
 const rules = useRuleStore();
 const router = useRouter();
 const scope = computed(() => scopeOfParams(props.params));
+provideScopeSavedSteps();
 
 watch(
   () => [scope.value, props.params.flow, app.token] as const,
