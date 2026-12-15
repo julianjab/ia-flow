@@ -19,6 +19,7 @@ describe('FailureRows', () => {
     expect(rows[1]).toContain('Interrumpido · cualquier agente')
     expect(rows[1]).toContain('Terminar.')
     expect(rows[2]).toContain('Tope agotado')
+    expect(rows[2]).not.toContain('cualquier agente')
   })
 
   it('agrega un paso a una fila y elige de qué reglas es el tope', async () => {
