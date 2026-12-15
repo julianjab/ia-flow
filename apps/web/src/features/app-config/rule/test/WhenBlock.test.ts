@@ -50,8 +50,26 @@ describe('WhenBlock', () => {
     expect(w.emitted('update')?.at(-1)).toEqual([[]])
   })
 
-  it('sin muestras lo dice', () => {
+  it('sin muestras lo dice y no dibuja datos vacíos', () => {
     const w = mount(WhenBlock, { props: { on: ['task.column'], events, samples: {} } })
     expect(w.text()).toContain('Todavía no llegó un aviso de este tipo.')
+    expect(w.find('.when__fields').exists()).toBe(false)
+  })
+
+  it('una etiqueta que llevan dos datos se nombra con la ruta de cada uno', () => {
+    const twin = [
+      {
+        ...events[0],
+        fields: [
+          { path: 'repo', type: 'string' as const, label: 'Repo de la task' },
+          { path: 'task.repo', type: 'string' as const, label: 'Repo de la task' },
+          { path: 'column', type: 'string' as const, label: 'Columna' },
+        ],
+      },
+    ]
+    const w = mount(WhenBlock, {
+      props: { on: ['task.column'], events: twin as typeof events, samples },
+    })
+    expect(w.findAll('.when__k').map((k) => k.text())).toEqual(['repo', 'task.repo', 'Columna'])
   })
 })
