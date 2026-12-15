@@ -19,6 +19,8 @@ const props = defineProps<{
   /** Todos los pasos del flujo, para no repetir el id de una pausa. */
   allSteps: Step[];
   disabled?: boolean;
+  /** Sin título: dentro de un bloque que ya se llama «Salidas» (3 · Paso). */
+  untitled?: boolean;
 }>();
 const emit = defineEmits<{ update: [exit: string, chain: Step[] | undefined] }>();
 
@@ -43,7 +45,7 @@ function removeAt(exit: string, index: number) {
 
 <template>
   <section class="exits" aria-label="Salidas">
-    <h5 class="exits__title">
+    <h5 v-if="!untitled" class="exits__title">
       Salidas
       <HintIcon control="Salidas" text="Al terminar, el agente elige una. Cada fila dice qué pasa en este repo." />
     </h5>
