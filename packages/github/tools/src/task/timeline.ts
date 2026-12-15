@@ -73,8 +73,8 @@ export function latestCheckRuns<T extends { id?: number; name?: string }>(runs: 
 }
 
 /** Las conclusiones de un check que son un rojo. `cancelled` no está: un check cancelado no
- *  dice nada del código —alguien o algo lo cortó— y se arregla relanzándolo, no con un cambio.
- *  Para el CI es una corrida sin terminar (`isCancelledCheck`). */
+ *  dice nada del código —alguien o algo lo cortó— y se arregla relanzándolo, no con un cambio
+ *  (`isCancelledCheck`). */
 export const RED_CHECK_CONCLUSIONS = [
   'failure',
   'timed_out',
@@ -90,8 +90,9 @@ export const isCancelledCheck = (run: { status: string; conclusion: string | nul
 
 /** Checks + statuses del commit → un solo estado, con el criterio de un `statusCheckRollup`:
  *  cualquier rojo gana, después cualquier pendiente; sin nada, vacío. De cada check cuenta sólo
- *  su última corrida (`latestCheckRuns`), y una cancelada cuenta como pendiente: el CI no
- *  terminó de verificar el commit hasta que alguien la relance.
+ *  su última corrida (`latestCheckRuns`). Una cancelada no frena: nadie la va a terminar, y
+ *  contarla como pendiente dejaba la task esperando un verde que no llega (quien pide review lo
+ *  avisa, `cancelledCiWarning`).
  *
  *  Los workflow runs sólo suman pendientes: uno en cola (esperando runner, o un `needs`) todavía
  *  no creó sus check-runs, y sin él el rollup daba verde con los checks rápidos ya terminados.
@@ -103,11 +104,7 @@ export function rollupCi(
 ): string {
   const states = [
     ...latestCheckRuns(checkRuns).map((run) =>
-      run.status !== 'completed' || isCancelledCheck(run)
-        ? 'pending'
-        : isRedCheck(run)
-          ? 'failure'
-          : 'success',
+      run.status !== 'completed' ? 'pending' : isRedCheck(run) ? 'failure' : 'success',
     ),
     ...statuses.map((state) => (state === 'error' ? 'failure' : state)),
     ...workflowRuns.filter((run) => run.status !== 'completed').map(() => 'pending'),
@@ -116,50 +113,6 @@ export function rollupCi(
   if (states.includes('failure')) return 'failure'
   if (states.includes('pending')) return 'pending'
   return 'success'
-}
-
-/** Lo que dice el CI de un commit para quien tiene que esperarlo (un gate, un pedido de review). */
-export interface CiVerdict {
-  /** `failure`: algo terminó en rojo (gana aunque otros sigan corriendo: no se va a poner verde).
-   *  `pending`: algo corre o está en cola. `success`: todo terminó y nada en rojo —un cancelado no
-   *  lo frena (`cancelled`)—. `none`: el commit todavía no tiene CI (recién pusheado, o un repo
-   *  sin CI). */
-  state: 'success' | 'failure' | 'pending' | 'none'
-  running: string[]
-  red: string[]
-  cancelled: string[]
-}
-
-/**
- * El CI de un commit con el criterio de un pedido de review: de cada check cuenta su última
- * corrida (`latestCheckRuns`); un check o un status pendiente, o un workflow run en cola (todavía
- * sin check-runs), es `pending`; un check cancelado NO es pendiente —nadie lo va a terminar, y no
- * dice nada del código— pero queda en `cancelled` para avisarlo. A diferencia de `rollupCi` (el
- * `task.ci` del intake), que cuenta el cancelado como pendiente.
- */
-export function ciVerdict(
-  checkRuns: Array<{ id?: number; name?: string; status: string; conclusion: string | null }>,
-  statuses: Array<{ context?: string; state: string }> = [],
-  workflowRuns: Array<{ name?: string | null; status: string }> = [],
-): CiVerdict {
-  const checks = latestCheckRuns(checkRuns)
-  const name = (value: string | null | undefined) => value ?? '(sin nombre)'
-  const running = [
-    ...checks.filter((run) => run.status !== 'completed').map((run) => name(run.name)),
-    ...statuses.filter((s) => s.state === 'pending').map((s) => name(s.context)),
-    ...workflowRuns.filter((run) => run.status !== 'completed').map((run) => name(run.name)),
-  ]
-  const red = [
-    ...checks.filter(isRedCheck).map((run) => name(run.name)),
-    ...statuses
-      .filter((s) => s.state === 'failure' || s.state === 'error')
-      .map((s) => name(s.context)),
-  ]
-  const cancelled = checks.filter(isCancelledCheck).map((run) => name(run.name))
-  const empty = checks.length === 0 && statuses.length === 0 && workflowRuns.length === 0
-  const state =
-    red.length > 0 ? 'failure' : running.length > 0 ? 'pending' : empty ? 'none' : 'success'
-  return { state, running: [...new Set(running)], red, cancelled }
 }
 
 /**

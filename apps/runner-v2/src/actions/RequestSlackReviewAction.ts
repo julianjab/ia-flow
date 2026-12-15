@@ -1,6 +1,12 @@
 import { Action, type PipelineExecutionContext } from '@ia-flow/agent-engine'
 import type { GithubClient } from '@ia-flow/github-api'
-import { ciVerdict, readSection, writeSection } from '@ia-flow/github-tools'
+import {
+  isCancelledCheck,
+  isRedCheck,
+  latestCheckRuns,
+  readSection,
+  writeSection,
+} from '@ia-flow/github-tools'
 import {
   buildSlackReviewMessage,
   mapAssigneesToSlack,
@@ -25,13 +31,12 @@ const Input = z.strictObject({
     .string()
     .optional()
     .describe(
-      'El head que revisó el gate (`{{steps.<pausa>.check.sha}}`): si el PR ya tiene otro, el pedido lo avisa.',
+      'El head que revisó el gate (`{{task.pr.headSha}}` del evento del review): si el PR ya tiene otro, el pedido lo avisa.',
     ),
 })
 
 /** El CI del PR todavía corre: no es un fallo del pedido, es "todavía no". Un botón lo devuelve
- *  como 409; en una pipeline, quien lo evita es la pausa con sondeo (`check: pr_ci`) antes del
- *  pedido. */
+ *  como 409; en una pipeline, lo evita esperar `task.ci` en verde antes del pedido. */
 export class CiRunningError extends Error {
   readonly status = 409
   constructor(
@@ -179,19 +184,27 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
     return open
   }
 
-  /** Falla si el CI corre (`CiRunningError`) o terminó en rojo (salvo `allowFailed`), con el
-   *  criterio de `ciVerdict` sobre los check-runs del head. Devuelve los checks que quedaron
-   *  cancelados: no frenan el pedido —no son un rojo del código— pero el commit quedó sin
-   *  verificar, y el pedido lo avisa (`cancelledCiWarning`). */
+  /** Falla si el CI corre (`CiRunningError`) o terminó en rojo (salvo `allowFailed`). Devuelve
+   *  los checks que quedaron cancelados: no frenan el pedido —no son un rojo del código— pero el
+   *  commit quedó sin verificar, y el pedido lo avisa (`cancelledCiWarning`). */
   private async assertCi(task: Task, pr: PullRequest, allowFailed: boolean): Promise<string[]> {
-    const { check_runs } = await this.options.github.requestJson<{
+    const { check_runs: all } = await this.options.github.requestJson<{
       check_runs: Array<{ id: number; name: string; status: string; conclusion: string | null }>
     }>(`/repos/${task.owner}/${task.repo}/commits/${pr.head.sha}/check-runs?per_page=100`)
-    const { running, red, cancelled } = ciVerdict(check_runs)
-    if (running.length > 0) throw new CiRunningError(pr.number, running)
-    if (!allowFailed && red.length > 0) {
+    // Sólo la última corrida de cada check: un duplicado cancelado y reemplazado no es un rojo.
+    const check_runs = latestCheckRuns(all)
+    const running = check_runs.filter((run) => run.status !== 'completed')
+    if (running.length > 0)
+      throw new CiRunningError(
+        pr.number,
+        running.map((run) => run.name),
+      )
+    const cancelled = check_runs.filter(isCancelledCheck).map((run) => run.name)
+    if (allowFailed) return cancelled
+    const red = check_runs.filter(isRedCheck)
+    if (red.length > 0) {
       throw new Error(
-        `El CI del PR #${pr.number} terminó en rojo (${red.join(', ')}) — pasá allowFailedCi para pedir review igual`,
+        `El CI del PR #${pr.number} terminó en rojo (${red.map((run) => run.name).join(', ')}) — pasá allowFailedCi para pedir review igual`,
       )
     }
     return cancelled

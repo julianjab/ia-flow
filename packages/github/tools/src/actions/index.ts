@@ -74,8 +74,6 @@ export {
 export type { PostUserCommentActionOptions } from './PostUserCommentAction.js'
 export { PostUserCommentAction, PostUserCommentInput } from './PostUserCommentAction.js'
 export { PrChecksAction } from './PrChecksAction.js'
-export type { PrCiResult } from './PrCiAction.js'
-export { PrCiAction } from './PrCiAction.js'
 export { ReactToCommentAction } from './ReactToCommentAction.js'
 export { RemoveBlockedByAction } from './RemoveBlockedByAction.js'
 export { RequestPrReviewersAction, RequestPrReviewersInput } from './RequestPrReviewersAction.js'
