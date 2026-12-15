@@ -20,9 +20,16 @@
 // actions son `.ts` que importan `@ia-flow/*` y `zod`; el bundle se los sirve como módulos
 // virtuales (`apps/runner-v2/src/bundle/`), así que la carpeta de config puede vivir en cualquier
 // lado, sin `node_modules` al lado.
+//
+// ── Las plantillas ────────────────────────────────────────────────────────
+//
+// `apps/runner-v2/templates/**` SÍ va en el bundle, embebido por una macro de Bun; el runner lo
+// materializa en `<IA_FLOW_HOME>/templates/<hash>/` (o usa `IA_FLOW_TEMPLATES_DIR`). Después del
+// build, `smoke-release-bundle.ts` lo arranca offline con `app: { templates: [desarrollo] }`.
 
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { smokeBundle } from './smoke-release-bundle.js'
 
 /** La versión de Bun con la que se construye y se prueba el bundle — la misma de `setup-bun` en
  *  CI y release, y la que se anuncia adentro del artefacto. */
@@ -77,6 +84,22 @@ if (!bundled.includes('__legacyDecorateClassTS')) {
   process.exit(1)
 }
 
+// Las plantillas (`app: { templates }`) van embebidas por la macro de
+// `apps/runner-v2/src/config/templateFiles.ts`: sin ellas, un runner con `app:` no arranca.
+if (!bundled.includes('"desarrollo/project.yaml"')) {
+  console.error('✗ el bundle no trae las plantillas embebidas (desarrollo/project.yaml)')
+  process.exit(1)
+}
+
+// Que arranque de verdad, solo, con `app: { templates: [desarrollo] }` (offline, en el tmp).
+try {
+  smokeBundle(js)
+  console.log('✓ smoke del bundle: arranca con app.templates [desarrollo] y sus actions cargan')
+} catch (err) {
+  console.error(`✗ smoke del bundle: ${err instanceof Error ? err.message : err}`)
+  process.exit(1)
+}
+
 const dockerfile = `# ia-flow runner — v${version}
 #
 # Este Dockerfile NO necesita el repo de ia-flow: baja el bundle publicado y lo corre sobre la
@@ -95,7 +118,8 @@ COPY --chown=bun:bun config/ /app/config/
 
 # IA_FLOW_HOME en el volumen: la base (ejecuciones, pausas, conversaciones del asistente) y los
 # workspaces de las tasks sobreviven a un reinicio. Sin esto quedan en ~/.local/state del
-# contenedor y se pierden.
+# contenedor y se pierden. Con \`app:\` en runner.yaml, las plantillas embebidas se materializan en
+# /state/templates/<hash>/ (IA_FLOW_TEMPLATES_DIR apunta a otras, si este deploy trae las suyas).
 ENV RUNNER_CONFIG=/app/config \\
     IA_FLOW_HOME=/state
 VOLUME ["/state"]

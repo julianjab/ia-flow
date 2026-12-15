@@ -38,6 +38,12 @@ export interface ServeOptions {
   api?: { handle: NonNullable<Parameters<typeof createWebhookServer>[0]['api']>['handle'] }
   /** Cada delivery verificado, antes de despacharlo (la bandeja relee el board). */
   onDelivery?: (delivery: Delivery) => void
+  /** El secreto de registro de este runner propio (`IA_FLOW_APP_FORWARD_SECRET`): con él acepta
+   *  los webhooks que le reenvía el compartido (`POST /api/app/forwarded`). */
+  forwardSecret?: string | undefined
+  /** El compartido: si un webhook de GitHub es de una instalación con runner propio, lo reenvía
+   *  y devuelve `true` — este runner no lo despacha ni lo ve la bandeja. */
+  forward?: (delivery: Delivery, raw: Buffer) => boolean
   /** Un delivery que no llega al engine: queda anotado igual, con por qué. */
   onIgnored?: (event: DomainEvent<any>, reason: string) => void
 }
@@ -46,18 +52,31 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
   const { log } = opts
   // Leído en cada delivery: las pipelines se recargan en caliente como el resto de `.config/`.
   const listened = () => listenedTypes(mounted)
-  const markerFields = new Set(
-    mounted.projects.flatMap((project) =>
-      project.workingMarker ? [project.workingMarker.field] : [],
-    ),
-  )
+  // También en cada delivery: los proyectos pueden entrar o salir con el runner andando.
+  const markerFields = () =>
+    new Set(
+      mounted.projects.flatMap((project) =>
+        project.workingMarker ? [project.workingMarker.field] : [],
+      ),
+    )
+
+  // Un reenviado ya pasó por el compartido: el servidor no lo vuelve a ofrecer.
+  const divert = opts.forward
+    ? (delivery: Delivery, raw: Buffer) => {
+        const forwarded = opts.forward?.(delivery, raw) ?? false
+        if (forwarded) {
+          log(`→ ${delivery.event} (${delivery.id ?? 'sin id'}): reenviado al runner propio`)
+        }
+        return forwarded
+      }
+    : undefined
 
   const onDelivery = async (delivery: Delivery) => {
     const type = `${RAW_PREFIX}${delivery.event}`
     const action = typeof delivery.payload.action === 'string' ? `.${delivery.payload.action}` : ''
     const event = createEvent(type, delivery.payload, { scope: deliveryScope(delivery) })
     // El eco de la marca Working del propio runner: ni la bandeja ni el intake leen GitHub por él.
-    const echo = markerEcho(delivery, markerFields, mounted.ownSenders)
+    const echo = markerEcho(delivery, markerFields(), mounted.ownSenders)
     if (echo) {
       opts.onIgnored?.(event, echo)
       return
@@ -89,6 +108,8 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
 
   const server = createWebhookServer({
     secret: opts.secret,
+    forwardSecret: opts.forwardSecret,
+    ...(divert ? { divert } : {}),
     onDelivery,
     status: () => ({
       projects: mounted.projects.map((p) => ({

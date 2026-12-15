@@ -1037,3 +1037,34 @@ describe('resolve_task notifyParentOfLabels', () => {
     expect('skipped' in result && result.skipped).toMatch(/no se avisa al padre/)
   })
 })
+
+describe('resolve_task by installation', () => {
+  const ctxOf = (event: DomainEvent<unknown>) =>
+    ({ event, bus: new EventBus() }) as unknown as PipelineExecutionContext
+  const fromInstallation = (id?: number) =>
+    createEvent('github.issue_comment', {
+      ...(comment.payload as Record<string, unknown>),
+      ...(id !== undefined ? { installation: { id } } : {}),
+    })
+  const ofApp = { ...project, id: 'app-42-repo-1', installationId: 42 }
+
+  it('a project of an installation only takes the webhooks of that installation', async () => {
+    const action = new ResolveTaskAction(() => [ofApp], reader([]))
+    const input = action.input.parse({})
+    expect(await action.execute(input, ctxOf(fromInstallation(42)))).toEqual({
+      emitted: ['o/r#7'],
+    })
+    expect(await action.execute(input, ctxOf(fromInstallation(7)))).toEqual({
+      skipped: 'ningún proyecto es de la instalación 7',
+    })
+    expect(await action.execute(input, ctxOf(fromInstallation()))).toEqual({
+      skipped: 'ningún proyecto es de la instalación (sin installation)',
+    })
+  })
+
+  it('a project without installation (the YAML ones) takes every webhook, as before', async () => {
+    const action = new ResolveTaskAction(() => [project, ofApp], reader([]))
+    const result = await action.execute(action.input.parse({}), ctxOf(fromInstallation(7)))
+    expect(result).toEqual({ emitted: ['o/r#7'] })
+  })
+})

@@ -40,7 +40,8 @@ import { availableTaskActions } from './TaskActionRunner.js'
 import { buildTaskFacts, unlocksOf } from './taskFacts.js'
 
 export interface InboxServiceOptions {
-  projects: BoardSpec[]
+  /** Los proyectos y su board, como están ahora (se lee en cada pedido). */
+  projects: () => BoardSpec[]
   board: {
     /** Todas las cards abiertas del board. */
     cards(spec: BoardSpec): Promise<BoardCard[]>
@@ -137,7 +138,7 @@ export class InboxService {
   }
 
   private specs(projectId?: string): BoardSpec[] {
-    return this.options.projects.filter((spec) => !projectId || spec.projectId === projectId)
+    return this.options.projects().filter((spec) => !projectId || spec.projectId === projectId)
   }
 
   /** Las cards del proyecto: las de su board que cumplen su `when` (`project.yaml`). */
@@ -249,7 +250,7 @@ export class InboxService {
     }
     if (catalog.size === 0) return { repos: [] }
     const [boards, reads] = await Promise.all([
-      Promise.all(this.options.projects.map((spec) => this.options.board.cards(spec))),
+      Promise.all(this.options.projects().map((spec) => this.options.board.cards(spec))),
       Promise.all([...catalog.values()].map(({ repo }) => reader.issues(repo))),
     ])
     const carded = new Set(boards.flat().map((card) => card.ref.toLowerCase()))

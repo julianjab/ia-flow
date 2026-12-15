@@ -56,7 +56,8 @@ export interface ActivityStore {
   close(): void
 }
 
-function databasePath(cfg: RunnerConfig): string {
+/** La base del runner: la de las ejecuciones, o en memoria si no hay (driver `memory`). */
+export function databasePath(cfg: RunnerConfig): string {
   const executions = cfg.engine.executions
   // Ya resuelta por `loadRunnerConfig` (relativa a runner.yaml, o la de IA_FLOW_HOME).
   if (executions?.driver !== 'bun-sqlite' || !executions.path) return ':memory:'

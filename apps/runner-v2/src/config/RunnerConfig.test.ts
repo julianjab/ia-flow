@@ -389,6 +389,33 @@ describe('project.yaml board: { kind: issue-status }', () => {
   })
 })
 
+describe('app.sharedRunnerUrl (B7b)', () => {
+  const withApp = (lines: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))
+    writeFileSync(
+      join(dir, 'runner.yaml'),
+      ['app:', '  templates: [desarrollo]', ...lines.map((line) => `  ${line}`), ''].join('\n'),
+    )
+    return dir
+  }
+
+  it('an own runner names the shared one that issues its token', () => {
+    const cfg = loadRunnerConfig(
+      withApp(['ownInstallation: 42', 'sharedRunnerUrl: https://shared.example.test']),
+    )
+    expect(cfg.app).toMatchObject({
+      ownInstallation: 42,
+      sharedRunnerUrl: 'https://shared.example.test',
+    })
+  })
+
+  it('without ownInstallation it is rejected: it only makes sense on an own runner', () => {
+    expect(() =>
+      loadRunnerConfig(withApp(['sharedRunnerUrl: https://shared.example.test'])),
+    ).toThrow(/ownInstallation/)
+  })
+})
+
 describe('project.yaml conditions', () => {
   it('sus pipelines usan con ref las condiciones con nombre del proyecto', () => {
     const dir = config('      conditions: ./conditions\n      pipelines: ./pipelines\n')

@@ -34,3 +34,4 @@ export {
   StepNode,
   WhenTextNode,
 } from './schema.js'
+export { sourceEventCatalog } from './sourceEvents.js'

@@ -83,7 +83,7 @@ async function mount(
 ) {
   const dir = config({ 'runner.yaml': index(files, projects, actions), ...files })
   const cfg = loadRunnerConfig(dir)
-  const loaded = await loadActions(cfg.actions, cfg.projects, services)
+  const loaded = await loadActions(cfg.actions, () => cfg.projects, services)
   const build = (name: string, sourceId: string) => {
     const provider = loaded.catalogs.actions?.[name] as (r: unknown) => Action
     return provider({ sourceId, options: {} }) as unknown as Built
@@ -95,7 +95,7 @@ describe('loadActions', () => {
   it('the builtin catalog is global: every source sees it without declaring it', async () => {
     const dir = config({ 'runner.yaml': index({}, ['a'], '[]') })
     const cfg = loadRunnerConfig(dir)
-    const loaded = await loadActions(cfg.actions, cfg.projects, services, BUILTIN_ACTIONS)
+    const loaded = await loadActions(cfg.actions, () => cfg.projects, services, BUILTIN_ACTIONS)
     expect(loaded.registered.runner).toEqual(
       expect.arrayContaining(['resolve_task', 'update_issue', 'bash_run', 'request_slack_review']),
     )
@@ -106,9 +106,9 @@ describe('loadActions', () => {
     const files = { 'actions/update_issue.ts': action('update_issue', 'global') }
     const dir = config({ 'runner.yaml': index(files, [], './actions'), ...files })
     const cfg = loadRunnerConfig(dir)
-    await expect(loadActions(cfg.actions, cfg.projects, services, BUILTIN_ACTIONS)).rejects.toThrow(
-      /"update_issue" ya está definida en el runner/,
-    )
+    await expect(
+      loadActions(cfg.actions, () => cfg.projects, services, BUILTIN_ACTIONS),
+    ).rejects.toThrow(/"update_issue" ya está definida en el runner/)
   })
 
   it('a project sees its own actions first, then the global ones; the global source only the global', async () => {
@@ -141,7 +141,7 @@ describe('loadActions', () => {
     const files = { 'actions/shared.ts': action('shared', 'global') }
     const dir = config({ 'runner.yaml': index(files, ['a'], './actions'), ...files })
     const cfg = loadRunnerConfig(dir)
-    const loaded = await loadActions(cfg.actions, cfg.projects, services)
+    const loaded = await loadActions(cfg.actions, () => cfg.projects, services)
     const provider = loaded.catalogs.actions?.shared as (r: unknown) => Action
     const built = provider({ sourceId: 'a', options: { deny: ['rm -rf'] } })
     expect(built.origin).toEqual({ action: 'shared', options: { deny: ['rm -rf'] } })

@@ -38,6 +38,7 @@ import {
 } from '@ia-flow/shared'
 import { parseLogLevel } from '@ia-flow/telemetry'
 import { z } from 'zod'
+import { type AppApi, appApi } from '../app/appApi.js'
 import type { Assistant } from '../assistant/Assistant.js'
 import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
@@ -55,8 +56,8 @@ import { TaskActionError, type TaskActions } from './TaskActions.js'
 export interface RunnerApiOptions {
   token: string | undefined
   version: string
-  /** Los proyectos y su board, de la config. */
-  projects: InboxProject[]
+  /** Los proyectos y su board, como están ahora (se lee en cada pedido). */
+  projects: () => InboxProject[]
   inbox: InboxService
   actions: TaskActions
   /** Sumar un issue al board, mover una card de columna y cambiarle labels. Sin esto, 501. */
@@ -81,6 +82,9 @@ export interface RunnerApiOptions {
   /** Sin `github.clientId` no hay login desde la web. */
   deviceFlow?: DeviceFlow
   config: () => ConfigSummary
+  /** La App (`app:` en runner.yaml): sus ámbitos y el acceso de personas, `/api/app/…`. Sin
+   *  esto, 404. */
+  app?: AppApi
   hub: SseHub<RunnerStreamEvent>
   log: (line: string) => void
   fetchImpl?: typeof fetch
@@ -189,7 +193,7 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
     return {
       service: 'ia-flow-runner',
       version: options.version,
-      projects: options.projects,
+      projects: options.projects(),
       github_login: { device_flow: options.deviceFlow !== undefined },
       assistant: options.assistant.available,
       assistant_agents: options.assistant.available ? options.assistant.agents() : [],
@@ -460,6 +464,8 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
   })
 
   router.get('/api/config', async () => options.config())
+
+  appApi(router, options.app)
 
   router.get('/api/ingress', async () => {
     if (!options.ingress) throw new HttpError(501, 'Este runner no expone sus entradas')

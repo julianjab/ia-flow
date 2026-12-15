@@ -12,6 +12,13 @@ export type {
 export { SqliteActivityReader } from './SqliteActivityReader.js'
 export type { SqliteDatabase, SqliteStatement } from './SqliteDatabase.js'
 export type {
+  DefinitionDocs,
+  DefinitionKind,
+  DefinitionWriter,
+  WriteOptions,
+} from './SqliteDefinitionSource.js'
+export { RevConflictError, SqliteDefinitionSource } from './SqliteDefinitionSource.js'
+export type {
   EventLogOutcome,
   EventSummaryValue,
   IgnoredEvent,

@@ -34,6 +34,7 @@ src/
 ├── Catalogs.ts              lo que una definición nombra y la app registra en código
 ├── EventCatalog.ts          qué eventos existen y qué campos trae cada uno: valida los `when` al cargar
 ├── engineEvents.ts          los eventos que publica el engine (agent.*, pipeline.*.exhausted) para el catálogo
+├── sourceEvents.ts          el catálogo de una fuente (app + engine + `events/`): el que valida y el que se muestra
 ├── located.ts               anteponer dónde (archivo, fila…) y ruta a un error
 ├── conditionRefs.ts         el catálogo de condiciones de una fuente y la pasada que resuelve sus `ref`
 └── tests/                   con un datasource en memoria (`tests/memory.ts`)

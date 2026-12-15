@@ -1,11 +1,12 @@
 /**
  * Una épica con todos sus sub-issues (`GET /api/tasks/:owner/:repo/:n/epic`): los lee de GitHub con
- * la identidad del runner —estén o no en un board— y a los que son cards les suma su columna, sus
+ * el cliente de la instalación del repo de la épica —estén o no en un board— y a los que son cards les suma su columna, sus
  * bloqueos y su PR. Lo que la bandeja trae de la épica es sólo su avance (`done/total`).
  */
 import type { GithubClient } from '@ia-flow/github-api'
 import type { BoardCard } from '@ia-flow/github-tools'
 import type { EpicChild, EpicDetail } from '@ia-flow/shared'
+import { type GithubOfRepo, githubOf } from '../github/InstallationClients.js'
 
 /** Tope de sub-issues que se leen: GitHub permite hasta 100 por padre. */
 const MAX_CHILDREN = 100
@@ -85,7 +86,7 @@ export function toEpicDetail(
 
 export class EpicReader {
   constructor(
-    private readonly client: GithubClient,
+    private readonly github: GithubOfRepo<Pick<GithubClient, 'graphql'>>,
     /** Las cards abiertas de los boards del runner. */
     private readonly cards: () => Promise<BoardCard[]>,
   ) {}
@@ -96,7 +97,7 @@ export class EpicReader {
     if (!m) return undefined
     const [, owner, repo, number] = m
     const [data, cards] = await Promise.all([
-      this.client
+      githubOf(this.github, owner as string, repo as string)
         .graphql<EpicPage>(epicQuery, { owner, repo, number: Number(number) })
         .catch((err: unknown) => {
           // GitHub contesta un issue o repo inexistente como error de GraphQL.

@@ -80,8 +80,11 @@ export interface TrackWorkingOptions {
  */
 export function trackWorking(
   executions: ExecutionStore,
-  projects: ProjectConfig[],
-  github: GithubClient,
+  /** Los proyectos de ahora (en vivo: se leen en cada cambio de una ejecución). */
+  projects: () => ProjectConfig[],
+  /** El de la identidad del runner, o el de cada proyecto (un ámbito de la App escribe con el de
+   *  su instalación). */
+  github: GithubClient | ((project: ProjectConfig) => GithubClient),
   boards: Pick<Boards, 'writerFor'>,
   log: (line: string) => void,
   options: TrackWorkingOptions = {},
@@ -95,9 +98,10 @@ export function trackWorking(
   const marked = new Set<string>()
   const stop = executions.observe((record: ExecutionRecord) => {
     const task = taskOfKey(record.key)
-    const project = task && projects.find((candidate) => candidate.id === task.projectId)
+    const project = task && projects().find((candidate) => candidate.id === task.projectId)
     const marker = project?.workingMarker
     if (!task || !project || !marker) return
+    const client = typeof github === 'function' ? github(project) : github
     if (record.status === 'running') {
       if (pending.has(record.id) || marked.has(record.id)) return
       pending.set(
@@ -105,7 +109,7 @@ export function trackWorking(
         schedule(() => {
           pending.delete(record.id)
           marked.add(record.id)
-          write(task, project.id, marker, true, record.status)
+          write(task, project.id, client, marker, true, record.status)
         }, delayMs),
       )
       return
@@ -119,12 +123,13 @@ export function trackWorking(
     // Una que este proceso no marcó (la recuperada tras un reinicio, que el store repite al
     // suscribirse) también se limpia: la pudo haber marcado el proceso anterior.
     marked.delete(record.id)
-    write(task, project.id, marker, false, record.status)
+    write(task, project.id, client, marker, false, record.status)
   })
 
   function write(
     task: TaskOfExecution,
     projectId: string,
+    client: GithubClient,
     marker: WorkingMarker,
     on: boolean,
     status: ExecutionRecord['status'],
@@ -134,9 +139,9 @@ export function trackWorking(
       : marker.off
         ? { fields: { [marker.field]: marker.off } }
         : { clearFields: [marker.field] }
-    const writer = boards.writerFor(projectId, github)
+    const writer = boards.writerFor(projectId, client)
     const action = new UpdateIssueAction({
-      client: github,
+      client,
       ...(writer ? { board: writer } : {}),
       issue: () => task,
       id: 'working_marker',
