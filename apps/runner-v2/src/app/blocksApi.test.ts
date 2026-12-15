@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Agent } from '@ia-flow/agent-engine'
+import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
 import {
   BlockExportSchema,
   BlockReadSchema,
@@ -490,6 +491,16 @@ describe('App API: blocks', () => {
 
     const { files } = BlockExportSchema.parse(await (await call('GET', `${SCOPE}/export`)).json())
     expect(parse(files['steps/ask-owner.yaml'] as string)).toEqual(ask)
+
+    // Ida y vuelta: el export escrito como carpeta de un proyecto vuelve a cargar los pasos.
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-export-'))
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true })
+      writeFileSync(join(dir, path), text)
+    }
+    const reloaded = new YamlDefinitionSource({ dir }).read()
+    expect(reloaded.steps?.map(({ doc }) => doc)).toEqual([ask])
+    expect(reloaded.pipelines.map(({ doc }) => doc.id)).toContain('review')
 
     const empty = await call('PUT', `${SCOPE}/steps/empty`, {
       doc: { id: 'empty', steps: [] },
