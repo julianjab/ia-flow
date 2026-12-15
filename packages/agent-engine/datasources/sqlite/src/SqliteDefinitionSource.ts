@@ -1,9 +1,13 @@
 import {
   AgentDoc,
+  ConditionDoc,
+  type ConditionsDoc,
   type DefinitionSource,
   EventDoc,
   type Located,
   PipelineDoc,
+  type PoliciesDoc,
+  PolicyDoc,
   SourceDoc,
   type SourceDocs,
 } from '@ia-flow/agent-engine-definitions'
@@ -12,14 +16,17 @@ import { migrate } from './migrations.js'
 import type { SqliteDatabase } from './SqliteDatabase.js'
 
 /**
- * El schema de cada clase de documento. La columna `kind` no tiene CHECK: una clase nueva
- * (condiciones, políticas) se suma acá, sin migración.
+ * El schema de cada clase de documento. La columna `kind` no tiene CHECK: una clase nueva se suma
+ * acá, sin migración. Las condiciones y las políticas con nombre van una por fila, con su `id`
+ * (`ConditionDoc`, `PolicyDoc`): al leer, cada una es un archivo de condiciones o de políticas.
  */
 const DOC_SCHEMAS = {
   source: SourceDoc,
   agent: AgentDoc,
   pipeline: PipelineDoc,
   event: EventDoc,
+  condition: ConditionDoc,
+  policy: PolicyDoc,
 } as const
 
 export type DefinitionKind = keyof typeof DOC_SCHEMAS
@@ -33,6 +40,29 @@ export interface DefinitionDocs {
   agents?: AgentDoc[]
   pipelines?: PipelineDoc[]
   events?: EventDoc[]
+  conditions?: ConditionDoc[]
+  policies?: PolicyDoc[]
+}
+
+/**
+ * Los documentos de `docs` como se guardan: los de sus archivos de condiciones y de políticas, uno
+ * por id. Lo que `source` declara adentro (`source.conditions`, `source.policies`) se queda ahí.
+ */
+export function definitionDocsOf(docs: SourceDocs): DefinitionDocs {
+  const conditions = (docs.conditions ?? []).flatMap(({ doc }) =>
+    Object.entries(doc.conditions).map(([id, node]) => ({ ...node, id }) as ConditionDoc),
+  )
+  const policies = (docs.policies ?? []).flatMap(({ doc }) =>
+    Object.entries(doc.policies).map(([id, node]) => ({ ...node, id })),
+  )
+  return {
+    source: docs.source.doc,
+    agents: docs.agents.map(({ doc }) => doc),
+    pipelines: docs.pipelines.map(({ doc }) => doc),
+    ...(docs.events ? { events: docs.events.map(({ doc }) => doc) } : {}),
+    ...(conditions.length > 0 ? { conditions } : {}),
+    ...(policies.length > 0 ? { policies } : {}),
+  }
 }
 
 /** Una escritura que exige que la fuente siga en el `rev` que leyó quien escribe. */
@@ -147,6 +177,8 @@ export class SqliteDefinitionSource implements DefinitionWriter {
       ['agent', docs.agents ?? []],
       ['pipeline', docs.pipelines ?? []],
       ['event', docs.events ?? []],
+      ['condition', docs.conditions ?? []],
+      ['policy', docs.policies ?? []],
     ]
     const rows = lists.flatMap(([kind, list]) =>
       list.map((doc) => [kind, checked(sourceId, kind, doc)] as const),
@@ -172,12 +204,27 @@ export class SqliteDefinitionSource implements DefinitionWriter {
         })
     const [source] = of('source')
     const events = of('event')
+    // Cada condición y cada política, un archivo de un solo id: un error dice qué bloque es.
+    const conditions = of('condition').map(
+      ({ path, doc: { id, ...node } }): Located<ConditionsDoc> => ({
+        path,
+        doc: { conditions: { [id]: node as ConditionsDoc['conditions'][string] } },
+      }),
+    )
+    const policies = of('policy').map(
+      ({ path, doc: { id, ...node } }): Located<PoliciesDoc> => ({
+        path,
+        doc: { policies: { [id]: node } },
+      }),
+    )
     return {
       id: sourceId,
       source: source ?? { path: location(sourceId, 'source', SOURCE_DOC_ID), doc: {} },
       agents: of('agent'),
       pipelines: of('pipeline'),
       ...(events.length > 0 ? { events } : {}),
+      ...(conditions.length > 0 ? { conditions } : {}),
+      ...(policies.length > 0 ? { policies } : {}),
     }
   }
 
