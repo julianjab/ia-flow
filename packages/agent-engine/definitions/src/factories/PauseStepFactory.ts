@@ -1,7 +1,7 @@
 import { Condition, PauseAction, type PauseBranchProps } from '@ia-flow/agent-engine'
 import { z } from 'zod'
 import type { StepBuildContext, StepFactory } from '../StepFactory.js'
-import { ConditionRows, Duration, durationMs, RouteToNode, StepNode } from '../schema.js'
+import { ConditionRows, Duration, durationMs, RouteToNode } from '../schema.js'
 
 const Node = z.strictObject({
   /** El id de la pausa: el checkpoint la busca por él al reanudar. */
@@ -28,13 +28,9 @@ const Node = z.strictObject({
     })
     .optional(),
   when: ConditionRows.optional(),
-  /** El sondeo (`PauseAction.check`): un paso —una acción— que dice por qué rama seguir, o nada
-   *  si todavía no. Corre al armar la pausa y con cada evento de sus ramas. */
-  check: StepNode.optional(),
 })
 
-/** `{ pause: wait-ci, branches: { green: { on: [...], to: [...] } }, timeout: {...} }`; con
- *  `check: { action: pr_ci }`, la rama la decide el sondeo y no espera si ya puede seguir. */
+/** `{ pause: wait-ci, branches: { green: { on: [...], to: [...] } }, timeout: {...} }`. */
 export class PauseStepFactory implements StepFactory<z.infer<typeof Node>> {
   readonly keyword = 'pause'
   readonly schema = Node
@@ -48,13 +44,6 @@ export class PauseStepFactory implements StepFactory<z.infer<typeof Node>> {
         when: Condition.fromRows(branch.when),
         ...(to !== undefined ? { to } : {}),
       }
-    }
-    const check =
-      node.check !== undefined ? context.step(node.check, `${context.where}.check`) : undefined
-    if (check && (check.asResumable() || check.exitRoutes || check.members || check.alternatives)) {
-      throw new Error(
-        `${context.where}.check: el sondeo tiene que ser una acción, no "${check.id}"`,
-      )
     }
     const timeoutTo = node.timeout
       ? context.routeTo(node.timeout.to, `${context.where}.timeout.to`)
@@ -71,7 +60,6 @@ export class PauseStepFactory implements StepFactory<z.infer<typeof Node>> {
           }
         : {}),
       when: Condition.fromRows(node.when),
-      ...(check ? { check } : {}),
     })
   }
 }

@@ -114,7 +114,6 @@ export class StepRunner {
     }
     if (step.id) ctx.steps[step.id] = out
     if (outcome.kind === 'output') return { output: out }
-    if (outcome.kind === 'branch') return this.runBranch(step, outcome.branch, out, ctx)
 
     const exit = this.graph.resolve(step).exits.find((e) => e.name === outcome.exit)
     if (!exit) return { output: out }
@@ -140,23 +139,6 @@ export class StepRunner {
       if (paused || ctx.execution?.interruption) break
     }
     return { output: out, exit: { exit, payload }, ...(paused ? { paused } : {}) }
-  }
-
-  /** Una pausa con sondeo que ya sabe su rama (el CI ya había terminado): corre sus destinos acá,
-   *  como si hubiera despertado por ella, sin pausar. Lo que puede pausar va último (lo valida
-   *  `PipelineGraph`), así que una pausa de un destino corta igual que en una salida. */
-  private async runBranch(
-    step: Runnable,
-    branch: string,
-    out: unknown,
-    ctx: PipelineExecutionContext,
-  ): Promise<StepRun> {
-    let paused: Pause | undefined
-    for (const target of step.asResumable()?.targetsOf(branch) ?? []) {
-      paused = await this.run(target, undefined, ctx, `branch:${branch}`)
-      if (paused || ctx.execution?.interruption) break
-    }
-    return { output: out, ...(paused ? { paused } : {}) }
   }
 
   /** La primera alternativa cuyo `when`/`whenText` pasa, como cualquier paso. En `steps.<id>`
@@ -315,7 +297,7 @@ export class StepRunner {
     const out = await member.run(ctx)
     if (member.id) ctx.steps[member.id] = out
     const outcome = member.outcome(out)
-    if (outcome.kind === 'pause' || outcome.kind === 'branch') {
+    if (outcome.kind === 'pause') {
       throw new Error(`${member.id}: un miembro de un grupo no puede pausar`)
     }
     if (outcome.kind === 'output' || ctx.execution?.interruption) return { output: out }

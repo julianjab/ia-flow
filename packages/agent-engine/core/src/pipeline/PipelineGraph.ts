@@ -118,7 +118,7 @@ export class PipelineGraph {
    *  agente mismo si lo que se retoma es uno que guardaba su progreso cuando el proceso murió. */
   resumeTargets(id: string, branch: string): Runnable[] {
     const pause = this.pauses.get(id)
-    if (pause) return pause.resumesItself ? [pause as unknown as Runnable] : pause.targetsOf(branch)
+    if (pause) return pause.targetsOf(branch)
     const agent = this.agentSteps.get(id)
     if (agent) return [agent]
     throw new Error(`Pipeline(${this.pipelineId}): no hay una pausa ni un agente "${id}"`)
