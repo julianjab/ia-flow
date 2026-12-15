@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { EventSample, EventTypeInfo } from '@ia-flow/shared';
+import type { EventFieldInfo, EventSample, EventTypeInfo } from '@ia-flow/shared';
 import { computed, ref, watch } from 'vue';
 import BlockCard from '../blocks/BlockCard.vue';
 
 // 4a · Cuándo: los avisos que disparan la regla (`on`), en grupos, y los datos del primero con el
-// valor de una muestra real («Datos del aviso»).
+// valor de una muestra real («Datos del aviso»). Sin muestra no hay valores que mostrar (R13): sólo
+// se dice que todavía no llegó ninguna.
 
 const props = defineProps<{
   on: string[];
@@ -55,6 +56,14 @@ watch(
 );
 const sampleList = computed(() => (props.on[0] ? (props.samples[props.on[0]] ?? []) : []));
 const sample = computed(() => sampleList.value[sampleIndex.value]);
+
+/** Las etiquetas que llevan más de un dato del aviso: ésos se nombran con su ruta. */
+const repeated = computed(() => {
+  const count = new Map<string, number>();
+  for (const f of first.value?.fields ?? []) if (f.label) count.set(f.label, (count.get(f.label) ?? 0) + 1);
+  return new Set([...count].filter(([, n]) => n > 1).map(([label]) => label));
+});
+const nameOf = (f: EventFieldInfo) => (f.label && !repeated.value.has(f.label) ? f.label : f.path);
 
 function valueAt(payload: Record<string, unknown>, path: string): string {
   let current: unknown = payload;
@@ -111,9 +120,9 @@ function ago(iso: string): string {
         </select>
       </div>
       <p v-if="sampleList.length === 0" class="ff-hint">Todavía no llegó un aviso de este tipo.</p>
-      <dl class="when__fields">
+      <dl v-else class="when__fields">
         <template v-for="f in first.fields" :key="f.path">
-          <dt class="when__k">{{ f.label ?? f.path }}</dt>
+          <dt class="when__k">{{ nameOf(f) }}</dt>
           <dd class="when__v mono">{{ sample ? valueAt(sample.payload, f.path) : '—' }}</dd>
         </template>
       </dl>
