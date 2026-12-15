@@ -1,8 +1,10 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { historySettled } from '@/composables/useBackClose'
 import { hasChosenServer } from '@/features/servers/selection'
+import AppLoginView from '@/views/AppLoginView.vue'
+import AppOrgsView from '@/views/AppOrgsView.vue'
+import AppScopesView from '@/views/AppScopesView.vue'
 import AppShell from '@/views/AppShell.vue'
-import ConfigView from '@/views/ConfigView.vue'
 import GithubSearchView from '@/views/GithubSearchView.vue'
 import ImprovementsView from '@/views/ImprovementsView.vue'
 import ImprovementView from '@/views/ImprovementView.vue'
@@ -31,7 +33,13 @@ const routes: RouteRecordRaw[] = [
       { path: 'buscar', name: 'github-search', component: GithubSearchView },
       { path: 'mejoras', name: 'improvements', component: ImprovementsView },
       { path: 'mejoras/:id', name: 'improvement', component: ImprovementView, props: true },
-      { path: 'config', name: 'config', component: ConfigView },
+      // La App de configuración (docs/design/app-config/SPEC.md). `/config`, la config cargada de
+      // sólo lectura, se retiró al llegar la App: lleva a configurar.
+      { path: 'configurar', name: 'app-orgs', component: AppOrgsView },
+      // La vuelta del OAuth de la App: la Callback URL de la GitHub App apunta acá (T237).
+      { path: 'configurar/entrar', name: 'app-login', component: AppLoginView },
+      { path: 'configurar/:inst(\\d+)', name: 'app-scopes', component: AppScopesView },
+      { path: 'config', redirect: { name: 'app-orgs' } },
       { path: 'webhooks', name: 'webhooks', component: WebhooksView },
       { path: 'estado', name: 'health', component: RunnerHealthView },
       { path: 'estado/logs', name: 'logs', component: RunnerLogsView },

@@ -15,7 +15,7 @@ import TabBar, { type TabItem } from '@/ui/TabBar.vue';
 // El chrome (v5, la UI unificada con el menú de Mac): UNA barra arriba con el runner y cómo está
 // («2 corriendo · 1 en cola · 1 libre»), que lleva a elegir otro; y las tres vistas de la bandeja
 // —Para mí, En curso, Próximo— como destinos. En un teléfono son la tab bar al pie, con el
-// asistente como cuarta pestaña, y lo que se consulta (Mejoras, Webhooks, Config, la cuenta) va en
+// asistente como cuarta pestaña, y lo que se consulta (Mejoras, Webhooks, Configurar, la cuenta) va en
 // el sheet «Más» del avatar; desde 768px, un menú lateral con todo.
 //
 // La bandeja vive mientras la app está abierta: el shell la arranca y la corta (stream incluido),
@@ -92,7 +92,7 @@ const LOOKUP = [
   { to: { name: 'improvements' }, label: 'Mejoras', hint: 'lo que dejó la retro' },
   { to: { name: 'github-search' }, label: 'Buscar en GitHub', hint: 'issues y PRs de la organización' },
   { to: { name: 'webhooks' }, label: 'Webhooks', hint: 'qué llega de GitHub y Slack' },
-  { to: { name: 'config' }, label: 'Config', hint: 'pipelines, agentes, providers' },
+  { to: { name: 'app-orgs' }, label: 'Configurar', hint: 'reglas, agentes y topes de la App' },
   { to: '/servers', label: 'Runners', hint: 'cambiar de runner' },
 ] as const;
 </script>
@@ -113,7 +113,7 @@ const LOOKUP = [
           v-if="isMobile"
           type="button"
           class="bar__avatar"
-          :aria-label="session.github ? `Más: tu cuenta (@${session.github.login}), Estado, Mejoras, Buscar en GitHub, Webhooks, Config` : 'Más: Estado, Mejoras, Buscar en GitHub, Webhooks, Config y entrar'"
+          :aria-label="session.github ? `Más: tu cuenta (@${session.github.login}), Estado, Mejoras, Buscar en GitHub, Webhooks, Configurar` : 'Más: Estado, Mejoras, Buscar en GitHub, Webhooks, Configurar y entrar'"
           data-test="more"
           @click="moreOpen = true"
         >
