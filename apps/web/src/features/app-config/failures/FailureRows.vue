@@ -25,7 +25,11 @@ const EMPTY: Record<FailureKind, string> = {
   interrupted: 'Terminar.',
   exhausted: 'Sin pasos: la regla no corre más en la tarea.',
 };
-const titleOf = (row: FailureRow) => (row.agent ? `${TITLE[row.kind]} · ${row.agent}` : `${TITLE[row.kind]} · cualquier agente`);
+/** «Tope agotado» es de las reglas, no de un agente: no lleva «cualquier agente». */
+function titleOf(row: FailureRow): string {
+  if (row.agent) return `${TITLE[row.kind]} · ${row.agent}`;
+  return row.kind === 'exhausted' ? TITLE[row.kind] : `${TITLE[row.kind]} · cualquier agente`;
+}
 
 const setAt = (index: number, patch: Partial<FailureRow>) =>
   emit(

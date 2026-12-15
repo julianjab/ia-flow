@@ -137,7 +137,8 @@ async function save() {
   align-items: center;
   justify-content: flex-end;
   gap: 0.75rem;
-  padding: 0.5rem 0;
+  /* Abajo, el alto del botón flotante del asistente: al final de la página no tapa Guardar. */
+  padding: 0.5rem 0 calc(var(--tap-h-lg) * 1.15 + 1.5rem);
   border-top: 1px solid var(--border);
 }
 .failures__state {
