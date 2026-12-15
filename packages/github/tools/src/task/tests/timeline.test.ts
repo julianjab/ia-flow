@@ -78,10 +78,16 @@ describe('rollupCi', () => {
     ).toBe('failure')
   })
 
-  it('a cancelled latest run leaves the CI pending, and a real red still wins over it', () => {
+  it('a cancelled latest run does not hold the CI (nobody finishes it), and a real red still wins over it', () => {
     const cancelled = { id: 2, name: 'Tests', status: 'completed', conclusion: 'cancelled' }
     const lint = { id: 1, name: 'Lint', status: 'completed', conclusion: 'success' }
-    expect(rollupCi([lint, cancelled], [])).toBe('pending')
+    expect(rollupCi([lint, cancelled], [])).toBe('success')
+    expect(
+      rollupCi(
+        [lint, cancelled, { id: 5, name: 'E2E', status: 'in_progress', conclusion: null }],
+        [],
+      ),
+    ).toBe('pending')
     expect(
       rollupCi(
         [cancelled, { id: 3, name: 'Lint', status: 'completed', conclusion: 'failure' }],
