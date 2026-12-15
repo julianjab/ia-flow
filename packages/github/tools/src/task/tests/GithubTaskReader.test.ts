@@ -384,3 +384,49 @@ describe('GithubTaskReader.canWrite (T229)', () => {
     await expect(readerWithPermissions({}, 500).canWrite('o', 'r', 'dev')).rejects.toThrow()
   })
 })
+
+describe('GithubTaskReader.context · checks requeridos por la protección de la rama', () => {
+  const route = (protection: () => unknown) => (url: string) => {
+    if (url.endsWith('/graphql')) return { data: {} }
+    if (url.includes('/protection/required_status_checks')) return protection()
+    if (/\/pulls\/9$/.test(url)) {
+      return {
+        number: 9,
+        state: 'open',
+        html_url: 'u',
+        head: { sha: 'abc', ref: 'feat' },
+        base: { ref: 'trunk' },
+      }
+    }
+    if (url.includes('/check-runs')) return { check_runs: [] }
+    if (url.endsWith('/status')) return { statuses: [] }
+    if (url.includes('/actions/runs')) return { workflow_runs: [] }
+    if (/\/issues\/7$/.test(url)) return { title: 't', html_url: 'u', labels: [] }
+    return []
+  }
+  const task = { owner: 'o', repo: 'r', number: 7, pr: 9 }
+
+  it('lee los contextos de la base del PR, y con un solo GET por rama (cache)', async () => {
+    const { reader, urls } = restReader(
+      route(() => ({ contexts: ['ci'], checks: [{ context: 'lint' }, { context: 'ci' }] })),
+    )
+    expect((await reader.context(task)).requiredChecks).toEqual(['ci', 'lint'])
+    expect((await reader.context(task)).requiredChecks).toEqual(['ci', 'lint'])
+    expect(urls.filter((url) => url.includes('/protection/'))).toEqual([
+      'https://api.github.com/repos/o/r/branches/trunk/protection/required_status_checks',
+    ])
+  })
+
+  it('sin protección o sin permiso es [] y no rompe la lectura', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/protection/')) return new Response('{}', { status: 404 })
+      return new Response(JSON.stringify(route(() => ({}))(url)), { status: 200 })
+    })
+    const client = new GithubClient({
+      auth: new GithubTokenAuth('t'),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    expect((await new GithubTaskReader(client).context(task)).requiredChecks).toEqual([])
+  })
+})

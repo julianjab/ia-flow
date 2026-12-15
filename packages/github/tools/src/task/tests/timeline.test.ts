@@ -105,6 +105,32 @@ describe('rollupCi', () => {
   })
 })
 
+describe('rollupCi · checks requeridos por la protección de la rama', () => {
+  const lint = { id: 1, name: 'Lint', status: 'completed', conclusion: 'success' }
+  const required = (contexts: string[], statusContexts: string[] = []) => ({
+    contexts,
+    statusContexts,
+  })
+
+  it('un requerido que el head todavía no reportó es pendiente, no verde', () => {
+    expect(rollupCi([lint], [], [], required(['Lint', 'Tests']))).toBe('pending')
+    expect(rollupCi([], [], [], required(['Tests']))).toBe('pending')
+  })
+
+  it('con todos reportados (check-run o status) sigue el criterio de siempre', () => {
+    expect(rollupCi([lint], [], [], required(['Lint']))).toBe('success')
+    expect(rollupCi([lint], ['success'], [], required(['Lint', 'vercel'], ['vercel']))).toBe(
+      'success',
+    )
+    expect(rollupCi([lint], [], [], required([]))).toBe('success')
+  })
+
+  it('un rojo sigue ganando sobre un requerido que falta', () => {
+    const red = { id: 2, name: 'Tests', status: 'completed', conclusion: 'failure' }
+    expect(rollupCi([lint, red], [], [], required(['Lint', 'Tests', 'E2E']))).toBe('failure')
+  })
+})
+
 describe('latestCheckRuns', () => {
   it('keeps the highest id per name, in order, and every run without name or id', () => {
     const runs = [
