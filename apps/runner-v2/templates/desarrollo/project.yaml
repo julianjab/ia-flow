@@ -7,19 +7,20 @@
 #   - `vars.reviewers`: a quién se le pide la review del PR aprobado (logins de GitHub);
 #   - en su `runner.yaml`, el provider `anthropic-api` que usan los agentes.
 #
-# Columnas: Todo → Refine → Build → Tests (el PR en revisión), en labels `status:*`. No hay Done:
+# Columnas: Todo → Refine → Build → CI (el PR espera su CI) → Tests (el PR en revisión), en labels
+# `status:*`. No hay Done:
 # el merge cierra el issue (`Closes #n`) y el board sólo lee issues abiertos.
 # Una card entra al flujo cuando una persona le pone `status:refine`; de ahí corre sola
 # (refiner → implementer → reviewer) y lo único que se pide es la review del PR.
 board:
   kind: issues
-  statuses: [Todo, Refine, Build, Tests]
+  statuses: [Todo, Refine, Build, CI, Tests]
 
 branchPrefix: ia-flow/
 
 # La bandeja muestra sólo las cards que están en el flujo.
 when:
-  - { field: item.status, op: in, value: [ Refine, Build, Tests ] }
+  - { field: item.status, op: in, value: [ Refine, Build, CI, Tests ] }
 
 vars:
   # A quién se le pide la review del PR que el reviewer aprueba: la instancia lo completa.

@@ -69,12 +69,10 @@ exits:
     default:            # lo que corre si la pipeline no la reclama: acciones, una pausa o `end`
       - { action: publish_branch, with: { required: true } }   # si no publicó, no sigue
       - { action: ensure_pull_request }
-      - pause: wait-ci          # con "ci" en el id, la bandeja la muestra como "esperando el CI"
-        check: { action: pr_ci } # el CI del head ACTUAL: si ya terminó, sigue sin esperar
-        branches:               # con `check`, los `on` sólo dicen cuándo volver a mirar
-          green: { on: [check_suite, workflow_run], when: [{ field: action, op: eq, value: completed }], to: { action: update_issue, with: { status: Review } } }
-          red: { on: [check_suite, workflow_run], when: [{ field: action, op: eq, value: completed }] }
-        timeout: { after: 30m, to: { action: update_issue, with: { status: Review } } }
+      # A esperar el CI en su columna: una pipeline `on: [check_suite, workflow_run,
+      # issue.status_changed]` con `when` `item.status eq CI` y `task.ci eq success` (con
+      # `ifRunning: wait`) la pasa a Review; el cambio de columna mira si el CI ya terminó.
+      - { action: update_issue, with: { status: CI } }
   repo_broken:
     description: El repo base ya estaba roto y creaste el issue del arreglo.
     input:              # campos propios: van en submit_repo_broken y en el evento

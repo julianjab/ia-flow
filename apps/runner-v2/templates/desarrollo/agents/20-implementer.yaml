@@ -1,5 +1,6 @@
 # El implementer: construye el PRD en la rama de la task y deja los commits listos. El runner
-# publica la rama, abre el PR (`Closes #n`) y espera el CI; en verde la card pasa a Tests.
+# publica la rama, abre el PR (`Closes #n`) y pasa la card a CI; con el CI en verde, `ci-done` la
+# pasa a Tests.
 id: implementer
 provider: anthropic-api
 providerConfig:
@@ -104,28 +105,10 @@ exits:
       - action: publish_branch
         with: { required: true }
       - action: ensure_pull_request
-      # Espera el CI del head ACTUAL del PR (`pr_ci`): si ya terminó, sigue en el acto; si no,
-      # vuelve a mirar con cada suite o workflow que TERMINA. Rojo: no hace nada, lo levanta
-      # `ci-red` (que reemplaza esta pausa si llega mientras espera).
-      - pause: wait-ci
-        check: { action: pr_ci }
-        branches:
-          green:
-            on: [ check_suite, workflow_run ]
-            when:
-              - { field: action, op: eq, value: completed }
-            to:
-              action: update_issue
-              with: { status: Tests }
-          red:
-            on: [ check_suite, workflow_run ]
-            when:
-              - { field: action, op: eq, value: completed }
-        timeout:
-          after: 40m
-          to:
-            action: update_issue
-            with: { status: Tests }
+      # A esperar el CI: `ci-done` la pasa a Tests cuando `task.ci` del head actual queda en
+      # verde (con este mismo cambio de columna, si ya terminó); en rojo la toma `ci-red`.
+      - action: update_issue
+        with: { status: CI }
   replied:
     description: Atendiste un review o un comentario SÓLO con respuestas (contestaste cada hilo) y no commiteaste nada nuevo.
     default:

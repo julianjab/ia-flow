@@ -27,7 +27,6 @@ confirmá en el archivo antes de nombrar uno. Las actions propias de un deploy v
 | `post_comment` | `apps/runner-v2/src/actions/builtin/github.ts` |
 | `post_notice` | `apps/runner-v2/src/actions/builtin/github.ts` |
 | `pr_checks` | `packages/github/tools/src/actions/PrChecksAction.ts` |
-| `pr_ci` | `packages/github/tools/src/actions/PrCiAction.ts` |
 | `propose_improvement` | `apps/runner-v2/src/actions/builtin/assistant.ts` |
 | `publish_branch` | `apps/runner-v2/src/actions/builtin/workspace.ts` |
 | `publish_branch` | `packages/local/workspace/src/actions/PublishBranchAction.ts` |

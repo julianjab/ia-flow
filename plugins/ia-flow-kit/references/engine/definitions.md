@@ -193,9 +193,6 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   una app que agrupa fuentes (ej. un proyecto) la pone en la definición antes de armarla.
 - **Los errores dicen dónde**: `<dónde>: <ruta del campo>: <qué>` (`located`); el `path` de cada
   documento lo pone el datasource (un archivo, una fila).
-- **`check` en una pausa** (`{ pause, check: { action: pr_ci, with? }, branches, timeout }`): el
-  sondeo del core (`PauseAction.check`), armado como cualquier paso; tiene que ser una acción (una
-  pausa, un agente, un grupo o un `choose` no cargan). Con él la rama la decide el sondeo.
 - **Una pausa sobrevive a una recarga** si la pipeline no cambió de forma: el `Checkpoint` compara
   `shape` y falla en vez de seguir en otro paso.
 

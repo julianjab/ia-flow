@@ -24,7 +24,7 @@ Lo arma el intake: `apps/runner-v2/src/intake/payload.ts` (`assemblePayload`) so
 | `task.repos`, `task.repo.name` | el repo de la task |
 | `task.branch` | la rama de la task (`branchPrefix` del proyecto) |
 | `task.comments` | la conversación del issue y del PR (comentarios, reviews, threads), en texto |
-| `task.ci` | el estado agregado del CI del PR abierto al llegar el evento (vacío sin PR). Un check cancelado cuenta como `pending`, y un evento viejo trae un head viejo: para esperar el CI, una `pause` con `check: { action: pr_ci }`, no una rama sobre `task.ci` |
+| `task.ci` | el estado agregado del CI del head ACTUAL del PR abierto, leído al llegar el evento (vacío sin PR): `success`, `failure` o `pending`. Un check cancelado no frena. Para esperar el CI, una columna y una pipeline con `when: task.ci eq success` (la plantilla `desarrollo`: `ci-done`) |
 | `task.pr.*` | el PR abierto de la task, si hay (`number`, `url`, …) |
 | `task.blockers` | los bloqueadores abiertos, uno por línea |
 | `item.status`, `item.type`, `item.labels`, `item.repos`, `item.blocked` | la card: lo que filtran los `when` |
