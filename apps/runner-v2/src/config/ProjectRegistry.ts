@@ -1,5 +1,9 @@
 import type { ProjectConfig } from './RunnerConfig.js'
 
+/** `owner/repo` de un repo del catálogo, en minúsculas. */
+const repoRefOf = (entry: ProjectConfig['repos'][number]) =>
+  `${entry.githubOwner ?? ''}/${entry.githubRepo ?? ''}`.toLowerCase()
+
 /** Un proyecto que entró o salió del registro. */
 export type ProjectChange = { added: ProjectConfig } | { removed: ProjectConfig }
 
@@ -32,19 +36,60 @@ export class ProjectRegistry {
    * ámbitos, gana el ámbito `repo` (su board son los issues de ese repo: el repo corre ese flujo,
    * decisión `t187-ambito`) sobre un Project; si no, el primero que entró. En la práctica todos los
    * ámbitos de un repo son de la misma instalación: GitHub instala una App una sola vez por owner.
-   * Ningún proyecto con instalación lo tiene → `undefined` (la identidad del runner).
+   * Si ningún ámbito lo lista, la instalación de su cuenta (`owner`), si una sola la reclama: un
+   * repo de esa cuenta sólo se lee con ella. Ninguna → `undefined`.
    */
   installationOf(owner: string, repo: string): number | undefined {
     const key = `${owner}/${repo}`.toLowerCase()
-    const scopes = this.list().filter(
-      (project) =>
-        project.installationId !== undefined &&
-        project.repos.some(
-          (entry) => `${entry.githubOwner ?? ''}/${entry.githubRepo ?? ''}`.toLowerCase() === key,
-        ),
+    const scopes = this.scopes().filter((project) =>
+      project.repos.some((entry) => repoRefOf(entry) === key),
     )
     const owned = scopes.find((project) => project.boardKind === 'issues') ?? scopes[0]
-    return owned?.installationId
+    return owned?.installationId ?? this.installationOfAccount(owner)
+  }
+
+  /**
+   * Si `owner/repo` se puede tocar con la identidad del runner: es de una cuenta de sus proyectos
+   * del YAML (el dueño de su board o de un repo de su catálogo). Sin ámbitos montados, todo (un
+   * runner de un solo dueño, como antes). Un repo de una cuenta ajena no recibe el token del
+   * runner: con él se llega a los repos del runner (T212).
+   */
+  runsAsRunner(owner: string, repo: string): boolean {
+    if (this.scopes().length === 0) return true
+    const account = owner.toLowerCase()
+    return this.list().some(
+      (project) =>
+        project.installationId === undefined &&
+        (project.board.owner.toLowerCase() === account ||
+          project.repos.some(
+            (entry) =>
+              (entry.githubOwner ?? '').toLowerCase() === account ||
+              repoRefOf(entry) === `${owner}/${repo}`.toLowerCase(),
+          )),
+    )
+  }
+
+  /** La instalación de los ámbitos de `owner` (sus repos o su board); dos distintas, ninguna. */
+  private installationOfAccount(owner: string): number | undefined {
+    const account = owner.toLowerCase()
+    const claimed = new Set(
+      this.scopes()
+        .filter(
+          (project) =>
+            project.board.owner.toLowerCase() === account ||
+            project.repos.some((entry) => (entry.githubOwner ?? '').toLowerCase() === account),
+        )
+        .map((project) => project.installationId),
+    )
+    return claimed.size === 1 ? [...claimed][0] : undefined
+  }
+
+  /** Los ámbitos de la App: los proyectos con instalación. */
+  private scopes(): Array<ProjectConfig & { installationId: number }> {
+    return this.list().filter(
+      (project): project is ProjectConfig & { installationId: number } =>
+        project.installationId !== undefined,
+    )
   }
 
   add(project: ProjectConfig): void {

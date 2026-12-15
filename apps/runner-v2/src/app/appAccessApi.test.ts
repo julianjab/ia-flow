@@ -279,6 +279,46 @@ describe('App API: authorize on the installation routes', () => {
     expect(scopes.paused.has(42)).toBe(true)
   })
 
+  it('an admin only turns on a board of the account of the installation, with repos it sees (T225)', async () => {
+    const { call, as } = await start()
+    const headers = as('admin')
+    const on = (board: Record<string, unknown>, repos?: string[]) => ({
+      body: { enabled: true, board, ...(repos ? { repos } : {}) },
+      headers,
+    })
+    const project = { owner_kind: 'orgs', owner: 'acme', number: 3 }
+    expect(
+      (await call('/installations/42/scopes/repo/1001/flow', on({ owner: 'ACME', repo: 'demo' })))
+        .status,
+    ).toBe(200)
+    expect(
+      (await call('/installations/42/scopes/project/3/flow', on(project, ['acme/a', 'acme/demo'])))
+        .status,
+    ).toBe(200)
+    // El repo de otra cuenta: su credencial dejaría de ser la de su dueño.
+    const foreign = await call('/installations/42/scopes/repo/1001/flow', {
+      ...on({ owner: 'julianjab', repo: 'ia-flow' }),
+    })
+    expect(foreign.status).toBe(422)
+    expect(await foreign.text()).toContain('no de la cuenta de la instalación')
+    // Un Project de otra cuenta, aunque liste repos de ésta.
+    expect(
+      (
+        await call(
+          '/installations/42/scopes/project/3/flow',
+          on({ ...project, owner: 'beta' }, ['acme/a']),
+        )
+      ).status,
+    ).toBe(422)
+    // Un Project de la cuenta que lista un repo ajeno, o uno de la cuenta que la instalación no ve.
+    const listed = await call(
+      '/installations/42/scopes/project/3/flow',
+      on(project, ['acme/a', 'beta/x', 'acme/hidden']),
+    )
+    expect(listed.status).toBe(422)
+    expect(await listed.text()).toContain('beta/x, acme/hidden')
+  })
+
   it('401 without any token, or with an invalid runner token', async () => {
     const { call } = await start()
     expect((await call('/installations/42/scopes')).status).toBe(401)
@@ -296,6 +336,9 @@ describe('App API: authorize on the installation routes', () => {
       (await call('/installations/42/pause', { body: { paused: true }, headers })).status,
     ).toBe(200)
     expect(scopes.paused.has(42)).toBe(true)
+    // Prende lo que pida (es el dueño del runner), sin validar contra GitHub.
+    const body = { enabled: true, board: { owner: 'otra', repo: 'cosa' } }
+    expect((await call('/installations/42/scopes/repo/1/flow', { body, headers })).status).toBe(200)
     expect(github.calls).toEqual([])
   })
 })

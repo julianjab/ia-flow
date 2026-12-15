@@ -113,13 +113,18 @@ export function installationClients(options: InstallationClientsOptions): Instal
 /** De qué instalación es `owner/repo` (`ProjectRegistry.installationOf`); ninguna, la del runner. */
 export type InstallationOfRepo = (owner: string, repo: string) => number | undefined
 
+/** Si un repo sin instalación se puede tocar con la identidad del runner
+ *  (`ProjectRegistry.runsAsRunner`). */
+export type RunsAsRunner = (owner: string, repo: string) => boolean
+
 /** Lo mismo que `InstallationClients`, para quien sabe el repo y no el proyecto. */
 export interface RepoClients {
   /** El cliente de la instalación de `owner/repo`. */
   clientFor(owner: string, repo: string): GithubClient
-  /** El token de los `git` de red de `repo`; sin repo, el del runner. Lo pide cada operación del
-   *  workspace (`githubToken` de `@ia-flow/workspace`). */
-  credentialFor(repo?: { owner: string; repo: string }): Promise<string>
+  /** El token de los `git` de red de `repo`: el de su instalación; sin instalación, el del runner
+   *  sólo si `runsAsRunner` lo deja, y si no ninguno (el git sale sin credencial). Sin repo, el
+   *  del runner. Lo pide cada operación del workspace (`githubToken` de `@ia-flow/workspace`). */
+  credentialFor(repo?: { owner: string; repo: string }): Promise<string | undefined>
 }
 
 /** Un cliente fijo (tests, un host remoto con una sola identidad) o el de cada repo
@@ -137,18 +142,24 @@ export function githubOf<C>(source: GithubOfRepo<C>, owner: string, repo: string
 export function repoClients(
   clients: InstallationClients,
   installationOf: InstallationOfRepo,
+  runsAsRunner: RunsAsRunner = () => true,
 ): RepoClients {
   return {
     clientFor: (owner, repo) => clients.clientFor(installationOf(owner, repo)),
-    credentialFor: (repo) =>
-      clients.credentialFor(repo ? installationOf(repo.owner, repo.repo) : undefined)(),
+    credentialFor: async (repo) => {
+      if (!repo) return clients.credentialFor(undefined)()
+      const installationId = installationOf(repo.owner, repo.repo)
+      if (installationId !== undefined) return clients.credentialFor(installationId)()
+      // El token del runner llega a sus repos: no se lo damos a un repo de una cuenta ajena.
+      return runsAsRunner(repo.owner, repo.repo) ? clients.credentialFor(undefined)() : undefined
+    },
   }
 }
 
 /** Lo que cambia de los servicios de una action según la instalación de su proyecto. */
 interface GithubServices {
   github: GithubClient
-  gitCredential: () => Promise<string | undefined>
+  gitCredential: (repo?: { owner: string; repo: string }) => Promise<string | undefined>
 }
 
 /**
@@ -169,7 +180,8 @@ export function installationServices<S extends GithubServices>(
       scoped =
         github === services.github
           ? services
-          : { ...services, github, gitCredential: clients.credentialFor(installationId) }
+          : // La de su instalación, sea cual sea el repo: un ámbito sólo trabaja sobre los suyos.
+            { ...services, github, gitCredential: clients.credentialFor(installationId) }
       byInstallation.set(installationId, scoped)
     }
     return scoped

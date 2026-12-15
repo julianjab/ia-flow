@@ -138,4 +138,21 @@ describe('InstallationClients', () => {
     expect(scoped.log).toBe(services.log)
     expect(await scoped.gitCredential()).toBe('tok-42')
   })
+
+  it('a scope keeps the credential of its installation whatever repo it is asked for (B2d)', async () => {
+    const github = fakeGithub()
+    const runner = runnerIdentity(github.fetchImpl)
+    const clients = installationClients({
+      runner: { ...runner, installationId: 1 },
+      app: { appId: '123', privateKey },
+      fetchImpl: github.fetchImpl,
+    })
+    const services = {
+      github: runner.client,
+      gitCredential: (_repo?: { owner: string; repo: string }) => runner.auth.getToken(),
+    }
+    const scoped = installationServices(services, clients)(42)
+    expect(await scoped.gitCredential({ owner: 'acme', repo: 'other' })).toBe('tok-42')
+    expect(await scoped.gitCredential()).toBe('tok-42')
+  })
 })

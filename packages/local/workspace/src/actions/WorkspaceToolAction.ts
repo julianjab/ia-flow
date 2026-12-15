@@ -67,8 +67,9 @@ export const WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
 
 export interface WorkspaceActionOptions {
   /** La credencial que `bash_run` le pasa a los `git` de red (ver `BashRunToolOptions`). Sin
-   *  esto, el agente no puede publicar su branch: el worktree no tiene credenciales. */
-  gitCredential?: () => Promise<string | undefined>
+   *  esto, el agente no puede publicar su branch: el worktree no tiene credenciales. Recibe la
+   *  corrida del comando: quien la arma puede elegir la credencial por el repo de su task. */
+  gitCredential?: (ctx?: PipelineExecutionContext) => Promise<string | undefined>
   /** Cuánto corre un comando de `bash_run` si el agente no pide otra cosa (default 60 s). */
   timeoutMs?: number
   /** Lo máximo que el agente puede pedir por comando. Sin esto no puede estirarlo. */
@@ -98,7 +99,14 @@ export function workspaceAction(
     return new WorkspaceToolAction(
       session,
       new BashRunTool({ baseDir: '.', policy, passEnv, ...limits }),
-      (dir) => new BashRunTool({ baseDir: dir, policy, gitCredential, passEnv, ...limits }),
+      (dir, ctx) =>
+        new BashRunTool({
+          baseDir: dir,
+          policy,
+          ...(gitCredential ? { gitCredential: () => gitCredential(ctx) } : {}),
+          passEnv,
+          ...limits,
+        }),
       'write',
       `Ejecuta un comando SIN shell (sin pipes, redirecciones ni expansión) en el worktree de la task — usa comillas para args con espacios. ${timeoutNote(limits)} ${memoryNote(limits)}`,
     ) as unknown as WorkspaceToolAction<ToolInputSchema>
