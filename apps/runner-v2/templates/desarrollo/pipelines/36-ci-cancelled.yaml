@@ -1,0 +1,19 @@
+# CI · la card espera en CI y el CI del head ACTUAL quedó cancelado o colgado → un aviso, sin mover
+# la card. Un cancelado no es verde (`ci-done` exige `success`) ni rojo (`ci-red` es del
+# implementer): se arregla relanzándolo, y al terminar la corrida nueva `ci-done` o `ci-red` la toman.
+id: ci-cancelled
+name: CI · cancelado → aviso para relanzarlo
+on: [ check_suite, workflow_run, issue.status_changed ]
+when:
+  - { field: item.status, op: eq, value: CI }
+  - { field: task.ci, op: eq, value: cancelled }
+  - { field: item.blocked, op: neq, value: true }
+scope:
+  projectId: desarrollo
+position: 16
+do:
+  - action: post_notice
+    with:
+      target: pr-else-issue
+      summary: "⚠️ CI cancelado o colgado: relánzalo."
+      validations: []

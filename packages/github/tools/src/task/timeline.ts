@@ -89,10 +89,10 @@ export const isCancelledCheck = (run: { status: string; conclusion: string | nul
   run.status === 'completed' && run.conclusion === 'cancelled'
 
 /** Checks + statuses del commit → un solo estado, con el criterio de un `statusCheckRollup`:
- *  cualquier rojo gana, después cualquier pendiente; sin nada, vacío. De cada check cuenta sólo
- *  su última corrida (`latestCheckRuns`). Una cancelada no frena: nadie la va a terminar, y
- *  contarla como pendiente dejaba la task esperando un verde que no llega (quien pide review lo
- *  avisa, `cancelledCiWarning`).
+ *  cualquier rojo gana, después cualquier pendiente, después cualquier cancelado; sin nada,
+ *  vacío. De cada check cuenta sólo su última corrida (`latestCheckRuns`). Un cancelado no es
+ *  verde —el commit quedó sin verificar— ni pendiente —nadie lo va a terminar—: es su propio
+ *  estado, `cancelled`, y se arregla relanzándolo.
  *
  *  Los workflow runs sólo suman pendientes: uno en cola (esperando runner, o un `needs`) todavía
  *  no creó sus check-runs, y sin él el rollup daba verde con los checks rápidos ya terminados.
@@ -104,7 +104,13 @@ export function rollupCi(
 ): string {
   const states = [
     ...latestCheckRuns(checkRuns).map((run) =>
-      run.status !== 'completed' ? 'pending' : isRedCheck(run) ? 'failure' : 'success',
+      run.status !== 'completed'
+        ? 'pending'
+        : isRedCheck(run)
+          ? 'failure'
+          : isCancelledCheck(run)
+            ? 'cancelled'
+            : 'success',
     ),
     ...statuses.map((state) => (state === 'error' ? 'failure' : state)),
     ...workflowRuns.filter((run) => run.status !== 'completed').map(() => 'pending'),
@@ -112,6 +118,7 @@ export function rollupCi(
   if (states.length === 0) return ''
   if (states.includes('failure')) return 'failure'
   if (states.includes('pending')) return 'pending'
+  if (states.includes('cancelled')) return 'cancelled'
   return 'success'
 }
 

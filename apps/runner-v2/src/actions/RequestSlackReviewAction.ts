@@ -184,9 +184,10 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
     return open
   }
 
-  /** Falla si el CI corre (`CiRunningError`) o terminó en rojo (salvo `allowFailed`). Devuelve
-   *  los checks que quedaron cancelados: no frenan el pedido —no son un rojo del código— pero el
-   *  commit quedó sin verificar, y el pedido lo avisa (`cancelledCiWarning`). */
+  /** Falla si el CI corre (`CiRunningError`), terminó en rojo o quedó cancelado (salvo
+   *  `allowFailed`): el mismo criterio que `rollupCi` (`task.ci`), rojo > pendiente > cancelado.
+   *  Con `allowFailed` devuelve los checks cancelados: el commit quedó sin verificar y el pedido
+   *  lo avisa (`cancelledCiWarning`). */
   private async assertCi(task: Task, pr: PullRequest, allowFailed: boolean): Promise<string[]> {
     const { check_runs: all } = await this.options.github.requestJson<{
       check_runs: Array<{ id: number; name: string; status: string; conclusion: string | null }>
@@ -205,6 +206,11 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
     if (red.length > 0) {
       throw new Error(
         `El CI del PR #${pr.number} terminó en rojo (${red.map((run) => run.name).join(', ')}) — pasá allowFailedCi para pedir review igual`,
+      )
+    }
+    if (cancelled.length > 0) {
+      throw new Error(
+        `El CI del PR #${pr.number} quedó cancelado (${cancelled.join(', ')}) — relanzalo, o pasá allowFailedCi para pedir review igual`,
       )
     }
     return cancelled
