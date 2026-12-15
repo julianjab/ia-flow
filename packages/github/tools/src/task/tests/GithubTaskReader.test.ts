@@ -342,3 +342,45 @@ describe('GithubTaskReader.issueBody', () => {
     expect(await restReader(() => ({ body: null })).reader.issueBody('o', 'r', 7)).toBe('')
   })
 })
+
+describe('GithubTaskReader.canWrite (T229)', () => {
+  /** GitHub con el permiso de cada login en o/r; uno que no está, 404 (no es colaborador). */
+  function readerWithPermissions(permissions: Record<string, string>, failWith?: number) {
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      if (failWith) return new Response('{}', { status: failWith })
+      const login = /\/repos\/o\/r\/collaborators\/([^/]+)\/permission$/.exec(
+        new URL(String(input)).pathname,
+      )?.[1]
+      const permission = login === undefined ? undefined : permissions[decodeURIComponent(login)]
+      return permission === undefined
+        ? new Response('{}', { status: 404 })
+        : new Response(JSON.stringify({ permission }), { status: 200 })
+    })
+    const client = new GithubClient({
+      auth: new GithubTokenAuth('t'),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    return new GithubTaskReader(client)
+  }
+
+  it('write, maintain and admin can write; read and triage cannot; a stranger (404) cannot', async () => {
+    const reader = readerWithPermissions({
+      admin: 'admin',
+      maintainer: 'maintain',
+      dev: 'write',
+      triager: 'triage',
+      viewer: 'read',
+    })
+    const can = async (login: string) => reader.canWrite('o', 'r', login)
+    expect(await Promise.all(['admin', 'maintainer', 'dev'].map(can))).toEqual([true, true, true])
+    expect(await Promise.all(['triager', 'viewer', 'stranger'].map(can))).toEqual([
+      false,
+      false,
+      false,
+    ])
+  })
+
+  it('another error is not a no: it propagates', async () => {
+    await expect(readerWithPermissions({}, 500).canWrite('o', 'r', 'dev')).rejects.toThrow()
+  })
+})

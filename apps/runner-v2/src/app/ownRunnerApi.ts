@@ -31,6 +31,7 @@ import type { AppAccess } from './AppAccess.js'
 import {
   type OwnRunners,
   RunnerRejectedError,
+  SecretsUnavailableError,
   TokenNotIssuedError,
   TokenRateLimitedError,
   TokenRequestRefusedError,
@@ -62,6 +63,7 @@ export function ownRunnerApi(router: ApiRouter, deps: OwnRunnerApiDeps): void {
         return { installation_id: installationId, ...registration }
       } catch (error) {
         if (error instanceof RunnerRejectedError) throw new HttpError(422, error.message)
+        if (error instanceof SecretsUnavailableError) throw new HttpError(503, error.message)
         throw error
       }
     },
