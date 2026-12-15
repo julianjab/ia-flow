@@ -106,6 +106,8 @@ export type StepOutcome =
   | { kind: 'exit'; output: unknown; exit: string; payload: Record<string, unknown> }
   /** Pidió pausar la ejecución: la pipeline corta ahí y guarda por dónde seguir. */
   | { kind: 'pause'; pause: Pause }
+  /** Una pausa con sondeo que no necesitó pausar: la pipeline corre ya los destinos de `branch`. */
+  | { kind: 'branch'; output: unknown; branch: string }
 
 /** Un paso que pausa la ejecución y se reanuda por ramas (`PauseAction`). */
 export interface Resumable {
@@ -116,6 +118,9 @@ export interface Resumable {
   targetsOf(branch: string): Runnable[]
   /** Todo lo que puede correr al reanudar, por cualquier rama. */
   readonly allTargets: Runnable[]
+  /** Al reanudar corre el paso mismo (que decide la rama), no `targetsOf(branch)`: una pausa con
+   *  sondeo (`PauseAction.check`). */
+  readonly resumesItself?: boolean
 }
 
 /** Por qué se interrumpió una ejecución: llegó un evento para su task y una regla con

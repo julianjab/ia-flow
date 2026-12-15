@@ -446,6 +446,19 @@ Reglas que no son obvias al leer el código:
 - **Las pausas vencen con `engine.tick()`**, que la app llama cada tanto (el engine no tiene
   reloj): la reanuda por su rama `timeout` con un evento `execution.expired`. Sin `timeout`, una
   pausa espera hasta que llegue una rama o la reemplacen.
+- **Una pausa con sondeo (`PauseAction.check`) no espera lo que ya pasó.** Una pausa sola sólo
+  despierta con un evento POSTERIOR: si el CI terminó antes de armarla, esperaba hasta vencer. Con
+  `check` (un paso, una acción: el CI del head ACTUAL del PR) corre el sondeo al armarse; si dice
+  una rama (`string`, o un objeto con `branch`), sigue por ella en el acto sin pausar
+  (`StepOutcome` `branch`, que `StepRunner.runBranch` corre como los destinos de una salida). Si
+  no, pausa, y las ramas pasan a ser "eventos que hacen mirar de nuevo": al despertar la pipeline
+  la corre a ELLA (`Resumable.resumesItself`, como un agente que espera), que sondea otra vez y
+  sigue por la rama que diga el sondeo —no por la que la despertó— o se re-pausa con el MISMO
+  vencimiento (va en `Pause.state`). Al vencer sondea una última vez: lo que terminó va por su
+  rama, lo que sigue corriendo por `timeout`. Un sondeo que tira (GitHub caído) se loguea y sigue
+  esperando; uno que nombra una rama que no existe falla el paso. En `steps.<pausa>` queda
+  `{ branch, check }` (lo que devolvió el sondeo, ej. el sha que miró). Costo: un sondeo al
+  armarla y uno por evento que pasa una rama — que las ramas filtren sólo lo que termina.
 - **Despertar es sincrónico y de una sola vez.** `wake` la pasa a `running` en el acto y el store
   ocupa la task en el mismo tick: dos eventos que la despiertan a la vez la reanudan una vez.
   Pasa DESPUÉS de `decide`, pegado a lanzar la corrida (si leer las reglas falla, la pausa sigue
