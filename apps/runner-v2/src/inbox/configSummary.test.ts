@@ -2,7 +2,7 @@
  * El resumen de la config que ven la web y el asistente: nunca un secreto de runner.yaml.
  */
 import { describe, expect, it } from 'bun:test'
-import { END } from '@ia-flow/agent-engine'
+import { Condition, END } from '@ia-flow/agent-engine'
 import { configSummary, PROMPT_PREVIEW_CHARS } from './configSummary.js'
 
 describe('configSummary', () => {
@@ -74,6 +74,95 @@ describe('configSummary', () => {
     })
     expect(withError.agents[0]?.routes.onError).toBe('update_issue')
     expect(JSON.stringify(withError)).not.toContain('secreto')
+  })
+
+  it('exits: each exit pipeline by pipeline — claimed by the pipeline, or the agent default (as a flow when it does not pause)', () => {
+    const step = (id: string, resumable = false) => ({
+      id,
+      asResumable: () => (resumable ? {} : undefined),
+    })
+    const agent = {
+      kind: 'agent',
+      id: 'implementer',
+      candidates: [],
+      definition: { prompt: 'x' },
+      toolset: { names: [] },
+    }
+    const pipeline = (id: string) => ({
+      id,
+      on: ['e'],
+      trigger: { when: [] },
+      exclusive: false,
+      position: 0,
+      do: [agent],
+    })
+    const claimed = {
+      exits: [
+        { name: 'done', origin: 'step', targets: [step('publish'), step('wait-ci', true)] },
+        { name: 'replied', origin: 'agent', targets: [step('update_issue')] },
+      ],
+    }
+    const byDefault = {
+      exits: [
+        { name: 'done', origin: 'agent', targets: [step('publish')] },
+        { name: 'replied', origin: 'agent', targets: [step('update_issue')] },
+      ],
+    }
+    const summary = configSummary({
+      projects: [],
+      pipelines: () =>
+        ['build', 'reentry', 'ci-red'].map((id) => ({
+          pipeline: pipeline(id) as never,
+          sourceId: 'p',
+        })),
+      routesOf: ((p: { id: string }) => (p.id === 'ci-red' ? byDefault : claimed)) as never,
+    })
+    const [implementer] = summary.agents
+    expect(implementer?.exits).toEqual([
+      {
+        name: 'done',
+        variants: [
+          { to: 'publish → wait-ci', claimed: true, flow: false, pipelines: ['build', 'reentry'] },
+          { to: 'publish', claimed: false, flow: true, pipelines: ['ci-red'] },
+        ],
+      },
+      {
+        name: 'replied',
+        variants: [
+          {
+            to: 'update_issue',
+            claimed: false,
+            flow: true,
+            pipelines: ['build', 'reentry', 'ci-red'],
+          },
+        ],
+      },
+    ])
+    // `routes` sigue siendo el de la primera pipeline (el asistente lo lee así).
+    expect(implementer?.routes.done).toBe('publish → wait-ci')
+  })
+
+  it('a pipeline the engine builds (a default flow) is marked implicit; a declared one is not', () => {
+    const pipeline = (id: string) => ({
+      id,
+      on: ['e'],
+      trigger: { when: [] },
+      exclusive: false,
+      position: 0,
+      do: [],
+    })
+    const summary = configSummary({
+      projects: [],
+      pipelines: () => [
+        { pipeline: pipeline('build') as never, sourceId: 'p' },
+        { pipeline: pipeline('agent-default/fix/done') as never, sourceId: 'p', implicit: true },
+      ],
+      routesOf: () => ({ exits: [] }) as never,
+    })
+    expect(summary.pipelines.map((p) => [p.id, p.implicit])).toEqual([
+      ['build', false],
+      ['agent-default/fix/done', true],
+    ])
   })
 
   describe('what each agent has', () => {
@@ -154,5 +243,37 @@ describe('configSummary', () => {
         system,
       )
     })
+  })
+
+  it('a pipeline when shows its groups and negations as written in the YAML', () => {
+    const pipeline = {
+      id: 'p',
+      on: 'item.changed',
+      trigger: {
+        when: Condition.fromRows([
+          { field: 'item.status', op: 'eq', value: 'Build' },
+          {
+            any: [
+              { field: 'item.type', op: 'eq', value: 'technical' },
+              { not: { field: 'item.labels', op: 'contains', value: 'blocked' } },
+            ],
+            logic: 'or',
+          },
+        ]),
+      },
+      exclusive: false,
+      position: 0,
+      do: [],
+    }
+    const withWhen = configSummary({
+      projects: [],
+      pipelines: () => [{ pipeline: pipeline as never, sourceId: 'runner' }],
+      routesOf: () => ({ exits: [] }) as never,
+    })
+
+    expect(withWhen.pipelines[0]?.when).toEqual([
+      'item.status eq "Build"',
+      'o any(item.type eq "technical"; not(item.labels contains "blocked"))',
+    ])
   })
 })

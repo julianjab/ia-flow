@@ -14,9 +14,14 @@ export class Checkpoints {
     private readonly graph: PipelineGraph,
   ) {}
 
-  /** La forma de `do[]` que guarda un `Checkpoint`. */
+  /** La forma de `do[]` que guarda un `Checkpoint`. Un `choose` lleva sus alternativas: cambiar
+   *  una cambia por dónde se sigue. */
   get shape(): string {
-    return this.steps.map((step) => step.id ?? step.constructor.name).join(' → ')
+    const name = (step: Runnable): string =>
+      step.alternatives
+        ? `${step.id ?? 'choose'}(${step.alternatives.map(name).join(' | ')})`
+        : (step.id ?? step.constructor.name)
+    return this.steps.map(name).join(' → ')
   }
 
   /** Un paso devolvió una pausa: la pipeline se corta acá y la ejecución guarda por dónde seguir. */
