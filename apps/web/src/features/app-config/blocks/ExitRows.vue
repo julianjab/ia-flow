@@ -72,7 +72,11 @@ function removeAt(exit: string, index: number) {
             Por defecto
             <HintIcon control="Por defecto" text="Nadie la reclama en esta regla: corre lo que trae el agente para esta salida." />
           </span>
-          <StepPalette :disabled="disabled" @pick="(kind) => add(exit, kind)" />
+          <StepPalette
+            :disabled="disabled"
+            @pick="(kind) => add(exit, kind)"
+            @insert="(steps) => emit('update', exit, [...chain(exit), ...steps])"
+          />
         </div>
       </li>
     </ul>

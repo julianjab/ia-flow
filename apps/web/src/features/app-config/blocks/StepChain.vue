@@ -46,7 +46,7 @@ const removeAt = (index: number) =>
       @update="(next) => setAt(i, next)"
       @remove="removeAt(i)"
     />
-    <StepPalette :disabled="disabled" @pick="add" />
+    <StepPalette :disabled="disabled" @pick="add" @insert="(inserted) => emit('update', [...steps, ...inserted])" />
   </div>
 </template>
 

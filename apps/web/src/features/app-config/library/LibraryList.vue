@@ -1,16 +1,17 @@
 <script setup lang="ts">
 // La biblioteca del ámbito: cada bloque guardado con nombre, su tipo y «Abrir». Las condiciones se
-// usan en Sólo si con «+ Guardada»; los topes, en Topes de una regla.
+// usan en Sólo si con «+ Guardada»; los topes, en Topes de una regla; los pasos, en «+ Paso».
 
 export interface LibraryItem {
-  kind: 'conditions' | 'policies';
+  kind: 'conditions' | 'policies' | 'steps';
   id: string;
+  name?: string;
 }
 
 defineProps<{ items: LibraryItem[]; open: string | null }>();
 const emit = defineEmits<{ open: [item: LibraryItem] }>();
 
-const TYPE = { conditions: 'Condición', policies: 'Topes' } as const;
+const TYPE = { conditions: 'Condición', policies: 'Topes', steps: 'Pasos' } as const;
 </script>
 
 <template>
@@ -18,7 +19,7 @@ const TYPE = { conditions: 'Condición', policies: 'Topes' } as const;
   <ul v-else class="lib" aria-label="Bloques guardados">
     <li v-for="item in items" :key="`${item.kind}/${item.id}`" class="lib__row" data-test="library-row">
       <span class="lib__main">
-        <span class="lib__name mono">{{ item.id }}</span>
+        <span class="lib__name" :class="{ mono: !item.name }">{{ item.name ?? item.id }}</span>
         <span class="lib__type">{{ TYPE[item.kind] }}</span>
       </span>
       <button

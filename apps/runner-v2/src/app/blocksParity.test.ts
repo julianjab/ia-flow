@@ -16,6 +16,7 @@ import {
   PipelineDoc,
   PolicyDoc,
   SourceDoc,
+  StepsDoc,
 } from '@ia-flow/agent-engine-definitions'
 import {
   AgentBlockSchema,
@@ -24,6 +25,7 @@ import {
   FlowBlockSchema,
   PolicyBlockSchema,
   SourceBlockSchema,
+  StepsBlockSchema,
 } from '@ia-flow/shared'
 import { readTemplate } from '../config/RunnerConfig.js'
 import { templatesDir } from '../config/templatesDir.js'
@@ -100,6 +102,16 @@ const PAIRS: {
       { id: 'capped', maxRuns: { max: 3 } },
     ],
     invalid: [{ ifRunning: 'wait' }, { id: 'x', ifRunning: 3 }, { id: 'x', maxRuns: 3 }],
+  },
+  {
+    name: 'StepsBlock ↔ StepsDoc (T254)',
+    strict: StepsDoc,
+    block: StepsBlockSchema,
+    valid: [
+      { id: 'ask', steps: [{ action: 'comment' }] },
+      { id: 'two', name: 'Dos', description: 'd', steps: [{ agent: 'a' }, { emit: 'x' }] },
+    ],
+    invalid: [{ steps: [{ action: 'a' }] }, { id: 'x', steps: [] }, { id: 'x', steps: 'no' }],
   },
   {
     name: 'SourceBlock ↔ SourceDoc',

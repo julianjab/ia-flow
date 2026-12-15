@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provideScopeSavedSteps } from '../blocks/savedSteps';
 import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import HintIcon from '@/ui/HintIcon.vue';
@@ -20,6 +21,7 @@ const app = useAppConfigStore();
 const rules = useRuleStore();
 const library = useLibraryStore();
 const scope = computed(() => scopeOfParams(props.params));
+provideScopeSavedSteps();
 
 const saved = ref<FlowDoc[] | null>(null);
 const rows = ref<FailureRow[]>([]);

@@ -11,9 +11,9 @@
   las instalaciones de quien entró (`can_admin`, `runner`) y sus repos (`flow`).
 - `src/appScopes.ts` — la App de configuración: los ámbitos de una instalación (repo o Project v2),
   prender o apagar su flujo (separar un repo de su Project, volver) y «pausar todo».
-- `src/blocks.ts` — los bloques de la fuente de un ámbito (agentes, flujos, eventos, la fuente):
-  la forma laxa que edita la web, el índice, `BlockProblem`, guardar con `if_rev`, validar y
-  exportar. Paridad con los schemas estrictos del engine: `apps/runner-v2/src/app/blocksParity.test.ts`.
+- `src/blocks.ts` — los bloques de la fuente de un ámbito (agentes, flujos, eventos, condiciones,
+  políticas y pasos con nombre, la fuente): la forma laxa que edita la web, el índice,
+  `BlockProblem`, guardar con `if_rev`, validar y exportar. Paridad con los schemas estrictos del engine: `apps/runner-v2/src/app/blocksParity.test.ts`.
 - `src/appEvents.ts` — probar el flujo de un ámbito en seco: el catálogo de eventos de su fuente
   (`EventTypeInfo`, proyección del `EventCatalog`), las muestras (`EventSample`), las acciones con su
   JSON Schema (`ActionInfo`), el dry-run (`DryRunRequest`/`DryRunResult`) y el replay de los eventos
