@@ -59,7 +59,7 @@ async function render() {
           { path: 'proximo', name: 'next', component: Blank },
           { path: 'mejoras', name: 'improvements', component: Blank },
           { path: 'buscar', name: 'github-search', component: Blank },
-          { path: 'config', name: 'config', component: Blank },
+          { path: 'configurar', name: 'app-orgs', component: Blank },
           { path: 'webhooks', name: 'webhooks', component: Blank },
           { path: 'estado', name: 'health', component: Blank },
           { path: 'estado/logs', name: 'logs', component: Blank },
@@ -99,7 +99,7 @@ describe('AppShell', () => {
       'Mejoras',
       'Buscar en GitHub',
       'Webhooks',
-      'Config',
+      'Configurar',
       'Runners',
     ])
     expect(w.find('.side__link.router-link-exact-active .side__label').text()).toBe('Para mí')
@@ -164,7 +164,7 @@ describe('AppShell', () => {
       'Mejoras',
       'Buscar en GitHub',
       'Webhooks',
-      'Config',
+      'Configurar',
       'Runners',
     ])
     ;(document.body.querySelector('.more__link') as HTMLElement).click()
