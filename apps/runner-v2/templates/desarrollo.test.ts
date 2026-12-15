@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Pipeline } from '@ia-flow/agent-engine'
+import { createEvent, type Pipeline } from '@ia-flow/agent-engine'
 import { mountRunner } from '../src/boot.js'
 import { loadRunnerConfig } from '../src/config/RunnerConfig.js'
 
@@ -61,6 +61,7 @@ describe('la plantilla desarrollo', () => {
       ).toEqual([
         'build-arrival',
         'build-reentry',
+        'ci-done',
         'ci-red',
         'comment',
         'pr-changes-requested',
@@ -70,6 +71,46 @@ describe('la plantilla desarrollo', () => {
       const review = mounted.pipelines().find((pipeline) => pipeline.id === 'review')
       const exits = mounted.routesOf(review as Pipeline, 'reviewer').exits.map((exit) => exit.name)
       expect(exits).toEqual(expect.arrayContaining(['approved', 'back_to_build']))
+    } finally {
+      mounted.stop()
+    }
+  })
+
+  it('el CI se espera en su columna: `ci-done` pasa a Tests sólo con `task.ci` del head actual en verde', async () => {
+    const mounted = await mountRunner(loadRunnerConfig(instance()), {
+      log: () => undefined,
+      offline: true,
+    })
+    const selected = async (type: string, status: string, ci: string, extra = {}) =>
+      (
+        await mounted.engine.select(
+          createEvent(
+            type,
+            { ...extra, item: { status, blocked: false }, task: { ci, pr: { number: 7 } } },
+            { scope: { projectId: 'desarrollo', issue: 'acme/demo#7' } },
+          ),
+        )
+      ).map((pipeline) => pipeline.id)
+    try {
+      // El CI ya terminó cuando la card llega a CI: el cambio de columna la pasa en el acto.
+      expect(await selected('issue.status_changed', 'CI', 'success', { to: 'CI' })).toContain(
+        'ci-done',
+      )
+      expect(await selected('issue.status_changed', 'CI', 'pending', { to: 'CI' })).not.toContain(
+        'ci-done',
+      )
+      // Una suite que termina mientras la card espera.
+      const completed = { action: 'completed', conclusion: 'success' }
+      expect(await selected('check_suite', 'CI', 'success', completed)).toContain('ci-done')
+      expect(await selected('workflow_run', 'CI', 'success', completed)).toContain('ci-done')
+      // Push durante la espera: termina la suite del head viejo, pero `task.ci` es la del nuevo.
+      expect(await selected('check_suite', 'CI', 'pending', completed)).not.toContain('ci-done')
+      // Con el implementer todavía en Build, nada: su `done` pasa la card a CI y ahí se mira.
+      expect(await selected('check_suite', 'Build', 'success', completed)).not.toContain('ci-done')
+      // En rojo, `ci-done` no: lo toma `ci-red`.
+      expect(await selected('check_suite', 'CI', 'failure', completed)).not.toContain('ci-done')
+      const ciDone = mounted.pipelines().find((pipeline) => pipeline.id === 'ci-done')
+      expect(ciDone?.ifRunning).toBe('wait')
     } finally {
       mounted.stop()
     }
