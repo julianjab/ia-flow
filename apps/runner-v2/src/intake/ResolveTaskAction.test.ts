@@ -585,6 +585,94 @@ describe('resolve_task notifyParentOfStatus', () => {
   })
 })
 
+describe('resolve_task answerUnblocks (T229)', () => {
+  const when = [{ field: 'item.labels', op: 'notContains', value: 'blocked' }]
+
+  /** `comment` (de julian) sobre o/r#7 con `labels`; `writers`, quiénes pueden escribir en o/r. */
+  async function answer(
+    event: DomainEvent<unknown>,
+    labels: string[],
+    writers: string[],
+    /** `null`: sin la opción. */
+    answerUnblocks: string | null = 'blocked',
+  ) {
+    const bus = new EventBus()
+    const published: DomainEvent<unknown>[] = []
+    bus.subscribe('*', (event) => {
+      published.push(event)
+    })
+    const ctx = {
+      event,
+      bus,
+      capabilities: { invoke: async () => ({ branch: 'feat/x' }) },
+    } as unknown as PipelineExecutionContext
+    const asked: string[] = []
+    const fake = reader(labels, [], {
+      canWrite: async (owner: string, repo: string, login: string) => {
+        asked.push(`${owner}/${repo}:${login}`)
+        return writers.includes(login)
+      },
+      context: async () => ({
+        issue: {
+          title: 't',
+          body: '',
+          html_url: 'https://github.com/o/r/issues/7',
+          labels,
+          user: { login: 'author', type: 'User' },
+          assignees: [
+            { login: 'renovate[bot]', type: 'Bot' },
+            { login: 'owner', type: 'User' },
+          ],
+        },
+        blockers: [],
+        issueComments: [],
+      }),
+    })
+    const action = new ResolveTaskAction(() => [project], fake)
+    const input = { when, ...(answerUnblocks ? { answerUnblocks } : {}) }
+    const result = await action.execute(action.input.parse(input), ctx)
+    return { result, published, asked }
+  }
+
+  it('a comment from someone who can write, on a blocked task, is issue.answered past the when', async () => {
+    const { published, asked } = await answer(comment, ['blocked'], ['julian'])
+    expect(asked).toEqual(['o/r:julian'])
+    expect(published.map((event) => event.type)).toEqual(['issue.answered'])
+    expect(published[0]?.payload).toMatchObject({
+      author: 'julian',
+      body: 'hola',
+      commentId: 1,
+      label: 'blocked',
+      // El owner: el primer assignee que es una persona (el bot se salta).
+      task: { owner: 'owner' },
+    })
+    expect(published[0]?.scope).toMatchObject({ projectId: 'p', issue: 'o/r#7' })
+  })
+
+  it('someone without write access is only held, as before', async () => {
+    const { published } = await answer(comment, ['blocked'], [])
+    expect(published.map((event) => event.type)).toEqual(['issue_comment.held'])
+  })
+
+  it('a bot never answers, and nobody is asked for its permission', async () => {
+    const bot = createEvent('github.issue_comment', {
+      ...(comment.payload as Record<string, unknown>),
+      sender: { login: 'helper[bot]' },
+    })
+    const { published, asked } = await answer(bot, ['blocked'], ['helper[bot]'])
+    expect(published).toEqual([])
+    expect(asked).toEqual([])
+  })
+
+  it('without answerUnblocks, or when the when drops it for another label, it is held', async () => {
+    const off = await answer(comment, ['blocked'], ['julian'], null)
+    expect(off.published.map((event) => event.type)).toEqual(['issue_comment.held'])
+    expect(off.asked).toEqual([])
+    const other = await answer(comment, ['blocked'], ['julian'], 'waiting')
+    expect(other.published.map((event) => event.type)).toEqual(['issue_comment.held'])
+  })
+})
+
 describe('resolve_task held comments (ia-flow#331)', () => {
   const when = [{ field: 'item.labels', op: 'notContains', value: 'blocked' }]
   const BLOCKED_AT = '2026-10-20T20:43:47Z'
