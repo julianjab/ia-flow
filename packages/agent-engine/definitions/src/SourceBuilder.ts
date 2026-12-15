@@ -44,6 +44,7 @@ import {
   type PoliciesDoc,
   type PolicyNode,
   type SourceDoc,
+  type StepsDoc,
   type WhenTextNode,
 } from './schema.js'
 import { sourceEventCatalog } from './sourceEvents.js'
@@ -67,6 +68,8 @@ export interface SourceDocs {
   policies?: Located<PoliciesDoc>[]
   /** Los eventos que la fuente declara (`events/`): se suman al catálogo de la app. */
   events?: Located<EventDoc>[]
+  /** Pasos guardados con nombre (`StepsDoc`). El builder no los lee: se usan copiándolos. */
+  steps?: Located<StepsDoc>[]
 }
 
 const RefNode = z.strictObject({ ref: z.string().min(1) })

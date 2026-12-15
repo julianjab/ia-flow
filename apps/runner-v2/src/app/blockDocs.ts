@@ -13,6 +13,7 @@ import {
   PolicyDoc,
   SourceDoc,
   type SourceDocs,
+  StepsDoc,
 } from '@ia-flow/agent-engine-definitions'
 import {
   type BlockKind,
@@ -42,6 +43,7 @@ export const BLOCK_KINDS = {
   events: { store: 'event', schema: EventDoc, folder: 'events' },
   conditions: { store: 'condition', schema: ConditionDoc, folder: 'conditions' },
   policies: { store: 'policy', schema: PolicyDoc, folder: undefined },
+  steps: { store: 'steps', schema: StepsDoc, folder: 'steps' },
   source: { store: 'source', schema: SourceDoc, folder: undefined },
 } as const satisfies Record<
   BlockKind,
@@ -66,8 +68,8 @@ interface BlockList {
   write(docs: SourceDocs, list: Located<AnyDoc>[]): SourceDocs
 }
 
-/** Una lista de documentos con su `id` (agentes, pipelines, eventos). */
-const plainList = (key: 'agents' | 'pipelines' | 'events'): BlockList => ({
+/** Una lista de documentos con su `id` (agentes, pipelines, eventos, pasos guardados). */
+const plainList = (key: 'agents' | 'pipelines' | 'events' | 'steps'): BlockList => ({
   read: (docs) => (docs[key] ?? []) as Located<AnyDoc>[],
   write: (docs, list) => ({ ...docs, [key]: list }),
 })
@@ -100,6 +102,7 @@ const LISTS: Record<ListKind, BlockList> = {
   events: plainList('events'),
   conditions: namedList('conditions'),
   policies: namedList('policies'),
+  steps: plainList('steps'),
 }
 const LIST_KINDS = Object.keys(LISTS) as ListKind[]
 
@@ -219,7 +222,7 @@ export function exportFiles(docs: SourceDocs): Record<string, string> {
         }
       : docs.source.doc
   const files: Record<string, string> = { 'source.yaml': stringify(source) }
-  for (const kind of ['agents', 'flows', 'events'] as const) {
+  for (const kind of ['agents', 'flows', 'events', 'steps'] as const) {
     for (const { doc } of listOf(docs, kind)) {
       files[`${BLOCK_KINDS[kind].folder}/${doc.id}.yaml`] = stringify(doc)
     }
