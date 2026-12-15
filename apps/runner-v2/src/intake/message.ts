@@ -20,6 +20,8 @@ export function eventMessage(type: string, payload: Payload): string {
   switch (type) {
     case 'issue_comment':
       return `Comentario de @${text(payload.author) || 'alguien'}${where}:\n${text(payload.body)}`
+    case 'issue.answered':
+      return `@${text(payload.author) || 'alguien'} contestó en la tarea trabada (${text(payload.label)}):\n${text(payload.body)}`
     case 'pull_request_review': {
       const state = text(payload.state).toLowerCase()
       const verdict =
