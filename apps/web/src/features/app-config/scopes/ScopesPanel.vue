@@ -110,6 +110,7 @@ async function enable(scope: { kind: AppScopeKind; id: string }, body: AppFlowRe
     </div>
     <ScopeTree
       v-else
+      :installation-id="store.installationId ?? 0"
       :tree="tree"
       :repo-ids="repoIds"
       :can-admin="store.canAdmin"
