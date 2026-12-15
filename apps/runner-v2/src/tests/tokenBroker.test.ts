@@ -36,6 +36,7 @@ import {
 import { serve } from '../http/serve.js'
 import { SqliteAppRunners } from '../storage/SqliteAppRunners.js'
 import { openAppStore } from '../storage/SqliteAppScopes.js'
+import { aesGcmSealer } from '../storage/secretSealer.js'
 
 /** Una clave efímera: ningún PEM real. */
 const privateKey = generateKeyPairSync('rsa', {
@@ -108,7 +109,7 @@ async function sharedRunner(options: { app?: boolean; rate?: TokenRateLimit } = 
   const github = fakeGithub()
   const database = new Database(':memory:')
   cleanups.push(() => database.close())
-  const store = new SqliteAppRunners(database)
+  const store = new SqliteAppRunners(database, aesGcmSealer({ current: randomBytes(32) }))
   store.save(42, 'https://own.example.test', 'secret-42', '2026-12-14T00:00:00.000Z')
   store.save(77, 'https://other.example.test', 'secret-77', '2026-12-14T00:00:00.000Z')
   const runnerAuth = { getToken: async () => 'runner-token' }
@@ -362,7 +363,7 @@ describe('a shared and an own runner on 127.0.0.1', () => {
     const logs = captureLogs()
     // El compartido: la App (clave efímera), GitHub de mentira, la 42 registrada.
     const sharedGithub = fakeGithub()
-    const sharedApp = openAppStore(':memory:')
+    const sharedApp = openAppStore(':memory:', aesGcmSealer({ current: randomBytes(32) }))
     const shared = await mountRunner(configWith([]), {
       log: () => undefined,
       testing: {

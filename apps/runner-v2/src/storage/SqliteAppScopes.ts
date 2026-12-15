@@ -11,6 +11,7 @@ import type { AppScope, AppScopeStore, ScopeBoard, ScopeKey, ScopeKind } from '.
 import { SqliteAppRunners } from './SqliteAppRunners.js'
 import { SqliteEventSamples } from './SqliteEventSamples.js'
 import { SqliteScopeEvents } from './SqliteScopeEvents.js'
+import type { SecretSealer } from './secretSealer.js'
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS app_scopes (
@@ -144,7 +145,12 @@ export interface AppStore {
 }
 
 /** Abre la parte de la App de la base en `path` (`:memory:` en tests o sin base de ejecuciones). */
-export function openAppStore(path: string): AppStore {
+export function openAppStore(
+  path: string,
+  /** Con qué se cifran los secretos de los runners propios (T220). Sin esto, no se guarda ninguno
+   *  y una base que ya tiene alguno no abre. */
+  sealer?: SecretSealer,
+): AppStore {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const database = new Database(path, { create: true })
   if (path !== ':memory:') database.exec('PRAGMA journal_mode = WAL')
@@ -153,7 +159,7 @@ export function openAppStore(path: string): AppStore {
     scopes: new SqliteAppScopes(database),
     samples: new SqliteEventSamples(database),
     events: new SqliteScopeEvents(database),
-    runners: new SqliteAppRunners(database),
+    runners: new SqliteAppRunners(database, sealer),
     close: () => database.close(),
   }
 }

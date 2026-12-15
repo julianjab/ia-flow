@@ -53,6 +53,7 @@ import {
 import { runReplay } from './replay/runReplay.js'
 import { type ActivityStore, databasePath, openActivityStore } from './storage/activityStore.js'
 import { type AppStore, openAppStore } from './storage/SqliteAppScopes.js'
+import { aesGcmSealer, type SecretSealer, secretsKey } from './storage/secretSealer.js'
 import { startHeartbeat } from './telemetry/heartbeat.js'
 import { RunnerMetrics } from './telemetry/metrics.js'
 import { machineResources } from './telemetry/resources.js'
@@ -100,9 +101,38 @@ function reportBoot(mounted: MountedRunner, env: ReturnType<typeof applyRunnerEn
   for (const line of mounted.warnings) console.log(`→ aviso: ${line}`)
 }
 
+/**
+ * Con qué se cifran los secretos de los runners propios (T220): `IA_FLOW_APP_SECRETS_KEY` (32 bytes
+ * en base64) y, al rotar, la anterior en `IA_FLOW_APP_SECRETS_KEY_PREVIOUS` (sólo descifra). Sin
+ * la actual, ninguno; una anterior sola es un error de configuración.
+ */
+function sealerFromEnv(): SecretSealer | undefined {
+  const current = process.env.IA_FLOW_APP_SECRETS_KEY?.trim()
+  const previous = process.env.IA_FLOW_APP_SECRETS_KEY_PREVIOUS?.trim()
+  if (!current) {
+    if (previous) throw new Error('IA_FLOW_APP_SECRETS_KEY_PREVIOUS sin IA_FLOW_APP_SECRETS_KEY')
+    return undefined
+  }
+  return aesGcmSealer({
+    current: secretsKey(current, 'IA_FLOW_APP_SECRETS_KEY'),
+    ...(previous ? { previous: secretsKey(previous, 'IA_FLOW_APP_SECRETS_KEY_PREVIOUS') } : {}),
+  })
+}
+
 /** La parte de la App de la base del runner, sólo si runner.yaml la prende (`app:`). */
 function openApp(cfg: RunnerConfig): AppStore | undefined {
-  return cfg.app ? openAppStore(databasePath(cfg)) : undefined
+  if (!cfg.app) return undefined
+  const sealer = sealerFromEnv()
+  if (!sealer)
+    console.log('→ aviso: sin IA_FLOW_APP_SECRETS_KEY la App no registra runners propios')
+  const store = openAppStore(databasePath(cfg), sealer)
+  const { sealed, rewrapped } = store.runners.sealReport
+  if (sealed + rewrapped > 0) {
+    console.log(
+      `→ app: secretos de runners propios — ${sealed} cifrado(s) que estaban en claro, ${rewrapped} recifrado(s) con la clave nueva`,
+    )
+  }
+  return store
 }
 
 /** Lo que `mountRunner` recibe de la App: sus ámbitos y sus definiciones, si hay base abierta. */
