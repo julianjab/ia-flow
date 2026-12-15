@@ -148,7 +148,11 @@ async function rejection(res: Response, status = 422) {
 /** El agente del paso `do[0]` de `pipelineId` en la fuente montada: lo que corre el próximo evento. */
 function mountedAgent(mounted: Awaited<ReturnType<typeof start>>['mounted'], pipelineId: string) {
   const source = mounted.sources.find((entry) => entry.id === SOURCE)?.source
-  return source?.list().find((pipeline) => pipeline.id === pipelineId)?.do[0] as Agent
+  // El primer agente del `do`: `review` arranca con la espera del CI (`wait-ci-gate`).
+  return source
+    ?.list()
+    .find((pipeline) => pipeline.id === pipelineId)
+    ?.do.find((step) => step.kind === 'agent') as Agent
 }
 
 describe('App API: blocks', () => {
