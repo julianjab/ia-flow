@@ -10,6 +10,7 @@ import {
   PipelineDoc,
   SourceDoc,
   type SourceDocs,
+  StepsDoc,
 } from '@ia-flow/agent-engine-definitions'
 import { z } from 'zod'
 import { expandPath, signature } from './paths.js'
@@ -37,6 +38,9 @@ export interface YamlSourceSpec {
   events?: YamlEntries
   /** Condiciones con nombre: archivos con `conditions: { <id>: … }` (o inline). */
   conditions?: YamlEntries
+  /** Pasos guardados con nombre (`steps/<id>.yaml`, uno por archivo): el engine no los lee, pero
+   *  la fuente los conserva (así un export de la App vuelve a cargar entero). */
+  steps?: YamlEntries
 }
 
 export type YamlDefinitionSourceOptions = {
@@ -84,6 +88,7 @@ function folderSpec(dir: string): YamlSourceSpec {
     ...(has('pipelines') ? { pipelines: 'pipelines' } : {}),
     ...(has('events') ? { events: 'events' } : {}),
     ...(has('conditions') ? { conditions: 'conditions' } : {}),
+    ...(has('steps') ? { steps: 'steps' } : {}),
   }
 }
 
@@ -101,6 +106,7 @@ function folderSpec(dir: string): YamlSourceSpec {
  *   pipelines/*.yaml    una pipeline por archivo, en orden de nombre
  *   events/*.yaml       un evento por archivo (opcional): su tipo y sus campos
  *   conditions/*.yaml   condiciones con nombre (`conditions: { <id>: … }`), para `{ ref: <id> }`
+ *   steps/*.yaml        pasos guardados con nombre (opcional): el engine no los lee
  * ```
  *
  * Las `vars` se sustituyen en el YAML crudo de todos los documentos, antes de validarlos: el schema
@@ -160,6 +166,7 @@ export class YamlDefinitionSource implements DefinitionSource {
         ...this.files(spec.pipelines, spec.base),
         ...this.files(spec.events, spec.base),
         ...this.files(spec.conditions, spec.base),
+        ...this.files(spec.steps, spec.base),
       ])}`
     } catch (error) {
       // Un índice o una referencia rota: `read()` dice por qué, y la fuente sigue la anterior.
@@ -215,6 +222,7 @@ export class YamlDefinitionSource implements DefinitionSource {
       pipelines: docs(spec.pipelines, 'pipelines', PipelineDoc),
       ...(spec.events ? { events: docs(spec.events, 'events', EventDoc) } : {}),
       conditions: docs(spec.conditions, 'conditions', ConditionsDoc),
+      ...(spec.steps ? { steps: docs(spec.steps, 'steps', StepsDoc) } : {}),
     }
   }
 }
