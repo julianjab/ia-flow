@@ -33,10 +33,12 @@ function render(canAdmin = true) {
   return mount(ScopeTree, {
     props: {
       tree: scopeTree([web, own], repos),
+      installationId: 7,
       repoIds: new Map(repos.map((r) => [r.full_name, r.id])),
       canAdmin,
       busy: false,
     },
+    global: { stubs: { RouterLink: true } },
   })
 }
 
