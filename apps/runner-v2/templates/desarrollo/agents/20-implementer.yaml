@@ -102,6 +102,7 @@ exits:
     description: Implementaste lo que pedía la corrida, la validación del repo pasa y los cambios quedaron commiteados en la rama de la tarea.
     default:
       - action: publish_branch
+        with: { required: true }
       - action: ensure_pull_request
       # Espera el CI del head ACTUAL del PR (`pr_ci`): si ya terminó, sigue en el acto; si no,
       # vuelve a mirar con cada suite o workflow que TERMINA. Rojo: no hace nada, lo levanta

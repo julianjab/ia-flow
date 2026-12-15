@@ -67,6 +67,7 @@ exits:
     description: >-     # texto para el modelo: cuándo elegirla
       Implementaste, validaste y pusheaste.
     default:            # lo que corre si la pipeline no la reclama: acciones, una pausa o `end`
+      - { action: publish_branch, with: { required: true } }   # si no publicó, no sigue
       - { action: ensure_pull_request }
       - pause: wait-ci          # con "ci" en el id, la bandeja la muestra como "esperando el CI"
         check: { action: pr_ci } # el CI del head ACTUAL: si ya terminó, sigue sin esperar
