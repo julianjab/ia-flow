@@ -397,6 +397,78 @@ describe('App API: blocks', () => {
     expect(parse(files['source.yaml'] as string).vars).toMatchObject({ reviewers: ['someone'] })
   })
 
+  it('named conditions and policies are blocks: saved, read, used by a flow, exported (T241)', async () => {
+    const { call, mounted } = await start()
+    const put = async (path: string, doc: Record<string, unknown>) => {
+      const { rev } = await read(call, 'agents/reviewer')
+      return call('PUT', `${SCOPE}/${path}`, { doc, if_rev: rev })
+    }
+    const epic = { id: 'epic', field: 'item.type', op: 'eq', value: 'functional' }
+    expect((await put('conditions/epic', epic)).status).toBe(200)
+    expect((await put('policies/calm', { id: 'calm', ifPaused: 'wait' })).status).toBe(200)
+    expect((await read(call, 'conditions/epic')).doc).toEqual(epic)
+
+    const index = BlockSummarySchema.parse(await (await call('GET', `${SCOPE}/blocks`)).json())
+    expect(index.blocks).toEqual(
+      expect.arrayContaining([
+        { kind: 'conditions', id: 'epic' },
+        { kind: 'policies', id: 'calm' },
+      ]),
+    )
+
+    // Un flujo las nombra: la siguiente corrida ya las usa, sin reiniciar.
+    const flow = await read(call, 'flows/review')
+    const when = [...((flow.doc.when as unknown[]) ?? []), { not: { ref: 'epic' } }]
+    const saved = await call('PUT', `${SCOPE}/flows/review`, {
+      doc: { ...flow.doc, when, policy: 'calm' },
+      if_rev: flow.rev,
+    })
+    expect(saved.status).toBe(200)
+    const review = mounted.sources
+      .find((entry) => entry.id === SOURCE)
+      ?.source.list()
+      .find((pipeline) => pipeline.id === 'review')
+    // `review` no declara `ifPaused`: lo toma de su política (lo propio de un flujo le gana).
+    expect(review?.ifPaused).toBe('wait')
+
+    const { files } = BlockExportSchema.parse(await (await call('GET', `${SCOPE}/export`)).json())
+    expect(parse(files['conditions/epic.yaml'] as string)).toEqual({
+      conditions: { epic: { field: 'item.type', op: 'eq', value: 'functional' } },
+    })
+    expect(parse(files['source.yaml'] as string).policies).toEqual({ calm: { ifPaused: 'wait' } })
+  })
+
+  it('a condition or policy that does not validate, or one a flow still uses, is 422 with where (T241)', async () => {
+    const { call } = await start()
+    const { rev } = await read(call, 'agents/reviewer')
+    const bad = await call('PUT', `${SCOPE}/conditions/bad`, {
+      doc: { id: 'bad', field: 'item.type', op: 'like', value: 'x' },
+      if_rev: rev,
+    })
+    expect((await rejection(bad)).problems[0]?.ref).toEqual({ kind: 'conditions', id: 'bad' })
+    const policy = await call('PUT', `${SCOPE}/policies/loud`, {
+      doc: { id: 'loud', ifRunning: 'sometimes' },
+      if_rev: rev,
+    })
+    expect((await rejection(policy)).problems[0]?.ref).toEqual({ kind: 'policies', id: 'loud' })
+
+    // Guardada y nombrada por un flujo, borrarla rompe ese flujo: no se borra.
+    await call('PUT', `${SCOPE}/conditions/epic`, {
+      doc: { id: 'epic', field: 'item.type', op: 'eq', value: 'functional' },
+      if_rev: rev,
+    })
+    const flow = await read(call, 'flows/review')
+    await call('PUT', `${SCOPE}/flows/review`, {
+      doc: { ...flow.doc, when: [{ ref: 'epic' }] },
+      if_rev: flow.rev,
+    })
+    const current = (await read(call, 'conditions/epic')).rev
+    const removed = await call('DELETE', `${SCOPE}/conditions/epic?if_rev=${current}`)
+    const { problems } = await rejection(removed)
+    expect(problems[0]?.message).toContain('epic')
+    expect((await read(call, 'conditions/epic')).rev).toBe(current)
+  })
+
   it('a scope without flow has no blocks', async () => {
     const { call } = await start()
     expect((await call('GET', '/42/scopes/repo/2002/blocks')).status).toBe(404)

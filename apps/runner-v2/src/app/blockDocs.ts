@@ -6,9 +6,11 @@
 import type { DefinitionKind } from '@ia-flow/agent-engine-datasource-sqlite'
 import {
   AgentDoc,
+  ConditionDoc,
   EventDoc,
   type Located,
   PipelineDoc,
+  PolicyDoc,
   SourceDoc,
   type SourceDocs,
 } from '@ia-flow/agent-engine-definitions'
@@ -32,12 +34,14 @@ export type StrictParse =
       error: { issues: readonly { path: readonly PropertyKey[]; message: string }[] }
     }
 
-/** Cada clase de bloque: con qué `kind` se guarda, su schema estricto y su carpeta en el export.
- *  Una clase nueva (condiciones, políticas: T186) es una entrada más. */
+/** Cada clase de bloque: con qué `kind` se guarda, su schema estricto y su carpeta en el export
+ *  (las políticas no tienen: van en `source.yaml`, donde las lee el YAML). */
 export const BLOCK_KINDS = {
   agents: { store: 'agent', schema: AgentDoc, folder: 'agents' },
   flows: { store: 'pipeline', schema: PipelineDoc, folder: 'pipelines' },
   events: { store: 'event', schema: EventDoc, folder: 'events' },
+  conditions: { store: 'condition', schema: ConditionDoc, folder: 'conditions' },
+  policies: { store: 'policy', schema: PolicyDoc, folder: undefined },
   source: { store: 'source', schema: SourceDoc, folder: undefined },
 } as const satisfies Record<
   BlockKind,
@@ -45,10 +49,6 @@ export const BLOCK_KINDS = {
 >
 
 type ListKind = Exclude<BlockKind, 'source'>
-const LISTS = { agents: 'agents', flows: 'pipelines', events: 'events' } as const satisfies Record<
-  ListKind,
-  keyof SourceDocs
->
 
 /** Un cambio de un borrador: poner un documento (ya validado con su schema) o sacarlo. */
 export type DocChange =
@@ -60,25 +60,71 @@ export const blockPath = (kind: BlockKind, id: string): string => `${kind}/${id}
 
 type AnyDoc = { id?: string } & Record<string, unknown>
 
+/** Cómo se lee y se escribe una lista de bloques en `SourceDocs`. */
+interface BlockList {
+  read(docs: SourceDocs): Located<AnyDoc>[]
+  write(docs: SourceDocs, list: Located<AnyDoc>[]): SourceDocs
+}
+
+/** Una lista de documentos con su `id` (agentes, pipelines, eventos). */
+const plainList = (key: 'agents' | 'pipelines' | 'events'): BlockList => ({
+  read: (docs) => (docs[key] ?? []) as Located<AnyDoc>[],
+  write: (docs, list) => ({ ...docs, [key]: list }),
+})
+
+/** Archivos `{ <key>: { <id>: nodo } }` (condiciones, políticas): como bloques, uno por id, y al
+ *  escribir, un archivo de un solo id por bloque. */
+const namedList = (key: 'conditions' | 'policies'): BlockList => ({
+  read: (docs) =>
+    (docs[key] ?? []).flatMap(({ path, doc }) =>
+      Object.entries((doc as Record<string, Record<string, object>>)[key] ?? {}).map(
+        ([id, node]) => ({ path, doc: { ...node, id } as AnyDoc }),
+      ),
+    ),
+  write: (docs, list) => {
+    const { [key]: _, ...rest } = docs
+    if (list.length === 0) return rest
+    return {
+      ...rest,
+      [key]: list.map(({ path, doc: { id, ...node } }) => ({
+        path,
+        doc: { [key]: { [id as string]: node } },
+      })),
+    }
+  },
+})
+
+const LISTS: Record<ListKind, BlockList> = {
+  agents: plainList('agents'),
+  flows: plainList('pipelines'),
+  events: plainList('events'),
+  conditions: namedList('conditions'),
+  policies: namedList('policies'),
+}
+const LIST_KINDS = Object.keys(LISTS) as ListKind[]
+
 function listOf(docs: SourceDocs, kind: ListKind): Located<AnyDoc>[] {
-  return (docs[LISTS[kind]] ?? []) as Located<AnyDoc>[]
+  return LISTS[kind].read(docs)
 }
 
 /** Los documentos de la fuente con su ubicación como bloque: así un error dice qué bloque es. */
 export function relocated(docs: SourceDocs): SourceDocs {
-  const at = <T extends { id?: string }>(kind: ListKind, list: Located<T>[] = []) =>
-    list.map(({ doc }) => ({ path: blockPath(kind, doc.id as string), doc }))
-  return {
+  let next: SourceDocs = {
     id: docs.id,
     source: { path: blockPath('source', SOURCE_BLOCK_ID), doc: docs.source.doc },
-    agents: at('agents', docs.agents),
-    pipelines: at('flows', docs.pipelines),
-    ...(docs.events ? { events: at('events', docs.events) } : {}),
-    // Las condiciones y políticas con nombre guardadas aparte (una por fila) todavía no son una
-    // clase de bloque de la API: viajan con su ruta, para que un `ref` o una `policy` las vea.
-    ...(docs.conditions ? { conditions: docs.conditions } : {}),
-    ...(docs.policies ? { policies: docs.policies } : {}),
+    agents: [],
+    pipelines: [],
   }
+  for (const kind of LIST_KINDS) {
+    const list = listOf(docs, kind).map(({ doc }) => ({
+      path: blockPath(kind, doc.id as string),
+      doc,
+    }))
+    if (list.length > 0 || kind === 'agents' || kind === 'flows') {
+      next = LISTS[kind].write(next, list)
+    }
+  }
+  return next
 }
 
 /** El documento de un bloque, o `undefined` si no está. */
@@ -103,7 +149,7 @@ export function withChanges(docs: SourceDocs, changes: readonly DocChange[]): So
       const at = listOf(next, change.kind).findIndex(({ doc }) => doc.id === change.id)
       list.splice(at < 0 ? list.length : at, 0, located)
     }
-    next = { ...next, [LISTS[change.kind]]: list }
+    next = LISTS[change.kind].write(next, list)
   }
   return next
 }
@@ -116,12 +162,7 @@ export function blockIndex(docs: SourceDocs): BlockSummary['blocks'] {
       id: doc.id as string,
       ...(typeof doc.name === 'string' ? { name: doc.name } : {}),
     }))
-  return [
-    { kind: 'source' as const, id: SOURCE_BLOCK_ID },
-    ...entries('agents'),
-    ...entries('flows'),
-    ...entries('events'),
-  ]
+  return [{ kind: 'source' as const, id: SOURCE_BLOCK_ID }, ...LIST_KINDS.flatMap(entries)]
 }
 
 /** Las salidas que declara un agente: las de `exits` (o `routes`, la forma vieja); sin ninguna,
@@ -168,11 +209,26 @@ export function implicitFlows(docs: SourceDocs, agent: AgentDoc): ImplicitFlow[]
 
 /** La fuente en YAML, con el layout de un proyecto. */
 export function exportFiles(docs: SourceDocs): Record<string, string> {
-  const files: Record<string, string> = { 'source.yaml': stringify(docs.source.doc) }
+  // Las políticas con nombre, en `source.yaml` (el YAML no tiene una carpeta de políticas).
+  const named = listOf(docs, 'policies').map(({ doc: { id, ...node } }) => [id as string, node])
+  const source =
+    named.length > 0
+      ? {
+          ...docs.source.doc,
+          policies: { ...docs.source.doc.policies, ...Object.fromEntries(named) },
+        }
+      : docs.source.doc
+  const files: Record<string, string> = { 'source.yaml': stringify(source) }
   for (const kind of ['agents', 'flows', 'events'] as const) {
     for (const { doc } of listOf(docs, kind)) {
       files[`${BLOCK_KINDS[kind].folder}/${doc.id}.yaml`] = stringify(doc)
     }
+  }
+  // Una condición por archivo, con la forma que lee el YAML (`conditions: { <id>: … }`).
+  for (const {
+    doc: { id, ...node },
+  } of listOf(docs, 'conditions')) {
+    files[`conditions/${id}.yaml`] = stringify({ conditions: { [id as string]: node } })
   }
   return files
 }
