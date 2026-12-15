@@ -4,7 +4,8 @@
 #
 # Se COPIA a la config de quien la usa (la App la siembra por instalación), que le suma:
 #   - `repos/`: los repos del flujo (un board de issues necesita al menos uno);
-#   - `vars.reviewers`: a quién se le pide la review del PR aprobado (logins de GitHub);
+#   - `vars.reviewers`: a quién se le pide la review del PR aprobado (logins de GitHub; sin
+#     ninguno, el PR aprobado queda con `reviewed` y no se pide review);
 #   - en su `runner.yaml`, el provider `anthropic-api` que usan los agentes.
 #
 # Columnas: Todo → Refine → Build → CI (el PR espera su CI) → Tests (el PR en revisión), en labels
@@ -23,8 +24,9 @@ when:
   - { field: item.status, op: in, value: [ Refine, Build, CI, Tests ] }
 
 vars:
-  # A quién se le pide la review del PR que el reviewer aprueba: la instancia lo completa.
-  # reviewers: [ <login> ]
+  # A quién se le pide la review del PR que el reviewer aprueba: la instancia lo completa. Vacío
+  # (lo que trae la App al prender un flujo), no se pide review y el flujo sigue igual.
+  reviewers: []
   # Los system prompts que comparten los agentes (`{{vars.prompts.<id>}}`): así la plantilla no
   # depende del catálogo de `systemPrompts` del runner que la carga.
   prompts:
