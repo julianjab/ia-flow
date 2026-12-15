@@ -41,6 +41,7 @@ import {
   type ExitRouteNode,
   type InterruptRouteNode,
   type PipelineDoc,
+  type PoliciesDoc,
   type PolicyNode,
   type SourceDoc,
   type WhenTextNode,
@@ -62,6 +63,8 @@ export interface SourceDocs {
   pipelines: Located<PipelineDoc>[]
   /** Archivos de condiciones con nombre (`conditions/*.yaml`), además de las de `source`. */
   conditions?: Located<ConditionsDoc>[]
+  /** Archivos de políticas con nombre, además de las de `source`. */
+  policies?: Located<PoliciesDoc>[]
   /** Los eventos que la fuente declara (`events/`): se suman al catálogo de la app. */
   events?: Located<EventDoc>[]
 }
@@ -88,6 +91,8 @@ export class SourceBuilder {
   private sourceSystemPrompts: NonNullable<SourceDoc['systemPrompts']> = []
   private sourcePath = ''
   private policies: NonNullable<SourceDoc['policies']> = {}
+  /** Dónde está cada política con nombre: `source` o su archivo. */
+  private readonly policyPaths = new Map<string, string>()
   private readonly agentDocs = new Map<string, Located<AgentDoc>>()
   private readonly agents = new Map<string, Agent>()
   private readonly building = new Set<string>()
@@ -107,7 +112,7 @@ export class SourceBuilder {
     this.sourceId = docs.id
     this.sourceSystemPrompts = docs.source.doc.systemPrompts ?? []
     this.sourcePath = docs.source.path
-    this.policies = docs.source.doc.policies ?? {}
+    this.policies = this.namedPolicies(docs)
     for (const located of docs.agents) {
       const existing = this.agentDocs.get(located.doc.id)
       if (existing) {
@@ -475,8 +480,28 @@ export class SourceBuilder {
       where: (field) =>
         field in own || id === undefined
           ? `${path}: ${field in own ? field : `policy.${field}`}`
-          : `${this.sourcePath}: policies.${id}.${field}`,
+          : `${this.policyPaths.get(id) ?? this.sourcePath}: policies.${id}.${field}`,
     }
+  }
+
+  /** Las políticas con nombre de `source` y de sus archivos; un id repetido tira, diciendo dónde. */
+  private namedPolicies(docs: SourceDocs): NonNullable<SourceDoc['policies']> {
+    const policies: NonNullable<SourceDoc['policies']> = {}
+    const sources = [
+      { path: docs.source.path, policies: docs.source.doc.policies ?? {} },
+      ...(docs.policies ?? []).map(({ path, doc }) => ({ path, policies: doc.policies })),
+    ]
+    for (const { path, policies: own } of sources) {
+      for (const [id, policy] of Object.entries(own)) {
+        const previous = this.policyPaths.get(id)
+        if (previous !== undefined) {
+          throw new Error(`${path}: la política "${id}" ya está definida en ${previous}`)
+        }
+        this.policyPaths.set(id, path)
+        policies[id] = policy
+      }
+    }
+    return policies
   }
 
   /** El `maxRuns` de una pipeline: sus filtros como los de `interruptOn`, y `onExhausted` armado

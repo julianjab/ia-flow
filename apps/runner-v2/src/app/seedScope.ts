@@ -3,7 +3,7 @@
  * separar un repo de su Project (`t187-ambito`)— copiar la fuente del Project. Desde ahí la fuente
  * es de la organización: editarla no toca la plantilla ni el Project, y al revés.
  */
-import type { DefinitionWriter } from '@ia-flow/agent-engine-datasource-sqlite'
+import { type DefinitionWriter, definitionDocsOf } from '@ia-flow/agent-engine-datasource-sqlite'
 import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
 import { type Catalogs, SourceBuilder, type SourceDocs } from '@ia-flow/agent-engine-definitions'
 import type { ProjectTemplate } from '../config/RunnerConfig.js'
@@ -46,12 +46,8 @@ export function buildScope(docs: SourceDocs, catalogs: Catalogs, what: string) {
   }
 }
 
-/** Reemplaza la fuente `docs.id` de la base con `docs`. Devuelve el `rev` nuevo. */
+/** Reemplaza la fuente `docs.id` de la base con `docs` (sus condiciones y políticas con nombre
+ *  incluidas, una por fila). Devuelve el `rev` nuevo. */
 export function writeScope(writer: Pick<DefinitionWriter, 'replaceAll'>, docs: SourceDocs): number {
-  return writer.replaceAll(docs.id, {
-    source: docs.source.doc,
-    agents: docs.agents.map(({ doc }) => doc),
-    pipelines: docs.pipelines.map(({ doc }) => doc),
-    ...(docs.events ? { events: docs.events.map(({ doc }) => doc) } : {}),
-  })
+  return writer.replaceAll(docs.id, definitionDocsOf(docs))
 }
