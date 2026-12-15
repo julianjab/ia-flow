@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { isNotEcho, NOT_ECHO, nodeOf, rootOf, rowOf, rowsOf } from '../model/conditions'
+import {
+  isNotEcho,
+  NOT_ECHO,
+  namedNodeOf,
+  nodeOf,
+  rootOf,
+  rootOfNamed,
+  rowOf,
+  rowsOf,
+} from '../model/conditions'
 
 const leaf = (field: string, op: string, value?: unknown) => ({
   field,
@@ -84,5 +93,27 @@ describe('el when como árbol de Sólo si', () => {
   it('reconoce «No es eco»', () => {
     expect(isNotEcho(nodeOf(rowOf(NOT_ECHO)))).toBe(true)
     expect(isNotEcho(nodeOf(leaf('author', 'eq', 'marta')))).toBe(false)
+  })
+})
+
+describe('las condiciones con nombre', () => {
+  it('una sola fila de Todas se guarda como esa fila; varias, como el grupo', () => {
+    const one = rootOf([leaf('assignee', 'exists')])
+    expect(namedNodeOf(one)).toEqual(leaf('assignee', 'exists'))
+    const two = rootOf([{ any: [leaf('a', 'eq', 1), leaf('b', 'eq', 2)] }])
+    expect(namedNodeOf(two)).toEqual({ any: [leaf('a', 'eq', 1), leaf('b', 'eq', 2)] })
+    expect(namedNodeOf(rootOf([]))).toBeUndefined()
+  })
+
+  it('se abre sin su id, descripción ni avisos', () => {
+    const doc = {
+      id: 'owned',
+      description: 'Con dueño',
+      on: ['task.column'],
+      ...leaf('assignee', 'exists'),
+    }
+    const root = rootOfNamed(doc)
+    expect(root.items).toEqual([{ kind: 'leaf', field: 'assignee', op: 'exists', values: [] }])
+    expect(namedNodeOf(root)).toEqual(leaf('assignee', 'exists'))
   })
 })

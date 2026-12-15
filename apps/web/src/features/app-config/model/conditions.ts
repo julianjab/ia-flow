@@ -171,3 +171,23 @@ export function isNotEcho(node: CondNode): boolean {
     node.values[0] === NOT_ECHO.values[0]
   )
 }
+
+/** Lo que una condición con nombre suma a su nodo (no es parte del árbol). */
+const NAMED_META = new Set(['id', 'description', 'on'])
+
+/** Una condición con nombre (`ConditionDoc`) como el grupo raíz que edita la App. */
+export function rootOfNamed(doc: Record<string, unknown>): GroupNode {
+  const node = Object.fromEntries(Object.entries(doc).filter(([key]) => !NAMED_META.has(key)))
+  return rootOf(Object.keys(node).length > 0 ? [node] : [])
+}
+
+/**
+ * El nodo de una condición con nombre a partir del grupo raíz: una sola fila de «Todas» es esa
+ * fila; si no, el grupo. `undefined` si no tiene condiciones.
+ */
+export function namedNodeOf(root: GroupNode): Record<string, unknown> | undefined {
+  if (root.items.length === 0) return undefined
+  const only =
+    root.items.length === 1 && root.mode === 'all' && !root.negate ? root.items[0] : undefined
+  return (only ? rowOf(only) : rowOf(root)) as Record<string, unknown>
+}

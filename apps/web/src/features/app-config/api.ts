@@ -171,3 +171,19 @@ export async function dryRun(
   const { data } = await axios.post<unknown>(`${scopePath(scope)}/dry-run`, request, person(token))
   return DryRunResultSchema.parse(data)
 }
+
+/** Borra un bloque sobre el `rev` que se leyó: 409 si otro guardó antes. */
+export async function deleteBlock(
+  token: string,
+  scope: ScopeRef,
+  kind: BlockKind,
+  id: string,
+  ifRev: number,
+): Promise<SaveBlockResult> {
+  const path = `${scopePath(scope)}/${kind}/${encodeURIComponent(id)}`
+  const { data } = await axios.delete<unknown>(path, {
+    ...person(token),
+    params: { if_rev: ifRev },
+  })
+  return SaveBlockResultSchema.parse(data)
+}
