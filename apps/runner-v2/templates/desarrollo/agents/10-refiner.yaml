@@ -84,9 +84,17 @@ exits:
   doubt:
     description: Falta una decisión de producto que sólo una persona puede tomar y que cambia el alcance; sin ella cualquier PRD sería una suposición.
     default:
-      action: update_issue
-      with:
-        addLabels: [ blocked ]
+      - action: update_issue
+        with:
+          addLabels: [ blocked ]
+      # La decisión la toma el owner del issue: contesta en el issue (pipeline `answered`).
+      - action: post_notice
+        when:
+          - { field: task.owner, op: exists }
+        with:
+          target: issue
+          summary: "@{{task.owner}}, el refiner necesita una decisión tuya para seguir (la pregunta está en su comentario de arriba). Contesta aquí y la tarea sigue."
+          validations: []
 
 systemPrompts:
   - text: '{{vars.prompts.live_messages}}'

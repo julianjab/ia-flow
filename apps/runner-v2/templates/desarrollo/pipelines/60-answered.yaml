@@ -1,0 +1,16 @@
+# Una persona con permiso de escritura contestó en una card trabada (`blocked`) → se destraba.
+# El intake publica `issue.answered` (con `answerUnblocks: blocked` en su `resolve_task`) aunque su
+# `when` deje afuera a las cards trabadas. Al sacar el label, el intake repone los comentarios
+# retenidos, la respuesta incluida, y el pipeline `comment` se la lleva al agente de la columna.
+id: answered
+name: Respuesta en una card trabada → se destraba
+on: [ issue.answered ]
+scope:
+  projectId: desarrollo
+position: 5
+exclusive: true
+do:
+  - action: reset_runs
+  - action: update_issue
+    with:
+      removeLabels: [ blocked, runs-cap ]

@@ -35,7 +35,7 @@ maxRuns:
         target: pr-else-issue
         summary: >-
           ⛔ La tarea volvió de Tests a Build 3 veces sin pasar el reviewer. No la relanzo: hace
-          falta que alguien la mire («Responder y destrabar»).
+          falta que alguien con permiso de escritura la mire y conteste en el issue: así sigue.
         validations: []
     - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
 ifRunning: interrupt

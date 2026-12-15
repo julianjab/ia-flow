@@ -14,8 +14,16 @@
  */
 import { z } from 'zod'
 
-/** Las clases de bloque de esta fase. Condiciones y políticas se suman cuando entren (T186). */
-export const BlockKindSchema = z.enum(['agents', 'flows', 'events', 'source'])
+/** Las clases de bloque: las listas de la fuente (agentes, flujos, eventos, condiciones y
+ *  políticas con nombre) y su documento (`source`). */
+export const BlockKindSchema = z.enum([
+  'agents',
+  'flows',
+  'events',
+  'conditions',
+  'policies',
+  'source',
+])
 
 const Doc = z.record(z.string(), z.unknown())
 
@@ -48,6 +56,27 @@ export const EventBlockSchema = z
     extends: z.string().optional(),
     open: z.boolean().optional(),
     fields: z.record(z.string(), z.unknown()).optional(),
+  })
+  .passthrough()
+
+/** Una condición con nombre (`ConditionDoc`): un nodo del árbol (`field`/`op`/`value`, `all`,
+ *  `any`, `not` o `ref`) con su `id`; los `when` la usan con `{ ref: <id> }`. */
+export const ConditionBlockSchema = z
+  .object({
+    id: z.string().min(1),
+    description: z.string().optional(),
+    on: z.array(z.string()).optional(),
+  })
+  .passthrough()
+
+/** Una política con nombre (`PolicyDoc`): cómo convive una pipeline con las demás corridas de su
+ *  task; los flujos la nombran en `policy`. */
+export const PolicyBlockSchema = z
+  .object({
+    id: z.string().min(1),
+    description: z.string().optional(),
+    ifRunning: z.string().optional(),
+    maxRuns: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough()
 
@@ -133,13 +162,16 @@ export const ValidateResultSchema = z.object({
 })
 
 /** `GET …/export`: la fuente en YAML con el layout de un proyecto (`source.yaml`,
- *  `agents/<id>.yaml`, `pipelines/<id>.yaml`, `events/<id>.yaml`). */
+ *  `agents/<id>.yaml`, `pipelines/<id>.yaml`, `events/<id>.yaml`, `conditions/<id>.yaml`; las
+ *  políticas con nombre van en `source.yaml`, que el YAML lee). */
 export const BlockExportSchema = z.object({ files: z.record(z.string(), z.string()) })
 
 export type BlockKind = z.infer<typeof BlockKindSchema>
 export type AgentBlock = z.infer<typeof AgentBlockSchema>
 export type FlowBlock = z.infer<typeof FlowBlockSchema>
 export type EventBlock = z.infer<typeof EventBlockSchema>
+export type ConditionBlock = z.infer<typeof ConditionBlockSchema>
+export type PolicyBlock = z.infer<typeof PolicyBlockSchema>
 export type SourceBlock = z.infer<typeof SourceBlockSchema>
 export type BlockRef = z.infer<typeof BlockRefSchema>
 export type BlockProblem = z.infer<typeof BlockProblemSchema>

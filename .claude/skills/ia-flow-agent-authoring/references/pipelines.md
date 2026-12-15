@@ -68,7 +68,7 @@ pipeline con agentes arranca por él.
 
 | Paso | Forma |
 | --- | --- |
-| agente | `{ agent: <id>, brief?, when?, whenText?, report?: null, withoutActions? }` — `brief` se antepone al prompt: por qué corre en ESTE momento. `report: null` y `withoutActions: [<id>…]` lo dejan mudo en ese paso (un gate que sólo vota: sin reporte ni, p. ej., `review_pull_request`) |
+| agente | `{ agent: <id>, brief?, when?, whenText?, report?: null, withoutActions?, exits? }` — `brief` se antepone al prompt: por qué corre en ESTE momento. `report: null` y `withoutActions: [<id>…]` lo dejan mudo en ese paso (un gate que sólo vota: sin reporte ni, p. ej., `review_pull_request`). `exits` elige qué salidas ofrece en este paso (ver "Las salidas de un paso") |
 | acción | `{ action: <id>, with?, options?, when? }` — `with` con `{{...}}` se resuelve al correr |
 | pausa | `{ pause: <id>, branches: { <nombre>: { on, when?, to? } }, timeout: { after: 30m, to? } }` |
 | otros | `emit`, `http`, `function` — ver `packages/agent-engine/definitions/src/factories/` |
@@ -120,6 +120,33 @@ esta pipeline (y `onError`/`onInterrupt`/`report` sueltos, para toda la pipeline
 `routes.<agentId>.routes.<salida>: { to }` es la forma vieja de `outcomes` (carga con un aviso) y
 `null` (eliminar la salida) no existe en v3: si una salida no debe llevar a nada en esta pipeline,
 `outcomes.<agente>.<salida>: end`. La misma salida en `routes` y en `outcomes` no carga.
+
+### Las salidas de un paso (`exits` del paso)
+
+Sin `exits`, el paso ofrece todas las salidas del agente menos las `optional`. Con `exits`, es una
+lista blanca: el modelo ve sólo ésas, en el orden del agente, y cada una puede cambiar su texto y
+su reporte para este paso.
+
+```yaml
+do:
+  - agent: epic-steward
+    exits:
+      resolved: {}                                  # una optional del agente: acá sí se ofrece
+      escalate:
+        description: La duda sigue en pie y hace falta una persona.   # reemplaza la del agente
+        report: null                                # sin comentario en este paso
+outcomes:
+  escalate: end
+```
+
+- Cada entrada es `{}` o `{ description?, report? }`. El destino no va acá: lo pone el `default`
+  del agente o `outcomes`.
+- Nombrar una salida que el agente no declara no carga, y un `exits: {}` vacío tampoco.
+- `outcomes` sólo reclama salidas que algún paso ofrece. Una `optional` que ningún paso nombra, o
+  una que el `exits` del paso dejó afuera, no carga en `outcomes`.
+- Reemplaza al viejo `routes.<agente>.routes.<salida>: null`. Un `null` sobre una salida
+  `optional` no carga: se cambian los dos juntos (la salida pasa a `optional` en el agente y se
+  borran los `null` de las pipelines).
 
 Reaccionar a cómo terminó un agente sin que la pipeline del agente lo sepa es otra pipeline:
 `on: [agent.reviewer.approved]` (con `when` sobre `payload.*`, `claimed`, …).

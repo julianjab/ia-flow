@@ -22,12 +22,15 @@ export type { AgentVariant, StepBuildContext, StepFactory } from './StepFactory.
 export { StepFactoryRegistry } from './StepFactoryRegistry.js'
 export {
   AgentDoc,
+  ConditionDoc,
   ConditionRows,
   ConditionRowsWithoutRefs,
   ConditionsDoc,
   ConditionsNode,
   EventDoc,
   PipelineDoc,
+  PoliciesDoc,
+  PolicyDoc,
   PolicyNode,
   PolicyShape,
   SourceDoc,

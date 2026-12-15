@@ -164,6 +164,15 @@ describe('workspaceAction', () => {
     expect(credential).toHaveBeenCalledTimes(1)
   })
 
+  it('hands the git credential the run of the command (to pick it by the task repo)', async () => {
+    const { session: s } = session()
+    const credential = vi.fn(async (_ctx?: PipelineExecutionContext) => 'tok')
+    const bash = workspaceAction('bash_run', s, { deny: [] }, { gitCredential: credential })
+    const ctx = run()
+    await bash.run(ctx, { command: 'git ls-remote nope' })
+    expect(credential.mock.calls[0]?.[0]?.event).toBe(ctx.event)
+  })
+
   it('rejects names that are not disk tools', () => {
     expect(() => workspaceAction('review_pull_request', session().session)).toThrow(
       /no es una tool de disco/,

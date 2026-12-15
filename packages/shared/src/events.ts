@@ -21,6 +21,7 @@ export type CardTrigger =
   | 'labeled'
   | 'unlabeled'
   | 'unblocked'
+  | 'answered'
   | 'blockers_refined'
   | 'related_merged'
   | 'pr_conflict'
@@ -32,6 +33,7 @@ export type CardTrigger =
  *  existe: la web lo muestra apagado hasta que la señal se prende. */
 export type EventSignal =
   | 'unblockDependents'
+  | 'answerUnblocks'
   | 'notifyParent'
   | 'notifyParentOfStatus'
   | 'childPrdOn'
@@ -230,6 +232,19 @@ export const TASK_EVENTS: readonly TaskEvent[] = [
     fields: [],
   },
   {
+    type: 'issue.answered',
+    trigger: 'answered',
+    label: 'Una persona con write contesta en una card trabada',
+    signal: 'answerUnblocks',
+    fields: [
+      { path: 'action', type: 'string', label: 'Acción del comentario', values: ['created'] },
+      { path: 'body', type: 'string', label: 'Texto de la respuesta' },
+      { path: 'author', type: 'string', label: 'Quién contestó' },
+      { path: 'commentId', type: 'number', label: 'Id del comentario' },
+      { path: 'label', type: 'string', label: 'El label que la trababa' },
+    ],
+  },
+  {
     type: 'issue.base_merged',
     trigger: 'base_merged',
     label: 'Se mergea el PR sobre el que está apilado',
@@ -389,6 +404,12 @@ export const TASK_FIELDS: readonly EventField[] = [
     label: 'Rama sobre la que se apila',
     optional: true,
     signal: 'stacking',
+  },
+  {
+    path: 'task.owner',
+    type: 'string',
+    label: 'Owner del issue: el primer assignee humano o, si no hay, su autor humano',
+    optional: true,
   },
   { path: 'task.lastRunAt', type: 'string', label: 'Última corrida', optional: true },
   { path: 'task.news', type: 'string', label: 'Novedades desde la última corrida', optional: true },

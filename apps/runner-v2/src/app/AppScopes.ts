@@ -28,6 +28,7 @@ import {
   sourceIdOf,
 } from './AppScope.js'
 import { ScopePipelineSource } from './ScopePipelineSource.js'
+import { withoutForgedEmits } from './scopeEmits.js'
 import { scopeProject, separatedRepos } from './scopeProject.js'
 import { buildScope, rescoped, templateDocs, writeScope } from './seedScope.js'
 
@@ -335,7 +336,9 @@ export class AppScopes {
   private sourceOf(scope: AppScope): DefinitionPipelineSource {
     const sourceId = sourceIdOf(scope)
     return new ScopePipelineSource(
-      withScope(this.opts.definitions.source(sourceId), { projectId: sourceId }),
+      withScope(withoutForgedEmits(this.opts.definitions.source(sourceId)), {
+        projectId: sourceId,
+      }),
       this.opts.catalogs,
       scope.installationId,
       (installationId) => this.paused.has(installationId),

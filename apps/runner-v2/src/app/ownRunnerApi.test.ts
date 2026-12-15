@@ -1,10 +1,12 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, it } from 'bun:test'
+import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { AppInstallationsSchema, AppRunnerRegistrationSchema } from '@ia-flow/shared'
 import { ApiRouter } from '../http/ApiRouter.js'
 import { SqliteAppRunners } from '../storage/SqliteAppRunners.js'
+import { aesGcmSealer, type SecretSealer } from '../storage/secretSealer.js'
 import { type AppScopesApi, appApi, createAppApi } from './appApi.js'
 import { OwnRunnerClient, type PinnedTarget, type RequestPort } from './OwnRunnerClient.js'
 import { OwnRunners } from './OwnRunners.js'
@@ -81,9 +83,13 @@ afterEach(() => {
   for (const close of closers.splice(0)) close()
 })
 
-async function start(reply = declares(42)) {
+async function start(
+  reply = declares(42),
+  sealer: SecretSealer | null = aesGcmSealer({ current: randomBytes(32) }),
+) {
   const database = new Database(':memory:')
-  const store = new SqliteAppRunners(database)
+  // `null`: un compartido sin IA_FLOW_APP_SECRETS_KEY.
+  const store = new SqliteAppRunners(database, sealer ?? undefined)
   const side = otherSide(reply)
   let n = 0
   const runners = new OwnRunners({
@@ -177,6 +183,15 @@ describe('PUT /api/app/installations/:i/runner', () => {
       expect(res.status).toBe(422)
       expect(((await res.json()) as { error: string }).error).toContain('URL no permitida')
     }
+    expect(side.calls).toEqual([])
+    expect(store.get(42)).toBeUndefined()
+  })
+
+  it('without IA_FLOW_APP_SECRETS_KEY it is 503, before calling the URL, and nothing is saved (T220)', async () => {
+    const { register, as, store, side } = await start(declares(42), null)
+    const res = await register(as('admin'))
+    expect(res.status).toBe(503)
+    expect(((await res.json()) as { error: string }).error).toContain('IA_FLOW_APP_SECRETS_KEY')
     expect(side.calls).toEqual([])
     expect(store.get(42)).toBeUndefined()
   })

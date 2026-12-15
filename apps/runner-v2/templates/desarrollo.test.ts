@@ -59,6 +59,7 @@ describe('la plantilla desarrollo', () => {
           .map((pipeline) => pipeline.id)
           .sort(),
       ).toEqual([
+        'answered',
         'build-arrival',
         'build-reentry',
         'ci-cancelled',

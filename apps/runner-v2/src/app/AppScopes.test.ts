@@ -92,6 +92,7 @@ const projectScope = (repos: string[]): EnableRequest => ({
 })
 
 const PIPELINES = [
+  'answered',
   'build-arrival',
   'build-reentry',
   'ci-cancelled',
@@ -120,7 +121,7 @@ describe('AppScopes', () => {
       const id = scopeSourceId(42, 'repo', '1001')
       mounted.app?.enable(repoScope('1001', 'demo'))
 
-      // La fuente en la base: las 9 pipelines de la plantilla, con las vars del ámbito.
+      // La fuente en la base: las 10 pipelines de la plantilla, con las vars del ámbito.
       const docs = app.definitions.source(id).read()
       expect(docs.pipelines.map(({ doc }) => doc.id).sort()).toEqual(PIPELINES)
       expect(docs.source.doc.vars).toMatchObject(VARS)

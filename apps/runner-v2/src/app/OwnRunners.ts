@@ -68,6 +68,8 @@ export interface OwnRunner {
 
 /** Dónde se guardan (`storage/SqliteAppRunners.ts`). */
 export interface OwnRunnerStore {
+  /** Si puede guardar un secreto (cifrado en reposo, T220). Sin eso, no se registra nada. */
+  canStoreSecrets(): boolean
   get(installationId: number): OwnRunner | undefined
   save(installationId: number, url: string, secret: string, at: string): void
   remove(installationId: number): boolean
@@ -86,6 +88,9 @@ export class TokenRateLimitedError extends Error {
     super(`demasiados pedidos de token: reintentá en ${retryAfterSeconds} s`)
   }
 }
+
+/** El compartido no tiene con qué cifrar el secreto de registro (`IA_FLOW_APP_SECRETS_KEY`): 503. */
+export class SecretsUnavailableError extends Error {}
 
 /** El compartido no puede emitir tokens (no es una App, o no se le dio cómo): 503. */
 export class TokenUnavailableError extends Error {}
@@ -149,8 +154,14 @@ export class OwnRunners {
   /** Verifica la URL y la registra (o rota el secreto). Un motivo para no hacerlo es
    *  `RunnerRejectedError`, con un mensaje propio: nada de lo que contestó el otro lado. */
   async register(installationId: number, url: string): Promise<Registration> {
-    await this.verify(installationId, url)
     const { store } = this.options
+    // Antes de llamar a la URL: sin clave no hay registro posible, ni en claro.
+    if (!store.canStoreSecrets()) {
+      throw new SecretsUnavailableError(
+        'este runner no tiene IA_FLOW_APP_SECRETS_KEY: no registra runners propios',
+      )
+    }
+    await this.verify(installationId, url)
     const rotated = store.get(installationId) !== undefined
     const secret = this.newSecret()
     store.save(installationId, url, secret, this.now().toISOString())

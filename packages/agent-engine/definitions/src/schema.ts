@@ -82,14 +82,18 @@ const NamedMeta = {
   on: z.array(z.string().min(1)).min(1).optional(),
 }
 
-/** Una condición con nombre: un nodo del árbol (sin `logic`: lo pone quien la usa) más `NamedMeta`. */
-const NamedConditionNode = z.union([
+/** Las formas de una condición con nombre: un nodo del árbol (sin `logic`: lo pone quien la usa)
+ *  más `NamedMeta`. */
+const NAMED_CONDITION_SHAPES = [
   ConditionLeaf.omit({ logic: true }).extend(NamedMeta),
   z.strictObject({ all: z.array(ConditionRow).min(1), ...NamedMeta }),
   z.strictObject({ any: z.array(AnyMember).min(1), ...NamedMeta }),
   z.strictObject({ not: AnyMember, ...NamedMeta }),
   z.strictObject({ ref: ConditionId, ...NamedMeta }),
-])
+] as const
+
+/** Una condición con nombre. */
+const NamedConditionNode = z.union(NAMED_CONDITION_SHAPES)
 
 /** Las condiciones con nombre por id: se usan con `{ ref: <id> }` en cualquier `when`. */
 export const ConditionsNode = z.record(ConditionId, NamedConditionNode)
@@ -98,6 +102,20 @@ export type ConditionsNode = z.infer<typeof ConditionsNode>
 /** Un archivo de condiciones (`conditions/*.yaml`). */
 export const ConditionsDoc = z.strictObject({ conditions: ConditionsNode })
 export type ConditionsDoc = z.infer<typeof ConditionsDoc>
+
+const [leaf, all, any, not, ref] = NAMED_CONDITION_SHAPES
+const withId = { id: ConditionId }
+
+/** UNA condición con nombre como documento propio, con su `id` (un datasource que guarda un bloque
+ *  por fila, como `SqliteDefinitionSource`): `{ id, field, op, value, description? }`. */
+export const ConditionDoc = z.union([
+  leaf.extend(withId),
+  all.extend(withId),
+  any.extend(withId),
+  not.extend(withId),
+  ref.extend(withId),
+])
+export type ConditionDoc = z.infer<typeof ConditionDoc>
 
 export const StepNode = z.record(z.string(), z.unknown())
 
@@ -365,6 +383,14 @@ export const PolicyNode = z.strictObject({
   ...PolicyShape,
 })
 export type PolicyNode = z.infer<typeof PolicyNode>
+
+/** Un archivo de políticas con nombre, además de las de `source` (como `ConditionsDoc`). */
+export const PoliciesDoc = z.strictObject({ policies: z.record(z.string().min(1), PolicyNode) })
+export type PoliciesDoc = z.infer<typeof PoliciesDoc>
+
+/** UNA política con nombre como documento propio, con su `id` (ver `ConditionDoc`). */
+export const PolicyDoc = PolicyNode.extend({ id: z.string().min(1) })
+export type PolicyDoc = z.infer<typeof PolicyDoc>
 
 export const SourceDoc = z.strictObject({
   /** Su id, si el datasource lo lee de la definición (ver `SourceDocs.id`). */

@@ -31,6 +31,9 @@ export interface RawTaskContext {
     body?: string | null
     html_url: string
     labels: Array<{ name: string } | string>
+    /** Quién lo abrió y a quiénes está asignado (`task.owner`). */
+    user?: { login: string; type?: string } | null
+    assignees?: Array<{ login: string; type?: string }> | null
   }
   blockers: Array<{ number: number; title: string; state: string; html_url: string }>
   issueComments: RawComment[]
@@ -257,6 +260,21 @@ export class GithubTaskReader {
     // rama, `ensure_pull_request` no encontraba commits y la card quedaba blocked
     // (subscriptions#1775: tres nombres de rama en una task con el PR #1778 abierto).
     return [...new Set([...fromPrs, ...linked].filter((name): name is string => Boolean(name)))]
+  }
+
+  /**
+   * Si `login` puede escribir en `owner/repo` (`admin`, `maintain` o `write`). Lo pregunta cada vez:
+   * quien lo usa decide cuánto lo recuerda. Uno que no es colaborador (404) no puede.
+   */
+  async canWrite(owner: string, repo: string, login: string): Promise<boolean> {
+    const path = `/repos/${owner}/${repo}/collaborators/${encodeURIComponent(login)}/permission`
+    const found = await this.client
+      .requestJson<{ permission?: string }>(path)
+      .catch((err: unknown) => {
+        if ((err as { status?: number }).status === 404) return { permission: 'none' }
+        throw err
+      })
+    return ['admin', 'maintain', 'write'].includes(found.permission ?? '')
   }
 
   /**

@@ -144,6 +144,14 @@ const Input = z.strictObject({
    *  que está en una de estas columnas, sin PR propio, y cuyo PRD nombra en su zona de impacto
    *  un archivo que el PR cambió (con `mergedPr` y los `files` en común). */
   notifyRelatedMerged: z.array(z.string().min(1)).min(1).optional(),
+  /**
+   * El label que traba una task (`blocked`). Un comentario de una persona con permiso de escritura
+   * en el repo sobre una task con ese label —que el `when` descarta— se publica igual, como
+   * `issue.answered`: es la respuesta que la destraba (la pipeline que lo escucha saca el label, y
+   * al sacarlo se reponen los comentarios retenidos). El permiso se le pregunta a GitHub en ese
+   * momento. Sin esto, un comentario sobre una task trabada sólo queda retenido.
+   */
+  answerUnblocks: z.string().min(1).optional(),
 })
 
 export type { Resolved }
@@ -326,7 +334,10 @@ class ProjectResolver {
         : await this.issueTask(location, (prOnly?.length ?? 0) > 0)
     if ('skipped' in task) return task
     const rows = task.pullRequestOnly ? [...when, ...(prOnly ?? [])] : when
-    const published = await this.publish(ctx, task, location, { when: rows })
+    const published = await this.publish(ctx, task, location, {
+      when: rows,
+      ...(input.answerUnblocks ? { answerUnblocks: input.answerUnblocks } : {}),
+    })
     return 'skip' in published
       ? { skipped: published.skip }
       : { emitted: [String(published.scope?.issue)] }
@@ -389,7 +400,14 @@ class ProjectResolver {
   /** El issue detrás de un item, si el item es del board de este proyecto. */
   private async itemTask(itemId: string): Promise<TaskRef | { skipped: string }> {
     const found = await this.intake.issueOfItem(itemId)
-    return 'skipped' in found ? found : found.issue
+    if ('skipped' in found) return found
+    // Un Project suma issues de cualquier repo (uno público de otra cuenta también): como en
+    // `issueTask`, sólo es task un issue de un repo del catálogo.
+    const { owner, repo } = found.issue
+    if (!this.inCatalog(owner, repo)) {
+      return { skipped: `${owner}/${repo} no es del catálogo de ${this.project.id}` }
+    }
+    return found.issue
   }
 
   private async issueTask(
@@ -446,6 +464,8 @@ class ProjectResolver {
       /** No publica si algún prerrequisito abierto sigue sin refinar. */
       onlyIfBlockersRefined?: boolean
       when?: Condition[]
+      /** `answerUnblocks` del input: el label de la task trabada que una respuesta destraba. */
+      answerUnblocks?: string
     } = {},
   ): Promise<DomainEvent<unknown> | { skip: string }> {
     const ref = `${task.owner}/${task.repo}#${task.number}`
@@ -464,10 +484,11 @@ class ProjectResolver {
     )
     const refined = await this.blockersRefinedOf(task, context.blockers, options)
     if ('skip' in refined) return refined
-    const build = (branch: string) =>
+    const build = (branch: string, own: Partial<EventFields> = {}) =>
       taskPayload({
         ...task,
         ...fields,
+        ...own,
         ...context,
         ...(stack ? { stack } : {}),
         ...(refined.value !== undefined ? { blockersRefined: refined.value } : {}),
@@ -482,6 +503,11 @@ class ProjectResolver {
     const draft = build(known ?? '')
     const failed = unmet(options.when ?? [], draft.payload)
     if (failed) {
+      const answer = await this.answerOf(task, fields, draft.payload, options.answerUnblocks)
+      if (answer) {
+        const answered = build(known ?? '', { emit: 'issue.answered', extra: answer })
+        return this.emitTask(ctx, answered)
+      }
       const skip = `${ref} no cumple el when del intake: ${failed}`
       await this.hold(ctx, fields, draft.scope, skip)
       this.releaseClaimed(draft.type, fields, draft.scope)
@@ -497,16 +523,45 @@ class ProjectResolver {
     if (options.onlyIfUnblocked && stack && context.openPr) {
       return { skip: `${ref} ya se construyó sobre sus prerrequisitos` }
     }
+    const event = await this.emitTask(ctx, built)
+    if (built.type === 'issue.unlabeled') {
+      await this.replayHeld(ctx, task, fields, options.when ?? [], built.payload)
+    }
+    return event
+  }
+
+  /** Publica el evento armado de una task, con su mensaje. */
+  private async emitTask(
+    ctx: PipelineExecutionContext,
+    built: ReturnType<typeof taskPayload>,
+  ): Promise<DomainEvent<unknown>> {
     const payload = { ...built.payload, message: eventMessage(built.type, built.payload) }
     const event = deriveEvent(ctx.event, built.type, payload, {
       scope: built.scope,
       ...(ctx.execution ? { executionId: ctx.execution.id } : {}),
     })
     await ctx.bus.publish(event)
-    if (built.type === 'issue.unlabeled') {
-      await this.replayHeld(ctx, task, fields, options.when ?? [], built.payload)
-    }
     return event
+  }
+
+  /**
+   * Si el comentario es la respuesta que destraba la task (`answerUnblocks`): de una persona, no
+   * repuesto, sobre una task con ese label, y con permiso de escritura en el repo —preguntado a
+   * GitHub ahora; vale sólo para este evento—. Devuelve los campos propios de `issue.answered`.
+   */
+  private async answerOf(
+    task: TaskRef,
+    fields: EventFields,
+    payload: Record<string, unknown>,
+    label: string | undefined,
+  ): Promise<Record<string, unknown> | undefined> {
+    const { comment } = fields
+    if (!label || !comment || fields.extra.replayed === true) return undefined
+    if (!isHumanComment(comment.body, comment.author)) return undefined
+    const labels = (payload.item as { labels?: unknown } | undefined)?.labels
+    if (!Array.isArray(labels) || !labels.includes(label)) return undefined
+    if (!(await this.reader.canWrite(task.owner, task.repo, comment.author))) return undefined
+    return { label }
   }
 
   /**
