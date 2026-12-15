@@ -473,6 +473,31 @@ describe('App API: blocks', () => {
     expect((await read(call, 'conditions/epic')).rev).toBe(current)
   })
 
+  it('saved steps are blocks: saved, read, listed, exported, and the flows run without them (T254)', async () => {
+    const { call, mounted } = await start()
+    const { rev } = await read(call, 'agents/reviewer')
+    const ask = { id: 'ask-owner', name: 'Pedir decisión', steps: [{ emit: 'review.asked' }] }
+    expect((await call('PUT', `${SCOPE}/steps/ask-owner`, { doc: ask, if_rev: rev })).status).toBe(
+      200,
+    )
+    expect((await read(call, 'steps/ask-owner')).doc).toEqual(ask)
+
+    const index = BlockSummarySchema.parse(await (await call('GET', `${SCOPE}/blocks`)).json())
+    expect(index.blocks).toContainEqual({ kind: 'steps', id: 'ask-owner', name: 'Pedir decisión' })
+    // El engine no los lee: las pipelines del ámbito siguen siendo las mismas.
+    const pipelines = mounted.sources.find((entry) => entry.id === SOURCE)?.source.list()
+    expect(pipelines?.some((pipeline) => pipeline.id === 'ask-owner')).toBe(false)
+
+    const { files } = BlockExportSchema.parse(await (await call('GET', `${SCOPE}/export`)).json())
+    expect(parse(files['steps/ask-owner.yaml'] as string)).toEqual(ask)
+
+    const empty = await call('PUT', `${SCOPE}/steps/empty`, {
+      doc: { id: 'empty', steps: [] },
+      if_rev: (await read(call, 'steps/ask-owner')).rev,
+    })
+    expect((await rejection(empty)).problems[0]?.ref).toEqual({ kind: 'steps', id: 'empty' })
+  })
+
   it('a scope without flow has no blocks', async () => {
     const { call } = await start()
     expect((await call('GET', '/42/scopes/repo/2002/blocks')).status).toBe(404)
