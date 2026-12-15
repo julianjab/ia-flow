@@ -7,10 +7,12 @@ import type { BlockProblem } from '@ia-flow/shared';
 defineProps<{ problems: BlockProblem[] }>();
 const emit = defineEmits<{ go: [anchor: string] }>();
 
-/** La tarjeta de un problema en `do.<n>…`: `paso-<n+1>`. */
+/** La tarjeta de un problema en un paso: `do[<n>]…` (como lo ubica el runner) o `do.<n>…` →
+ *  `paso-<n+1>`. */
 function stepAnchor(path: string): string | null {
-  const match = /^do\.(\d+)/.exec(path);
-  return match ? `paso-${Number(match[1]) + 1}` : null;
+  const match = /^do(?:\[(\d+)\]|\.(\d+))/.exec(path);
+  const index = match?.[1] ?? match?.[2];
+  return index !== undefined ? `paso-${Number(index) + 1}` : null;
 }
 </script>
 
