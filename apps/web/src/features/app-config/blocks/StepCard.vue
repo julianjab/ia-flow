@@ -50,7 +50,7 @@ function setMinutes(value: number) {
 </script>
 
 <template>
-  <section class="step" :aria-label="title">
+  <section :id="`paso-${number.replace(/\./g, '-')}`" class="step" :aria-label="title" tabindex="-1">
     <header class="step__head">
       <h4 class="step__title">{{ title }}</h4>
       <button type="button" class="step__x" :aria-label="`Quitar el paso ${number}`" :disabled="disabled" @click="emit('remove')">×</button>

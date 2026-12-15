@@ -18,6 +18,8 @@ vi.mock('../api', () => ({
   getEventTypes: vi.fn(),
   getSamples: vi.fn(),
   getActions: vi.fn(),
+  validate: vi.fn(),
+  dryRun: vi.fn(),
 }))
 
 import * as api from '../api'
@@ -145,5 +147,89 @@ describe('useRuleStore', () => {
     await store.loadExits('reviewer')
     expect(mocked.getBlock).toHaveBeenCalledTimes(1)
     expect(store.exits.reviewer).toEqual(['done'])
+  })
+
+  it('sin activar guarda enabled: false; con un agente, primero el agente y sobre su rev', async () => {
+    const store = useRuleStore()
+    await store.load(scope)
+    mocked.getBlock.mockResolvedValue({
+      kind: 'flows',
+      id: 'review',
+      rev: 4,
+      doc: { id: 'review', on: ['x'], do: [], enabled: false },
+    })
+    await store.open('review')
+    mocked.putBlock
+      .mockResolvedValueOnce({ rev: 5, problems: [] })
+      .mockResolvedValueOnce({ rev: 6, problems: [] })
+    const agent = {
+      kind: 'agents' as const,
+      id: 'reviewer',
+      doc: { id: 'reviewer', prompt: '', exits: { done: {}, stuck: {} } },
+    }
+    expect(await store.save(true, [agent])).toBe(true)
+    const calls = mocked.putBlock.mock.calls
+    expect(calls.map((c) => [c[2], c[4].if_rev])).toEqual([
+      ['agents', 4],
+      ['flows', 5],
+    ])
+    expect(calls[1]?.[4].doc.enabled).toBeUndefined()
+    expect(store.exits.reviewer).toEqual(['done', 'stuck'])
+
+    mocked.putBlock.mockResolvedValueOnce({ rev: 7, problems: [] })
+    store.draft = { ...(store.draft as NonNullable<typeof store.draft>), name: 'otra' }
+    await store.save(false)
+    expect(mocked.putBlock.mock.calls.at(-1)?.[4]).toMatchObject({
+      if_rev: 6,
+      doc: { enabled: false },
+    })
+  })
+
+  it('valida el borrador con los bloques que van con él', async () => {
+    const store = useRuleStore()
+    await store.load(scope)
+    await store.open('nueva')
+    store.draft = { ...newFlow(), name: 'Nueva regla', on: ['x'], do: [{ action: 'a' }] }
+    mocked.validate.mockResolvedValue({ ok: false, problems: [], waiting_runs: 2 })
+    expect(await store.check()).toBe(false)
+    expect(mocked.validate.mock.calls[0]?.[2]).toEqual([
+      { op: 'put', kind: 'flows', id: 'nueva-regla', doc: { ...store.draft, id: 'nueva-regla' } },
+    ])
+    expect(store.waitingRuns).toBe(2)
+  })
+
+  it('prueba una muestra con el borrador aplicado', async () => {
+    const store = useRuleStore()
+    await store.load(scope)
+    await store.open('nueva')
+    store.draft = { ...newFlow(), name: 'Revisar', on: ['task.column'], do: [] }
+    mocked.dryRun.mockResolvedValue({
+      against: 'draft',
+      event: { type: 'task.column', payload: {} },
+      paused: false,
+      decisions: [],
+    })
+    await store.tryWith('task.column', 1)
+    expect(mocked.dryRun.mock.calls[0]?.[2]).toEqual({
+      sample: { type: 'task.column', index: 1 },
+      draft: {
+        changes: [
+          { op: 'put', kind: 'flows', id: 'revisar', doc: { ...store.draft, id: 'revisar' } },
+        ],
+      },
+    })
+  })
+
+  it('guarda unos topes con nombre y relee el índice', async () => {
+    const store = useRuleStore()
+    await store.load(scope)
+    mocked.putBlock.mockResolvedValue({ rev: 5, problems: [] })
+    expect(await store.savePolicy('tres-veces', { maxRuns: { max: 3 } })).toBe(true)
+    expect(mocked.putBlock.mock.calls[0]?.slice(2)).toEqual([
+      'policies',
+      'tres-veces',
+      { doc: { maxRuns: { max: 3 }, id: 'tres-veces' }, if_rev: 4 },
+    ])
+    expect(mocked.getBlocks).toHaveBeenCalledTimes(2)
   })
 })

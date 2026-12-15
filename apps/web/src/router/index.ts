@@ -51,6 +51,11 @@ const routes: RouteRecordRaw[] = [
         name: 'app-rule',
         component: AppRuleView,
       },
+      {
+        path: 'configurar/:inst(\\d+)/:kind(repo|project)/:scope/reglas/:flow/paso/:step(\\d+)',
+        name: 'app-step',
+        component: AppRuleView,
+      },
       { path: 'config', redirect: { name: 'app-orgs' } },
       { path: 'webhooks', name: 'webhooks', component: WebhooksView },
       { path: 'estado', name: 'health', component: RunnerHealthView },

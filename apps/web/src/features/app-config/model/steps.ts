@@ -121,3 +121,31 @@ export function outcomeKey(
 /** Cuántos pasos de agente tiene el `do` (para decidir la clave de `outcomes`). */
 export const agentStepCount = (steps: readonly Step[]) =>
   steps.filter((s) => kindOf(s) === 'agent').length
+
+/** Las cadenas de las salidas `exits` del agente `agentId`, leídas de `outcomes`. */
+export function routesFor(
+  outcomes: Record<string, unknown> | undefined,
+  steps: readonly Step[],
+  agentId: string,
+  exits: readonly string[],
+): Record<string, unknown> {
+  const count = agentStepCount(steps)
+  return Object.fromEntries(
+    exits.map((exit) => [exit, outcomes?.[outcomeKey(outcomes, count, agentId, exit)]]),
+  )
+}
+
+/** `outcomes` con la cadena de una salida puesta (o quitada con `undefined`); vacío, `undefined`. */
+export function withRoute(
+  outcomes: Record<string, unknown> | undefined,
+  steps: readonly Step[],
+  agentId: string,
+  exit: string,
+  chain: Step[] | undefined,
+): Record<string, unknown> | undefined {
+  const key = outcomeKey(outcomes, agentStepCount(steps), agentId, exit)
+  const next = { ...(outcomes ?? {}) }
+  if (chain === undefined) delete next[key]
+  else next[key] = routeOf(chain)
+  return Object.keys(next).length > 0 ? next : undefined
+}

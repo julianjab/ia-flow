@@ -1,19 +1,11 @@
 <script setup lang="ts">
 import type { ActionInfo } from '@ia-flow/shared';
 import { computed, watch } from 'vue';
+import { type RouteLocationRaw, RouterLink } from 'vue-router';
 import BlockCard from '../blocks/BlockCard.vue';
 import ExitRows from '../blocks/ExitRows.vue';
 import StepCard from '../blocks/StepCard.vue';
-import {
-  agentStepCount,
-  freshPauseId,
-  kindOf,
-  type NewStepKind,
-  newStep,
-  outcomeKey,
-  routeOf,
-  type Step,
-} from '../model/steps';
+import { freshPauseId, kindOf, type NewStepKind, newStep, routesFor, type Step, withRoute } from '../model/steps';
 import StepPalette from './StepPalette.vue';
 
 // 4c · Haz: los pasos de la regla (`do`), numerados, y debajo de cada agente sus salidas → pasos
@@ -27,6 +19,8 @@ const props = defineProps<{
   /** Las salidas de cada agente ya leído. */
   exits: Record<string, string[]>;
   disabled?: boolean;
+  /** A dónde lleva «Abrir el paso» de un agente (3 · Paso); sin esto, no se ofrece. */
+  stepTo?: (index: number) => RouteLocationRaw;
 }>();
 const emit = defineEmits<{
   'update-steps': [steps: Step[]];
@@ -51,21 +45,9 @@ const removeAt = (index: number) =>
   );
 const add = (kind: NewStepKind) => emit('update-steps', [...props.steps, newStep(kind, freshPauseId(props.steps))]);
 
-/** Las cadenas de las salidas de un agente, por salida, leídas de `outcomes`. */
-function routesOf(agentId: string): Record<string, unknown> {
-  const count = agentStepCount(props.steps);
-  return Object.fromEntries(
-    (props.exits[agentId] ?? []).map((exit) => [exit, props.outcomes?.[outcomeKey(props.outcomes, count, agentId, exit)]]),
-  );
-}
-
-function setRoute(agentId: string, exit: string, chain: Step[] | undefined) {
-  const key = outcomeKey(props.outcomes, agentStepCount(props.steps), agentId, exit);
-  const next = { ...(props.outcomes ?? {}) };
-  if (chain === undefined) delete next[key];
-  else next[key] = routeOf(chain);
-  emit('update-outcomes', Object.keys(next).length > 0 ? next : undefined);
-}
+const routesOf = (agentId: string) => routesFor(props.outcomes, props.steps, agentId, props.exits[agentId] ?? []);
+const setRoute = (agentId: string, exit: string, chain: Step[] | undefined) =>
+  emit('update-outcomes', withRoute(props.outcomes, props.steps, agentId, exit, chain));
 </script>
 
 <template>
@@ -82,6 +64,13 @@ function setRoute(agentId: string, exit: string, chain: Step[] | undefined) {
           @update="(next) => setAt(i, next)"
           @remove="removeAt(i)"
         />
+        <RouterLink
+          v-if="stepTo && kindOf(s) === 'agent' && typeof s.agent === 'string' && s.agent"
+          :to="stepTo(i)"
+          class="link do__open"
+        >
+          Abrir el paso: salidas e instrucciones
+        </RouterLink>
         <ExitRows
           v-if="kindOf(s) === 'agent' && typeof s.agent === 'string' && exits[s.agent]"
           :exits="exits[s.agent] ?? []"
@@ -108,6 +97,13 @@ function setRoute(agentId: string, exit: string, chain: Step[] | undefined) {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.do__open {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: var(--tap-h);
+  font-size: var(--fs-body-sm);
 }
 .do__item {
   display: flex;
