@@ -5,7 +5,7 @@ import { type RouteLocationRaw, RouterLink } from 'vue-router';
 import BlockCard from '../blocks/BlockCard.vue';
 import ExitRows from '../blocks/ExitRows.vue';
 import StepCard from '../blocks/StepCard.vue';
-import { freshPauseId, kindOf, type NewStepKind, newStep, routesFor, type Step, withRoute } from '../model/steps';
+import { kindOf, type NewStepKind, newStep, routesFor, type Step, withRoute } from '../model/steps';
 import StepPalette from './StepPalette.vue';
 
 // 4c · Haz: los pasos de la regla (`do`), numerados, y debajo de cada agente sus salidas → pasos
@@ -43,7 +43,7 @@ const removeAt = (index: number) =>
     'update-steps',
     props.steps.filter((_, i) => i !== index),
   );
-const add = (kind: NewStepKind) => emit('update-steps', [...props.steps, newStep(kind, freshPauseId(props.steps))]);
+const add = (kind: NewStepKind) => emit('update-steps', [...props.steps, newStep(kind, props.steps)]);
 
 const routesOf = (agentId: string) => routesFor(props.outcomes, props.steps, agentId, props.exits[agentId] ?? []);
 const setRoute = (agentId: string, exit: string, chain: Step[] | undefined) =>

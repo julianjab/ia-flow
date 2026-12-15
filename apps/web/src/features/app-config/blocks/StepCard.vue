@@ -3,11 +3,14 @@ import type { ActionInfo } from '@ia-flow/shared';
 import { computed } from 'vue';
 import { kindOf, type Step, stepLabel } from '../model/steps';
 import ActionFields from './ActionFields.vue';
+import ChooseFields from './ChooseFields.vue';
+import ParallelFields from './ParallelFields.vue';
 import PeekYaml from './PeekYaml.vue';
 
 // Un paso de Haz, numerado, con sus controles según el tipo: Agente (cuál e instrucciones),
-// Acción (qué y sus campos), Avisar (qué aviso) y Esperar (el plazo). Los demás tipos se ven con
-// «Ver por dentro» y se conservan. Las claves que la App no edita quedan como estaban.
+// Acción (qué y sus campos), Avisar (qué aviso), Esperar (el plazo), A la vez (el grupo) y Elige
+// uno (sus caminos). Los demás tipos se ven con «Ver por dentro» y se conservan. Las claves que
+// la App no edita quedan como estaban.
 
 const props = defineProps<{
   step: Step;
@@ -124,6 +127,21 @@ function setMinutes(value: number) {
         />
       </label>
       <p class="ff-hint">Los avisos que la reanudan se ven en «Ver por dentro».</p>
+    </div>
+
+    <div v-else-if="kind === 'parallel'" class="step__body">
+      <ParallelFields :step="step" :agents="agents" :actions="actions" :disabled="disabled" @update="(next) => emit('update', next)" />
+    </div>
+
+    <div v-else-if="kind === 'choose'" class="step__body">
+      <ChooseFields
+        :steps="(step.choose as Record<string, unknown>[]) ?? []"
+        :number="number"
+        :agents="agents"
+        :actions="actions"
+        :disabled="disabled"
+        @update="(choose) => set({ choose })"
+      />
     </div>
 
     <p v-else class="ff-hint step__other">Este paso todavía no se arma desde la App: se guarda tal cual.</p>

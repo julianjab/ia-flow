@@ -20,8 +20,7 @@ export function kindOf(step: Step): StepKind {
   return KINDS.find((kind) => kind in step) ?? 'other'
 }
 
-/** Los tipos del menú «+ Paso», con su nombre y su ⓘ. «A la vez» y «Elige uno» se leen y se
- *  conservan pero todavía no se arman desde la App; «Hijos» no existe en el motor. */
+/** Los tipos del menú «+ Paso», con su nombre y su ⓘ. «Hijos» no existe en el motor. */
 export const STEP_TYPES: readonly { kind: NewStepKind; label: string; hint: string }[] = [
   {
     kind: 'agent',
@@ -35,9 +34,19 @@ export const STEP_TYPES: readonly { kind: NewStepKind; label: string; hint: stri
     label: 'Esperar',
     hint: 'La regla se detiene hasta que llega un aviso o vence el plazo.',
   },
+  {
+    kind: 'parallel',
+    label: 'A la vez',
+    hint: 'Varios agentes al mismo tiempo; el grupo pasa si votan lo que pide.',
+  },
+  {
+    kind: 'choose',
+    label: 'Elige uno',
+    hint: 'Corre sólo el primer camino cuya condición se cumple; si no, el último.',
+  },
 ]
 
-export type NewStepKind = 'agent' | 'action' | 'emit' | 'pause'
+export type NewStepKind = 'agent' | 'action' | 'emit' | 'pause' | 'parallel' | 'choose'
 
 const LABELS: Record<StepKind, string> = {
   agent: 'Agente',
@@ -49,11 +58,11 @@ const LABELS: Record<StepKind, string> = {
   other: 'Paso',
 }
 
-export const stepLabel = (kind: StepKind) =>
-  STEP_TYPES.find((t) => t.kind === kind)?.label ?? 'Paso'
+export const stepLabel = (kind: StepKind) => LABELS[kind]
 
-/** Un paso nuevo del tipo elegido, con lo mínimo para que el motor lo acepte una vez completo. */
-export function newStep(kind: NewStepKind, pauseId: string): Step {
+/** Un paso nuevo del tipo elegido, con lo mínimo para que el motor lo acepte una vez completo.
+ *  `existing` son los pasos del flujo: los ids que lleva (una pausa, un grupo) no se repiten. */
+export function newStep(kind: NewStepKind, existing: readonly unknown[]): Step {
   switch (kind) {
     case 'agent':
       return { agent: '' }
@@ -62,25 +71,33 @@ export function newStep(kind: NewStepKind, pauseId: string): Step {
     case 'emit':
       return { emit: '' }
     case 'pause':
-      return { pause: pauseId, timeout: { after: '60m' } }
+      return { pause: freshId(existing, 'pause', 'espera'), timeout: { after: '60m' } }
+    case 'parallel':
+      return {
+        parallel: [{ agent: '' }, { agent: '' }],
+        id: freshId(existing, 'id', 'grupo'),
+        until: { all: ['done'] },
+      }
+    case 'choose':
+      return { choose: [{ action: '', when: [] }, { action: '' }] }
   }
 }
 
-/** Los ids de pausa de una lista de pasos, también los de adentro (rutas, caminos, grupos). */
-function pauseIds(list: readonly unknown[], into: Set<string>): Set<string> {
-  for (const item of list) {
-    if (typeof item !== 'object' || item === null) continue
-    const step = item as Step
-    if (typeof step.pause === 'string') into.add(step.pause)
-    for (const value of Object.values(step)) if (Array.isArray(value)) pauseIds(value, into)
+/** Los valores de `key` en lo que haya bajo `value` (pasos, rutas, caminos, grupos). */
+function valuesUnder(value: unknown, key: string, into: Set<string>): Set<string> {
+  if (Array.isArray(value)) for (const item of value) valuesUnder(item, key, into)
+  else if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    if (typeof record[key] === 'string') into.add(record[key] as string)
+    for (const nested of Object.values(record)) valuesUnder(nested, key, into)
   }
   return into
 }
 
-/** Un id de pausa que no está en el flujo (`espera`, `espera-2`…). */
-export function freshPauseId(steps: readonly Step[]): string {
-  const used = pauseIds(steps, new Set())
-  const idOf = (n: number) => (n === 1 ? 'espera' : `espera-${n}`)
+/** Un id que no está en los pasos (`espera`, `espera-2`…): el de una pausa o el de un grupo. */
+export function freshId(existing: readonly unknown[], key: 'pause' | 'id', base: string): string {
+  const used = valuesUnder(existing, key, new Set())
+  const idOf = (n: number) => (n === 1 ? base : `${base}-${n}`)
   let n = 1
   while (used.has(idOf(n))) n++
   return idOf(n)

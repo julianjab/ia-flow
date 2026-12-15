@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ActionInfo } from '@ia-flow/shared';
-import { freshPauseId, type NewStepKind, newStep, type Step } from '../model/steps';
+import { type NewStepKind, newStep, type Step } from '../model/steps';
 import StepPalette from '../rule/StepPalette.vue';
 import StepCard from './StepCard.vue';
 
@@ -19,7 +19,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ update: [steps: Step[]] }>();
 
-const add = (kind: NewStepKind) => emit('update', [...props.steps, newStep(kind, freshPauseId(props.steps))]);
+const add = (kind: NewStepKind) => emit('update', [...props.steps, newStep(kind, props.steps)]);
 const setAt = (index: number, step: Step) =>
   emit(
     'update',
