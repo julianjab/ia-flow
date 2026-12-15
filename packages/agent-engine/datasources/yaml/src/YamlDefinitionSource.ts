@@ -3,6 +3,7 @@ import { basename, join } from 'node:path'
 import { substituteVars } from '@ia-flow/agent-engine'
 import {
   AgentDoc,
+  ConditionsDoc,
   type DefinitionSource,
   EventDoc,
   type Located,
@@ -34,6 +35,8 @@ export interface YamlSourceSpec {
   pipelines?: YamlEntries
   /** Los eventos que la fuente declara (`events/`), con sus campos. */
   events?: YamlEntries
+  /** Condiciones con nombre: archivos con `conditions: { <id>: … }` (o inline). */
+  conditions?: YamlEntries
 }
 
 export type YamlDefinitionSourceOptions = {
@@ -80,6 +83,7 @@ function folderSpec(dir: string): YamlSourceSpec {
     ...(has('agents') ? { agents: 'agents' } : {}),
     ...(has('pipelines') ? { pipelines: 'pipelines' } : {}),
     ...(has('events') ? { events: 'events' } : {}),
+    ...(has('conditions') ? { conditions: 'conditions' } : {}),
   }
 }
 
@@ -96,6 +100,7 @@ function folderSpec(dir: string): YamlSourceSpec {
  *   agents/*.yaml       un agente por archivo
  *   pipelines/*.yaml    una pipeline por archivo, en orden de nombre
  *   events/*.yaml       un evento por archivo (opcional): su tipo y sus campos
+ *   conditions/*.yaml   condiciones con nombre (`conditions: { <id>: … }`), para `{ ref: <id> }`
  * ```
  *
  * Las `vars` se sustituyen en el YAML crudo de todos los documentos, antes de validarlos: el schema
@@ -154,6 +159,7 @@ export class YamlDefinitionSource implements DefinitionSource {
         ...this.files(spec.agents, spec.base),
         ...this.files(spec.pipelines, spec.base),
         ...this.files(spec.events, spec.base),
+        ...this.files(spec.conditions, spec.base),
       ])}`
     } catch (error) {
       // Un índice o una referencia rota: `read()` dice por qué, y la fuente sigue la anterior.
@@ -208,6 +214,7 @@ export class YamlDefinitionSource implements DefinitionSource {
       agents: docs(spec.agents, 'agents', AgentDoc),
       pipelines: docs(spec.pipelines, 'pipelines', PipelineDoc),
       ...(spec.events ? { events: docs(spec.events, 'events', EventDoc) } : {}),
+      conditions: docs(spec.conditions, 'conditions', ConditionsDoc),
     }
   }
 }

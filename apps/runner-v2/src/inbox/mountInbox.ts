@@ -13,6 +13,7 @@ import { Assistant } from '../assistant/Assistant.js'
 import { withLiveness } from '../assistant/liveness.js'
 import type { MountedRunner } from '../boot.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
+import { withImplicitFlows } from '../engine/implicitFlows.js'
 import { DeviceFlow } from '../github/deviceFlow.js'
 import type { ApiRouter } from '../http/ApiRouter.js'
 import { GITHUB_WEBHOOK_PATH } from '../http/server.js'
@@ -310,7 +311,7 @@ export function mountInbox(
         mcp: cfg.mcp,
         pipelines: () =>
           mounted.sources.flatMap(({ id, source }) =>
-            source.list().map((pipeline) => ({ pipeline, sourceId: id })),
+            withImplicitFlows(source).map((listed) => ({ ...listed, sourceId: id })),
           ),
         routesOf: mounted.routesOf,
       },

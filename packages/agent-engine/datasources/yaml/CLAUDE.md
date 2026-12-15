@@ -8,7 +8,7 @@ produce las definiciones.
 Una fuente se declara de dos formas:
 
 - **`spec`**: entradas explícitas, típicamente las de un índice de la app (su `runner.yaml`).
-  `source` es un archivo o inline; `agents` y `pipelines` aceptan, solas o en lista:
+  `source` es un archivo o inline; `agents`, `pipelines` y `conditions` aceptan, solas o en lista:
   un directorio (sus `*.yaml`, en orden de nombre), un archivo, un glob en el nombre del archivo
   (`./pipelines/1*.yaml`; `*` y `?`) o el documento inline. Las rutas son relativas a `base`; un
   inline se ubica en los errores como `<origin>: pipelines[i]`. Si `spec` es una función, se vuelve
@@ -21,6 +21,8 @@ Una fuente se declara de dos formas:
   agents/*.yaml       un agente por archivo
   pipelines/*.yaml    una pipeline por archivo, en orden de nombre
   events/*.yaml       un evento por archivo (opcional): su tipo y sus campos, para validar los when
+  conditions/*.yaml   condiciones con nombre, `conditions: { <id>: <nodo> }`, para `{ ref: <id> }`
+                      en un `when` (también pueden ir en `source.yaml`, bajo `conditions:`)
 ```
 
 - **`YamlDefinitionSource`** — `read()` lee y valida cada documento contra el schema de las

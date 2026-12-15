@@ -26,6 +26,8 @@ const telemetryLog = createLogger('ia-flow-runner-v2.serve')
 
 export interface ServeOptions {
   port: number
+  /** En qué interfaz escucha (`127.0.0.1`: sólo esta máquina). Sin esto, en todas. */
+  host?: string
   secret: string | undefined
   log: (line: string) => void
   /** Slack por Socket Mode (los mensajes llegan como `slack.message`). Sin esto, no se levanta. */
@@ -123,10 +125,13 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(opts.port, () => resolve())
+    if (opts.host) server.listen(opts.port, opts.host, () => resolve())
+    else server.listen(opts.port, () => resolve())
   })
   // Las pausas que vencen (`timeout`) las revisa el engine solo: `tick.everyMs` de engine.yaml.
-  log(`→ escuchando webhooks en http://localhost:${opts.port}${GITHUB_WEBHOOK_PATH}`)
+  log(
+    `→ escuchando webhooks en http://${opts.host ?? 'localhost'}:${opts.port}${GITHUB_WEBHOOK_PATH}`,
+  )
   if (opts.slack) {
     const ingress = await startSlackIngress(mounted, mounted.services.slack, opts.slack)
     server.once('close', () => ingress?.stop())
