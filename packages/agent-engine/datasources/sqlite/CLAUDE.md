@@ -56,8 +56,9 @@ src/
   `rev` por fuente en `definition_revs`. `version()` de la fuente es su `rev`, y cada escritura lo
   sube en la misma transacción (`BEGIN IMMEDIATE`); un `ifRev` viejo tira `RevConflictError`. El
   store sólo valida cada documento con su schema (al escribir y al leer); que la fuente entera arme
-  lo valida quien escribe, con `SourceBuilder`. `kind` no tiene CHECK: condiciones y políticas se
-  suman en `DOC_SCHEMAS` sin migración. El orden es el `rowid` (un UPSERT no lo mueve).
+  lo valida quien escribe, con `SourceBuilder`. `kind` no tiene CHECK: condiciones, políticas y
+  pasos guardados (`steps`, que el engine no lee) se suman en `DOC_SCHEMAS` sin migración. El
+  orden es el `rowid` (un UPSERT no lo mueve).
 - `node:sqlite` imprime un `ExperimentalWarning` al cargarse.
 
 ## Antes de commitear
