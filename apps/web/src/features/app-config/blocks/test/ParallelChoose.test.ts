@@ -46,6 +46,16 @@ describe('ParallelFields («A la vez»)', () => {
     expect(last<Record<string, unknown>>(w).exits).toEqual({ passed: { default: { emit: '' } } })
   })
 
+  it('un agente ya elegido no se puede elegir en otro lugar del grupo', () => {
+    const w = render()
+    const second = w.findAll('[data-test="member"]')[1]
+    const disabled = second
+      ?.findAll('option')
+      .filter((o) => o.attributes('disabled') !== undefined)
+      .map((o) => o.text())
+    expect(disabled).toEqual(['Elige un agente', 'reviewer'])
+  })
+
   it('con dos agentes no se quita ninguno; con tres sí, y sale de advisory', async () => {
     const two = render()
     expect(two.get('button[aria-label="Quitar el agente 1"]').attributes('disabled')).toBeDefined()
