@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chainOf, freshPauseId, kindOf, newStep, outcomeKey, routeOf } from '../model/steps'
+import { chainOf, freshId, kindOf, newStep, outcomeKey, routeOf, stepLabel } from '../model/steps'
 
 describe('los pasos de Haz', () => {
   it('reconoce el tipo de un paso por su clave', () => {
@@ -9,11 +9,30 @@ describe('los pasos de Haz', () => {
     expect(kindOf({ http: 'x' })).toBe('other')
   })
 
-  it('una espera nueva lleva un id que no está en el flujo', () => {
-    expect(freshPauseId([])).toBe('espera')
+  it('una espera o un grupo nuevos llevan un id que no está en el flujo, también adentro', () => {
+    expect(freshId([], 'pause', 'espera')).toBe('espera')
     const steps = [{ pause: 'espera' }, { agent: 'a', choose: [{ pause: 'espera-2' }] }]
-    expect(freshPauseId(steps)).toBe('espera-3')
-    expect(newStep('pause', 'espera')).toEqual({ pause: 'espera', timeout: { after: '60m' } })
+    expect(freshId(steps, 'pause', 'espera')).toBe('espera-3')
+    expect(newStep('pause', [])).toEqual({ pause: 'espera', timeout: { after: '60m' } })
+    const nested = [
+      {
+        parallel: [],
+        id: 'grupo',
+        exits: { passed: { default: [{ parallel: [], id: 'grupo-2' }] } },
+      },
+    ]
+    expect(newStep('parallel', nested)).toEqual({
+      parallel: [{ agent: '' }, { agent: '' }],
+      id: 'grupo-3',
+      until: { all: ['done'] },
+    })
+    expect(newStep('choose', [])).toEqual({ choose: [{ action: '', when: [] }, { action: '' }] })
+  })
+
+  it('cada tipo se nombra como en el menú', () => {
+    expect(stepLabel('parallel')).toBe('A la vez')
+    expect(stepLabel('choose')).toBe('Elige uno')
+    expect(stepLabel('other')).toBe('Paso')
   })
 
   it('la cadena de una salida, de ida y vuelta', () => {
