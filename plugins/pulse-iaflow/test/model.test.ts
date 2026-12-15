@@ -361,3 +361,40 @@ describe('una duda sin su texto (T652)', () => {
     expect(d?.options).toEqual(['Exponencial', 'Lineal', 'Otra respuesta'])
   })
 })
+
+describe('agentOptions · sólo las opciones de una pregunta (T292)', () => {
+  const ask864 = [
+    'No puedo seguir: el push de la rama falla porque al token le falta el permiso `workflows`.',
+    '',
+    'Lo que hice:',
+    '- build(bundler): add parallel_tests to the bundle',
+    '- Lock editado a mano.',
+    '- fix(ci): pin ruby 3.3',
+    '',
+    '¿Me das el permiso `workflows` para el token o prefieres que no toque el workflow?',
+  ].join('\n')
+
+  test('las viñetas de lo que hizo el agente no son opciones', () => {
+    expect(agentOptions(ask864)).toEqual([])
+  })
+
+  test('la lista que sigue a una pregunta sí, aunque haya otra lista antes', () => {
+    const said = `${ask864}\n1. Das el permiso\n2. Sin tocar el workflow`
+    expect(agentOptions(said)).toEqual(['Das el permiso', 'Sin tocar el workflow'])
+  })
+
+  test('un encabezado «Opciones:» abre la lista, y la lista termina en la primera línea que no es ítem', () => {
+    expect(
+      agentOptions('Hay dos caminos.\n**Opciones:**\n- A rápido\n- B seguro\n\nGracias\n- C'),
+    ).toEqual(['A rápido', 'B seguro'])
+  })
+
+  test('sin opciones la duda ofrece contestar y no recomienda nada', () => {
+    const snap = snapshot()
+    const card = snap.cards.find((c) => c.agent_said?.startsWith('¿Qué backoff'))!
+    card.agent_said = ask864
+    const doubt = desiredAsks(snap).find((a) => a.kind === 'doubt' && a.ref === card.ref)!
+    expect(doubt.options).toEqual(['Contestar…', 'Lo veo después'])
+    expect(doubt.recommended).toBeUndefined()
+  })
+})
