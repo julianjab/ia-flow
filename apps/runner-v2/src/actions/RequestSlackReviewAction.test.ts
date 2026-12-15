@@ -155,7 +155,7 @@ describe('request_slack_review', () => {
     expect(sl.posted).toHaveLength(1)
   })
 
-  it('a cancelled latest run does not stop the request: the message warns to rerun it', async () => {
+  it('a cancelled latest run is not ready: the request stops, like rollupCi', async () => {
     const sl = slack()
     const gh = github({
       checks: [
@@ -164,14 +164,25 @@ describe('request_slack_review', () => {
       ],
     })
 
-    const result = await action(gh, sl).run(ctx(), {})
+    await expect(action(gh, sl).run(ctx(), {})).rejects.toThrow(/quedó cancelado \(Tests\)/)
+    expect(sl.posted).toHaveLength(0)
+  })
+
+  it('with allowFailedCi a cancelled run goes through and the message warns to rerun it', async () => {
+    const sl = slack()
+    const gh = github({
+      checks: [
+        { id: 1, name: 'Lint', status: 'completed', conclusion: 'success' },
+        { id: 2, name: 'Tests', status: 'completed', conclusion: 'cancelled' },
+      ],
+    })
+
+    const result = await action(gh, sl).run(ctx(), { allowFailedCi: true })
 
     expect(sl.posted).toHaveLength(1)
     const text = String(sl.posted[0]?.text)
-    expect(text).toContain('https://github.com/pr/12')
     expect(text).toContain('⚠️ El CI quedó cancelado (Tests)')
     expect(text).toContain('Relanzalo desde el PR antes de mergear')
-    expect(result).toContain(`Review pedido en Slack: ${THREAD}`)
     expect(result).toContain('quedó cancelado (Tests)')
   })
 

@@ -61,6 +61,7 @@ describe('la plantilla desarrollo', () => {
       ).toEqual([
         'build-arrival',
         'build-reentry',
+        'ci-cancelled',
         'ci-done',
         'ci-red',
         'comment',
@@ -109,6 +110,17 @@ describe('la plantilla desarrollo', () => {
       expect(await selected('check_suite', 'Build', 'success', completed)).not.toContain('ci-done')
       // En rojo, `ci-done` no: lo toma `ci-red`.
       expect(await selected('check_suite', 'CI', 'failure', completed)).not.toContain('ci-done')
+      // Cancelado: ni `ci-done` ni `ci-red`; lo toma `ci-cancelled`, sólo con la card en CI.
+      expect(await selected('check_suite', 'CI', 'cancelled', completed)).toEqual(['ci-cancelled'])
+      expect(await selected('issue.status_changed', 'CI', 'cancelled', { to: 'CI' })).toContain(
+        'ci-cancelled',
+      )
+      expect(await selected('check_suite', 'CI', 'success', completed)).not.toContain(
+        'ci-cancelled',
+      )
+      expect(await selected('check_suite', 'Build', 'cancelled', completed)).not.toContain(
+        'ci-cancelled',
+      )
       const ciDone = mounted.pipelines().find((pipeline) => pipeline.id === 'ci-done')
       expect(ciDone?.ifRunning).toBe('wait')
     } finally {
