@@ -8,7 +8,7 @@ when:
   - { field: action, op: eq, value: created }
   - { field: body, op: matches, value: '^(?![\s\S]*<!-- ia-flow:)' }
   - { field: author, op: matches, value: '^(?!.*\[bot\]$)' }
-  - { field: item.status, op: in, value: [ Refine, Build, Tests ] }
+  - { field: item.status, op: in, value: [ Refine, Build, CI, Tests ] }
   - { field: item.blocked, op: neq, value: true }
 scope:
   projectId: desarrollo
@@ -37,6 +37,7 @@ do:
   - agent: implementer
     when:
       - { field: item.status, op: eq, value: Build }
+      - { field: item.status, op: eq, value: CI, logic: or }
       - { field: item.status, op: eq, value: Tests, logic: or }
       - { field: task.pr.number, op: exists }
     brief: |-

@@ -10,7 +10,7 @@ import type { PipelineExecutionContext } from '@ia-flow/agent-engine'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { PublishBranchAction } from '../actions/PublishBranchAction.js'
 import type { WorkspaceSession } from '../actions/WorkspaceSession.js'
-import { describePublish, publishBranch } from '../publish.js'
+import { describePublish, type PublishResult, publishBranch } from '../publish.js'
 import { NodeShellRunner } from '../shell.js'
 
 const git = (cwd: string, ...args: string[]) =>
@@ -152,11 +152,19 @@ describe('publishBranch', () => {
 
 describe('publish_branch', () => {
   const ctx = {} as PipelineExecutionContext
-  const sessionWith = (prepared?: { path: string; branch: string }) =>
+  const sessionWith = (
+    prepared?: { path: string; branch: string },
+    result: PublishResult = { status: 'pushed', commits: 2 },
+  ) =>
     ({
       prepared: () => (prepared ? Promise.resolve(prepared) : undefined),
-      manager: { publishBranch: async () => ({ status: 'pushed', commits: 2 }) },
+      manager: { publishBranch: async () => result },
     }) as unknown as WorkspaceSession
+  const worktree = { path: '/wt/7', branch: 'ia-flow/7' }
+  const wip: PublishResult = {
+    status: 'skipped',
+    reason: 'hay un commit "WIP autosalvage" sin revisar en el rango',
+  }
 
   it('publica lo del worktree de la corrida y dice qué hizo', async () => {
     const action = new PublishBranchAction(sessionWith({ path: '/wt/7', branch: 'ia-flow/7' }))
@@ -166,5 +174,30 @@ describe('publish_branch', () => {
   it('sin worktree en el runner (no tocó disco, o corrió en un host) no hace nada', async () => {
     const action = new PublishBranchAction(sessionWith())
     expect(await action.execute({}, ctx)).toContain('Sin worktree de esta corrida en el runner')
+  })
+
+  it('sin `required`, lo que no publicó lo dice y la ruta sigue (un onError nunca tira)', async () => {
+    const action = new PublishBranchAction(sessionWith(worktree, wip))
+    expect(await action.execute({}, ctx)).toContain('no publiqué: hay un commit "WIP autosalvage"')
+  })
+
+  it('con `required`, si no publicó tira: lo que sigue (el PR, su CI) suponía que sí', async () => {
+    for (const result of [
+      wip,
+      { status: 'diverged', behind: 1 },
+      { status: 'failed', error: 'denied' },
+    ] satisfies PublishResult[]) {
+      const action = new PublishBranchAction(sessionWith(worktree, result))
+      await expect(action.execute({ required: true }, ctx)).rejects.toThrow(
+        /^publish_branch: .* — la rama del PR no tiene lo que se commiteó$/,
+      )
+    }
+  })
+
+  it('con `required`, lo ya publicado o sin worktree sigue', async () => {
+    const upToDate = new PublishBranchAction(sessionWith(worktree, { status: 'up-to-date' }))
+    expect(await upToDate.execute({ required: true }, ctx)).toContain('ya tenía todo')
+    const remote = new PublishBranchAction(sessionWith())
+    expect(await remote.execute({ required: true }, ctx)).toContain('Sin worktree')
   })
 })

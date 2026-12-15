@@ -95,6 +95,8 @@ const PIPELINES = [
   'answered',
   'build-arrival',
   'build-reentry',
+  'ci-cancelled',
+  'ci-done',
   'ci-red',
   'comment',
   'pr-changes-requested',
@@ -119,7 +121,7 @@ describe('AppScopes', () => {
       const id = scopeSourceId(42, 'repo', '1001')
       mounted.app?.enable(repoScope('1001', 'demo'))
 
-      // La fuente en la base: las 8 pipelines de la plantilla, con las vars del ámbito.
+      // La fuente en la base: las 10 pipelines de la plantilla, con las vars del ámbito.
       const docs = app.definitions.source(id).read()
       expect(docs.pipelines.map(({ doc }) => doc.id).sort()).toEqual(PIPELINES)
       expect(docs.source.doc.vars).toMatchObject(VARS)
@@ -128,7 +130,7 @@ describe('AppScopes', () => {
       expect(project).toMatchObject({
         boardKind: 'issues',
         board: { owner: 'acme', number: 0 },
-        issuesBoard: { statuses: ['Todo', 'Refine', 'Build', 'Tests'] },
+        issuesBoard: { statuses: ['Todo', 'Refine', 'Build', 'CI', 'Tests'] },
         installationId: 42,
         template: 'desarrollo',
         branchPrefix: 'ia-flow/',

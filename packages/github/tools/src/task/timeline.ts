@@ -73,8 +73,8 @@ export function latestCheckRuns<T extends { id?: number; name?: string }>(runs: 
 }
 
 /** Las conclusiones de un check que son un rojo. `cancelled` no está: un check cancelado no
- *  dice nada del código —alguien o algo lo cortó— y se arregla relanzándolo, no con un cambio.
- *  Para el CI es una corrida sin terminar (`isCancelledCheck`). */
+ *  dice nada del código —alguien o algo lo cortó— y se arregla relanzándolo, no con un cambio
+ *  (`isCancelledCheck`). */
 export const RED_CHECK_CONCLUSIONS = [
   'failure',
   'timed_out',
@@ -89,9 +89,10 @@ export const isCancelledCheck = (run: { status: string; conclusion: string | nul
   run.status === 'completed' && run.conclusion === 'cancelled'
 
 /** Checks + statuses del commit → un solo estado, con el criterio de un `statusCheckRollup`:
- *  cualquier rojo gana, después cualquier pendiente; sin nada, vacío. De cada check cuenta sólo
- *  su última corrida (`latestCheckRuns`), y una cancelada cuenta como pendiente: el CI no
- *  terminó de verificar el commit hasta que alguien la relance.
+ *  cualquier rojo gana, después cualquier pendiente, después cualquier cancelado; sin nada,
+ *  vacío. De cada check cuenta sólo su última corrida (`latestCheckRuns`). Un cancelado no es
+ *  verde —el commit quedó sin verificar— ni pendiente —nadie lo va a terminar—: es su propio
+ *  estado, `cancelled`, y se arregla relanzándolo.
  *
  *  Los workflow runs sólo suman pendientes: uno en cola (esperando runner, o un `needs`) todavía
  *  no creó sus check-runs, y sin él el rollup daba verde con los checks rápidos ya terminados.
@@ -103,11 +104,13 @@ export function rollupCi(
 ): string {
   const states = [
     ...latestCheckRuns(checkRuns).map((run) =>
-      run.status !== 'completed' || isCancelledCheck(run)
+      run.status !== 'completed'
         ? 'pending'
         : isRedCheck(run)
           ? 'failure'
-          : 'success',
+          : isCancelledCheck(run)
+            ? 'cancelled'
+            : 'success',
     ),
     ...statuses.map((state) => (state === 'error' ? 'failure' : state)),
     ...workflowRuns.filter((run) => run.status !== 'completed').map(() => 'pending'),
@@ -115,6 +118,7 @@ export function rollupCi(
   if (states.length === 0) return ''
   if (states.includes('failure')) return 'failure'
   if (states.includes('pending')) return 'pending'
+  if (states.includes('cancelled')) return 'cancelled'
   return 'success'
 }
 

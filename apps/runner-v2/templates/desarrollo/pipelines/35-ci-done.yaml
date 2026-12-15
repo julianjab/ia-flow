@@ -1,0 +1,20 @@
+# CI · la card espera en CI y el CI del head ACTUAL del PR quedó en verde → Tests (el review).
+# `task.ci` lo calcula el intake con cada evento, leyendo el PR por número: un evento de un head
+# viejo ve el CI del nuevo. Mira al terminar cada suite o workflow, y al llegar la card a CI (el CI
+# pudo haber terminado antes). En rojo no hace nada: lo toma `ci-red`.
+id: ci-done
+name: CI · verde sobre el head actual → Tests
+on: [ check_suite, workflow_run, issue.status_changed ]
+when:
+  - { field: item.status, op: eq, value: CI }
+  - { field: task.ci, op: eq, value: success }
+  - { field: item.blocked, op: neq, value: true }
+scope:
+  projectId: desarrollo
+position: 15
+# Un evento que llega con el implementer corriendo (su `done` todavía no terminó) espera su turno:
+# descartarlo perdería el único aviso de que el CI terminó.
+ifRunning: wait
+do:
+  - action: update_issue
+    with: { status: Tests }

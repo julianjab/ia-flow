@@ -27,7 +27,28 @@ const Input = z.strictObject({
     .boolean()
     .optional()
     .describe('Pedir review aunque el CI haya terminado en rojo. Default: no.'),
+  reviewedSha: z
+    .string()
+    .optional()
+    .describe(
+      'El head que revisó el gate (`{{task.pr.headSha}}` del evento del review): si el PR ya tiene otro, el pedido lo avisa.',
+    ),
 })
+
+/** El CI del PR todavía corre: no es un fallo del pedido, es "todavía no". Un botón lo devuelve
+ *  como 409; en una pipeline, lo evita esperar `task.ci` en verde antes del pedido. */
+export class CiRunningError extends Error {
+  readonly status = 409
+  constructor(
+    readonly pr: number,
+    readonly running: string[],
+  ) {
+    super(
+      `CI corriendo en el PR #${pr} (${running.join(', ')}); reintentá cuando termine — no es un fallo`,
+    )
+    this.name = 'CiRunningError'
+  }
+}
 
 export interface RequestSlackReviewOptions {
   github: GithubClient
@@ -67,7 +88,7 @@ interface PullRequest {
  */
 export class RequestSlackReviewAction extends Action<typeof Input, string> {
   readonly description =
-    'Pide review del PR de la task en Slack: taguea a los asignados del issue (según `slack.users` de runner.yaml) y a los reviewers del repo, en el canal del repo; o contesta en el hilo del pedido anterior si ya hubo uno. Falla si no hay un PR abierto o si su CI no terminó (o terminó en rojo, salvo `allowFailedCi`); un CI cancelado no lo frena, pero el pedido lo avisa.'
+    'Pide review del PR de la task en Slack: taguea a los asignados del issue (según `slack.users` de runner.yaml) y a los reviewers del repo, en el canal del repo; o contesta en el hilo del pedido anterior si ya hubo uno. Falla si no hay un PR abierto o si su CI no terminó (CiRunningError: reintentar) o terminó en rojo (salvo `allowFailedCi`); un CI cancelado no lo frena, pero el pedido lo avisa, igual que un head distinto del que revisó el gate (`reviewedSha`).'
   readonly input = Input
 
   constructor(private readonly options: RequestSlackReviewOptions) {
@@ -79,7 +100,12 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
     if (!slack.enabled) throw new Error('Slack no está configurado (SLACK_BOT_TOKEN)')
     const task = taskFrom(ctx)
     const pr = await this.pullRequest(task)
-    const warning = cancelledCiWarning(await this.assertCi(task, pr, input.allowFailedCi ?? false))
+    const warning = [
+      cancelledCiWarning(await this.assertCi(task, pr, input.allowFailedCi ?? false)),
+      movedHeadWarning(input.reviewedSha, pr.head.sha),
+    ]
+      .filter(Boolean)
+      .join('\n')
     // Se lee el issue ANTES de validar el destino: sus asignados deciden a quién se taguea.
     const issuePath = `/repos/${task.owner}/${task.repo}/issues/${task.number}`
     const issue = await github.requestJson<{
@@ -158,9 +184,10 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
     return open
   }
 
-  /** Falla si el CI corre o terminó en rojo (salvo `allowFailed`). Devuelve los checks que
-   *  quedaron cancelados: no frenan el pedido —no son un rojo del código— pero el commit quedó sin
-   *  verificar, y el pedido lo avisa (`cancelledCiWarning`). */
+  /** Falla si el CI corre (`CiRunningError`), terminó en rojo o quedó cancelado (salvo
+   *  `allowFailed`): el mismo criterio que `rollupCi` (`task.ci`), rojo > pendiente > cancelado.
+   *  Con `allowFailed` devuelve los checks cancelados: el commit quedó sin verificar y el pedido
+   *  lo avisa (`cancelledCiWarning`). */
   private async assertCi(task: Task, pr: PullRequest, allowFailed: boolean): Promise<string[]> {
     const { check_runs: all } = await this.options.github.requestJson<{
       check_runs: Array<{ id: number; name: string; status: string; conclusion: string | null }>
@@ -168,17 +195,22 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
     // Sólo la última corrida de cada check: un duplicado cancelado y reemplazado no es un rojo.
     const check_runs = latestCheckRuns(all)
     const running = check_runs.filter((run) => run.status !== 'completed')
-    if (running.length > 0) {
-      throw new Error(
-        `El CI del PR #${pr.number} todavía corre: ${running.map((run) => run.name).join(', ')}`,
+    if (running.length > 0)
+      throw new CiRunningError(
+        pr.number,
+        running.map((run) => run.name),
       )
-    }
     const cancelled = check_runs.filter(isCancelledCheck).map((run) => run.name)
     if (allowFailed) return cancelled
     const red = check_runs.filter(isRedCheck)
     if (red.length > 0) {
       throw new Error(
         `El CI del PR #${pr.number} terminó en rojo (${red.map((run) => run.name).join(', ')}) — pasá allowFailedCi para pedir review igual`,
+      )
+    }
+    if (cancelled.length > 0) {
+      throw new Error(
+        `El CI del PR #${pr.number} quedó cancelado (${cancelled.join(', ')}) — relanzalo, o pasá allowFailedCi para pedir review igual`,
       )
     }
     return cancelled
@@ -189,6 +221,13 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
 export function cancelledCiWarning(cancelled: string[]): string | undefined {
   if (cancelled.length === 0) return undefined
   return `⚠️ El CI quedó cancelado (${cancelled.join(', ')}): este commit no está verificado. Relanzalo desde el PR antes de mergear.`
+}
+
+/** La línea que el pedido suma cuando el PR tiene commits que el gate no revisó (un push durante
+ *  el review): quien revisa sabe que lo nuevo no pasó por el reviewer. */
+export function movedHeadWarning(reviewed: string | undefined, head: string): string | undefined {
+  if (!reviewed || reviewed === head) return undefined
+  return `⚠️ El review automático fue sobre \`${reviewed.slice(0, 7)}\`; el PR ya está en \`${head.slice(0, 7)}\`: lo nuevo no lo revisó.`
 }
 
 /** El texto con el issue (`owner/repo#N`) y la URL del PR al final, si la plantilla no los trae. */

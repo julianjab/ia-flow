@@ -1,4 +1,4 @@
-# Review: el CI del PR quedó en verde y la card pasó a Tests → el reviewer. Aprobado: `reviewed`
+# Review: la card pasó a Tests con el CI del head actual en verde → el reviewer. Aprobado: `reviewed`
 # y la card queda en Tests para el merge de una persona. Si no, vuelve a Build con el handoff.
 id: review
 name: Tests · la card llega con PR → el reviewer da el veredicto
@@ -13,7 +13,16 @@ position: 10
 exclusive: true
 ifRunning: interrupt
 do:
+  # `task.ci` se calcula con ESTE evento sobre el head que el PR tiene ahora: una persona que movió
+  # la card, o un push entre el verde y este evento, la devuelven a CI (la retoma `ci-done`; en
+  # rojo, `ci-red`).
+  - action: update_issue
+    when:
+      - { field: task.ci, op: neq, value: success }
+    with: { status: CI }
   - agent: reviewer
+    when:
+      - { field: task.ci, op: eq, value: success }
     brief: |-
       La tarea llegó a `Tests` con el PR #{{task.pr.number}} ({{task.pr.url}}) y su CI
       terminado. Si ya lo revisaste en un ciclo anterior, validá el diff completo de nuevo y

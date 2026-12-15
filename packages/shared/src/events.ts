@@ -394,7 +394,7 @@ export const TASK_FIELDS: readonly EventField[] = [
     path: 'task.ci',
     type: 'string',
     label: 'CI del PR abierto',
-    values: ['', 'pending', 'success', 'failure'],
+    values: ['', 'pending', 'success', 'failure', 'cancelled'],
   },
   { path: 'task.blockers', type: 'string', label: 'Prerrequisitos abiertos (texto)' },
   { path: 'task.pr', type: 'object', label: 'PR abierto de la task', optional: true },
