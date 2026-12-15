@@ -121,6 +121,15 @@ describe('la plantilla desarrollo', () => {
       expect(await selected('check_suite', 'Build', 'cancelled', completed)).not.toContain(
         'ci-cancelled',
       )
+      const ciCancelled = mounted.pipelines().find((pipeline) => pipeline.id === 'ci-cancelled')
+      expect(ciCancelled?.maxRuns?.max).toBe(1)
+      const resets = (type: string, ci: string, extra = {}) =>
+        ciCancelled?.maxRuns?.resets(
+          createEvent(type, { ...extra, task: { ci } }, { scope: { projectId: 'desarrollo' } }),
+        )
+      expect(resets('check_suite', 'cancelled')).toBe(false)
+      expect(resets('check_suite', 'pending')).toBe(true)
+      expect(resets('pull_request', 'cancelled', { action: 'synchronize' })).toBe(true)
       const ciDone = mounted.pipelines().find((pipeline) => pipeline.id === 'ci-done')
       expect(ciDone?.ifRunning).toBe('wait')
     } finally {
