@@ -64,13 +64,29 @@ export function keyOf(kind: AskKind, c: Pick<Card, 'ref' | 'since'>): string {
   return `iaflow:${kind}:${c.ref}:${c.since}`
 }
 
-/** Las opciones que el agente dejó en su duda: líneas «1. …», «- …» o «a) …». */
+const LIST_ITEM = /^\s*(?:\d+[.)]|[-•*]|[a-z]\))\s+(.{2,})$/
+/** Lo que abre una lista de opciones: una pregunta («…?») o un encabezado «Opciones:». */
+const OPENS_LIST = /\?[*_\s]*$|^[\s#*_>-]*(?:opciones|alternativas|options)\b[^\n]*$/i
+
+/**
+ * Las opciones que el agente dejó en su duda: la lista («1. …», «- …», «a) …») que sigue a una
+ * pregunta (una línea que termina en «?») o a un encabezado «Opciones». Cualquier otra lista del texto
+ * (el log, lo que ya hizo, los archivos que tocó) no son opciones: sin pregunta, no hay ninguna
+ * (ask-864: los commits del agente salían como opciones y la duda real quedaba en el detalle).
+ */
 export function agentOptions(said: string | undefined): string[] {
   if (!said) return []
   const out: string[] = []
+  let open = false
   for (const line of said.split('\n')) {
-    const m = /^\s*(?:\d+[.)]|[-•*]|[a-z]\))\s+(.{2,})$/.exec(line)
-    if (m) out.push(clip((m[1] as string).replace(/\*\*/g, ''), 80))
+    const item = LIST_ITEM.exec(line)
+    if (item) {
+      if (open) out.push(clip((item[1] as string).replace(/\*\*/g, ''), 80))
+    } else if (line.trim()) {
+      // una lista que ya empezó termina en la primera línea que no es un ítem
+      if (out.length > 0 && open) break
+      open = OPENS_LIST.test(line.trim())
+    }
   }
   return out.slice(0, 7)
 }
