@@ -85,6 +85,8 @@ export interface MountEngineOptions {
   dispatchJournal?: DispatchJournal
   /** Los hechos de ahora para una pipeline que esperó su turno (ver `EngineOptions.revalidate`). */
   revalidate?: EngineOptions['revalidate']
+  /** A quién contarle lo que pasó con un evento (ver `EngineOptions.feedback`). */
+  feedback?: EngineOptions['feedback']
 }
 
 export interface MountedEngine {
@@ -178,6 +180,7 @@ export function mountEngine(config: EngineSection, opts: MountEngineOptions): Mo
     ...(selfOriginated ? { selfOriginated } : {}),
     ...(opts.dispatchJournal ? { dispatchJournal: opts.dispatchJournal } : {}),
     ...(opts.revalidate ? { revalidate: opts.revalidate } : {}),
+    ...(opts.feedback ? { feedback: opts.feedback } : {}),
   })
   const unsubscribe = engine.start()
   const ticker = config.tick ? setInterval(() => engine.tick(), config.tick.everyMs) : undefined

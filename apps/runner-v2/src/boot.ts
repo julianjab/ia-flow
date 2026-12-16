@@ -53,6 +53,7 @@ import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
 import { ProjectRegistry } from './config/ProjectRegistry.js'
 import type { ProjectConfig, RunnerConfig } from './config/RunnerConfig.js'
+import { noticeDropped } from './engine/dropNotice.js'
 import { LocalClaims } from './engine/LocalClaims.js'
 import { memoryDriver, mountEngine, type StoreDriver } from './engine/mountEngine.js'
 import { revalidateTask } from './engine/revalidateTask.js'
@@ -500,6 +501,10 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     ...(opts.dispatchJournal ? { dispatchJournal: opts.dispatchJournal } : {}),
     // Una pipeline que esperó detrás de otra ejecución vuelve a mirar la card antes de correr.
     revalidate: revalidateTask(boards),
+    // A quien comentó, una línea si su comentario no corrió (`ifRunning: skip` o `superseded`).
+    feedback: {
+      dropped: noticeDropped({ github: repos.clientFor, slack: services.slack, log: opts.log }),
+    },
   })
   executions = mounted.executions
   services.localClaims.connect(mounted.executions)
