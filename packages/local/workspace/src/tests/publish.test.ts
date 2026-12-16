@@ -36,6 +36,10 @@ function setup() {
   git(work, 'push', '-q', 'origin', 'HEAD:main')
   git(work, 'remote', 'set-head', 'origin', 'main')
   git(work, 'checkout', '-q', '-b', 'ia-flow/7')
+  // Como el clone del runner (`WorkspaceManager` le configura la identidad): `commitWip` commitea
+  // sin `-c`, y en el CI no hay identidad global.
+  git(work, 'config', 'user.name', 't')
+  git(work, 'config', 'user.email', 't@t')
   return { dir, bare, work }
 }
 
