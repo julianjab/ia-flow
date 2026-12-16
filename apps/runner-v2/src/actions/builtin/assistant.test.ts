@@ -226,6 +226,55 @@ describe('the assistant tools in the pipeline of a task', () => {
     expect(inboxCalls).toEqual([[undefined, 'ana']])
   })
 
+  describe('the `for` option pins whose inbox list_tasks reads', () => {
+    const asker = (login?: string) =>
+      ({
+        event: { type: 'slack.message', payload: { text: 'dame la bandeja de otra', isDm: true } },
+        steps: { asker: login === undefined ? {} : { login } },
+      }) as unknown as PipelineExecutionContext
+    const pinned = () =>
+      mount({ engine: 'julianjab/ia-flow', for: '{{steps.asker.login}}' }).tool(
+        'assistant_list_tasks',
+      )
+
+    it('reads the inbox of the login the config resolves, per run', async () => {
+      const tool = pinned()
+      inboxCalls.length = 0
+      await tool.execute({}, asker('ana'))
+      await tool.execute({}, asker('beto'))
+      expect(inboxCalls).toEqual([
+        [undefined, 'ana'],
+        [undefined, 'beto'],
+      ])
+    })
+
+    it('the model cannot choose another login: the tool has no `for`', async () => {
+      const tool = pinned()
+      expect(tool.input.safeParse({ for: 'otra' }).success).toBe(false)
+      expect(tool.input.safeParse({}).success).toBe(true)
+      expect(tool.description).not.toContain('Con `for`')
+      // Ni aunque llegue por una vía que no valida el schema: gana el de la config.
+      inboxCalls.length = 0
+      await tool.execute({ for: 'otra' } as never, asker('ana'))
+      expect(inboxCalls).toEqual([[undefined, 'ana']])
+    })
+
+    it('fails closed when the login does not resolve: it never falls back to the whole runner', async () => {
+      const tool = pinned()
+      inboxCalls.length = 0
+      await expect(tool.execute({}, asker())).rejects.toThrow(/no resolvió a ningún login/)
+      await expect(tool.execute({}, asker('  '))).rejects.toThrow(/no resolvió a ningún login/)
+      expect(inboxCalls).toEqual([])
+    })
+
+    it('without the option nothing changes: the model still passes `for`', () => {
+      const { tool } = mount()
+      const list = tool('assistant_list_tasks')
+      expect(list.input.safeParse({ for: 'ana' }).success).toBe(true)
+      expect(list.description).toContain('Con `for`')
+    })
+  })
+
   it('outside a request and outside the pipeline of a task, it says why', async () => {
     const { tool } = mount()
     const loose = { event: { type: 'x', payload: {} } } as unknown as PipelineExecutionContext
