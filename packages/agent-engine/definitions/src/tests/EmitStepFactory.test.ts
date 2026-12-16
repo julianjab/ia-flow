@@ -75,3 +75,70 @@ describe('emit como pedido de trabajo (YAML): inherit, detach, guard', () => {
     ).toThrow(/guard no puede leer steps/)
   })
 })
+
+describe('emitDefaults de la pipeline (YAML)', () => {
+  function board(steps: Record<string, unknown>[]) {
+    return new DefinitionPipelineSource(
+      new MemorySource({
+        id: 's',
+        agents: [],
+        pipelines: [
+          pipelineDoc({
+            id: 'board',
+            on: ['issue.labeled'],
+            emitDefaults: { inherit: true, detach: true, guard: true },
+            do: steps,
+          }),
+        ],
+      }),
+      {} as never,
+    )
+  }
+
+  async function run(steps: Record<string, unknown>[]) {
+    const [pipeline] = board(steps).list()
+    const event = createEvent(
+      'issue.labeled',
+      { item: { status: 'Build' }, sender: 'octocat' },
+      { executionId: 'exec-0' },
+    )
+    const out = await pipeline?.execute({
+      event,
+      steps: {},
+      bus: new EventBus(),
+      pipelineId: 'board',
+    })
+    return out as Record<string, DomainEvent<any>>
+  }
+
+  it('cada emit los lleva sin escribirlos: payload heredado, desacoplado y con su when de guarda', async () => {
+    const { build } = await run([
+      { id: 'build', emit: 'build.requested', when: inBuild, payload: { reason: 'arrival' } },
+    ])
+    expect(build?.payload).toEqual({
+      item: { status: 'Build' },
+      sender: 'octocat',
+      reason: 'arrival',
+    })
+    expect(build?.executionId).toBeUndefined()
+    expect(build?.guard).toEqual(inBuild)
+  })
+
+  it('un paso los pisa, y guard no va a un emit sin when', async () => {
+    const { own, bare } = await run([
+      {
+        id: 'own',
+        emit: 'a.requested',
+        when: inBuild,
+        inherit: false,
+        detach: false,
+        payload: { x: 1 },
+      },
+      { id: 'bare', emit: 'b.requested' },
+    ])
+    expect(own?.payload).toEqual({ item: { status: 'Build' }, x: 1 })
+    expect(own?.executionId).toBe('exec-0')
+    expect(bare?.guard).toBeUndefined()
+    expect(bare?.payload).toMatchObject({ sender: 'octocat' })
+  })
+})
