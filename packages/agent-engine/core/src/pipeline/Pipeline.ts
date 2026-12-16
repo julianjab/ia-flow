@@ -11,6 +11,7 @@ import type {
   ResolvedExit,
   ResolvedRoutes,
 } from '../routing/ExitRoutes.js'
+import { renderText } from '../template/Template.js'
 import type { Pause } from './actions/Pause.js'
 import { Checkpoints } from './Checkpoints.js'
 import type { ImplicitFlow } from './ExitDelegation.js'
@@ -97,6 +98,12 @@ export type IfRunning = 'wait' | 'skip' | 'interrupt'
 export type IfPaused = 'supersede' | 'wait'
 export type IfQueued = 'replace' | 'keep' | 'merge'
 
+/** Un filtro de `interruptOn`, con su propio motivo (ver `PipelineProps.interruptReason`). */
+export interface InterruptFilterProps extends EventFilterProps {
+  /** Qué pasó, en palabras, cuando ESTE filtro interrumpe. Gana sobre `interruptReason`. */
+  reason?: string
+}
+
 export interface PipelineProps extends ConditionalProps, ExitDefaults {
   id: string
   /** Tipos de DomainEvent que este pipeline escucha — al menos uno. */
@@ -135,7 +142,14 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    * "cambió todo" — ej. la de la columna Build corre por un cambio de status (interrumpe) y por la
    * edición de otro campo de la card (espera). Sin esto, todos interrumpen.
    */
-  interruptOn?: EventFilterProps[]
+  interruptOn?: InterruptFilterProps[]
+  /**
+   * Qué pasó, en palabras, cuando esta pipeline interrumpe: lo lee el agente en el aviso y queda en
+   * `steps.interruption.reason`. Plantilla contra el payload del evento (`{{label}}`, `{{to}}`).
+   * Gana sobre `EngineOptions.interruptReason` (el de todo el engine); el `reason` del filtro de
+   * `interruptOn` que matcheó gana sobre éste. Vacía al renderizar, cae al siguiente.
+   */
+  interruptReason?: string
   /**
    * Qué hacer si, cuando le toca correr, la task tiene una ejecución PAUSADA (esperando el CI, un
    * review…). Sólo aplica a pipelines con agentes y a un `Engine` con `executions`:
@@ -205,7 +219,8 @@ export class Pipeline {
   readonly exclusive: boolean
   readonly firstMatch: boolean
   readonly ifRunning: IfRunning
-  private readonly interruptFilters?: EventFilter[]
+  private readonly interruptFilters?: Array<{ filter: EventFilter; reason?: string }>
+  private readonly interruptReasonTemplate?: string
   readonly ifPaused: IfPaused
   readonly ifQueued: IfQueued
   readonly supersedes: readonly string[]
@@ -231,7 +246,11 @@ export class Pipeline {
     this.exclusive = props.exclusive ?? false
     this.firstMatch = props.firstMatch ?? false
     this.ifRunning = props.ifRunning ?? 'wait'
-    this.interruptFilters = props.interruptOn?.map((filter) => new EventFilter(filter))
+    this.interruptFilters = props.interruptOn?.map(({ reason, ...filter }) => ({
+      filter: new EventFilter(filter),
+      ...(reason ? { reason } : {}),
+    }))
+    if (props.interruptReason) this.interruptReasonTemplate = props.interruptReason
     this.ifPaused = props.ifPaused ?? 'supersede'
     this.ifQueued = props.ifQueued ?? 'replace'
     this.supersedes = props.supersedes ?? []
@@ -294,7 +313,22 @@ export class Pipeline {
   /** Si `event` interrumpe a la ejecución que corre en su task (`ifRunning` + `interruptOn`). */
   interrupts(event: DomainEvent<any>): boolean {
     if (this.ifRunning !== 'interrupt') return false
-    return this.interruptFilters?.some((filter) => filter.matches(event)) ?? true
+    return this.interruptFilters?.some(({ filter }) => filter.matches(event)) ?? true
+  }
+
+  /**
+   * El motivo propio de esta pipeline al interrumpir por `event`: el `reason` del primer filtro de
+   * `interruptOn` que matchea y tiene uno, si no `interruptReason`, renderizados contra el payload.
+   * `undefined` (o vacío al renderizar): que decida el engine (`EngineOptions.interruptReason`).
+   */
+  interruptReasonFor(event: DomainEvent<any>): string | undefined {
+    const own = this.interruptFilters?.find(({ filter, reason }) => reason && filter.matches(event))
+    const payload = typeof event.payload === 'object' && event.payload !== null ? event.payload : {}
+    for (const template of [own?.reason, this.interruptReasonTemplate]) {
+      const text = template ? renderText(template, payload).trim() : ''
+      if (text) return text
+    }
+    return undefined
   }
 
   /**
