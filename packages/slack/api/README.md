@@ -11,4 +11,4 @@ inyectable. Standalone: no depende del engine.
   (`resolveSlackReviewTarget`, repo sobre proyecto campo por campo), por qué no se puede
   (`slackReviewBlockedReason`) y el texto (`buildSlackReviewMessage`, primer pedido o re-review).
 
-Scopes: `chat:write`; `channels:history`/`groups:history` para leer; `users:read` para nombres.
+Scopes: `chat:write`; `reactions:write` para el acuse (`addReaction`/`removeReaction`); `channels:history`/`groups:history` para leer; `users:read` para nombres.
