@@ -214,6 +214,8 @@ const Defaults = {
   report: StepNode.nullable().optional(),
 }
 
+const IfQueuedMode = z.enum(['replace', 'keep', 'merge'])
+
 const EventFilterNode = z.strictObject({
   on: z.array(z.string().min(1)).min(1),
   when: ConditionRows.optional(),
@@ -381,11 +383,23 @@ export const PolicyShape = {
    *  sobre `engine.interrupt.reason`, y el `reason` de un `interruptOn` gana sobre éste). */
   interruptReason: z.string().min(1).optional(),
   ifPaused: z.enum(['supersede', 'wait']).optional(),
-  ifQueued: z.enum(['replace', 'keep', 'merge']).optional(),
-  /** Las pipelines cuyo trabajo hace también ésta en la task: ver `Pipeline.supersedes`. */
-  supersedes: z.array(z.string().min(1)).min(1).optional(),
-  /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. */
-  maxRuns: MaxRunsNode.optional(),
+  /** Una pipeline sin agentes que no corre si el evento ya lo recibió la ejecución de su task
+   *  (`skip`): ver `Pipeline.ifInjected`. */
+  ifInjected: z.enum(['run', 'skip']).optional(),
+  /** Un modo, o una lista `{ on, when?, mode }`: el primer filtro que pasa da el modo, y cada
+   *  regla es un carril de cola propio (ver `Pipeline.ifQueued`). */
+  ifQueued: z
+    .union([IfQueuedMode, z.array(EventFilterNode.extend({ mode: IfQueuedMode })).min(1)])
+    .optional(),
+  /** Las pipelines cuyo trabajo hace también ésta en la task (por id), o un filtro `{ on, when }`
+   *  sobre el evento de la otra corrida: ver `Pipeline.supersedes`. */
+  supersedes: z
+    .array(z.union([z.string().min(1), EventFilterNode]))
+    .min(1)
+    .optional(),
+  /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. Una
+   *  lista son varios topes (uno por razón), cada uno con su `counter` y su `counts`. */
+  maxRuns: z.union([MaxRunsNode, z.array(MaxRunsNode).min(1)]).optional(),
 }
 
 export const PolicyNode = z.strictObject({
@@ -438,7 +452,18 @@ export const PipelineDoc = z.strictObject({
   when: ConditionRows.optional(),
   /** Después del `when`: un modelo decide si la pipeline corre (ver `WhenTextNode`). */
   whenText: WhenTextNode.optional(),
-  do: z.array(StepNode).min(1),
+  /** Lo que cada `emit` del `do` (y de sus destinos) lleva si no lo dice: `inherit`, `detach` y
+   *  `guard: true` (éste, sólo en los pasos con `when`). Un paso lo pisa con su propio valor. */
+  emitDefaults: z
+    .strictObject({
+      inherit: z.boolean().optional(),
+      detach: z.boolean().optional(),
+      guard: z.literal(true).optional(),
+    })
+    .optional(),
+  /** Sus pasos. Vacío (o ausente) sólo con `ifRunning: interrupt`: una reacción que sólo corta al
+   *  agente que corre (una persona puso `blocked`), sin nada que hacer después. */
+  do: z.array(StepNode).default([]),
   /** Overrides por agente: `routes.<agentId>.routes.<salida>` (`null` la elimina). */
   routes: z
     .record(

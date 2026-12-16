@@ -16,7 +16,7 @@ import { Runnable } from '../pipeline/Runnable.js'
 import { type ExitRoutes, resolveRoutes, routeTargets } from '../routing/ExitRoutes.js'
 import { unwrapConversation, wrapConversation } from './AgentConversation.js'
 import type { AgentDefinitionProps } from './AgentDefinition.js'
-import { PromptRenderer, type SystemPromptCatalog } from './PromptRenderer.js'
+import { PromptRenderer, type SystemPromptCatalog, withKeyedBrief } from './PromptRenderer.js'
 import {
   providerRegistry as defaultProviderRegistry,
   type ProviderRegistry,
@@ -152,7 +152,7 @@ export class Agent extends Runnable {
 
     const variables = def.variables ?? {}
     const { prompt, systemPrompts } = this.renderer.render(
-      def.prompt,
+      withKeyedBrief(def.prompt, def.briefs, ctx.event.payload),
       ctx,
       parsedInput,
       variables,

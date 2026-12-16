@@ -5,6 +5,7 @@ export { unwrapConversation, wrapConversation } from './agent/AgentConversation.
 export type {
   AgentDefinitionProps,
   AgentVariableValue,
+  KeyedBriefs,
   McpServerRef,
   SystemPromptRef,
   Tool,
@@ -115,6 +116,7 @@ export type {
   OrphanedEvents,
   RunBudget,
   StartExecution,
+  SupersedeRule,
 } from './engine/ExecutionStore.js'
 export { ExecutionStore, RESTART_NOTE } from './engine/ExecutionStore.js'
 export { InMemoryExecutionRepository } from './engine/InMemoryExecutionRepository.js'
@@ -199,8 +201,10 @@ export type {
 export { GROUP_FAILED, GROUP_PASSED, ParallelGroup } from './pipeline/ParallelGroup.js'
 export type {
   Checkpoint,
+  IfInjected,
   IfPaused,
   IfQueued,
+  IfQueuedRule,
   IfRunning,
   InterruptFilterProps,
   PipelineProps,

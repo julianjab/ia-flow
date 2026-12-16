@@ -7,9 +7,12 @@ import {
   DONE_EXIT,
   END,
   type ErrorRoute,
+  type EventFilterProps,
   type ExitDefaults,
   type ExitRoute,
   type ExitRoutes,
+  type IfQueued,
+  type IfQueuedRule,
   type InterruptRoute,
   type MaxRunsProps,
   type McpServerRef,
@@ -47,6 +50,7 @@ import {
   type WhenTextNode,
 } from './schema.js'
 import { sourceEventCatalog } from './sourceEvents.js'
+import { type UnknownTrigger, unknownTriggers, unknownTriggersWarning } from './triggers.js'
 
 /** Un documento con el archivo del que salió. */
 export interface Located<T> {
@@ -101,6 +105,8 @@ export class SourceBuilder {
   /** Dónde la fuente usa la forma vieja `routes` (core v3: `exits`/`outcomes`), sin repetir: un
    *  agente se arma una vez por paso con `brief`, y no tiene que avisar una vez por paso. */
   readonly deprecations = new Set<string>()
+  /** Los `on` que nadie conocido publica (`unknownTriggers`): un aviso por carga. */
+  unknownTriggers: UnknownTrigger[] = []
 
   constructor(private readonly catalogs: Catalogs = {}) {
     this.steps = new StepFactoryRegistry(catalogs.steps)
@@ -123,6 +129,10 @@ export class SourceBuilder {
       this.agentDocs.set(located.doc.id, located)
     }
     this.events = sourceEventCatalog(docs, this.catalogs)
+    this.unknownTriggers = unknownTriggers(docs, this.events, this.catalogs.publishedOutside)
+    if (this.unknownTriggers.length > 0) {
+      this.log.warn(`${this.sourceId}: ${unknownTriggersWarning(this.unknownTriggers)}`)
+    }
     const pipelines = docs.pipelines.map((located) => this.pipeline(located))
     this.warnDeprecations()
     const { path, doc } = docs.source
@@ -181,6 +191,7 @@ export class SourceBuilder {
                 }
               : {}),
             prompt: variant.brief ? `${variant.brief.trim()}\n\n${doc.prompt}` : doc.prompt,
+            ...(variant.briefs ? { briefs: variant.briefs } : {}),
             ...(doc.input ? { input: this.input(doc.input) } : {}),
             systemPrompts: this.agentSystemPrompts(
               [...this.sourceSystemPrompts, ...(doc.systemPrompts ?? [])],
@@ -353,7 +364,9 @@ export class SourceBuilder {
     }
   }
 
-  private pipeline({ path, doc }: Located<PipelineDoc>): Pipeline {
+  private pipeline({ path, doc: raw }: Located<PipelineDoc>): Pipeline {
+    // Un `do` ausente es `[]` (el schema lo pone; un datasource que no pasa por él, también).
+    const doc = withEmitDefaults({ ...raw, do: raw.do ?? [] })
     const local = new Map<string, Runnable>()
     const context = this.context(path, local, undefined, doc.on)
     this.warnOldRoutes(doc, path)
@@ -367,6 +380,11 @@ export class SourceBuilder {
       return step
     })
     const { policy, where } = this.policyOf(doc, path)
+    if (steps.length === 0 && policy.ifRunning !== 'interrupt') {
+      throw new Error(
+        `${path}: do: una pipeline sin pasos sólo sirve para interrumpir al agente que corre (ifRunning: interrupt)`,
+      )
+    }
     const routes: Record<string, ExitRoutes> = Object.fromEntries(
       Object.entries(doc.routes ?? {}).map(([agentId, override]) => [
         agentId,
@@ -404,10 +422,21 @@ export class SourceBuilder {
             : {}),
           ...(policy.interruptReason ? { interruptReason: policy.interruptReason } : {}),
           ifPaused: policy.ifPaused,
-          ifQueued: policy.ifQueued,
-          ...(policy.supersedes ? { supersedes: policy.supersedes } : {}),
+          ...(policy.ifInjected ? { ifInjected: policy.ifInjected } : {}),
+          ...(policy.ifQueued !== undefined
+            ? { ifQueued: this.ifQueued(policy.ifQueued, where('ifQueued')) }
+            : {}),
+          ...(policy.supersedes
+            ? { supersedes: this.supersedes(policy.supersedes, where('supersedes')) }
+            : {}),
           ...(policy.maxRuns
-            ? { maxRuns: this.maxRuns(policy.maxRuns, context, where('maxRuns')) }
+            ? {
+                maxRuns: Array.isArray(policy.maxRuns)
+                  ? policy.maxRuns.map((node, i) =>
+                      this.maxRuns(node, context, `${where('maxRuns')}[${i}]`),
+                    )
+                  : this.maxRuns(policy.maxRuns, context, where('maxRuns')),
+              }
             : {}),
           when: this.conditions(doc.on, doc.when, `${path}: when`),
           ...located(`${path}: whenText`, () => this.whenText(doc.whenText)),
@@ -464,6 +493,7 @@ export class SourceBuilder {
       ...(doc.interruptOn !== undefined ? { interruptOn: doc.interruptOn } : {}),
       ...(doc.interruptReason !== undefined ? { interruptReason: doc.interruptReason } : {}),
       ...(doc.ifPaused !== undefined ? { ifPaused: doc.ifPaused } : {}),
+      ...(doc.ifInjected !== undefined ? { ifInjected: doc.ifInjected } : {}),
       ...(doc.ifQueued !== undefined ? { ifQueued: doc.ifQueued } : {}),
       ...(doc.supersedes !== undefined ? { supersedes: doc.supersedes } : {}),
       ...(doc.maxRuns !== undefined ? { maxRuns: doc.maxRuns } : {}),
@@ -507,10 +537,35 @@ export class SourceBuilder {
     return policies
   }
 
+  /** `ifQueued`: un modo, o reglas cuyos filtros se arman como los de `interruptOn`. */
+  private ifQueued(
+    node: NonNullable<PolicyNode['ifQueued']>,
+    path: string,
+  ): IfQueued | IfQueuedRule[] {
+    if (!Array.isArray(node)) return node
+    return node.map((rule, i) => ({
+      on: rule.on,
+      when: this.conditions(rule.on, rule.when, `${path}[${i}].when`),
+      mode: rule.mode,
+    }))
+  }
+
+  /** `supersedes`: ids de pipeline, o filtros armados como los de `interruptOn`. */
+  private supersedes(
+    node: NonNullable<PolicyNode['supersedes']>,
+    path: string,
+  ): (string | EventFilterProps)[] {
+    return node.map((rule, i) =>
+      typeof rule === 'string'
+        ? rule
+        : { on: rule.on, when: this.conditions(rule.on, rule.when, `${path}[${i}].when`) },
+    )
+  }
+
   /** El `maxRuns` de una pipeline: sus filtros como los de `interruptOn`, y `onExhausted` armado
    *  como cualquier paso. */
   private maxRuns(
-    node: NonNullable<PipelineDoc['maxRuns']>,
+    node: Exclude<NonNullable<PipelineDoc['maxRuns']>, unknown[]>,
     context: StepBuildContext,
     path: string,
   ): MaxRunsProps {
@@ -924,4 +979,30 @@ function outcomeOf(
     )
   }
   return { stepId: (owners[0] as Runnable).id as string, exit: key }
+}
+
+/**
+ * La pipeline con sus `emitDefaults` puestos en cada `emit` que no los dice, en cualquier nivel (el
+ * `do`, los destinos de `outcomes`/`routes`, `onError`, `onExhausted`). `guard: true` sólo va a un
+ * `emit` con `when`: sin él no hay nada que revalidar.
+ */
+function withEmitDefaults(doc: PipelineDoc): PipelineDoc {
+  const defaults = doc.emitDefaults
+  if (!defaults) return doc
+  const apply = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(apply)
+    if (node === null || typeof node !== 'object') return node
+    const record = Object.fromEntries(
+      Object.entries(node as Record<string, unknown>).map(([key, value]) => [key, apply(value)]),
+    )
+    if (typeof record.emit !== 'string') return record
+    const { guard, ...rest } = defaults
+    return {
+      ...rest,
+      ...(guard && record.when !== undefined ? { guard } : {}),
+      ...record,
+    }
+  }
+  const { emitDefaults: _, ...pipeline } = doc
+  return apply(pipeline) as PipelineDoc
 }

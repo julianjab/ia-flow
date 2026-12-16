@@ -15,8 +15,9 @@ con la definición del pipeline como datos y las ejecuciones en SQLite.
 - **Una pipeline que esperó su turno vuelve a mirar la card antes de correr.** Si la task estaba
   ocupada (`ifRunning: wait`/`interrupt`), al tomar el turno el runner relee la card del board
   (`engine/revalidateTask.ts`: columna, labels, bloqueada, tipo) y el engine vuelve a pasar el
-  `when` de la pipeline: si lo que hizo la ejecución anterior lo dejó sin efecto, no corre y su
-  ejecución cierra `superseded` con el motivo. Una task que ya no está en el board corre con el
+  `when` de la pipeline, el de sus pasos (si ninguno correría, tampoco ella) y la `guard` del
+  `emit` que publicó el evento: si lo que hizo la ejecución anterior lo dejó sin efecto, no corre y
+  su ejecución cierra `superseded` con el motivo. Una task que ya no está en el board corre con el
   evento original.
 - **Las ejecuciones persisten en SQLite** (`bun:sqlite`, `<IA_FLOW_HOME>/runner.sqlite`): una task
   nunca corre dos agentes a la vez, y una pausa —esperar el CI después de abrir el PR— sobrevive
@@ -64,11 +65,13 @@ onError: { … }
 onInterrupt: { … }                  # qué queda si una regla corta a un agente (el comentario)
 agents: ./agents
 pipelines: ./pipelines
+conditions: ./conditions            # condiciones con nombre: `{ ref: <id> }` en un when
+policies: ./policies                # políticas con nombre: `policy: <id>` en una pipeline
 actions: ./actions
 repos: ./repos
 ```
 
-`agents`, `pipelines` y `repos` aceptan, solos o en lista, un directorio (sus `*.yaml` en orden de
+`agents`, `pipelines`, `conditions`, `policies` y `repos` aceptan, solos o en lista, un directorio (sus `*.yaml` en orden de
 nombre), un archivo, un glob en el nombre del archivo (`./pipelines/1*.yaml`) o el documento
 inline; `actions` (código) sólo rutas — un directorio toma sus `*.ts` directos (no `_lib/`, ni
 tests). Las rutas son relativas al archivo que las declara, y una que no existe rompe el arranque.
@@ -224,6 +227,17 @@ el primero que pasa, así que el orden de los pasos es la prioridad. En `comment
 pide un cambio lo decide su `whenText` (la capacidad `whenText`: el agente `text-classifier`, Haiku). Un mismo agente no puede ser dos pasos de una
 pipeline: por eso llegada y reentrada a Build, o CI rojo y cambios pedidos, son pipelines aparte.
 
+O, con un intérprete: una pipeline sin agentes escucha lo crudo y emite el pedido de cada agente
+con una `reason` (`emit` con `inherit`, `detach` y `guard`, e `ifInjected: skip`), y el consumidor
+elige el brief por razón (`briefs` + `briefKey`), un tope por razón (`maxRuns` como lista) y su
+cola por razón (`ifQueued` y `supersedes` por filtro). Ver "Un intérprete" en el skill
+`ia-flow-agent-authoring` (`references/pipelines.md`).
+
+Al arrancar (y en la API de bloques de la App, como `warning`), el runner avisa de cada `on` que
+nadie publica: no está en el catálogo de eventos de una task, no es un webhook crudo (`github.*`,
+`slack.*`) ni lo emite un `emit` de la fuente. Casi siempre es un typo; si lo publica una acción
+propia, declaralo en `events/`.
+
 ### El intake
 
 Un webhook entra al engine tal cual lo mandó GitHub (`github.<evento>`) y lo recibe el intake:
@@ -255,6 +269,44 @@ rama, así una card descartada no llama al `branch-namer`.
 ```
 
 Si `intake-unblock` tiene que respetar la misma regla, se repite en su paso (o con un ancla YAML).
+
+**Slack: qué mensajes toma lo decide la config.** Cada mensaje de un canal donde está el bot llega
+como `slack.message` (de otros bots, sólo las respuestas en un hilo; nunca lo del propio bot), con
+los hechos para decidir: `isThreadReply`, `author`, `authorIsBot`, `mentionsBot` y, en una
+respuesta de hilo, `root` —el mensaje que lo abrió: `fromBot`, `fromSelf` (lo abrió este runner),
+`mentionsSelf`, `author` y `text`—. `resolve_task` sólo ubica la task: el issue (`owner/repo#N`) o
+la URL del PR del raíz o, fuera de un hilo, del propio mensaje; sin ninguno no hay task. Publica un
+`issue_comment` con los mismos hechos en `slack.*` (`slack.isThreadReply`, `slack.authorIsBot`,
+`slack.mentionsSelf`, `slack.root.*`). Sin `when`, el intake toma todo mensaje que nombre una task.
+`slack.message` está en el catálogo del runner: un campo que no existe en su `when` no carga.
+Lo de antes —una persona que contesta en el hilo que abrió un bot— es:
+
+```yaml
+- id: intake-slack
+  on: [ slack.message ]
+  when:
+    - { field: isThreadReply, op: eq, value: true }
+    - { field: root.fromBot, op: eq, value: true }
+    - { field: authorIsBot, op: eq, value: false }
+  do:
+    - action: resolve_task
+```
+
+Y «el hilo lo abrió este runner o lo menciona, y de los bots sólo contesta otro que no sea el que
+lo abrió»:
+
+```yaml
+  when:
+    - { field: isThreadReply, op: eq, value: true }
+    - any:
+        - { field: root.fromSelf, op: eq, value: true }
+        - { field: root.mentionsSelf, op: eq, value: true }
+    - any:
+        - { field: authorIsBot, op: eq, value: false }
+        - all:
+            - { field: root.fromSelf, op: eq, value: true }
+            - { field: author, op: neq, valueFrom: root.author }
+```
 
 **Qué cards muestra la bandeja: el `when` del proyecto** (`project.yaml`). Las mismas filas, sólo
 sobre la card (`item.labels`, `item.status`, `item.type`, `item.repos`, `item.blocked`); sin él,

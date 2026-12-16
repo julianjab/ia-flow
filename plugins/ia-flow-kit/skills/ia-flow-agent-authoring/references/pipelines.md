@@ -59,8 +59,10 @@ ausente vale `undefined`: `eq` falla, pero `neq`/`notIn`/`notContains` pasan.
 
 | Clave | Default | Úsala |
 | --- | --- | --- |
-| `ifRunning` | `wait` | `interrupt` cuando el evento invalida lo que hace el agente (la card cambió de columna); `skip` para lo que no vale la pena encolar. `interruptOn` (`[{ on, when, reason }]`) limita qué eventos interrumpen; `interruptReason` (o el `reason` del filtro) es lo que lee el agente y el aviso de que paró — plantilla contra el payload (`le pusieron {{label}}`), si no, el `engine.interrupt.reason` del runner. Con `wait`/`interrupt`, al tomar su turno el runner relee la card y la regla vuelve a pasar su `when`: si la ejecución anterior la movió (ej. el review la devolvió a Build), no corre |
-| `ifQueued` | `replace` | `keep` donde cada evento cuenta (comentarios): con `replace`, el segundo borra al primero. `merge`: los que esperan turno corren en UNA ejecución — el primero dispara y el resto le llega al inbox, en orden |
+| `ifRunning` | `wait` | `interrupt` cuando el evento invalida lo que hace el agente (la card cambió de columna); `skip` para lo que no vale la pena encolar. `interruptOn` (`[{ on, when, reason }]`) limita qué eventos interrumpen; `interruptReason` (o el `reason` del filtro) es lo que lee el agente y el aviso de que paró — plantilla contra el payload (`le pusieron {{label}}`), si no, el `engine.interrupt.reason` del runner. Con `wait`/`interrupt`, al tomar su turno el runner relee la card y la regla vuelve a pasar su `when`, el `when` de sus pasos (si ninguno correría, tampoco ella) y la `guard` que trae el evento (ver "Un intérprete"): si la ejecución anterior la movió (ej. el review la devolvió a Build), no corre |
+| `ifQueued` | `replace` | `keep` donde cada evento cuenta (comentarios): con `replace`, el segundo borra al primero. `merge`: los que esperan turno corren en UNA ejecución — el primero dispara y el resto le llega al inbox, en orden. Una lista `[{ on, when?, mode }]` decide por evento: la primera regla que pasa da el modo y cada regla es su propio carril de cola (comentarios `keep` y status `replace` en la misma pipeline); lo que no pasa ninguna, `replace` |
+| `supersedes` | — | Lo que esta pipeline hace también: mientras espera turno, otra corrida que espera y cae acá no arranca. Por id de pipeline (`[pr-conflict]`) o por filtro sobre el evento de la otra corrida (`[{ on: [build.requested], when: [ { field: reason, op: eq, value: pr_conflict } ] }]`) |
+| `ifInjected` | `run` | Sólo para una pipeline SIN agentes (un intérprete): `skip` no corre si el evento ya lo recibió la ejecución de la task (se le inyectó al agente que corre, o despertó su pausa) — si no, le pediría a otro agente lo que el que corre ya está leyendo |
 | `ifPaused` | `supersede` | `wait` para reglas que pueden no hacer nada (un triage): no se lleva puesta la espera del CI |
 
 Los `injects` del agente que corre se evalúan ANTES: un evento que acepta se le inyecta y ninguna
@@ -70,10 +72,11 @@ pipeline con agentes arranca por él.
 
 | Paso | Forma |
 | --- | --- |
-| agente | `{ agent: <id>, brief?, when?, whenText?, report?: null, withoutActions?, exits? }` — `brief` se antepone al prompt: por qué corre en ESTE momento. `report: null` y `withoutActions: [<id>…]` lo dejan mudo en ese paso (un gate que sólo vota: sin reporte ni, p. ej., `review_pull_request`). `exits` elige qué salidas ofrece en este paso (ver "Las salidas de un paso") |
+| agente | `{ agent: <id>, brief?, briefs?, briefKey?, when?, whenText?, report?: null, withoutActions?, exits? }` — `brief` se antepone al prompt: por qué corre en ESTE momento. `briefs: { <valor>: texto, default? }` + `briefKey: <campo>` lo eligen al correr por el valor de un campo del evento (la `reason` del pedido): un paso por variante del agente, no uno por razón; el texto se interpola con el prompt. `report: null` y `withoutActions: [<id>…]` lo dejan mudo en ese paso (un gate que sólo vota: sin reporte ni, p. ej., `review_pull_request`). `exits` elige qué salidas ofrece en este paso (ver "Las salidas de un paso") |
 | acción | `{ action: <id>, with?, options?, when? }` — `with` con `{{...}}` se resuelve al correr |
 | pausa | `{ pause: <id>, branches: { <nombre>: { on, when?, to? } }, timeout: { after: 30m, to? } }` |
-| otros | `emit`, `http`, `function` — ver `packages/agent-engine/definitions/src/factories/` |
+| emit | `{ emit: <tipo>, payload?, inherit?, detach?, guard?, scope?, forEach? }` — `inherit: true` manda el payload entero del evento con `payload` encima; `detach: true` publica y sigue (el consumidor espera su turno como un evento de afuera: puede pausar y no hay deadlock); `guard: true` (o filas) hace que el consumidor revalide el `when` de este paso al tomar turno. Ver "Un intérprete" |
+| otros | `http`, `function` — ver `packages/agent-engine/definitions/src/factories/` |
 | reuso | `{ ref: <id> }` — un paso declarado antes en el mismo `do` |
 | grupo | `{ parallel: [<pasos>], id, until: { all\|any: <salida(s)> }, advisory?: [<ids>], exits: { passed?: { default }, failed?: { default } } }` — ver abajo |
 
@@ -153,6 +156,60 @@ outcomes:
 Reaccionar a cómo terminó un agente sin que la pipeline del agente lo sepa es otra pipeline:
 `on: [agent.reviewer.approved]` (con `when` sobre `payload.*`, `claimed`, …).
 
+## Un intérprete: el «cuándo» de varios agentes en un lugar
+
+Una pipeline SIN agentes escucha lo crudo (status, labels) y emite el pedido de trabajo de cada
+agente con una `reason`; cada agente escucha su pedido y no repite la guarda:
+
+```yaml
+# pipelines/01-board.yaml — el intérprete: el primer paso que pasa decide
+id: board
+on: [ issue.status_changed ]
+firstMatch: true
+ifInjected: skip                       # si el agente que corre ya lo leyó, no lo pide de nuevo
+emitDefaults:                          # lo que lleva cada emit que no lo dice (un paso lo pisa)
+  guard: true                          # el consumidor revalida el `when` del paso al tomar turno
+  inherit: true                        # la task entera viaja en el pedido
+  detach: true                         # no espera al consumidor
+do:
+  - emit: build.requested
+    when: [ { ref: build-lane }, { field: from, op: eq, value: Review } ]
+    payload: { reason: reentry }
+  - emit: build.requested
+    when: [ { ref: build-lane } ]
+    payload: { reason: arrival }
+
+# pipelines/20-build.yaml — el consumidor: sin guarda propia
+id: build
+on: [ build.requested ]
+ifRunning: interrupt
+ifQueued:
+  - { on: [ build.requested ], when: [ { field: reason, op: eq, value: comment } ], mode: keep }
+supersedes:
+  - { on: [ build.requested ], when: [ { field: reason, op: eq, value: pr_conflict } ] }
+maxRuns:
+  - { counter: review-loop, max: 3, counts: [ { on: [ build.requested ], when: [ { field: reason, op: eq, value: reentry } ] } ] }
+  - { counter: ci-red, max: 2, counts: [ { on: [ build.requested ], when: [ { field: reason, op: eq, value: ci_red } ] } ], resetOn: [ { on: [ ci.passed ] } ] }
+do:
+  - agent: implementer
+    briefKey: reason
+    briefs:
+      arrival: "Implementá el PRD."
+      reentry: "El review pidió cambios: leelos en el PR y corregí."
+```
+
+Una reacción que sólo corta al agente que corre (una persona puso `blocked`) no necesita pasos:
+
+```yaml
+id: blocked-by-person
+on: [ issue.labeled ]
+when: [ { field: label, op: eq, value: blocked } ]
+ifRunning: interrupt                   # sin `do`: sólo interrumpe (sin interrupt, no carga)
+```
+
+Si un `on` no está en el catálogo de eventos ni lo emite ningún `emit` de la fuente, el runner avisa
+al cargar (un typo, o un evento que publica una acción propia: declaralo en `events/`).
+
 ## Loops — la trampa de siempre
 
 Un loop entre agentes (review → build → review) pasa por eventos: nada en el grafo lo corta, y el
@@ -171,6 +228,10 @@ maxRuns:
     - { action: post_notice, with: { summary: … } }
     - { action: update_issue, with: { addLabels: [ blocked, runs-cap ] } }
 ```
+
+Varios topes en una pipeline (uno por razón) van en una lista: cada uno con su `counter` y su
+`counts`; si alguno de los que cuentan el disparo está agotado, corre SU `onExhausted` y no se
+cuenta ninguno.
 
 `onExhausted` es opcional: al agotarse, el engine publica `pipeline.<id>.exhausted` con la task del
 evento que la agotó (`owner`, `repo`, `number`, `item`, `task`, `pr`), y en `trigger` el `type` y el
