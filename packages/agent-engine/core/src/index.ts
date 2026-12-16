@@ -202,6 +202,7 @@ export type {
   IfPaused,
   IfQueued,
   IfRunning,
+  InterruptFilterProps,
   PipelineProps,
   Resumption,
 } from './pipeline/Pipeline.js'
