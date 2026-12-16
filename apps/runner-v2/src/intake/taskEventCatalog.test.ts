@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
-import { inheritedTaskFields, taskEventCatalog } from './taskEventCatalog.js'
+import { SourceBuilder } from '@ia-flow/agent-engine-definitions'
+import { TASK_EVENTS } from '@ia-flow/shared'
+import { inheritedTaskFields, isRawType, taskEventCatalog } from './taskEventCatalog.js'
 
 const catalog = taskEventCatalog()
 const paths = (on: string[], fields: string[]) =>
@@ -41,5 +43,65 @@ describe('taskEventCatalog', () => {
     expect(inherited).not.toContain('eventType')
     expect(inherited).not.toContain('message')
     expect(new Set(inherited).size).toBe(inherited.length)
+  })
+})
+
+describe('los on que publica el runner no avisan como "nadie lo publica"', () => {
+  /** Lo que escucha una config: los crudos que acepta el servidor, cada evento que publica el
+   *  intake y los del engine. */
+  const ON = [
+    'github.projects_v2_item',
+    'github.issues',
+    'github.issue_comment',
+    'github.pull_request',
+    'github.pull_request_review',
+    'github.check_suite',
+    'github.workflow_run',
+    'slack.message',
+    'issue.child_closed',
+    'issue.unblocked',
+    'issue.related_merged',
+    'issue.blockers_refined',
+    'issue.child_status_changed',
+    'issue.child_labeled',
+    'issue.pr_conflict',
+    'issue.base_merged',
+    'issue.answered',
+    ...TASK_EVENTS.map(({ type }) => type),
+  ]
+
+  function build(on: string[]) {
+    const builder = new SourceBuilder({
+      events: taskEventCatalog(),
+      inheritedFields: inheritedTaskFields(),
+      publishedOutside: isRawType,
+      functions: { noop: () => undefined },
+    })
+    builder.build({
+      id: 's',
+      source: { path: 'source.yaml', doc: {} },
+      agents: [],
+      pipelines: [
+        { path: 'pipelines/all.yaml', doc: { id: 'all', on, do: [{ function: 'noop' }] } },
+      ],
+    })
+    return builder.unknownTriggers
+  }
+
+  it('una config que escucha todo lo que publica el runner carga sin avisos', () => {
+    expect(build(ON)).toEqual([])
+  })
+
+  it('issue.child_closed trae el hijo, cómo cerró y lo construido sobre él', () => {
+    expect(
+      paths(
+        ['issue.child_closed'],
+        ['child', 'childUrl', 'stateReason', 'builtDependents', 'item.labels'],
+      ),
+    ).toEqual([])
+  })
+
+  it('un typo sí avisa', () => {
+    expect(build(['issue.status_chaged']).map(({ on }) => on)).toEqual(['issue.status_chaged'])
   })
 })

@@ -77,4 +77,13 @@ describe('unknownTriggers: los on que nadie publica', () => {
     memory.set({ events: [{ path: 'mem:events/change', doc: { id: 'change.requested' } }] })
     expect(source.unknownTriggers).toEqual([])
   })
+
+  it('lo que la app publica por fuera del catálogo (publishedOutside) no avisa', () => {
+    const found = unknownTriggers(
+      docs([{ id: 'raw', on: ['github.issues', 'gitlab.issues'], do: [] }]),
+      catalog,
+      (type) => type.startsWith('github.'),
+    )
+    expect(found.map(({ on }) => on)).toEqual(['gitlab.issues'])
+  })
 })
