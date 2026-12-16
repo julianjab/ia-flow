@@ -404,6 +404,7 @@ export class SourceBuilder {
             ? {
                 interruptOn: policy.interruptOn.map((filter, i) => ({
                   on: filter.on,
+                  ...(filter.reason ? { reason: filter.reason } : {}),
                   when: this.conditions(
                     filter.on,
                     filter.when,
@@ -412,6 +413,7 @@ export class SourceBuilder {
                 })),
               }
             : {}),
+          ...(policy.interruptReason ? { interruptReason: policy.interruptReason } : {}),
           ifPaused: policy.ifPaused,
           ...(policy.ifInjected ? { ifInjected: policy.ifInjected } : {}),
           ...(policy.ifQueued !== undefined
@@ -482,6 +484,7 @@ export class SourceBuilder {
       ...(doc.exclusive !== undefined ? { exclusive: doc.exclusive } : {}),
       ...(doc.ifRunning !== undefined ? { ifRunning: doc.ifRunning } : {}),
       ...(doc.interruptOn !== undefined ? { interruptOn: doc.interruptOn } : {}),
+      ...(doc.interruptReason !== undefined ? { interruptReason: doc.interruptReason } : {}),
       ...(doc.ifPaused !== undefined ? { ifPaused: doc.ifPaused } : {}),
       ...(doc.ifInjected !== undefined ? { ifInjected: doc.ifInjected } : {}),
       ...(doc.ifQueued !== undefined ? { ifQueued: doc.ifQueued } : {}),

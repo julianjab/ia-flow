@@ -568,7 +568,11 @@ Reglas que no son obvias al leer el código:
     con los que pasan su `interruptOn` (`{ on, when }`); los demás esperan como `wait`. Sin él,
     todos interrumpen (`Pipeline.interrupts`).
   - **El texto es de la app.** `EngineOptions.interruptReason(event, pipeline)` dice qué pasó
-    ("la tarjeta pasó a Review"); el aviso al modelo lo arma `interruptNotice`.
+    ("la tarjeta pasó a Review"); el aviso al modelo lo arma `interruptNotice`. Una pipeline puede
+    traer el suyo (`interruptReason`, plantilla contra el payload) y cada filtro de `interruptOn`
+    también (`reason`): gana el del filtro que matcheó, después el de la pipeline, y si no hay (o
+    sale vacío) el del engine (`Pipeline.interruptReasonFor`). Así una pipeline que interrumpe por
+    `issue.labeled` no hereda una plantilla de `{{from}}`/`{{to}}` que sale vacía.
 - **Una pipeline no se encola dos veces en la misma task: la nueva reemplaza a la que esperaba**
   (`ifQueued: 'replace'`, el default de `Pipeline`). La decisión de cada corrida se toma al llegar
   su evento, no al arrancar: sin esto, dos cambios de status seguidos mientras el agente trabaja

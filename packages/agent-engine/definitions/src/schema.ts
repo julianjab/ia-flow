@@ -221,6 +221,14 @@ const EventFilterNode = z.strictObject({
   when: ConditionRows.optional(),
 })
 
+/** Un filtro de `interruptOn`: el de siempre, con su propio motivo opcional. */
+const InterruptOnNode = z.strictObject({
+  on: z.array(z.string().min(1)).min(1),
+  when: ConditionRows.optional(),
+  /** Qué pasó, en palabras, cuando este filtro interrumpe (plantilla contra el payload). */
+  reason: z.string().min(1).optional(),
+})
+
 const ActionEntry = z.union([
   z.string(),
   z.strictObject({
@@ -370,7 +378,10 @@ export const PolicyShape = {
   exclusive: z.boolean().optional(),
   ifRunning: z.enum(['wait', 'skip', 'interrupt']).optional(),
   /** Con `ifRunning: interrupt`: qué eventos interrumpen; los demás esperan. */
-  interruptOn: z.array(EventFilterNode).optional(),
+  interruptOn: z.array(InterruptOnNode).optional(),
+  /** Qué pasó, en palabras, cuando esta pipeline interrumpe (plantilla contra el payload; gana
+   *  sobre `engine.interrupt.reason`, y el `reason` de un `interruptOn` gana sobre éste). */
+  interruptReason: z.string().min(1).optional(),
   ifPaused: z.enum(['supersede', 'wait']).optional(),
   /** Una pipeline sin agentes que no corre si el evento ya lo recibió la ejecución de su task
    *  (`skip`): ver `Pipeline.ifInjected`. */
