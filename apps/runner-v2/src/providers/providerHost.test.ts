@@ -85,6 +85,7 @@ function fakeProvider(workspace: Provider['workspace']) {
 function fakeSession(notice?: string) {
   const asked: PipelineExecutionContext[] = []
   const published: Array<[string, string]> = []
+  const wips: string[] = []
   const pathOf = (ctx: PipelineExecutionContext) =>
     ctx.lane ? `/wt/eks-7--${ctx.lane}` : '/wt/eks-7'
   const prepared = (ctx: PipelineExecutionContext) =>
@@ -107,10 +108,14 @@ function fakeSession(notice?: string) {
         published.push([path, branch])
         return { status: 'pushed', commits: 1 }
       },
+      commitWip: async (_path: string, _branch: string, message: string) => {
+        wips.push(message)
+        return true
+      },
     },
     takeNotice: async () => notice,
   } as unknown as WorkspaceSession
-  return { session, asked, published }
+  return { session, asked, published, wips }
 }
 
 describe('hostSettings', () => {
@@ -348,7 +353,7 @@ describe('providerTaskRunner', () => {
           return { outcome: 'success', summary: 'hecho' }
         },
       }
-      const { session, published } = fakeSession()
+      const { session, published, wips } = fakeSession()
       const lines: string[] = []
       const order: string[] = []
       const run = providerTaskRunner({
@@ -382,16 +387,17 @@ describe('providerTaskRunner', () => {
         terminal: true,
         failure: true,
       }
+      const yielding = { ...failing, name: 'yield_turn', description: 'cede' }
       const base = task()
       await run(
         task({
-          tools: [...base.tools, failing],
+          tools: [...base.tools, failing, yielding],
           ...(lane ? { lane } : {}),
         } as Partial<HostTask>),
         { base: 'http://runner' },
         new AbortController().signal,
       )
-      return { published, lines, order }
+      return { published, lines, order, wips }
     }
 
     it('se publica al cerrar con una salida, antes de soltar el worktree', async () => {
@@ -402,7 +408,18 @@ describe('providerTaskRunner', () => {
     })
 
     it('también si cerró fallando: el trabajo no queda sólo en disco', async () => {
-      expect((await runEnding('submit_fail')).published).toEqual([['/wt/eks-7', 'feat/x']])
+      const failed = await runEnding('submit_fail')
+      expect(failed.published).toEqual([['/wt/eks-7', 'feat/x']])
+      expect(failed.wips).toEqual([])
+    })
+
+    it('si cedió porque lo interrumpieron, commitea lo que dejó a medias y lo publica', async () => {
+      const { published, wips, lines } = await runEnding('yield_turn')
+      expect(wips).toEqual(['wip: interrumpido, cedió su turno'])
+      expect(published).toEqual([['/wt/eks-7', 'feat/x']])
+      expect(lines).toContain(
+        'feat/x: commiteé lo que quedó sin commitear ("wip: interrumpido, cedió su turno")',
+      )
     })
 
     it('no, en un carril: un reviewer en paralelo no escribe la branch', async () => {

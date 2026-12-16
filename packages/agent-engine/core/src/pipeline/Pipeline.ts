@@ -132,7 +132,8 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    *   regla (`Execution.interrupt`): cede su turno, no sigue sus salidas, corre su `onInterrupt`
    *   y ésta arranca apenas cierra. Para reglas que dejan viejo lo que se está haciendo (la
    *   tarjeta cambió de columna). Un evento del propio sistema (`EngineOptions.selfOriginated`)
-   *   no interrumpe: espera.
+   *   no interrumpe: espera. Es el único modo que también aplica a una pipeline SIN agentes (una
+   *   reacción, que no abre ejecución): corta al agente y corre en el acto, sin esperar turno.
    */
   ifRunning?: IfRunning
   /**
