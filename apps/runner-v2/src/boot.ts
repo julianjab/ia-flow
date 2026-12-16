@@ -33,7 +33,11 @@ import {
   withMembers,
 } from '@ia-flow/agent-engine'
 import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
-import { DefinitionPipelineSource, type DefinitionSource } from '@ia-flow/agent-engine-definitions'
+import {
+  DefinitionPipelineSource,
+  type DefinitionSource,
+  unknownTriggersWarning,
+} from '@ia-flow/agent-engine-definitions'
 import { GithubClient } from '@ia-flow/github-api'
 import type { GithubAuth } from '@ia-flow/github-auth'
 import { SlackClient } from '@ia-flow/slack-api'
@@ -537,6 +541,10 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     cfg.dir,
   )
   if (deprecated) warnings.push(deprecated)
+  for (const { source } of sources) {
+    const triggers = source.unknownTriggers
+    if (triggers.length > 0) warnings.push(`${source.id}: ${unknownTriggersWarning(triggers)}`)
+  }
 
   return {
     engine: mounted.engine,

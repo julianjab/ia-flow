@@ -47,6 +47,7 @@ import {
   type WhenTextNode,
 } from './schema.js'
 import { sourceEventCatalog } from './sourceEvents.js'
+import { type UnknownTrigger, unknownTriggers, unknownTriggersWarning } from './triggers.js'
 
 /** Un documento con el archivo del que salió. */
 export interface Located<T> {
@@ -101,6 +102,8 @@ export class SourceBuilder {
   /** Dónde la fuente usa la forma vieja `routes` (core v3: `exits`/`outcomes`), sin repetir: un
    *  agente se arma una vez por paso con `brief`, y no tiene que avisar una vez por paso. */
   readonly deprecations = new Set<string>()
+  /** Los `on` que nadie conocido publica (`unknownTriggers`): un aviso por carga. */
+  unknownTriggers: UnknownTrigger[] = []
 
   constructor(private readonly catalogs: Catalogs = {}) {
     this.steps = new StepFactoryRegistry(catalogs.steps)
@@ -123,6 +126,10 @@ export class SourceBuilder {
       this.agentDocs.set(located.doc.id, located)
     }
     this.events = sourceEventCatalog(docs, this.catalogs)
+    this.unknownTriggers = unknownTriggers(docs, this.events)
+    if (this.unknownTriggers.length > 0) {
+      this.log.warn(`${this.sourceId}: ${unknownTriggersWarning(this.unknownTriggers)}`)
+    }
     const pipelines = docs.pipelines.map((located) => this.pipeline(located))
     this.warnDeprecations()
     const { path, doc } = docs.source
