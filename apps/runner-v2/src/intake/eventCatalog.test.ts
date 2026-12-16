@@ -343,9 +343,13 @@ describe('TASK_EVENTS contra el payload real', () => {
           expect(field.values).toContain(payload.get(field.path) as string)
         }
       }
-      // Lo opcional propio del evento viene en alguno de los casos armados.
+      // Lo opcional propio del evento viene en alguno de los casos armados — salvo lo que sólo pone
+      // una pipeline al volver a publicarlo (`fromPipeline`), que el intake nunca arma.
       const absent = event.fields.filter(
-        (field) => field.optional && !payloads.some((payload) => present(payload, field)),
+        (field) =>
+          field.optional &&
+          !field.fromPipeline &&
+          !payloads.some((payload) => present(payload, field)),
       )
       expect(absent.map((field) => field.path)).toEqual([])
     })
