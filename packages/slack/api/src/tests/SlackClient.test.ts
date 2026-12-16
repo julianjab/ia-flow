@@ -46,6 +46,34 @@ describe('SlackClient', () => {
     })
   })
 
+  it('adds and removes reactions, tolerating the ones already there (or already gone)', async () => {
+    const fetchImpl = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.endsWith('reactions.add')
+        ? answer({ ok: false, error: 'already_reacted' })
+        : answer({ ok: true }),
+    )
+    const client = new SlackClient({ token: 'xoxb', fetchImpl: fetchImpl as never })
+
+    await client.addReaction({ channel: 'C1', ts: '1.2', name: 'eyes' })
+    await client.removeReaction({ channel: 'C1', ts: '1.2', name: 'hourglass_flowing_sand' })
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://slack.com/api/reactions.add')
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+      channel: 'C1',
+      timestamp: '1.2',
+      name: 'eyes',
+    })
+    expect(fetchImpl.mock.calls[1]?.[0]).toBe('https://slack.com/api/reactions.remove')
+  })
+
+  it('a reaction that fails for another reason throws', async () => {
+    const fetchImpl = vi.fn(async () => answer({ ok: false, error: 'missing_scope' }))
+    const client = new SlackClient({ token: 'xoxb', fetchImpl: fetchImpl as never })
+
+    await expect(client.addReaction({ channel: 'C1', ts: '1.2', name: 'eyes' })).rejects.toThrow(
+      'missing_scope',
+    )
+  })
+
   it('reads with GET query params and caches user names', async () => {
     const fetchImpl = vi.fn(async (url: string) =>
       url.includes('users.info')
