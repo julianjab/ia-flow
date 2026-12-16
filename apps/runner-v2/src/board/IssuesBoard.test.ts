@@ -73,6 +73,29 @@ describe('toIssueCard', () => {
     expect(card.pr).toEqual({ number: 10, url: 'https://github.com/julianjab/ia-flow/pull/10' })
   })
 
+  it('reads assignees, author and the reviewers its open PR asked for', () => {
+    const card = toIssueCard(
+      raw({
+        author: { login: 'ana' },
+        assignees: { nodes: [{ login: 'beto' }] },
+        closedByPullRequestsReferences: {
+          nodes: [
+            {
+              number: 10,
+              state: 'OPEN',
+              repository: { name: 'ia-flow', owner: { login: 'julianjab' } },
+              reviewRequests: { nodes: [{ requestedReviewer: { login: 'cami' } }] },
+            },
+          ],
+        },
+      }),
+      repo,
+      'p',
+      scheme,
+    )
+    expect(card).toMatchObject({ assignees: ['beto'], author: 'ana', reviewRequests: ['cami'] })
+  })
+
   it('a card with no status label has no status', () => {
     const card = toIssueCard(raw({ labels: { nodes: [{ name: 'bug' }] } }), repo, 'p', scheme)
     expect(card.status).toBeUndefined()
