@@ -129,7 +129,7 @@ export class SourceBuilder {
       this.agentDocs.set(located.doc.id, located)
     }
     this.events = sourceEventCatalog(docs, this.catalogs)
-    this.unknownTriggers = unknownTriggers(docs, this.events)
+    this.unknownTriggers = unknownTriggers(docs, this.events, this.catalogs.publishedOutside)
     if (this.unknownTriggers.length > 0) {
       this.log.warn(`${this.sourceId}: ${unknownTriggersWarning(this.unknownTriggers)}`)
     }

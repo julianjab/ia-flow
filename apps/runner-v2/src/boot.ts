@@ -75,7 +75,7 @@ import {
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
-import { inheritedTaskFields, taskEventCatalog } from './intake/taskEventCatalog.js'
+import { inheritedTaskFields, isRawType, taskEventCatalog } from './intake/taskEventCatalog.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
 import { agentConfigValidator, validateProviderDefaults } from './providers/providers.js'
@@ -465,6 +465,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     events: taskEventCatalog(),
     // Lo que un evento del engine hereda de la task que lo originó (`deriveEvent`).
     inheritedFields: inheritedTaskFields(),
+    // Los webhooks crudos (`github.*`, `slack.*`): los publica el servidor sin catálogo.
+    publishedOutside: isRawType,
     ...(cfg.engine.unknownWhenField ? { unknownWhenField: cfg.engine.unknownWhenField } : {}),
   }
 

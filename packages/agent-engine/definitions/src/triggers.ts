@@ -11,21 +11,27 @@ export interface UnknownTrigger {
 
 /**
  * Los `on` de las pipelines de una fuente que ningún publicador conocido produce: no están en el
- * catálogo de eventos (los de la app —su intake—, los del engine y los `events/` de la fuente) ni
- * los emite un `emit` de la fuente con su tipo escrito (sin `{{...}}`). Casi siempre es un typo, o
+ * catálogo de eventos (los de la app —su intake—, los del engine y los `events/` de la fuente), ni
+ * los publica la app por fuera de él (`publishedOutside`: un webhook crudo), ni los emite un `emit`
+ * de la fuente con su tipo escrito (sin `{{...}}`). Casi siempre es un typo, o
  * un evento que publica una acción propia y conviene declarar en `events/`. Sin catálogo no se
  * puede juzgar: no devuelve nada. Un aviso, no un error: una acción puede publicar lo que sea.
  */
 export function unknownTriggers(
   docs: Pick<SourceDocs, 'source' | 'agents' | 'pipelines'>,
   catalog: EventCatalog | undefined,
+  /** Lo que la app publica sin declararlo en el catálogo (`Catalogs.publishedOutside`). */
+  publishedOutside: (type: string) => boolean = () => false,
 ): UnknownTrigger[] {
   if (!catalog) return []
   const emitted = new Set<string>()
   for (const { doc } of [docs.source, ...docs.agents, ...docs.pipelines]) emitsIn(doc, emitted)
   return docs.pipelines.flatMap(({ path, doc }) =>
     doc.on
-      .filter((type) => type !== '*' && !catalog.has(type) && !emitted.has(type))
+      .filter(
+        (type) =>
+          type !== '*' && !catalog.has(type) && !emitted.has(type) && !publishedOutside(type),
+      )
       .map((on) => ({ path, pipeline: doc.id, on })),
   )
 }
