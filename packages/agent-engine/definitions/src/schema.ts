@@ -370,7 +370,7 @@ export const PolicyShape = {
   /** Con `ifRunning: interrupt`: qué eventos interrumpen; los demás esperan. */
   interruptOn: z.array(EventFilterNode).optional(),
   ifPaused: z.enum(['supersede', 'wait']).optional(),
-  ifQueued: z.enum(['replace', 'keep']).optional(),
+  ifQueued: z.enum(['replace', 'keep', 'merge']).optional(),
   /** Las pipelines cuyo trabajo hace también ésta en la task: ver `Pipeline.supersedes`. */
   supersedes: z.array(z.string().min(1)).min(1).optional(),
   /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. Una

@@ -20,9 +20,10 @@ export interface StartExecution {
    *  que termine (`Pipeline.ifPaused`). */
   ifPaused?: IfPaused
   /** Si ya hay una corrida de esta misma pipeline ESPERANDO turno en la task: reemplazarla
-   *  (`replace`: la que esperaba no arranca, `start` le devuelve `undefined`) o encolarse detrás
-   *  (`keep`, el default del store; el de una `Pipeline` es `replace`). La que ya corre nunca se
-   *  reemplaza. */
+   *  (`replace`: la que esperaba no arranca, `start` le devuelve `undefined`), encolarse detrás
+   *  (`keep`, el default del store; el de una `Pipeline` es `replace`) o sumarle su `event`
+   *  (`merge`: ésta no arranca y `start` devuelve `undefined`; la que esperaba lo trae en
+   *  `Execution.merged`). La que ya corre nunca se reemplaza ni recibe nada así. */
   ifQueued?: IfQueued
   /** Las pipelines que esta corrida deja sin efecto en la task (`Pipeline.supersedes`): mientras
    *  ésta espera turno, una corrida de ésas que también espera no arranca — haya llegado antes o
@@ -39,6 +40,9 @@ interface QueuedTicket {
   replaced: boolean
   /** La pipeline (`supersedes`) que la dejó sin efecto mientras esperaba. */
   supersededBy?: string
+  /** Con `ifQueued: merge`: los eventos que se le sumaron mientras esperaba, y sus esperas
+   *  anotadas en el repositorio (se borran cuando arranca: ya van en su inbox). */
+  merged?: { events: DomainEvent<any>[]; notes: string[] }
 }
 
 /** Una corrida esperando turno en su task, con lo que deja sin efecto. */
@@ -105,6 +109,8 @@ export class ExecutionStore {
   private readonly byKey = new Map<string, Execution>()
   /** La última corrida `replace` esperando turno, por task y pipeline. */
   private readonly queued = new Map<string, QueuedTicket>()
+  /** La corrida `merge` esperando turno, por task y pipeline: a la que se suman las que llegan. */
+  private readonly merging = new Map<string, { key: string; ticket: QueuedTicket }>()
   /** Las corridas esperando turno, por task: lo que mira `supersedes`. */
   private readonly waitingRuns = new Map<string, Set<WaitingRun>>()
   /** Cuántas veces se canceló cada task (`cancel`): una corrida que empezó a esperar antes de la
@@ -222,10 +228,15 @@ export class ExecutionStore {
     event,
   }: StartExecution): Promise<Execution | undefined> {
     if (this.closed) return never()
+    if (ifQueued === 'merge' && event && this.joinWaiting(key, pipelineId, event)) return undefined
     const queuedAt = Date.now()
     const cancelled = this.cancellations.get(key) ?? 0
     const ticket =
-      ifQueued === 'replace' ? this.enqueueReplacing(key, pipelineId) : { replaced: false }
+      ifQueued === 'replace'
+        ? this.enqueueReplacing(key, pipelineId)
+        : ifQueued === 'merge' && event
+          ? this.enqueueMerging(key, pipelineId)
+          : { replaced: false }
     const run = this.enterWaiting(key, { pipelineId, supersedes, ticket })
     const waiting = this.noteQueued(key, pipelineId, queuedAt, event)
     let execution: Execution | undefined
@@ -293,6 +304,7 @@ export class ExecutionStore {
       if (ceded) {
         release()
         if (ticket) this.dequeue(key, pipelineId, ticket)
+        this.unqueueMerged(ticket)
         this.log.info(`${pipelineId} en cola para ${key} ${ceded}`, {
           'ia.pipeline.id': pipelineId,
         })
@@ -320,8 +332,12 @@ export class ExecutionStore {
         pipelineId,
         queuedAt,
         journal: this.journal,
+        ...(ticket?.merged ? { merged: [...ticket.merged.events] } : {}),
       })
       this.admit(execution, release)
+      // Lo sumado ya no espera: va en `merged`, y quien la corre lo entrega a su inbox (anotado
+      // como entregado: un reinicio lo re-despacha como lo que una interrumpida no leyó).
+      this.unqueueMerged(ticket)
       return execution
     }
   }
@@ -378,6 +394,37 @@ export class ExecutionStore {
   private dequeue(key: string, pipelineId: string, ticket: QueuedTicket): void {
     const slot = queueSlot(key, pipelineId)
     if (this.queued.get(slot) === ticket) this.queued.delete(slot)
+    if (this.merging.get(slot)?.ticket === ticket) this.merging.delete(slot)
+  }
+
+  /** Anota la corrida `merge` que espera turno en `key`: a ésta se suman las que lleguen. */
+  private enqueueMerging(key: string, pipelineId: string): QueuedTicket {
+    const ticket: QueuedTicket = { replaced: false, merged: { events: [], notes: [] } }
+    this.merging.set(queueSlot(key, pipelineId), { key, ticket })
+    return ticket
+  }
+
+  /**
+   * Si `pipelineId` ya tiene una corrida `merge` esperando turno en `key` (que no cede), le suma
+   * `event` y devuelve `true`: esta corrida no se encola. Su espera queda anotada en el repositorio
+   * hasta que la otra arranque, así un reinicio no la pierde.
+   */
+  private joinWaiting(key: string, pipelineId: string, event: DomainEvent<any>): boolean {
+    const head = this.merging.get(queueSlot(key, pipelineId))?.ticket
+    if (!head?.merged || head.supersededBy) return false
+    head.merged.events.push(event)
+    const note = this.noteQueued(key, pipelineId, Date.now(), event)
+    if (note) head.merged.notes.push(note)
+    this.log.info(`${pipelineId} en cola para ${key}: se suma a la que ya espera (merge)`, {
+      'ia.pipeline.id': pipelineId,
+      'ia.event.id': event.id,
+    })
+    return true
+  }
+
+  /** Borra las esperas anotadas de lo que se le sumó a `ticket`: arrancó con ellas, o cedió. */
+  private unqueueMerged(ticket: QueuedTicket | undefined): void {
+    for (const note of ticket?.merged?.notes.splice(0) ?? []) this.repository.unqueued?.(note)
   }
 
   /**
@@ -389,6 +436,8 @@ export class ExecutionStore {
   cancel(key: string, reason: string): { execution?: string; waiting: boolean } {
     const waiting = this.scheduler.waitingKeys().includes(key)
     if (waiting) this.cancellations.set(key, (this.cancellations.get(key) ?? 0) + 1)
+    // Lo que llegue después no se suma a una corrida cancelada.
+    for (const [slot, merging] of this.merging) if (merging.key === key) this.merging.delete(slot)
     const current = this.byKey.get(key)
     const execution = current?.cancel(reason) ? current.id : undefined
     return { ...(execution ? { execution } : {}), waiting }

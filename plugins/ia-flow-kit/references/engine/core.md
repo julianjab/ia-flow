@@ -581,6 +581,22 @@ Reglas que no son obvias al leer el código:
     agente no inyecta: con `replace`, el segundo comentario borraría el primero. Ojo también con
     `Redelivery` (y el re-despacho tras un reinicio): lo inyectado sin leer vuelve a pasar por las
     reglas, y con `replace` dos comentarios re-despachados a la misma pipeline se colapsan.
+  - **`merge` junta en UNA ejecución lo que espera turno** — para comentarios que llegan seguidos.
+    Una corrida de la pipeline que llega mientras otra suya espera turno en la task no se encola:
+    `ExecutionStore.start` le suma el evento a la que espera y devuelve `undefined` en el acto.
+    Al arrancar, la ejecución los trae en `Execution.merged` (en orden) y el coordinador los deja
+    en su inbox con `Execution.deliver` antes de revalidar: el disparador es el primero
+    (`ctx.event`) y los demás le llegan como inyectados, a cualquier paso que lea su inbox. Reglas
+    no obvias:
+    - **Sólo se suma a una que ESPERA.** La que ya corre no recibe nada así (para eso están los
+      `injects`); lo que llega después abre una cola nueva.
+    - **No se pierde nada.** Mientras la primera espera, cada evento sumado queda anotado en el
+      repositorio (`queued`) y un reinicio lo re-despacha; al arrancar pasa a estar entregado y sin
+      leer, y lo que nadie lee vuelve por las reglas al cerrar — también si al revalidar ya no
+      aplicaba (`superseded`).
+    - **Una corrida cancelada (`cancel`) se lleva lo sumado**, como todo lo de la task; una que
+      cede por `supersedes`, también (la que la deja sin efecto hace ese trabajo).
+    - Sin `event`, `merge` encola como `keep`.
   - **El default del store es `keep`**: `ExecutionStore.start` sin `ifQueued` encola como
     siempre; el que pide `replace` es el coordinador, con el de la pipeline.
 - **`supersedes: [ids]`: una pipeline deja sin efecto a OTRAS que piden lo mismo en la task.**
