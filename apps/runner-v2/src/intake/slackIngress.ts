@@ -1,18 +1,21 @@
 /**
- * Slack → engine, por Socket Mode: cada mensaje humano (mención o mensaje de un canal donde está el
- * bot) se despacha como `slack.message`, el equivalente del `github.<evento>` crudo de un webhook.
+ * Slack → engine, por Socket Mode: cada mensaje humano (mención, mensaje de un canal donde está el
+ * bot o mensaje directo, `isDm`) se despacha como `slack.message`, el equivalente del
+ * `github.<evento>` crudo de un webhook; abrir una pestaña de la app (Home o Mensajes, `tab`), como
+ * `slack.home_opened`.
  * Acá no se interpreta nada: qué mensaje es un pedido, de qué task es un hilo y quién lo atiende es
  * trabajo de las pipelines de entrada (`on: [slack.message]`), igual que con GitHub.
  *
  *   @ia-flow/slack-socket (ack, dedupe, bots sólo en hilos) → engine.dispatch(slack.message)
  *
- * Si ninguna pipeline escucha `slack.message` el mensaje se descarta en silencio: el bot recibe TODO
- * lo que se escribe en sus canales y anotarlo cada vez sólo haría ruido.
+ * Si ninguna pipeline escucha el tipo, el evento se descarta en silencio: el bot recibe TODO lo que
+ * se escribe en sus canales y anotarlo cada vez sólo haría ruido.
  */
 import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
 import type { EventFieldSchema } from '@ia-flow/agent-engine-definitions'
 import type { SlackClient } from '@ia-flow/slack-api'
 import {
+  type SlackHomeOpenedEvent,
   SlackSocketClient,
   type SlackSocketEvent,
   type SlackSocketOptions,
@@ -26,6 +29,7 @@ import { ThreadRoots } from './slackRoot.js'
 const telemetryLog = createLogger('ia-flow-runner-v2.slack')
 
 export const SLACK_MESSAGE = 'slack.message'
+export const SLACK_HOME_OPENED = 'slack.home_opened'
 
 export interface SlackIngressOptions {
   /** El app token (`xapp-…`, `SLACK_APP_TOKEN`), o de dónde pedirlo. Sin él, no se levanta. */
@@ -56,6 +60,7 @@ export const SLACK_MESSAGE_FIELDS: readonly EventFieldSchema[] = [
   { path: 'threadTs', type: 'string' },
   { path: 'isThreadReply', type: 'boolean' },
   { path: 'authorIsBot', type: 'boolean' },
+  { path: 'isDm', type: 'boolean' },
   { path: 'kind', type: 'string' },
   { path: 'eventId', type: 'string' },
   { path: 'mentions', type: 'list' },
@@ -65,6 +70,16 @@ export const SLACK_MESSAGE_FIELDS: readonly EventFieldSchema[] = [
   { path: 'root.fromSelf', type: 'boolean' },
   { path: 'root.mentionsSelf', type: 'boolean' },
   { path: 'root.author', type: 'string' },
+]
+
+/**
+ * Los campos del `slack.home_opened` (`slackHomeOpenedEvent`), para el catálogo: un `when` sobre
+ * `tab` (`home` o `messages`) o con un campo mal escrito se valida al cargar.
+ */
+export const SLACK_HOME_OPENED_FIELDS: readonly EventFieldSchema[] = [
+  { path: 'user', type: 'string' },
+  { path: 'tab', type: 'string' },
+  { path: 'eventId', type: 'string' },
 ]
 
 /**
@@ -88,6 +103,7 @@ export function slackMessageEvent(
       ...(event.threadTs ? { threadTs: event.threadTs } : {}),
       isThreadReply: event.isThreadReply,
       authorIsBot: event.fromBot,
+      isDm: event.isDm,
       kind: event.kind,
       eventId: event.eventId,
       mentions: event.mentions,
@@ -95,6 +111,20 @@ export function slackMessageEvent(
       ...(root ? { root } : {}),
     },
     { scope: slackScope(event) },
+  )
+}
+
+/**
+ * El `slack.home_opened` de alguien que abrió una pestaña de la app: `user` es su id de Slack y `tab`
+ * cuál abrió. Las dos pasan: la de Mensajes se descarta, si hace falta, en el `when` de quien escucha.
+ */
+export function slackHomeOpenedEvent(
+  event: SlackHomeOpenedEvent,
+): DomainEvent<Record<string, unknown>> {
+  return createEvent(
+    SLACK_HOME_OPENED,
+    { user: event.user, tab: event.tab, eventId: event.eventId },
+    { scope: { source: 'slack', user: event.user } },
   )
 }
 
@@ -127,21 +157,23 @@ export async function startSlackIngress(
     })
   }
 
-  const dispatch = async (event: SlackSocketEvent) => {
-    if (!listenedTypes(mounted, [SLACK_PREFIX]).has(SLACK_MESSAGE)) return
+  /** Despacha `domain` si alguna pipeline escucha su tipo; un fallo se loguea y no corta nada. */
+  const send = async (domain: DomainEvent<Record<string, unknown>>, where: string) => {
+    if (!listenedTypes(mounted, [SLACK_PREFIX]).has(domain.type)) return
     try {
-      await mounted.engine.dispatch(slackMessageEvent(event, botUserId, await rootOf(event)))
+      await mounted.engine.dispatch(domain)
     } catch (err) {
-      log(
-        `  ${SLACK_MESSAGE} (${event.channel} ${event.ts}): el despacho falló: ${describeError(err)}`,
-      )
-      telemetryLog.error(`${SLACK_MESSAGE}: el despacho falló`, {
+      log(`  ${domain.type} (${where}): el despacho falló: ${describeError(err)}`)
+      telemetryLog.error(`${domain.type}: el despacho falló`, {
         ...errorAttributes(err),
-        'slack.channel': event.channel,
-        'slack.ts': event.ts,
+        'slack.where': where,
       })
     }
   }
+  const dispatch = async (event: SlackSocketEvent) =>
+    send(slackMessageEvent(event, botUserId, await rootOf(event)), `${event.channel} ${event.ts}`)
+  const dispatchHome = (event: SlackHomeOpenedEvent) =>
+    send(slackHomeOpenedEvent(event), event.user)
 
   const socket = new SlackSocketClient({
     appToken: options.appToken,
@@ -149,6 +181,7 @@ export async function startSlackIngress(
     ...(botUserId ? { botUserId } : {}),
     ...options.socket,
     onEvent: dispatch,
+    onHomeOpened: dispatchHome,
   })
   if (!socket.enabled) return undefined
   try {

@@ -26,6 +26,19 @@ export interface SlackSocketEvent {
   mentions: string[]
   /** Lo publicó otro bot (un agente reviewer), no una persona. Sólo pasa si es respuesta de hilo. */
   fromBot: boolean
+  /** Es un mensaje directo al bot (`channel_type: im`): una conversación con él, no un canal. */
+  isDm: boolean
+}
+
+/** Alguien abrió una pestaña de la app (`app_home_opened`): la Home o la de Mensajes. */
+export interface SlackHomeOpenedEvent {
+  kind: 'home_opened'
+  /** Id del evento (`Ev…`): lo repite Slack si reintenta la entrega. */
+  eventId: string
+  /** El id de Slack de quien la abrió (`U…`). */
+  user: string
+  /** La pestaña que abrió, como la manda Slack: `home` o `messages`. */
+  tab: string
 }
 
 interface RawSlackEvent {
@@ -38,6 +51,8 @@ interface RawSlackEvent {
   channel?: unknown
   ts?: unknown
   thread_ts?: unknown
+  channel_type?: unknown
+  tab?: unknown
 }
 
 const str = (value: unknown): string | undefined =>
@@ -107,5 +122,20 @@ export function parseSlackEvent(
     isThreadReply,
     mentions: parseMentions(text),
     fromBot: author.fromBot,
+    isDm: event.channel_type === 'im',
   }
+}
+
+/**
+ * El payload de un `app_home_opened` como `SlackHomeOpenedEvent`, o `undefined` si es otro evento.
+ * Pasa cualquier pestaña (la de Mensajes también lo dispara): cuál cuenta lo decide quien escucha.
+ */
+export function parseSlackHomeOpened(payload: unknown): SlackHomeOpenedEvent | undefined {
+  const body = payload as { event?: RawSlackEvent; event_id?: unknown } | undefined
+  const event = body?.event
+  if (event?.type !== 'app_home_opened') return undefined
+  const user = str(event.user)
+  const eventId = str(body?.event_id)
+  const tab = str(event.tab)
+  return user && eventId && tab ? { kind: 'home_opened', eventId, user, tab } : undefined
 }

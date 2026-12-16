@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseMentions, parseSlackEvent, stripMention } from '../events.js'
+import { parseMentions, parseSlackEvent, parseSlackHomeOpened, stripMention } from '../events.js'
 
 const payload = (event: Record<string, unknown>, eventId = 'Ev1') => ({
   event_id: eventId,
@@ -18,6 +18,7 @@ describe('parseSlackEvent', () => {
       isThreadReply: false,
       mentions: ['UBOT'],
       fromBot: false,
+      isDm: false,
     })
   })
 
@@ -94,6 +95,37 @@ describe('parseSlackEvent', () => {
         parseSlackEvent(payload({ ...reply, user: 'UBOT' }), { botUserId: 'UBOT' }),
       ).toBeUndefined()
     })
+  })
+})
+
+describe('parseSlackEvent: direct messages', () => {
+  it('a message in a DM with the bot says isDm; one in a channel does not', () => {
+    const dm = { type: 'message', user: 'U1', channel: 'D1', ts: '1.1', text: 'hola' }
+    expect(parseSlackEvent(payload({ ...dm, channel_type: 'im' }), {})?.isDm).toBe(true)
+    expect(
+      parseSlackEvent(payload({ ...dm, channel: 'C1', channel_type: 'channel' }), {})?.isDm,
+    ).toBe(false)
+  })
+})
+
+describe('parseSlackHomeOpened', () => {
+  it('opening a tab: who opened it, which tab and the event id', () => {
+    expect(
+      parseSlackHomeOpened(payload({ type: 'app_home_opened', user: 'U7', tab: 'home' }, 'EvH')),
+    ).toEqual({ kind: 'home_opened', eventId: 'EvH', user: 'U7', tab: 'home' })
+    expect(
+      parseSlackHomeOpened(
+        payload({ type: 'app_home_opened', user: 'U7', tab: 'messages' }, 'EvM'),
+      ),
+    ).toEqual({ kind: 'home_opened', eventId: 'EvM', user: 'U7', tab: 'messages' })
+  })
+
+  it('another event, a missing user or a missing tab is not an opening', () => {
+    expect(parseSlackHomeOpened(payload({ type: 'app_home_opened', user: 'U7' }))).toBeUndefined()
+    expect(parseSlackHomeOpened(payload({ type: 'message', user: 'U7' }))).toBeUndefined()
+    expect(
+      parseSlackHomeOpened(payload({ type: 'app_home_opened', tab: 'home', user: undefined })),
+    ).toBeUndefined()
   })
 })
 
