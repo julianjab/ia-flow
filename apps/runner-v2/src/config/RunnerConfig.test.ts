@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
-import { resolveConditionRefs, SourceBuilder } from '@ia-flow/agent-engine-definitions'
+import {
+  EventCatalog,
+  resolveConditionRefs,
+  SourceBuilder,
+} from '@ia-flow/agent-engine-definitions'
 import {
   loadRunnerConfig,
   ProjectFileSchema,
@@ -492,5 +496,37 @@ describe('project.yaml policies', () => {
     expect(() => new SourceBuilder({ functions: { noop: () => undefined } }).build(docs)).toThrow(
       /policy "other" no está .* hay: lane/,
     )
+  })
+})
+
+describe('project.yaml events', () => {
+  it('un evento propio valida el when de quien lo escucha y no avisa como "nadie lo publica"', () => {
+    const dir = config('      events: ./events\n      pipelines: ./pipelines\n')
+    mkdirSync(join(dir, 'events'))
+    mkdirSync(join(dir, 'pipelines'))
+    writeFileSync(
+      join(dir, 'events', 'work.yaml'),
+      'id: work.requested\nfields:\n  reason: string\n',
+    )
+    const pipeline = (field: string) =>
+      writeFileSync(
+        join(dir, 'pipelines', 'p.yaml'),
+        `id: p\non: [work.requested]\nwhen: [ { field: ${field}, op: eq, value: x } ]\ndo: [ { function: noop } ]\n`,
+      )
+    const build = () => {
+      const project = loadRunnerConfig(dir).projects[0]
+      const source = new YamlDefinitionSource({ id: 'p', ...project?.source })
+      const builder = new SourceBuilder({
+        functions: { noop: () => undefined },
+        events: new EventCatalog([]),
+      })
+      builder.build(source.read())
+      return builder
+    }
+
+    pipeline('reason')
+    expect(build().unknownTriggers).toEqual([])
+    pipeline('reasn')
+    expect(build).toThrow(/reasn/)
   })
 })
