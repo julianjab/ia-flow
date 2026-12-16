@@ -165,18 +165,16 @@ id: board
 on: [ issue.status_changed ]
 firstMatch: true
 ifInjected: skip                       # si el agente que corre ya lo leyó, no lo pide de nuevo
+emitDefaults:                          # lo que lleva cada emit que no lo dice (un paso lo pisa)
+  guard: true                          # el consumidor revalida el `when` del paso al tomar turno
+  inherit: true                        # la task entera viaja en el pedido
+  detach: true                         # no espera al consumidor
 do:
   - emit: build.requested
     when: [ { ref: build-lane }, { field: from, op: eq, value: Review } ]
-    guard: true                        # el consumidor revalida este `when` al tomar turno
-    inherit: true                      # la task entera viaja en el pedido
-    detach: true                       # no espera al consumidor
     payload: { reason: reentry }
   - emit: build.requested
     when: [ { ref: build-lane } ]
-    guard: true
-    inherit: true
-    detach: true
     payload: { reason: arrival }
 
 # pipelines/20-build.yaml — el consumidor: sin guarda propia
@@ -196,6 +194,15 @@ do:
     briefs:
       arrival: "Implementá el PRD."
       reentry: "El review pidió cambios: leelos en el PR y corregí."
+```
+
+Una reacción que sólo corta al agente que corre (una persona puso `blocked`) no necesita pasos:
+
+```yaml
+id: blocked-by-person
+on: [ issue.labeled ]
+when: [ { field: label, op: eq, value: blocked } ]
+ifRunning: interrupt                   # sin `do`: sólo interrumpe (sin interrupt, no carga)
 ```
 
 Si un `on` no está en el catálogo de eventos ni lo emite ningún `emit` de la fuente, el runner avisa

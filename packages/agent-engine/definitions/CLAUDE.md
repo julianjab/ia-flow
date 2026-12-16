@@ -109,7 +109,11 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
 - **`emit` como pedido de trabajo** (`EmitStepFactory`): `inherit: true` (payload del padre con
   el propio encima), `detach: true` (publica sin esperar ni `executionId`) y `guard: true | [filas]`
   (`true` = el `when` del paso, ya con sus `ref` resueltos; las filas propias también resuelven
-  `ref`). Una guarda que lee `steps.*`, o `guard: true` sin `when`, no carga.
+  `ref`). Una guarda que lee `steps.*`, o `guard: true` sin `when`, no carga. `emitDefaults:
+  { inherit?, detach?, guard?: true }` en la pipeline los pone en cada `emit` que no los dice, en
+  cualquier nivel (`withEmitDefaults`, antes de armar); `guard` sólo a uno con `when`.
+- **Una pipeline sin pasos** (`do` ausente o `[]`) sólo carga con `ifRunning: interrupt` (suelto
+  o por su política): una reacción que sólo corta al agente que corre.
 - **Un `on` que nadie publica avisa** (`unknownTriggers`, `triggers.ts`): no está en el catálogo
   (app + engine + `events/`), ni lo publica la app por fuera (`Catalogs.publishedOutside`: los
   webhooks crudos), ni lo emite un `emit` de la fuente con el tipo escrito. Un aviso por carga
