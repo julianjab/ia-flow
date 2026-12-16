@@ -12,6 +12,7 @@ import { type IssueRef, labelToParent, statusToParent } from './parentEvents.js'
 import { notifyBlockersRefined } from './refinedBlockers.js'
 import { notifyRelatedMerged } from './relatedMerged.js'
 import { Announced, notifySiblingConflicts } from './siblingConflicts.js'
+import { locateSlack } from './slack.js'
 import { type TaskInput, taskPayload } from './task.js'
 import { notifyDependents } from './unblock.js'
 
@@ -68,6 +69,38 @@ function webhook(type: string, raw: Record<string, unknown>): Published {
   const located = locate(type, raw)
   if ('skip' in located) throw new Error(located.skip)
   return { fields: located, ...('pr' in located && located.pr ? { pr: located.pr } : {}) }
+}
+
+/** Una respuesta en un hilo de Slack, como la ubica `locateSlack` (con el raíz que trae el evento). */
+async function slackReply(): Promise<Published> {
+  const located = await locateSlack(
+    {
+      text: 'dale',
+      channel: 'C1',
+      author: 'U1',
+      ts: '2.1',
+      threadTs: '2.0',
+      isThreadReply: true,
+      authorIsBot: false,
+      mentionsBot: false,
+      root: {
+        text: 'acme/api#5',
+        fromBot: true,
+        fromSelf: true,
+        mentionsSelf: false,
+        author: 'UB',
+      },
+    },
+    {
+      threads: {
+        rootOf: async () => undefined,
+        permalink: async () => 'https://x.slack.com/archives/C1/p20',
+        userName: async () => 'dev',
+      },
+    },
+  )
+  if ('skip' in located) throw new Error(located.skip)
+  return { fields: located }
 }
 
 /** Un puerto que anota lo que se publica: cualquier aviso derivado publica por acá. */
@@ -152,6 +185,7 @@ const BUILDERS: Record<string, () => Promise<Published[]>> = {
     webhook('projects_v2_item', itemRaw('edited', { field_name: 'Priority' })),
   ],
   issue_comment: async () => [
+    await slackReply(),
     webhook('issue_comment', issueRaw('created', { comment: { id: 3, body: 'hola' } })),
     webhook(
       'issue_comment',

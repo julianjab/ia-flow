@@ -27,6 +27,7 @@ const human = (extra: Partial<SlackSocketEvent> = {}): SlackSocketEvent => ({
   ts: '10.1',
   isThreadReply: false,
   mentions: ['UBOT'],
+  fromBot: false,
   ...extra,
 })
 
@@ -54,6 +55,19 @@ describe('slackMessageEvent', () => {
       isThreadReply: true,
       mentionsBot: false,
     })
+  })
+
+  it('carries authorIsBot, so a pipeline can tell a reviewer agent from a person', () => {
+    const reply = human({ kind: 'message', threadTs: '9.0', isThreadReply: true, fromBot: true })
+    expect(slackMessageEvent(reply, 'UBOT').payload).toMatchObject({ authorIsBot: true })
+    expect(slackMessageEvent(human(), 'UBOT').payload).toMatchObject({ authorIsBot: false })
+  })
+
+  it('carries the root of the thread when it has one, and nothing otherwise', () => {
+    const root = { text: 'acme/api#7', fromBot: true, fromSelf: true, mentionsSelf: false }
+    const reply = human({ kind: 'message', threadTs: '9.0', isThreadReply: true })
+    expect(slackMessageEvent(reply, 'UBOT', root).payload).toMatchObject({ root })
+    expect(slackMessageEvent(human(), 'UBOT').payload).not.toHaveProperty('root')
   })
 })
 
@@ -108,6 +122,7 @@ function ingress(
     openResult?: { ok: boolean; url?: string; error?: string }
     token?: string | undefined
     botUserId?: () => Promise<string>
+    replies?: (ref: { channel: string; ts: string }) => Promise<unknown[]>
   } = {},
 ) {
   FakeSocket.all = []
@@ -124,7 +139,15 @@ function ingress(
         }),
     },
   }
-  const slack = { enabled: true, botUserId: opts.botUserId ?? (async () => 'UBOT') }
+  const reads: string[] = []
+  const slack = {
+    enabled: true,
+    botUserId: opts.botUserId ?? (async () => 'UBOT'),
+    replies: (async (ref: { channel: string; ts: string }) => {
+      reads.push(`${ref.channel}:${ref.ts}`)
+      return opts.replies ? opts.replies(ref) : [{ user: 'UBOT', text: 'revisar acme/api#7' }]
+    }) as never,
+  }
   const start = () =>
     startSlackIngress(mounted as never, slack, {
       appToken: () => ('token' in opts ? opts.token : 'xapp-1'),
@@ -137,7 +160,7 @@ function ingress(
         webSocketImpl: FakeSocket as never,
       },
     })
-  return { start, dispatched, logs }
+  return { start, dispatched, logs, reads }
 }
 
 /** Arranca el ingreso y contesta el `hello` de Slack. */
@@ -162,6 +185,53 @@ describe('startSlackIngress', () => {
     expect(i.dispatched[0]?.type).toBe('slack.message')
     expect(i.dispatched[0]?.payload).toMatchObject({ author: 'U1', mentionsBot: true })
     expect(i.logs).toContain('→ escuchando Slack por Socket Mode')
+  })
+
+  it('a thread reply carries its root, read once per thread', async () => {
+    const i = ingress()
+    const { socket } = await started(i)
+    const reply = (ts: string, id: string) => ({
+      ...envelope('dale', ts, id),
+      payload: {
+        event_id: `Ev-${ts}`,
+        event: { type: 'message', user: 'U1', channel: 'C1', ts, text: 'dale', thread_ts: '9.0' },
+      },
+    })
+    socket.receive(reply('9.1', 'e1'))
+    socket.receive(reply('9.2', 'e2'))
+    await waitFor(() => expect(i.dispatched).toHaveLength(2))
+    expect(i.dispatched[0]?.payload).toMatchObject({
+      isThreadReply: true,
+      authorIsBot: false,
+      root: { text: 'revisar acme/api#7', fromBot: true, fromSelf: true, author: 'UBOT' },
+    })
+    expect(i.reads).toEqual(['C1:9.0'])
+  })
+
+  it('if the root cannot be read, the reply still goes out, without it', async () => {
+    const i = ingress({
+      replies: async () => {
+        throw new Error('ratelimited')
+      },
+    })
+    const { socket } = await started(i)
+    socket.receive({
+      ...envelope('dale', '9.1'),
+      payload: {
+        event_id: 'Ev-9.1',
+        event: {
+          type: 'message',
+          user: 'U1',
+          channel: 'C1',
+          ts: '9.1',
+          text: 'dale',
+          thread_ts: '9.0',
+        },
+      },
+    })
+    await waitFor(() => expect(i.dispatched).toHaveLength(1))
+    expect(i.dispatched[0]?.payload).not.toHaveProperty('root')
+    expect(i.logs.some((line) => line.includes('no pude leer el raíz del hilo'))).toBe(true)
   })
 
   it('drops the message silently when no pipeline listens to slack.message', async () => {

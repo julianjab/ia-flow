@@ -1,15 +1,16 @@
 /**
- * La respuesta de una persona en el hilo de un pedido de review, hasta la task a la que contesta:
- * `locateSlack` (puro, contra un hilo simulado), el texto que abre el hilo y el pipeline de entrada.
+ * Un mensaje de Slack hasta la task de la que habla: `locateSlack` (puro, contra un hilo simulado)
+ * sólo la ubica y publica los hechos (quién abrió el hilo, si es un bot, si menciona al runner) para
+ * que la config decida; y el texto que abre el hilo.
  */
 import { describe, expect, it } from 'bun:test'
 import { withThreadRefs } from '../actions/RequestSlackReviewAction.js'
-import { locateSlack, type SlackThreadPort } from './slack.js'
+import { locateSlack, type SlackThreadPort, type SlackThreadRoot } from './slack.js'
 
 const ROOT =
   '<@U1> porfavor revisar\nhttps://github.com/acme/subscriptions/pull/12\nIssue: acme/subscriptions#7'
 
-function thread(root: { text: string; fromBot: boolean } | null = { text: ROOT, fromBot: true }) {
+function thread(root: SlackThreadRoot | null = { text: ROOT, fromBot: true }) {
   const calls: string[] = []
   const port: SlackThreadPort = {
     rootOf: async (channel, threadTs) => {
@@ -64,6 +65,67 @@ describe('locateSlack', () => {
     expect(extra.replyInstructions).toContain('CREV1')
   })
 
+  it('publishes the facts a config filters on, without filtering', async () => {
+    const { port } = thread({
+      text: ROOT,
+      fromBot: true,
+      fromSelf: false,
+      mentionsSelf: true,
+      author: 'UOTHER',
+    })
+    const location = await locateSlack(reply({ authorIsBot: true, mentionsBot: true }), {
+      threads: port,
+    })
+    expect(location).toMatchObject({
+      number: 7,
+      extra: {
+        slack: {
+          isThreadReply: true,
+          author: 'UJULI',
+          authorIsBot: true,
+          mentionsSelf: true,
+          root: { fromBot: true, fromSelf: false, mentionsSelf: true, author: 'UOTHER' },
+        },
+      },
+    })
+  })
+
+  it('takes what main used to skip: a thread a person opened, a bot reply', async () => {
+    for (const root of [
+      { text: ROOT, fromBot: false },
+      { text: ROOT, fromBot: true, fromSelf: false },
+    ]) {
+      const { port } = thread(root)
+      expect(await locateSlack(reply({ authorIsBot: true }), { threads: port })).toMatchObject({
+        number: 7,
+      })
+    }
+  })
+
+  it('uses the root the ingress put in the event, without asking Slack', async () => {
+    const { port, calls } = thread(null)
+    const root = { text: ROOT, fromBot: true, fromSelf: true, mentionsSelf: false, author: 'UBOT' }
+    const location = await locateSlack(reply({ root }), { threads: port })
+    expect(location).toMatchObject({ number: 7, extra: { slack: { root: { fromSelf: true } } } })
+    expect(calls).toEqual([])
+  })
+
+  it('outside a thread, the task comes from the message itself, and the reply opens a thread under it', async () => {
+    const { port, calls } = thread()
+    const location = await locateSlack(
+      reply({ isThreadReply: false, threadTs: undefined, text: 'mirá acme/subscriptions#9' }),
+      { threads: port },
+    )
+    expect(location).toMatchObject({
+      number: 9,
+      extra: { slack: { isThreadReply: false, threadTs: '1700000001.000200' } },
+    })
+    expect((location as unknown as { extra: { slack: object } }).extra.slack).not.toHaveProperty(
+      'root',
+    )
+    expect(calls).toEqual([])
+  })
+
   it('falls back to the Slack display name when the author is not in slack.users', async () => {
     const { port } = thread()
     expect(await locateSlack(reply(), { threads: port })).toMatchObject({
@@ -81,32 +143,27 @@ describe('locateSlack', () => {
     expect(location).not.toHaveProperty('number')
   })
 
-  it('skips what is not a reply to a review request of the bot', async () => {
-    const { port, calls } = thread()
-    for (const extra of [
-      { isThreadReply: false },
-      { threadTs: undefined },
-      { text: '' },
-      { author: undefined },
-    ]) {
+  it('skips only what has no task: no issue nor PR, an unreadable root, a message without text', async () => {
+    const { port } = thread()
+    for (const extra of [{ text: '' }, { author: undefined }]) {
       expect(await locateSlack(reply(extra), { threads: port }), JSON.stringify(extra)).toEqual({
-        skip: 'slack.message no es la respuesta de un hilo',
+        skip: 'slack.message sin canal, ts, autor o texto',
       })
     }
-    expect(calls).toEqual([])
-
-    const human = thread({ text: ROOT, fromBot: false })
-    expect(await locateSlack(reply(), { threads: human.port })).toEqual({
-      skip: 'el hilo no es un pedido del bot',
+    expect(await locateSlack(reply({ threadTs: undefined }), { threads: port })).toEqual({
+      skip: 'una respuesta de hilo sin threadTs',
     })
     const missing = thread(null)
     expect(await locateSlack(reply(), { threads: missing.port })).toEqual({
-      skip: 'el hilo no es un pedido del bot',
+      skip: 'no se pudo leer el mensaje que abrió el hilo',
     })
     const noRefs = thread({ text: 'hola a todos', fromBot: true })
     expect(await locateSlack(reply(), { threads: noRefs.port })).toEqual({
       skip: 'el mensaje que abrió el hilo no trae un issue ni un PR',
     })
+    expect(
+      await locateSlack(reply({ isThreadReply: false, text: 'hola' }), { threads: port }),
+    ).toEqual({ skip: 'el mensaje no trae un issue ni un PR' })
   })
 })
 
