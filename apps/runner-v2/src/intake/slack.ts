@@ -73,7 +73,8 @@ export async function locateSlack(raw: Raw, deps: SlackLocateDeps): Promise<Loca
     extra: {
       action: 'created',
       source: 'slack',
-      slack: { channel, threadTs, thread },
+      // `ts`: el mensaje mismo, para reaccionarle (el acuse 👀/⏳).
+      slack: { channel, threadTs, thread, ts },
       replyInstructions: replyInstructions(channel, thread),
     },
     comment: { body, author: name, id: Number(ts.replace('.', '')) },

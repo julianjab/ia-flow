@@ -83,6 +83,8 @@ export interface ExecutionProps {
   /** Cuándo se pidió (`Date.now()` del `start`); default: ahora, sin espera. */
   queuedAt?: number
   journal?: ExecutionJournal
+  /** Los eventos que se le sumaron mientras esperaba turno (`ifQueued: merge`), en orden. */
+  merged?: readonly DomainEvent<any>[]
 }
 
 export class Execution {
@@ -90,6 +92,9 @@ export class Execution {
   readonly id: string
   readonly key: string
   readonly pipelineId: string
+  /** Lo que se le sumó mientras esperaba turno (`ifQueued: merge`): quien la corre se lo entrega
+   *  (`deliver`) antes de arrancar. Vacío salvo con `merge`. */
+  readonly merged: readonly DomainEvent<any>[]
   private readonly startedMs: number
   readonly startedAt: string
   /** Cuánto esperó turno (su task ocupada) o lugar bajo el tope antes de arrancar. */
@@ -123,6 +128,7 @@ export class Execution {
     this.id = props.id
     this.key = props.key
     this.pipelineId = props.pipelineId
+    this.merged = props.merged ?? []
     this.journal = props.journal
     if (restored) {
       this.startedMs = Date.parse(restored.startedAt)
@@ -229,6 +235,16 @@ export class Execution {
     this.inbox.deliver(message, event, accepting)
     if (!this.stopped) this.journal?.delivered(this.id, event)
     return true
+  }
+
+  /**
+   * Le deja `event` en el inbox para cualquier paso que lo lea, esté o no en su loop — lo que se le
+   * sumó mientras esperaba turno (`merged`). Lo que nadie lee se re-despacha al cerrar, como un
+   * inyectado.
+   */
+  deliver(message: string, event: DomainEvent<any>): void {
+    this.inbox.deliver(message, event)
+    if (!this.stopped) this.journal?.delivered(this.id, event)
   }
 
   /**
