@@ -28,13 +28,15 @@ export class RunLauncher {
    * Corre las pipelines elegidas para `event`, resolviendo cada una contra la ejecución de su task
    * con `resolve` — y la reanudación, si el evento despertó una pausa. `resolve` se llama en orden,
    * intercalado con el lanzamiento de las desacopladas: cada una ocupa su task en el mismo tick, y
-   * la siguiente la ve ocupada.
+   * la siguiente la ve ocupada. `resolved`, si viene, se llama con todas resueltas, antes de
+   * esperar las corridas.
    */
   async launch(
     toRun: Candidate[],
     event: DomainEvent<any>,
     offer: Offer | undefined,
     resolve: (candidate: Candidate) => Resolution,
+    resolved?: () => void,
   ): Promise<DispatchOutcome> {
     const runs: Array<() => Promise<unknown>> = []
     const start = (run: () => Promise<unknown>, detach: boolean) => {
@@ -49,6 +51,7 @@ export class RunLauncher {
       others = true
       start(this.watched(run, event, candidate.pipeline.id), detach ?? false)
     }
+    resolved?.()
     // Sin otras corridas, el resultado es lo que pasó con la ejecución de la task (o nada).
     const quiet = offer ? offer.kind : 'skipped'
     if (runs.length === 0) return others ? 'dispatched' : quiet

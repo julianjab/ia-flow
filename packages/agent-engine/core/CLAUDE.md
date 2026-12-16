@@ -659,6 +659,16 @@ Reglas que no son obvias al leer el código:
   suya.
 - **Suites de contrato.** Un store o una fuente nueva prueba que sustituye a la de memoria con
   `executionStoreContract` / `pipelineSourceContract` (`@ia-flow/agent-engine/testing`).
+- **`EngineOptions.feedback`: lo que pasó con un evento, para quien lo mandó.** `dropped` se llama
+  una vez cuando NINGUNA pipeline con agentes lo atiende: todas las que lo iban a correr lo
+  descartaron (`ifRunning: skip`) o, después de esperar, cerraron `superseded` al revalidar. No se
+  llama si alguna corrió, si se inyectó o reanudó una pausa, ni si una corrida suya cedió ante otra
+  (`ifQueued`, `supersedes`: el trabajo lo hace ésa). Lo lleva `FeedbackTracker` por evento (WeakMap);
+  sin `feedback` no se crea. Qué es "una persona" y dónde avisarle lo decide la app.
+  `injected` avisa que el paso activo lo aceptó; `queued`, que una regla con agentes lo corre
+  cuando la task se libere (`wait`/`interrupt`, una vez por evento, también si vuelve por
+  `Redelivery`); `started`, que esa corrida tomó su turno y corre (después de revalidar). Todo
+  sincrónico desde el despacho, sin intervalos.
 - **El formato del mensaje inyectado es de la app** (`formatMessage`): el engine no sabe qué es un
   comentario o una review.
 
