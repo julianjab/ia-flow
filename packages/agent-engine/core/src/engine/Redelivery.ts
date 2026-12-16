@@ -73,6 +73,7 @@ export class Redelivery {
       event,
       offer,
       (candidate) => this.coordinator.resolveRunning(candidate, event, offer),
+      () => this.coordinator.settled(event, offer),
     )
   }
 }

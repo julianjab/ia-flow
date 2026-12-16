@@ -54,6 +54,7 @@ describe('locateSlack', () => {
           channel: 'CREV1',
           threadTs: '1700000000.000100',
           thread: 'https://x.slack.com/archives/CREV1/p1700000000000100',
+          ts: '1700000001.000200',
         },
       },
     })
