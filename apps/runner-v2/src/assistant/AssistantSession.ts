@@ -174,12 +174,16 @@ export class AssistantSession {
     return this.backend.now?.() ?? new Date()
   }
 
-  async listTasks() {
-    this.activity('list_tasks', 'leyendo la bandeja')
+  /** La bandeja del contexto; con `forLogin`, sólo las tareas de esa persona (fuera de una tarea). */
+  async listTasks(forLogin?: string) {
+    this.activity(
+      'list_tasks',
+      forLogin ? `leyendo la bandeja de ${forLogin}` : 'leyendo la bandeja',
+    )
     const items =
       this.scope.kind === 'task'
         ? [await this.task(this.scope.ref)]
-        : (await this.backend.inbox.inbox(this.projectId)).items
+        : (await this.backend.inbox.inbox(this.projectId, forLogin)).items
     const now = this.now()
     return {
       now: now.toISOString(),
