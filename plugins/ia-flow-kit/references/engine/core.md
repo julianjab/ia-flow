@@ -579,6 +579,12 @@ Reglas que no son obvias al leer el código:
     columna Build: un cambio de status, la edición de otro campo, un desbloqueo) interrumpe sólo
     con los que pasan su `interruptOn` (`{ on, when }`); los demás esperan como `wait`. Sin él,
     todos interrumpen (`Pipeline.interrupts`).
+  - **Una reacción (pipeline sin agentes ni pausas) también interrumpe.** Con `ifRunning:
+    interrupt`, si la task tiene una ejecución corriendo y el evento pasa su `interruptOn` (y no es
+    `selfOriginated`), le avisa al agente que ceda — y corre en el acto, directo, sin abrir
+    ejecución ni esperar turno (`ExecutionCoordinator.reactRunning`). Ej. una persona pone
+    `blocked`: la reacción comenta y el agente para, sin una pausa vacía de por medio. Con otro
+    `ifRunning`, una reacción corre como siempre y no toca al agente.
   - **El texto es de la app.** `EngineOptions.interruptReason(event, pipeline)` dice qué pasó
     ("la tarjeta pasó a Review"); el aviso al modelo lo arma `interruptNotice`. Una pipeline puede
     traer el suyo (`interruptReason`, plantilla contra el payload) y cada filtro de `interruptOn`

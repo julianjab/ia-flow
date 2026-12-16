@@ -96,11 +96,12 @@ function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): st
   return `llegó "${event.type}" y va a correr "${pipeline.id}"`
 }
 
-/** El aviso que lee el agente interrumpido en su próxima vuelta. */
+/** El aviso que lee el agente interrumpido en su próxima vuelta: que publique lo que lleva y ceda. */
 export function interruptNotice({ reason }: Interruption): string {
   return [
     `⚠️ Interrupción: ${reason}. Otra ejecución va a retomar esta task apenas termines.`,
-    `Dejá lo que estás haciendo en un estado consistente (sin cambios a medias) y cerrá tu turno YA con \`${YIELD_TOOL_NAME}\`, contando en qué quedaste: qué hiciste, qué falta y lo que el siguiente necesite saber.`,
+    'Antes de ceder, publicá lo que llevás para que no se pierda, aunque esté a medias: si trabajás en un worktree, commit y push de lo que tengas; si no, dejá publicado lo que alcanzaste (el documento parcial, el comentario).',
+    `Después cerrá tu turno con \`${YIELD_TOOL_NAME}\`, contando en qué quedaste: qué publicaste y dónde, qué falta y lo que el siguiente necesite saber.`,
     'No elijas ninguna salida (submit_*) ni sigas con el trabajo.',
   ].join('\n')
 }
@@ -233,7 +234,6 @@ export class ExecutionCoordinator {
   resolveRunning(candidate: Candidate, event: DomainEvent<any>, offer?: Offer): Resolution {
     const { pipeline } = candidate
     const executions = this.executions
-    const key = executions && pipeline.needsExecution ? this.executionKey(event) : undefined
     const direct = () => this.runPipeline(candidate, event)
     // La ejecución de la task ya lo recibió (su paso activo, o reanudándose): otra corrida de
     // agentes sobre la misma task sería hacer el trabajo dos veces. Una sin agentes corre igual,
@@ -245,9 +245,13 @@ export class ExecutionCoordinator {
           ...(offer.kind === 'injected' && offer.stepId ? { agentId: offer.stepId } : {}),
         }
       : undefined
-    if (!executions || key === undefined) {
-      return taken && pipeline.ifInjected === 'skip' ? taken : { decision: 'direct', run: direct }
+    // Sin agentes ni pausas no abre ejecución, pero con `interrupt` igual corta al agente que corre.
+    if (!pipeline.needsExecution) {
+      if (taken && pipeline.ifInjected === 'skip') return taken
+      return this.reactRunning(candidate, event, direct)
     }
+    const key = executions ? this.executionKey(event) : undefined
+    if (!executions || key === undefined) return { decision: 'direct', run: direct }
     if (taken) return taken
     const current = executions.current(key)
     const executionId = current?.id
@@ -318,6 +322,32 @@ export class ExecutionCoordinator {
       // Nacido dentro de OTRA ejecución (hacia esta task): no se espera, ver `RunLauncher.detach`.
       detach: event.executionId !== undefined,
       ...(executionId ? { executionId } : {}),
+    }
+  }
+
+  /**
+   * Una pipeline sin agentes ni pausas (una reacción: poner un label, comentar) corre directo, sin
+   * ejecución. Con `ifRunning: 'interrupt'`, si la task tiene una ejecución en curso y el evento
+   * pasa su `interruptOn`, además le avisa al agente que corre que ceda (`interrupt`) — sin esperar
+   * su turno: la reacción no ocupa la task. Ej. una persona pone `blocked` y el agente para.
+   */
+  private reactRunning(
+    { pipeline }: Candidate,
+    event: DomainEvent<any>,
+    direct: () => Promise<unknown>,
+  ): Resolution {
+    if (pipeline.ifRunning !== 'interrupt' || !this.executions) {
+      return { decision: 'direct', run: direct }
+    }
+    const current = this.currentFor(event)
+    if (current?.status !== 'running' || !pipeline.interrupts(event)) {
+      return { decision: 'direct', run: direct }
+    }
+    const interrupted = this.interrupt(current, pipeline, event)
+    return {
+      decision: interrupted ? 'interrupts' : 'direct',
+      run: direct,
+      executionId: current.id,
     }
   }
 
