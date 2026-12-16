@@ -38,3 +38,5 @@ export {
   WhenTextNode,
 } from './schema.js'
 export { sourceEventCatalog } from './sourceEvents.js'
+export type { UnknownTrigger } from './triggers.js'
+export { unknownTriggers, unknownTriggersWarning } from './triggers.js'

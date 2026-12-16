@@ -69,7 +69,8 @@ function walk(node: unknown, catalog: ConditionCatalog, events: string[] | undef
   return Object.fromEntries(
     Object.entries(record).map(([key, value]) => [
       key,
-      key === 'when' && Array.isArray(value)
+      // `guard` de un `emit`: filas como un `when`.
+      (key === 'when' || key === 'guard') && Array.isArray(value)
         ? resolveRefs(value as ConditionRow[], catalog, own ? { events: own } : {})
         : walk(value, catalog, own),
     ]),

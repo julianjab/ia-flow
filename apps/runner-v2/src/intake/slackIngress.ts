@@ -11,6 +11,7 @@
  * se escribe en sus canales y anotarlo cada vez sólo haría ruido.
  */
 import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
+import type { EventFieldSchema } from '@ia-flow/agent-engine-definitions'
 import type { SlackClient } from '@ia-flow/slack-api'
 import {
   type SlackHomeOpenedEvent,
@@ -21,6 +22,8 @@ import {
 import { createLogger, describeError, errorAttributes } from '@ia-flow/telemetry'
 import type { MountedRunner } from '../boot.js'
 import { listenedTypes, SLACK_PREFIX } from './listening.js'
+import type { SlackThreadRoot } from './slack.js'
+import { ThreadRoots } from './slackRoot.js'
 
 const telemetryLog = createLogger('ia-flow-runner-v2.slack')
 
@@ -44,10 +47,40 @@ export function slackScope(event: SlackSocketEvent): Record<string, string> {
   }
 }
 
-/** El `slack.message` de un mensaje (los campos de `event-catalog.ts` + lo que el intake necesita). */
+/**
+ * Los campos del `slack.message` (`slackMessageEvent`), para el catálogo de eventos del runner: con
+ * ellos el `when` de una pipeline sobre `slack.message` (el `intake-slack`) se valida al cargar.
+ */
+export const SLACK_MESSAGE_FIELDS: readonly EventFieldSchema[] = [
+  { path: 'text', type: 'string' },
+  { path: 'channel', type: 'string' },
+  { path: 'author', type: 'string' },
+  { path: 'ts', type: 'string' },
+  { path: 'threadTs', type: 'string' },
+  { path: 'isThreadReply', type: 'boolean' },
+  { path: 'authorIsBot', type: 'boolean' },
+  { path: 'isDm', type: 'boolean' },
+  { path: 'kind', type: 'string' },
+  { path: 'eventId', type: 'string' },
+  { path: 'mentions', type: 'list' },
+  { path: 'mentionsBot', type: 'boolean' },
+  { path: 'root.text', type: 'string' },
+  { path: 'root.fromBot', type: 'boolean' },
+  { path: 'root.fromSelf', type: 'boolean' },
+  { path: 'root.mentionsSelf', type: 'boolean' },
+  { path: 'root.author', type: 'string' },
+]
+
+/**
+ * El `slack.message` de un mensaje: lo que trae y los hechos con los que una config decide si es
+ * para este runner —`authorIsBot`, `mentionsBot` y, en una respuesta de hilo, `root` (quién abrió el
+ * hilo, si menciona al runner, y su texto, de donde `resolve_task` saca la task)—. Nada se filtra
+ * acá: lo decide el `when` de quien escucha `slack.message`.
+ */
 export function slackMessageEvent(
   event: SlackSocketEvent,
   botUserId: string | undefined,
+  root?: SlackThreadRoot,
 ): DomainEvent<Record<string, unknown>> {
   return createEvent(
     SLACK_MESSAGE,
@@ -58,12 +91,13 @@ export function slackMessageEvent(
       ts: event.ts,
       ...(event.threadTs ? { threadTs: event.threadTs } : {}),
       isThreadReply: event.isThreadReply,
-      fromBot: event.fromBot,
+      authorIsBot: event.fromBot,
       isDm: event.isDm,
       kind: event.kind,
       eventId: event.eventId,
       mentions: event.mentions,
       mentionsBot: botUserId !== undefined && event.mentions.includes(botUserId),
+      ...(root ? { root } : {}),
     },
     { scope: slackScope(event) },
   )
@@ -90,13 +124,24 @@ export interface SlackIngress {
  */
 export async function startSlackIngress(
   mounted: Pick<MountedRunner, 'pipelines' | 'engine'>,
-  slack: Pick<SlackClient, 'enabled' | 'botUserId'>,
+  slack: Pick<SlackClient, 'enabled' | 'botUserId' | 'replies'>,
   options: SlackIngressOptions,
 ): Promise<SlackIngress | undefined> {
   const { log } = options
   // El id del bot hace falta para no despertarse con lo que uno mismo publica; sin bot token se
   // sigue igual (de otros bots sólo pasan las respuestas de hilo, `parseSlackEvent`).
   const botUserId = slack.enabled ? await slack.botUserId().catch(() => undefined) : undefined
+  const roots = new ThreadRoots(slack, botUserId)
+  /** El raíz del hilo de una respuesta: sin bot token, o si Slack no contesta, el evento va sin él. */
+  const rootOf = async (event: SlackSocketEvent) => {
+    if (!event.isThreadReply || !event.threadTs || !slack.enabled) return undefined
+    return roots.of(event.channel, event.threadTs).catch((err: unknown) => {
+      log(
+        `  ${SLACK_MESSAGE} (${event.channel} ${event.ts}): no pude leer el raíz del hilo: ${describeError(err)}`,
+      )
+      return undefined
+    })
+  }
 
   /** Despacha `domain` si alguna pipeline escucha su tipo; un fallo se loguea y no corta nada. */
   const send = async (domain: DomainEvent<Record<string, unknown>>, where: string) => {
@@ -111,8 +156,8 @@ export async function startSlackIngress(
       })
     }
   }
-  const dispatch = (event: SlackSocketEvent) =>
-    send(slackMessageEvent(event, botUserId), `${event.channel} ${event.ts}`)
+  const dispatch = async (event: SlackSocketEvent) =>
+    send(slackMessageEvent(event, botUserId, await rootOf(event)), `${event.channel} ${event.ts}`)
   const dispatchHome = (event: SlackHomeOpenedEvent) =>
     send(slackHomeOpenedEvent(event), event.user)
 
