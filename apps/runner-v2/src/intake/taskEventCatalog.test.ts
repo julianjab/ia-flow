@@ -105,3 +105,35 @@ describe('los on que publica el runner no avisan como "nadie lo publica"', () =>
     expect(build(['issue.status_chaged']).map(({ on }) => on)).toEqual(['issue.status_chaged'])
   })
 })
+
+describe('slack.message en el catálogo del runner', () => {
+  const intake = (field: string) => () =>
+    new SourceBuilder({
+      events: taskEventCatalog(),
+      functions: { noop: () => undefined },
+    }).build({
+      id: 'global',
+      source: { path: 'runner.yaml', doc: {} },
+      agents: [],
+      pipelines: [
+        {
+          path: 'runner.yaml: sources.pipelines[0]',
+          doc: {
+            id: 'intake-slack',
+            on: ['slack.message'],
+            when: [{ field, op: 'eq', value: true }],
+            do: [{ function: 'noop' }],
+          } as never,
+        },
+      ],
+    })
+
+  it('el when del intake de Slack se valida: un campo que no existe no carga', () => {
+    expect(intake('root.fromSelf')).not.toThrow()
+    expect(intake('root.fromSelff')).toThrow(/root\.fromSelff/)
+  })
+
+  it('los github.* crudos siguen sin juzgarse', () => {
+    expect(catalog.has('github.issues')).toBe(false)
+  })
+})

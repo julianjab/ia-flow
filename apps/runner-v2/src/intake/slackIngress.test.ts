@@ -2,7 +2,12 @@ import { describe, expect, it } from 'bun:test'
 import type { DomainEvent } from '@ia-flow/agent-engine'
 import type { SlackSocketEvent } from '@ia-flow/slack-socket'
 import { listenedTypes } from './listening.js'
-import { slackMessageEvent, slackScope, startSlackIngress } from './slackIngress.js'
+import {
+  SLACK_MESSAGE_FIELDS,
+  slackMessageEvent,
+  slackScope,
+  startSlackIngress,
+} from './slackIngress.js'
 
 /** Reintenta `check` hasta que no tire (o vence): lo que `vi.waitFor` hace en vitest. */
 async function waitFor(check: () => unknown, timeoutMs = 1_000): Promise<void> {
@@ -286,5 +291,25 @@ describe('startSlackIngress', () => {
     const { handle, socket } = await started(i)
     handle?.stop()
     expect(socket.closed).toBe(true)
+  })
+})
+
+describe('SLACK_MESSAGE_FIELDS', () => {
+  /** Las hojas de un payload (`root.fromSelf`). */
+  const leaves = (value: Record<string, unknown>, prefix = ''): string[] =>
+    Object.entries(value).flatMap(([key, child]) =>
+      child !== null && typeof child === 'object' && !Array.isArray(child)
+        ? leaves(child as Record<string, unknown>, `${prefix}${key}.`)
+        : [`${prefix}${key}`],
+    )
+
+  it('declara exactamente lo que trae el slack.message, con raíz y sin ella', () => {
+    const root = { text: 'x', fromBot: true, fromSelf: true, mentionsSelf: false, author: 'UB' }
+    const reply = human({ kind: 'message', threadTs: '9.0', isThreadReply: true })
+    const declared = SLACK_MESSAGE_FIELDS.map((field) => field.path).sort()
+    expect(leaves(slackMessageEvent(reply, 'UBOT', root).payload).sort()).toEqual(declared)
+    for (const path of leaves(slackMessageEvent(human(), 'UBOT').payload)) {
+      expect(declared).toContain(path)
+    }
   })
 })
