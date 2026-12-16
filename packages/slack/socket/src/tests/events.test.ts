@@ -17,6 +17,7 @@ describe('parseSlackEvent', () => {
       ts: '100.1',
       isThreadReply: false,
       mentions: ['UBOT'],
+      fromBot: false,
     })
   })
 
@@ -32,7 +33,7 @@ describe('parseSlackEvent', () => {
     })
   })
 
-  it('drops what is not a human message worth reading', () => {
+  it('drops what is not a message worth reading', () => {
     expect(parseSlackEvent(payload({ bot_id: 'B1' }))).toBeUndefined()
     expect(parseSlackEvent(payload({ subtype: 'message_changed' }))).toBeUndefined()
     expect(parseSlackEvent(payload({ type: 'reaction_added' }))).toBeUndefined()
@@ -45,6 +46,54 @@ describe('parseSlackEvent', () => {
   it('drops the messages of the bot itself', () => {
     expect(parseSlackEvent(payload({ user: 'UBOT' }), { botUserId: 'UBOT' })).toBeUndefined()
     expect(parseSlackEvent(payload({ user: 'U1' }), { botUserId: 'UBOT' })).toBeDefined()
+  })
+
+  describe('another bot', () => {
+    const reply = { type: 'message', thread_ts: '99.0', bot_id: 'B1', user: 'UGORDO' }
+    const self = { botUserId: 'UBOT' }
+
+    it('drops every bot message when its own id is unknown (it could be its own: a loop)', () => {
+      expect(parseSlackEvent(payload(reply))).toBeUndefined()
+    })
+
+    it('passes its reply inside a thread, marked as fromBot (a reviewer answering a review request)', () => {
+      expect(parseSlackEvent(payload(reply), self)).toMatchObject({
+        kind: 'message',
+        user: 'UGORDO',
+        isThreadReply: true,
+        fromBot: true,
+      })
+    })
+
+    it('uses the bot_id as author for a legacy bot_message without user', () => {
+      expect(
+        parseSlackEvent(payload({ ...reply, user: undefined, subtype: 'bot_message' }), self),
+      ).toMatchObject({ user: 'B1', fromBot: true })
+    })
+
+    it('drops its messages outside a thread, its thread roots and its mentions', () => {
+      expect(parseSlackEvent(payload({ ...reply, thread_ts: undefined }), self)).toBeUndefined()
+      expect(parseSlackEvent(payload({ ...reply, thread_ts: '100.1' }), self)).toBeUndefined()
+      expect(parseSlackEvent(payload({ ...reply, type: 'app_mention' }), self)).toBeUndefined()
+    })
+
+    it('drops its edits, and a bot_message subtype from a person', () => {
+      expect(
+        parseSlackEvent(payload({ ...reply, subtype: 'message_changed' }), self),
+      ).toBeUndefined()
+      expect(
+        parseSlackEvent(
+          payload({ type: 'message', thread_ts: '99.0', subtype: 'bot_message' }),
+          self,
+        ),
+      ).toBeUndefined()
+    })
+
+    it('still drops the thread replies of the bot itself', () => {
+      expect(
+        parseSlackEvent(payload({ ...reply, user: 'UBOT' }), { botUserId: 'UBOT' }),
+      ).toBeUndefined()
+    })
   })
 })
 
