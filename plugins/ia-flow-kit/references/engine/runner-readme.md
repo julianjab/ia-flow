@@ -280,6 +280,7 @@ respuesta de hilo, `root` —el mensaje que lo abrió: `fromBot`, `fromSelf` (lo
 la URL del PR del raíz o, fuera de un hilo, del propio mensaje; sin ninguno no hay task. Publica un
 `issue_comment` con los mismos hechos en `slack.*` (`slack.isThreadReply`, `slack.authorIsBot`,
 `slack.mentionsSelf`, `slack.root.*`). Sin `when`, el intake toma todo mensaje que nombre una task.
+`slack.message` está en el catálogo del runner: un campo que no existe en su `when` no carga.
 Lo de antes —una persona que contesta en el hilo que abrió un bot— es:
 
 ```yaml

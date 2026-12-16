@@ -10,6 +10,7 @@
  * lo que se escribe en sus canales y anotarlo cada vez sólo haría ruido.
  */
 import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
+import type { EventFieldSchema } from '@ia-flow/agent-engine-definitions'
 import type { SlackClient } from '@ia-flow/slack-api'
 import {
   SlackSocketClient,
@@ -42,6 +43,29 @@ export function slackScope(event: SlackSocketEvent): Record<string, string> {
     ...(event.threadTs ? { thread: `${event.channel}:${event.threadTs}` } : {}),
   }
 }
+
+/**
+ * Los campos del `slack.message` (`slackMessageEvent`), para el catálogo de eventos del runner: con
+ * ellos el `when` de una pipeline sobre `slack.message` (el `intake-slack`) se valida al cargar.
+ */
+export const SLACK_MESSAGE_FIELDS: readonly EventFieldSchema[] = [
+  { path: 'text', type: 'string' },
+  { path: 'channel', type: 'string' },
+  { path: 'author', type: 'string' },
+  { path: 'ts', type: 'string' },
+  { path: 'threadTs', type: 'string' },
+  { path: 'isThreadReply', type: 'boolean' },
+  { path: 'authorIsBot', type: 'boolean' },
+  { path: 'kind', type: 'string' },
+  { path: 'eventId', type: 'string' },
+  { path: 'mentions', type: 'list' },
+  { path: 'mentionsBot', type: 'boolean' },
+  { path: 'root.text', type: 'string' },
+  { path: 'root.fromBot', type: 'boolean' },
+  { path: 'root.fromSelf', type: 'boolean' },
+  { path: 'root.mentionsSelf', type: 'boolean' },
+  { path: 'root.author', type: 'string' },
+]
 
 /**
  * El `slack.message` de un mensaje: lo que trae y los hechos con los que una config decide si es

@@ -3,8 +3,8 @@
  * evento de una task con los campos de toda task (`TASK_FIELDS`) más los suyos, y lo que el intake
  * suma al publicar (`message`, el `replayed` de un comentario repuesto). Con él, un `field` de un
  * `when` que ningún evento de `on` trae rompe la carga de la config en vez de callar en producción.
- * Los crudos (`github.*`, `slack.*`) no se declaran: un tipo que el catálogo no conoce no se juzga
- * (y no avisa como "nadie lo publica": ver `isRawType`).
+ * Los crudos de GitHub (`github.*`) no se declaran: un tipo que el catálogo no conoce no se juzga
+ * (y no avisa como "nadie lo publica": ver `isRawType`). `slack.message` sí: lo arma el ingreso.
  */
 import { INHERITED_PAYLOAD_KEYS } from '@ia-flow/agent-engine'
 import {
@@ -14,6 +14,7 @@ import {
 } from '@ia-flow/agent-engine-definitions'
 import { TASK_EVENTS, TASK_FIELDS } from '@ia-flow/shared'
 import { RAW_PREFIX, SLACK_PREFIX } from './listening.js'
+import { SLACK_MESSAGE, SLACK_MESSAGE_FIELDS } from './slackIngress.js'
 
 /** Lo que `resolve_task` agrega al payload de todo evento de task al publicarlo. */
 const PUBLISHED: readonly EventFieldSchema[] = [
@@ -53,7 +54,9 @@ export function taskEventCatalog(): EventCatalog {
       ...(EXTRA[event.type] ?? []),
     ],
   }))
-  return new EventCatalog(schemas)
+  // Lo que arma el propio ingreso (no un webhook: su forma es la del runner). Los `github.*`
+  // crudos no se declaran: su payload es el de GitHub.
+  return new EventCatalog([...schemas, { type: SLACK_MESSAGE, fields: SLACK_MESSAGE_FIELDS }])
 }
 
 /** Un webhook crudo que publica el servidor tal cual llega (`github.<evento>`, `slack.<tipo>`). */
