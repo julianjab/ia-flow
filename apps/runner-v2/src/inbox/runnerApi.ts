@@ -200,7 +200,11 @@ export function runnerApi(options: RunnerApiOptions): ApiRouter {
     }
   })
 
-  router.get('/api/inbox', (req) => inbox.inbox(req.query.get('project') ?? undefined))
+  // `?for=<login>`: sólo las tareas de esa persona (asignadas, abiertas por ella o con un PR que le
+  // pidió review).
+  router.get('/api/inbox', (req) =>
+    inbox.inbox(req.query.get('project') ?? undefined, req.query.get('for') ?? undefined),
+  )
 
   // Los hechos de cada tarea, sin clasificar: qué es una decisión lo dice el dashboard de quien mira.
   router.get('/api/tasks', (req) => inbox.tasks(req.query.get('project') ?? undefined))

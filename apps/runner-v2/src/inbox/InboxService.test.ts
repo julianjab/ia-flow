@@ -260,6 +260,40 @@ describe('InboxService', () => {
     ])
   })
 
+  it('for a login: only their tasks, saying why, with unlocks counted over the whole board', async () => {
+    const { inbox } = service(
+      [
+        card('o/r#1', { status: 'Refined', assignees: ['Ana'] }),
+        card('o/r#2', { status: 'Refined', author: 'ana', assignees: ['beto'] }),
+        card('o/r#3', {
+          status: 'Review',
+          labels: ['reviewed'],
+          pr: { number: 9, url: 'u' },
+          reviewRequests: ['ana'],
+        }),
+        card('o/r#4', { status: 'Refined', assignees: ['beto'] }),
+        card('o/r#5', { status: 'Todo', blockedBy: ['o/r#1'], assignees: ['beto'] }),
+      ],
+      fakeActivity(),
+    )
+
+    const mine = InboxSchema.parse(await inbox.inbox(undefined, 'ANA'))
+
+    expect(mine.for).toBe('ANA')
+    expect(Object.fromEntries(mine.items.map((item) => [item.ref, item.relations]))).toEqual({
+      'o/r#1': ['assignee'],
+      'o/r#2': ['author'],
+      'o/r#3': ['reviewer'],
+    })
+    // o/r#5 no es suya, pero que o/r#1 la destraba se sigue contando.
+    expect(mine.items.find((item) => item.ref === 'o/r#1')?.unlocks).toBe(1)
+    // Sin `for`, la bandeja de siempre: sin `relations` ni `for`.
+    const all = await inbox.inbox()
+    expect(all.for).toBeUndefined()
+    expect(all.items.some((item) => item.relations)).toBe(false)
+    expect(all.items.map((item) => item.ref)).toContain('o/r#4')
+  })
+
   it('a task outside the inbox still has a detail, as idle', async () => {
     const { inbox } = service([card('o/r#4', { status: 'Todo' })], fakeActivity())
     const detail = await inbox.detail('o/r#4')

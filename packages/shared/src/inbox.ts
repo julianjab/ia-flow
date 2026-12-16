@@ -163,6 +163,11 @@ export const TaskEpicSchema = z.object({
 })
 export type TaskEpic = z.infer<typeof TaskEpicSchema>
 
+/** Por qué una tarea es de quien pidió su bandeja (`GET /api/inbox?for=<login>`): está asignada a
+ *  esa persona, la abrió, o el PR de la tarea le pidió review. */
+export const InboxRelationSchema = z.enum(['assignee', 'author', 'reviewer'])
+export type InboxRelation = z.infer<typeof InboxRelationSchema>
+
 export const InboxItemSchema = z.object({
   /** `owner/repo#n` */
   ref: z.string(),
@@ -192,6 +197,8 @@ export const InboxItemSchema = z.object({
   actions: z.array(TaskActionSchema),
   /** Cómo se llaman y qué piden las que declaró el proyecto (las otras las conoce el cliente). */
   action_defs: z.array(TaskActionDefSchema).optional(),
+  /** Con `?for=<login>`: por qué la tarea es de esa persona (al menos una). Sin `for`, ausente. */
+  relations: z.array(InboxRelationSchema).optional(),
   /** Su lugar entre las decisiones (`need` + `fail`) de `GET /api/inbox`: 1 = la primera. Lo que
    *  corre, espera turno o se pide suelto (una tarea por su ref) no lo trae. */
   priority: z.number().optional(),
@@ -280,6 +287,8 @@ export const InboxSchema = z.object({
   pipeline: InboxPipelineSchema.optional(),
   /** Las cards de Todo, listas o esperando. Un runner viejo no lo manda. */
   feed: InboxFeedSchema.optional(),
+  /** El login de `?for=`: la bandeja (`items` y `feed`) trae sólo las tareas de esa persona. */
+  for: z.string().optional(),
 })
 export type Inbox = z.infer<typeof InboxSchema>
 

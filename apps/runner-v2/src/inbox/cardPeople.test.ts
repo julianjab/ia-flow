@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { cardPeople } from './cardPeople.js'
+import { cardPeople, relationsOf } from './cardPeople.js'
 
 describe('cardPeople', () => {
   it('reads assignees, author and the PR review requests', () => {
@@ -27,5 +27,19 @@ describe('cardPeople', () => {
         },
       ),
     ).toEqual({ assignees: ['beto'], reviewRequests: ['dani'] })
+  })
+})
+
+describe('relationsOf', () => {
+  const card = { assignees: ['Ana', 'beto'], author: 'cami', reviewRequests: ['ANA'] }
+
+  it('says why the card is theirs, case-insensitive like GitHub logins', () => {
+    expect(relationsOf(card, 'ana')).toEqual(['assignee', 'reviewer'])
+    expect(relationsOf(card, 'Cami')).toEqual(['author'])
+  })
+
+  it('is empty when the card is not theirs', () => {
+    expect(relationsOf(card, 'dani')).toEqual([])
+    expect(relationsOf({}, 'ana')).toEqual([])
   })
 })

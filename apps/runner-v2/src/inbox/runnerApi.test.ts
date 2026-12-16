@@ -380,6 +380,9 @@ describe('runner API', () => {
       kind: 'merge',
       actions: ['merge', 'comment', 'close_pr'],
     })
+    // `?for=` llega al servicio: nadie tiene esa card, la bandeja de esa persona sale vacía.
+    const mine = await (await call('/api/inbox?for=nadie')).json()
+    expect(mine).toMatchObject({ for: 'nadie', items: [] })
     const info = await (await call('/api/runner')).json()
     expect(info).toMatchObject({
       service: 'ia-flow-runner',
