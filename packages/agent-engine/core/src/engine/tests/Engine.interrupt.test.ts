@@ -332,3 +332,76 @@ describe('Engine — ifRunning: interrupt', () => {
     expect(log).toEqual(['move-to-review', 'reviewer'])
   })
 })
+
+describe('Engine — el motivo de una interrupción, por pipeline', () => {
+  /** Interrumpe al implementer con `event` y devuelve el motivo que leyó. */
+  async function reasonFor(
+    review: Pipeline,
+    sent: DomainEvent,
+    options: Partial<EngineOptions> = {},
+  ) {
+    const implementer = heldImplementer()
+    const { engine, store } = engineWith(
+      [rule('build', 'build', [implementer.agent]), review],
+      options,
+    )
+    const build = engine.dispatch(event('build'))
+    await implementer.running
+    const next = engine.dispatch(sent)
+    await decided()
+    const reason = store.current(scopeExecutionKey(event('any')) as string)?.interruption?.reason
+    implementer.release()
+    await Promise.all([build, next])
+    return reason
+  }
+  const engineDefault = {
+    interruptReason: (e: DomainEvent) => `la card pasó de ${e.payload.from} a ${e.payload.to}`,
+  }
+
+  it('interruptReason de la pipeline gana sobre el del engine, renderizado contra el payload', async () => {
+    const blocked = new Pipeline({
+      id: 'blocked',
+      on: ['issue.labeled'],
+      ifRunning: 'interrupt',
+      interruptReason: 'una persona puso el label {{label}}',
+      do: [reviewer([])],
+    })
+    expect(
+      await reasonFor(blocked, event('issue.labeled', { label: 'blocked' }), engineDefault),
+    ).toBe('una persona puso el label blocked')
+  })
+
+  it('el reason del filtro de interruptOn que matcheó gana sobre el de la pipeline', async () => {
+    const pipeline = new Pipeline({
+      id: 'card',
+      on: ['issue.labeled', 'issue.status_changed'],
+      ifRunning: 'interrupt',
+      interruptReason: 'cambió la card',
+      interruptOn: [
+        { on: ['issue.labeled'], reason: 'le pusieron {{label}}' },
+        { on: ['issue.status_changed'] },
+      ],
+      do: [reviewer([])],
+    })
+    expect(await reasonFor(pipeline, event('issue.labeled', { label: 'blocked' }))).toBe(
+      'le pusieron blocked',
+    )
+    expect(await reasonFor(pipeline, event('issue.status_changed', { to: 'Review' }))).toBe(
+      'cambió la card',
+    )
+  })
+
+  it('sin motivo propio (o vacío al renderizar), queda el del engine', async () => {
+    const plain = rule('review', 'issue.status_changed', [reviewer([])], 'interrupt')
+    const empty = new Pipeline({
+      id: 'empty',
+      on: ['issue.status_changed'],
+      ifRunning: 'interrupt',
+      interruptReason: '{{nada}}',
+      do: [reviewer([])],
+    })
+    const moved = event('issue.status_changed', { from: 'Build', to: 'Review' })
+    expect(await reasonFor(plain, moved, engineDefault)).toBe('la card pasó de Build a Review')
+    expect(await reasonFor(empty, moved, engineDefault)).toBe('la card pasó de Build a Review')
+  })
+})

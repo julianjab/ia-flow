@@ -33,6 +33,27 @@ describe('políticas con nombre', () => {
     expect(PipelineDoc.safeParse({ ...base, policy: { do: [] } }).success).toBe(false)
   })
 
+  it('el motivo de la interrupción: interruptReason y el reason de cada interruptOn', () => {
+    const base = { id: 'p', on: ['issue.labeled'], do: [{ emit: 'b' }] }
+    const doc = {
+      ...base,
+      ifRunning: 'interrupt',
+      interruptReason: 'cambió la card',
+      interruptOn: [{ on: ['issue.labeled'], reason: 'le pusieron {{label}}' }],
+    }
+    expect(PipelineDoc.safeParse(doc).success).toBe(true)
+    expect(
+      PipelineDoc.safeParse({ ...base, interruptOn: [{ on: ['a'], reason: '' }] }).success,
+    ).toBe(false)
+    const [own, fromPolicy] = load(
+      { policies: { block: { ifRunning: 'interrupt', interruptReason: 'desde la política' } } },
+      [doc, { ...base, id: 'q', policy: 'block' }],
+    ).list()
+    const labeled = { type: 'issue.labeled', payload: { label: 'blocked' } } as never
+    expect(own?.interruptReasonFor(labeled)).toBe('le pusieron blocked')
+    expect(fromPolicy?.interruptReasonFor(labeled)).toBe('desde la política')
+  })
+
   it('una pipeline con policy: <id> toma lo de la política, y lo suyo suelto gana campo por campo', () => {
     const [plain, overriding] = load({ policies: { 'interrupt-on-move': interruptOnMove } }, [
       { id: 'plain', on: ['a'], policy: 'interrupt-on-move', do: [{ emit: 'b' }] },
