@@ -60,7 +60,7 @@ ausente vale `undefined`: `eq` falla, pero `neq`/`notIn`/`notContains` pasan.
 | Clave | Default | Úsala |
 | --- | --- | --- |
 | `ifRunning` | `wait` | `interrupt` cuando el evento invalida lo que hace el agente (la card cambió de columna); `skip` para lo que no vale la pena encolar. `interruptOn` (`[{ on, when, reason }]`) limita qué eventos interrumpen; `interruptReason` (o el `reason` del filtro) es lo que lee el agente y el aviso de que paró — plantilla contra el payload (`le pusieron {{label}}`), si no, el `engine.interrupt.reason` del runner. Con `wait`/`interrupt`, al tomar su turno el runner relee la card y la regla vuelve a pasar su `when`: si la ejecución anterior la movió (ej. el review la devolvió a Build), no corre |
-| `ifQueued` | `replace` | `keep` donde cada evento cuenta (comentarios): con `replace`, el segundo borra al primero |
+| `ifQueued` | `replace` | `keep` donde cada evento cuenta (comentarios): con `replace`, el segundo borra al primero. `merge`: los que esperan turno corren en UNA ejecución — el primero dispara y el resto le llega al inbox, en orden |
 | `ifPaused` | `supersede` | `wait` para reglas que pueden no hacer nada (un triage): no se lleva puesta la espera del CI |
 
 Los `injects` del agente que corre se evalúan ANTES: un evento que acepta se le inyecta y ninguna

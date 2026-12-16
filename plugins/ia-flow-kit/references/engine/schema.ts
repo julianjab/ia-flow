@@ -381,7 +381,7 @@ export const PolicyShape = {
    *  sobre `engine.interrupt.reason`, y el `reason` de un `interruptOn` gana sobre éste). */
   interruptReason: z.string().min(1).optional(),
   ifPaused: z.enum(['supersede', 'wait']).optional(),
-  ifQueued: z.enum(['replace', 'keep']).optional(),
+  ifQueued: z.enum(['replace', 'keep', 'merge']).optional(),
   /** Las pipelines cuyo trabajo hace también ésta en la task: ver `Pipeline.supersedes`. */
   supersedes: z.array(z.string().min(1)).min(1).optional(),
   /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. */

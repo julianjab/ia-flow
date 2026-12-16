@@ -96,7 +96,7 @@ const readsSteps = (condition: { field: string; valueFrom?: string }) =>
 
 export type IfRunning = 'wait' | 'skip' | 'interrupt'
 export type IfPaused = 'supersede' | 'wait'
-export type IfQueued = 'replace' | 'keep'
+export type IfQueued = 'replace' | 'keep' | 'merge'
 
 /** Un filtro de `interruptOn`, con su propio motivo (ver `PipelineProps.interruptReason`). */
 export interface InterruptFilterProps extends EventFilterProps {
@@ -167,6 +167,9 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    *   seguidos corren una vez, con el último evento.
    * - `keep`: se encola detrás. Para reglas donde cada evento importa (un comentario que el
    *   agente no inyecta): reemplazar perdería el anterior.
+   * - `merge`: se suma a la que esperaba. Corren en UNA ejecución: la primera es el disparador
+   *   (`ctx.event`) y las demás le llegan al inbox, en orden, como si se las hubieran inyectado.
+   *   Para comentarios que llegan seguidos: N comentarios en cola corren un agente, no N.
    */
   ifQueued?: IfQueued
   /**

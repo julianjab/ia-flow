@@ -54,6 +54,15 @@ describe('políticas con nombre', () => {
     expect(fromPolicy?.interruptReasonFor(labeled)).toBe('desde la política')
   })
 
+  it('ifQueued acepta merge (suelto o en una política), y nada que no sea replace|keep|merge', () => {
+    const base = { id: 'p', on: ['a'], do: [{ emit: 'b' }] }
+    expect(PipelineDoc.safeParse({ ...base, ifQueued: 'merge' }).success).toBe(true)
+    expect(PipelineDoc.safeParse({ ...base, policy: { ifQueued: 'merge' } }).success).toBe(true)
+    expect(PipelineDoc.safeParse({ ...base, ifQueued: 'join' }).success).toBe(false)
+    const [merged] = load({}, [{ ...base, ifQueued: 'merge' }]).list()
+    expect(merged?.ifQueued).toBe('merge')
+  })
+
   it('una pipeline con policy: <id> toma lo de la política, y lo suyo suelto gana campo por campo', () => {
     const [plain, overriding] = load({ policies: { 'interrupt-on-move': interruptOnMove } }, [
       { id: 'plain', on: ['a'], policy: 'interrupt-on-move', do: [{ emit: 'b' }] },
