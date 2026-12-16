@@ -12,6 +12,7 @@ import { type IssueRef, labelToParent, statusToParent } from './parentEvents.js'
 import { notifyBlockersRefined } from './refinedBlockers.js'
 import { notifyRelatedMerged } from './relatedMerged.js'
 import { Announced, notifySiblingConflicts } from './siblingConflicts.js'
+import { locateSlack } from './slack.js'
 import { type TaskInput, taskPayload } from './task.js'
 import { notifyDependents } from './unblock.js'
 
@@ -68,6 +69,22 @@ function webhook(type: string, raw: Record<string, unknown>): Published {
   const located = locate(type, raw)
   if ('skip' in located) throw new Error(located.skip)
   return { fields: located, ...('pr' in located && located.pr ? { pr: located.pr } : {}) }
+}
+
+/** Una respuesta en un hilo que abrió el bot, con el issue de la task en el mensaje raíz. */
+async function slackReply(): Promise<Published> {
+  const located = await locateSlack(
+    { channel: 'C1', threadTs: '1.0', ts: '2.0', author: 'U1', text: 'hola', isThreadReply: true },
+    {
+      threads: {
+        rootOf: async () => ({ text: 'review: acme/api#5', fromBot: true }),
+        permalink: async () => 'https://example.slack.com/archives/C1/p10',
+        userName: async () => 'dev',
+      },
+    },
+  )
+  if ('skip' in located) throw new Error(located.skip)
+  return { fields: located as EventFields }
 }
 
 /** Un puerto que anota lo que se publica: cualquier aviso derivado publica por acá. */
@@ -160,6 +177,8 @@ const BUILDERS: Record<string, () => Promise<Published[]>> = {
         issue: { number: 9, title: 'PR', body: '', labels: [], pull_request: { url: 'x' } },
       }),
     ),
+    // Una respuesta en el hilo de Slack de la task (`intake-slack`): trae su origen y el hilo.
+    await slackReply(),
   ],
   check_suite: async () => [webhook('check_suite', ciRaw('check_suite'))],
   workflow_run: async () => [webhook('workflow_run', ciRaw('workflow_run'))],

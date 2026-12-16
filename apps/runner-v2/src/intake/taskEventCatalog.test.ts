@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { DefinitionPipelineSource, type DefinitionSource } from '@ia-flow/agent-engine-definitions'
 import { inheritedTaskFields, taskEventCatalog } from './taskEventCatalog.js'
 
 const catalog = taskEventCatalog()
@@ -21,6 +22,42 @@ describe('taskEventCatalog', () => {
   it('lo que el intake suma al publicar también cuenta', () => {
     expect(paths(['issue_comment'], ['message', 'replayed', 'body', 'author'])).toEqual([])
     expect(paths(['check_suite'], ['event.payload.conclusion', 'message'])).toEqual([])
+  })
+
+  it('un comentario que llegó por Slack: su origen, el hilo y cómo contestar', () => {
+    expect(
+      paths(
+        ['issue_comment'],
+        ['source', 'slack.channel', 'slack.threadTs', 'slack.thread', 'replyInstructions'],
+      ),
+    ).toEqual([])
+  })
+
+  it('una pipeline que filtra los comentarios de Slack carga; un typo en el mismo campo no', () => {
+    const load = (field: string) => {
+      const source: DefinitionSource = {
+        version: () => '1',
+        read: () => ({
+          id: 's',
+          source: { path: 'mem:source', doc: {} },
+          agents: [],
+          pipelines: [
+            {
+              path: 'mem:pipelines/slack-mirror',
+              doc: {
+                id: 'slack-mirror',
+                on: ['issue_comment'],
+                when: [{ field, op: 'eq', value: 'slack' }],
+                do: [{ emit: 'x' }],
+              } as never,
+            },
+          ],
+        }),
+      }
+      return new DefinitionPipelineSource(source, { events: catalog })
+    }
+    expect(() => load('source')).not.toThrow()
+    expect(() => load('sourc')).toThrow(/"sourc" no es un campo de issue_comment/)
   })
 
   it('un typo no pasa y sugiere el campo', () => {

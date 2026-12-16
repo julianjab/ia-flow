@@ -158,6 +158,23 @@ export const TASK_EVENTS: readonly TaskEvent[] = [
       { path: 'commentId', type: 'number', label: 'Id del comentario' },
       { path: 'pr.number', type: 'number', label: 'PR comentado', optional: true },
       { path: 'prNumber', type: 'number', label: 'PR comentado', optional: true },
+      // Una respuesta en el hilo de Slack de la task, publicada como comentario (`intake/slack.ts`).
+      {
+        path: 'source',
+        type: 'string',
+        label: 'De dónde viene el comentario',
+        values: ['slack'],
+        optional: true,
+      },
+      { path: 'slack.channel', type: 'string', label: 'Canal de Slack', optional: true },
+      { path: 'slack.threadTs', type: 'string', label: 'Hilo de Slack (ts)', optional: true },
+      { path: 'slack.thread', type: 'string', label: 'Link al hilo de Slack', optional: true },
+      {
+        path: 'replyInstructions',
+        type: 'string',
+        label: 'Cómo contestar en el hilo de Slack',
+        optional: true,
+      },
     ],
   },
   {
