@@ -6,6 +6,7 @@ export { ProjectsV2Intake } from './ProjectsV2Intake.js'
 export type {
   BoardAdder,
   BoardCard,
+  BoardCi,
   BoardEpic,
   BoardMeta,
   BoardWriter,

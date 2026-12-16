@@ -8,6 +8,7 @@ import { Condition, type ConditionRow } from '@ia-flow/agent-engine'
 import type { GithubClient } from '@ia-flow/github-api'
 import type { BoardCard, BoardEpic, BoardMeta } from '@ia-flow/github-tools'
 import { invalidateMemoized, memoize } from '@ia-flow/shared'
+import { PR_CI, prCi, type RawPrCi } from './prCi.js'
 
 export interface BoardSpec {
   projectId: string
@@ -100,12 +101,14 @@ interface RawBoardItem {
     state?: string
     repository?: { name: string; owner: { login: string } }
     labels?: { nodes: Array<{ name: string }> }
-    closedByPullRequestsReferences?: { nodes: RawIssueRef[] }
+    closedByPullRequestsReferences?: { nodes: Array<RawIssueRef & RawPrCi> }
     /** Las ramas vinculadas al issue y su PR abierto: el de un PR apilado, que GitHub no lista en
      *  `closedByPullRequestsReferences` (no vincula un PR que no apunta a la default branch). */
     linkedBranches?: {
       nodes: Array<{
-        ref?: { associatedPullRequests?: { nodes: Array<{ number: number; url?: string }> } } | null
+        ref?: {
+          associatedPullRequests?: { nodes: Array<{ number: number; url?: string } & RawPrCi> }
+        } | null
       }>
     }
     blockedBy?: { nodes: RawIssueRef[] }
@@ -130,6 +133,9 @@ interface ItemsPage {
 
 const ISSUE_REF = 'number state url repository { name owner { login } }'
 
+/** El PR que cierra la card, con el CI de su head. */
+const PR_REF = `${ISSUE_REF} ${PR_CI}`
+
 /** Lo que GitHub puede no exponer todavía: si la query lo rechaza, se pide sin eso. */
 interface Optional {
   blockers: boolean
@@ -143,8 +149,7 @@ interface Optional {
 const PARENT =
   'parent { number title repository { name owner { login } } subIssuesSummary { completed total } }'
 
-const LINKED_PR =
-  'linkedBranches(first: 5) { nodes { ref { associatedPullRequests(states: OPEN, first: 1) { nodes { number url } } } } }'
+const LINKED_PR = `linkedBranches(first: 5) { nodes { ref { associatedPullRequests(states: OPEN, first: 1) { nodes { number url ${PR_CI} } } } } }`
 
 const itemsQuery = (
   { blockers, epic, openOnly }: Optional,
@@ -170,7 +175,7 @@ const itemsQuery = (
               number title url state
               repository { name owner { login } }
               labels(first: 30) { nodes { name } }
-              closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { ${ISSUE_REF} } }
+              closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { ${PR_REF} } }
               ${stacking ? LINKED_PR : ''}
               ${blockers ? `blockedBy(first: 20) { nodes { ${ISSUE_REF} } }` : ''}
               ${epic ? PARENT : ''}
@@ -214,6 +219,7 @@ export function toBoardCard(item: RawBoardItem, spec: BoardSpec): BoardCard | un
   const status = field('Status')
   const taskType = field('Task Type')
   const epic = toEpic(issue.parent)
+  const ci = pr ? prCi(pr) : undefined
   return {
     ref: `${issue.repository.owner.login}/${issue.repository.name}#${issue.number}`,
     itemId: item.id,
@@ -228,6 +234,7 @@ export function toBoardCard(item: RawBoardItem, spec: BoardSpec): BoardCard | un
       .filter((blocker) => blocker.state === 'OPEN')
       .map(refOf),
     ...(pr ? { pr: { number: pr.number, url: pr.url ?? '' } } : {}),
+    ...(ci ? { ci } : {}),
     ...(epic ? { epic } : {}),
   }
 }
