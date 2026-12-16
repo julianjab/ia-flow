@@ -23,7 +23,7 @@ describe('block problems', () => {
 
   it('writes Zod paths as YAML paths', () => {
     expect(pathOf(['do', 0, 'agent'])).toBe('do[0].agent')
-    expect(strictProblems('flows', 'x', { id: 'x', on: [], do: [] }).map((p) => p.path)).toEqual([
+    expect(strictProblems('flows', 'x', { id: 'x', on: [], do: 'x' }).map((p) => p.path)).toEqual([
       'on',
       'do',
     ])
