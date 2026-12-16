@@ -144,6 +144,9 @@ export const ProjectFileSchema = z.strictObject({
   /** Condiciones con nombre (`conditions: { <id>: … }` por archivo) que sus pipelines usan con
    *  `{ ref: <id> }`. */
   conditions: Entries.optional(),
+  /** Políticas con nombre (`policies: { <id>: … }` por archivo) que sus pipelines nombran en
+   *  `policy: <id>`. */
+  policies: Entries.optional(),
   actions: Paths.optional(),
   /** El catálogo de repos del proyecto. */
   repos: Entries.optional(),
@@ -299,6 +302,8 @@ export const RunnerFileSchema = z.strictObject({
       pipelines: Entries.optional(),
       /** Condiciones con nombre de la fuente global, para `{ ref: <id> }` en sus pipelines. */
       conditions: Entries.optional(),
+      /** Políticas con nombre de la fuente global, para `policy: <id>` en sus pipelines. */
+      policies: Entries.optional(),
       /** Quién cumple cada capacidad del engine (`whenText`, `fileFocus`): un paso de la fuente
        *  global, típicamente `{ agent: <id> }`. Sin una, esa capacidad está apagada. Las del
        *  asistente (`assistant`, `assistant.<id>`) llevan además `label` y `description`. */
@@ -468,6 +473,7 @@ function sourceSpec(
     | 'agents'
     | 'pipelines'
     | 'conditions'
+    | 'policies'
     | 'vars'
     | 'systemPrompts'
     | 'onError'
@@ -489,6 +495,7 @@ function sourceSpec(
     ...(file.agents !== undefined ? { agents: file.agents } : {}),
     ...(file.pipelines !== undefined ? { pipelines: file.pipelines } : {}),
     ...(file.conditions !== undefined ? { conditions: file.conditions } : {}),
+    ...(file.policies !== undefined ? { policies: file.policies } : {}),
   }
 }
 
@@ -624,7 +631,7 @@ export function loadRunnerConfig(path: string): RunnerConfig {
     source: {
       spec: () => {
         const reread = parse(runnerPath, RunnerFileSchema)
-        const { agents, pipelines, conditions, capabilities } = reread.sources
+        const { agents, pipelines, conditions, policies, capabilities } = reread.sources
         prompts = promptsById(reread.systemPrompts)
         const global = globalCapabilities(capabilities)
         assistants = global.agents
@@ -646,6 +653,7 @@ export function loadRunnerConfig(path: string): RunnerConfig {
               : {}),
             capabilities: global.capabilities,
             ...(conditions !== undefined ? { conditions } : {}),
+            ...(policies !== undefined ? { policies } : {}),
           },
           dir,
           `${runnerPath}: sources`,
