@@ -1,4 +1,5 @@
 import type { Logger } from '@ia-flow/telemetry'
+import { Condition } from '../condition/Condition.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type { Candidate } from './DispatchPlanner.js'
 
@@ -16,6 +17,10 @@ export type StillApplies =
  * los filtros baratos —el de su fuente y el suyo (`on`, scope, `when`)— contra el evento con los
  * hechos de ahora (`revalidate`). Lo que hizo la ejecución anterior (mover la card, sacarle un
  * label) puede haber dejado sin efecto lo que se decidió cuando llegó el evento.
+ *
+ * También el `when` de sus pasos (si ninguno correría, tampoco ella: `Pipeline.explainStepConditions`)
+ * y la guarda que trae el evento (`DomainEvent.guard`): la decisión del paso que lo emitió, para
+ * que un consumidor no repita en su `when` la guarda de quien lo dispara.
  *
  * El `whenText` no se repite: cuesta un modelo y lo que evalúa es el texto del evento, que no
  * cambió. Sin `revalidate`, o si no sabe (`undefined`) o falla, corre con el evento original, como
@@ -40,11 +45,24 @@ export async function stillApplies(
     return { event }
   }
   if (!fresh) return { event }
-  const mismatch = source.explainMismatch?.(fresh) ?? pipeline.explainMismatch(fresh)
+  const mismatch =
+    source.explainMismatch?.(fresh) ??
+    pipeline.explainMismatch(fresh) ??
+    explainGuard(fresh) ??
+    pipeline.explainStepConditions(fresh)
   if (!mismatch) return { event: fresh }
   log.info(`${pipeline.id}: esperó su turno y ya no aplica — ${mismatch}`, {
     'ia.pipeline.id': pipeline.id,
     'ia.event.id': event.id,
   })
   return { stale: `ya no aplica al tomar su turno: ${mismatch}`, current: fresh }
+}
+
+/** Por qué el evento ya no cumple la guarda que le puso quien lo emitió, o `undefined`. */
+function explainGuard(event: DomainEvent<any>): string | undefined {
+  if (!event.guard?.length) return undefined
+  const guard = Condition.fromRows(event.guard)
+  if (Condition.evaluateAll(guard, event.payload)) return undefined
+  const failed = guard.filter((condition) => !condition.evaluate(event.payload))
+  return `la guarda de quien lo emitió no se cumple: ${failed.map((condition) => condition.describe(event.payload)).join('; ')}`
 }

@@ -93,6 +93,9 @@ const readsSteps = (condition: { field: string; valueFrom?: string }) =>
     (path) => path === 'steps' || path?.startsWith('steps.'),
   )
 
+const noStepRuns = (reasons: string[]) =>
+  reasons.length > 0 ? `ningún paso corre — ${reasons.join(' · ')}` : undefined
+
 export type IfRunning = 'wait' | 'skip' | 'interrupt'
 export type IfPaused = 'supersede' | 'wait'
 export type IfQueued = 'replace' | 'keep'
@@ -284,7 +287,26 @@ export class Pipeline {
       if (!reason) return undefined
       reasons.push(`${step.id ?? 'paso'}: ${reason}`)
     }
-    return reasons.length > 0 ? `ningún paso corre — ${reasons.join(' · ')}` : undefined
+    return noStepRuns(reasons)
+  }
+
+  /**
+   * Como `explainSteps`, sólo con el `when` de cada paso (sincrónico, sin modelo): lo que vuelve a
+   * mirar una regla que esperó su turno (`Revalidation`). Un paso con `whenText` cuenta como que
+   * corre: su texto no cambió mientras esperaba.
+   */
+  explainStepConditions(event: DomainEvent<any>): string | undefined {
+    const payload = typeof event.payload === 'object' && event.payload !== null ? event.payload : {}
+    const subject = { ...payload, steps: {} }
+    const reasons: string[] = []
+    for (const step of this.do) {
+      if (this.graph.routed.has(step)) continue
+      if (step.when.some((condition) => condition.leaves().some(readsSteps))) return undefined
+      const reason = step.explainConditions(subject)
+      if (!reason) return undefined
+      reasons.push(`${step.id ?? 'paso'}: ${reason}`)
+    }
+    return noStepRuns(reasons)
   }
 
   /** Si `event` interrumpe a la ejecución que corre en su task (`ifRunning` + `interruptOn`). */
