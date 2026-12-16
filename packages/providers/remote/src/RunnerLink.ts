@@ -1,4 +1,4 @@
-import type { McpServerRef, Tool } from '@ia-flow/agent-engine'
+import { type McpServerRef, type Tool, YIELD_TOOL_NAME } from '@ia-flow/agent-engine'
 import { endingOf, type RunEnding } from '@ia-flow/provider-shared'
 import { createLogger } from '@ia-flow/telemetry'
 import {
@@ -32,13 +32,15 @@ export interface RunnerLinkOptions {
  * - `mcpServers`: los MCP externos con el token que viajó con la tarea y, si el servidor lo
  *   rechaza (`force`), uno nuevo pedido al runner por `/mcp-token`.
  * - `ending`: cómo cerró el modelo su turno, si llamó una tool terminal — con eso el host decide
- *   qué hace con su worktree.
+ *   qué hace con su worktree. `yielded`: si lo cerró cediendo porque lo interrumpieron
+ *   (`yield_turn`): el host publica lo que dejó, aunque sea a medias.
  */
 export class RunnerLink {
   readonly log = createLogger('provider-remote.host')
   private readonly fetchImpl: typeof fetch
   private deltas: string[] = []
   private endingValue: RunEnding | undefined
+  private yieldedValue = false
   private saving: Promise<void> = Promise.resolve()
   private readonly timers: Array<ReturnType<typeof setInterval>> = []
   private stopped = false
@@ -49,6 +51,10 @@ export class RunnerLink {
 
   get ending(): RunEnding | undefined {
     return this.endingValue
+  }
+
+  get yielded(): boolean {
+    return this.yieldedValue
   }
 
   /** Arranca lo que corre de fondo (el texto en vivo). */
@@ -74,7 +80,10 @@ export class RunnerLink {
       handler: async (input: unknown) => {
         const { text, isError } = await this.callTool(spec.name, input)
         if (isError) throw new Error(text)
-        if (spec.terminal) this.endingValue ??= endingOf(spec)
+        if (spec.terminal && this.endingValue === undefined) {
+          this.endingValue = endingOf(spec)
+          this.yieldedValue = spec.name === YIELD_TOOL_NAME
+        }
         return text
       },
     }))

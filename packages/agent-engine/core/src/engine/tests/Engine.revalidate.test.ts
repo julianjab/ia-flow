@@ -4,8 +4,10 @@ import { ProviderRegistry } from '../../agent/Provider.js'
 import { Condition } from '../../condition/Condition.js'
 import { createEvent, type DomainEvent } from '../../events/DomainEvent.js'
 import { EventBus } from '../../events/EventBus.js'
+import { EmitStep } from '../../pipeline/actions/EmitStep.js'
+import { PauseAction } from '../../pipeline/actions/PauseAction.js'
 import { Pipeline } from '../../pipeline/Pipeline.js'
-import { Engine } from '../Engine.js'
+import { Engine, scopeExecutionKey } from '../Engine.js'
 import type { ExecutionRecord } from '../Execution.js'
 import { InMemoryExecutionStore } from '../InMemoryExecutionStore.js'
 import { StaticPipelineSource } from '../PipelineSource.js'
@@ -151,3 +153,187 @@ describe('Engine — revalidate: una pipeline que esperó su turno vuelve a mira
     expect(worker.runs).toEqual(['review:Review', 'e2e-on-demand:Review'])
   })
 })
+
+const status = (value: string) => new Condition({ field: 'item.status', op: 'eq', value })
+
+describe('Engine — revalidate: los `when` de paso y la guarda de quien emitió', () => {
+  /** `board` (sin agentes) decide y emite `build.requested`; `build` lo consume sin repetir la
+   *  guarda. La task la ocupa `review` hasta `release`. */
+  function interpreter(revalidate: (event: DomainEvent<any>) => Promise<DomainEvent<any>>) {
+    const worker = recordingAgent()
+    const executions = new InMemoryExecutionStore()
+    const closed: ExecutionRecord[] = []
+    executions.observe((record) => {
+      if (record.status !== 'running' && record.status !== 'paused') closed.push(record)
+    })
+    const bus = new EventBus()
+    const engine = new Engine({
+      bus,
+      pipelines: new StaticPipelineSource([
+        new Pipeline({ id: 'review', on: ['issue.status_changed'], do: [worker.agent] }),
+        new Pipeline({
+          id: 'board',
+          on: ['issue.labeled'],
+          do: [
+            new EmitStep({
+              type: 'build.requested',
+              when: [status('Build')],
+              guard: [status('Build').toRow()],
+              inherit: true,
+              detach: true,
+              payload: { reason: 'reentry' },
+            }),
+          ],
+        }),
+        new Pipeline({ id: 'build', on: ['build.requested'], do: [worker.agent] }),
+      ]),
+      executions,
+      revalidate,
+    })
+    engine.start()
+    return { engine, bus, worker, closed }
+  }
+
+  it('el consumidor que esperó no corre si ya no se cumple la guarda del paso que lo emitió', async () => {
+    const { engine, bus, worker, closed } = interpreter(movedTo('Review'))
+
+    const gate = engine.dispatch(event('issue.status_changed', inReview))
+    await worker.running
+    await bus.publish(event('issue.labeled', { item: { status: 'Build' } }))
+    worker.release()
+    await gate
+    await vi.waitFor(() => expect(closed.some((r) => r.pipelineId === 'build')).toBe(true))
+
+    expect(worker.runs).toEqual(['review:Review'])
+    const build = closed.find((record) => record.pipelineId === 'build')
+    expect(build).toMatchObject({ status: 'superseded' })
+    expect(build?.closeReason).toContain('la guarda de quien lo emitió')
+  })
+
+  it('si la guarda se sigue cumpliendo, corre con los hechos de ahora y la razón heredada', async () => {
+    const { engine, bus, worker } = interpreter(movedTo('Build'))
+
+    const gate = engine.dispatch(event('issue.status_changed', inReview))
+    await worker.running
+    await bus.publish(event('issue.labeled', { item: { status: 'Build' } }))
+    worker.release()
+    await gate
+    await vi.waitFor(() => expect(worker.runs).toEqual(['review:Review', 'build:Build']))
+  })
+
+  it('una pipeline cuyos pasos ya no corren con los hechos de ahora cierra superseded (no corre vacía)', async () => {
+    const worker = recordingAgent()
+    const executions = new InMemoryExecutionStore()
+    const closed: ExecutionRecord[] = []
+    executions.observe((record) => {
+      if (record.status !== 'running' && record.status !== 'paused') closed.push(record)
+    })
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: new StaticPipelineSource([
+        new Pipeline({ id: 'review', on: ['issue.status_changed'], do: [worker.agent] }),
+        new Pipeline({
+          id: 'lane',
+          on: ['issue.labeled'],
+          firstMatch: true,
+          do: [
+            new Agent(
+              { id: 'reviewer', provider: 'rec', prompt: 'p', when: [status('Review')] },
+              new ProviderRegistry().register({ id: 'rec', run: async () => ({}) as never }),
+            ),
+          ],
+        }),
+      ]),
+      executions,
+      revalidate: movedTo('Build'),
+    })
+
+    const gate = engine.dispatch(event('issue.status_changed', inReview))
+    await worker.running
+    const labeled = engine.dispatch(event('issue.labeled', inReview))
+    worker.release()
+    await Promise.all([gate, labeled])
+
+    const lane = closed.find((record) => record.pipelineId === 'lane')
+    expect(lane).toMatchObject({ status: 'superseded' })
+    expect(lane?.closeReason).toContain('ningún paso corre')
+  })
+
+  it('una que no esperó turno no cambia: corre con lo que se decidió al llegar, sin releer pasos ni guarda', async () => {
+    const worker = recordingAgent()
+    worker.release()
+    const revalidate = vi.fn(movedTo('Build'))
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: new StaticPipelineSource([
+        new Pipeline({
+          id: 'lane',
+          on: ['issue.labeled'],
+          do: [
+            new Agent(
+              { id: 'worker', provider: 'rec', prompt: 'p', when: [status('Review')] },
+              new ProviderRegistry().register({
+                id: 'rec',
+                run: async (ctx) => {
+                  worker.runs.push(`${ctx.ctx.pipelineId}:ran`)
+                  return { outcome: 'success' }
+                },
+              }),
+            ),
+          ],
+        }),
+      ]),
+      executions: new InMemoryExecutionStore(),
+      revalidate,
+    })
+
+    await engine.dispatch(
+      createEvent('issue.labeled', inReview, {
+        scope: TASK,
+        depth: 1,
+        guard: [status('Review').toRow()],
+      }),
+    )
+
+    expect(worker.runs).toEqual(['lane:ran'])
+    expect(revalidate).not.toHaveBeenCalled()
+  })
+
+  it('un emit desacoplado desde una ejecución de la misma task no anida: el consumidor espera y puede pausar', async () => {
+    const worker = recordingAgent()
+    const executions = new InMemoryExecutionStore()
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: new StaticPipelineSource([
+        new Pipeline({
+          id: 'triage',
+          on: ['issue.status_changed'],
+          do: [
+            worker.agent,
+            new EmitStep({ type: 'change.requested', inherit: true, detach: true }),
+          ],
+        }),
+        new Pipeline({
+          id: 'feedback',
+          on: ['change.requested'],
+          do: [
+            worker.agent,
+            new PauseAction({ id: 'wait-ci', branches: { green: { on: ['ci.done'] } } }),
+          ],
+        }),
+      ]),
+      executions,
+    })
+    engine.start()
+
+    const run = engine.dispatch(event('issue.status_changed', inReview))
+    await worker.running
+    worker.release()
+    await run
+
+    await vi.waitFor(() => expect(executions.current(TASK_KEY)?.status).toBe('paused'))
+    expect(worker.runs).toEqual(['triage:Review', 'feedback:Review'])
+  })
+})
+
+const TASK_KEY = scopeExecutionKey(event('x')) as string

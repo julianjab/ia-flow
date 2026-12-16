@@ -1,4 +1,12 @@
-import type { Action, Agent, Condition, RouteTo, Runnable, WhenText } from '@ia-flow/agent-engine'
+import type {
+  Action,
+  Agent,
+  Condition,
+  KeyedBriefs,
+  RouteTo,
+  Runnable,
+  WhenText,
+} from '@ia-flow/agent-engine'
 import type { z } from 'zod'
 import type { Catalogs } from './Catalogs.js'
 import type { StepExitNode, WhenTextNode } from './schema.js'
@@ -7,6 +15,8 @@ import type { StepExitNode, WhenTextNode } from './schema.js'
 export interface AgentVariant {
   /** Se antepone a su prompt: por qué corre en este paso. */
   brief?: string
+  /** Un brief por valor de un campo del evento (`briefs` + `briefKey` del paso), elegido al correr. */
+  briefs?: KeyedBriefs
   /** El `when` del paso: el último nivel de la cascada (pipeline → paso). */
   when?: Condition[]
   /** El `whenText` del paso; gana sobre el del agente. */

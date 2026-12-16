@@ -1,3 +1,5 @@
+import type { ConditionRow } from '../condition/Condition.js'
+
 /** Un evento crudo del mundo — no sabe nada de negocio, sólo lleva forma. */
 export interface DomainEvent<TPayload = Record<string, unknown>> {
   /** Único por evento (un UUID): lo que cita el log de eventos, una ejecución o un replay. */
@@ -23,6 +25,13 @@ export interface DomainEvent<TPayload = Record<string, unknown>> {
   /** Cuántas veces el engine ya lo re-despachó porque falló por infraestructura (un límite de
    *  tasa, un 5xx): ver `pipeline/transient.ts`. Ausente = el despacho original. */
   transientRetries?: number
+  /**
+   * Lo que tiene que seguir cumpliéndose para que lo que este evento dispara corra (filas de un
+   * `when`, ya sin `ref`): la decisión de quien lo emitió (`EmitStep` con `guard`). Una pipeline
+   * que esperó su turno la vuelve a pasar contra los hechos de ahora (`Revalidation`), como su
+   * propio `when`. Serializable: viaja con el evento si se persiste. Un derivado no la hereda.
+   */
+  guard?: ConditionRow[]
 }
 
 export interface CreateEventOptions {
@@ -33,6 +42,7 @@ export interface CreateEventOptions {
   depth?: number
   occurredAt?: string
   executionId?: string
+  guard?: ConditionRow[]
 }
 
 export function createEvent<TPayload = Record<string, unknown>>(
@@ -49,6 +59,7 @@ export function createEvent<TPayload = Record<string, unknown>>(
     occurredAt: opts.occurredAt ?? new Date().toISOString(),
     depth: opts.depth ?? 0,
     ...(opts.executionId ? { executionId: opts.executionId } : {}),
+    ...(opts.guard && opts.guard.length > 0 ? { guard: opts.guard } : {}),
   }
 }
 
@@ -72,14 +83,18 @@ export function deriveEvent<TPayload = Record<string, unknown>>(
   parent: DomainEvent,
   type: string,
   payload: TPayload,
-  opts: Omit<CreateEventOptions, 'depth' | 'parentId'> = {},
+  opts: Omit<CreateEventOptions, 'depth' | 'parentId'> & {
+    /** Sin la ejecución del padre: el derivado espera su turno como uno de afuera (`detach`). */
+    detached?: boolean
+  } = {},
 ): DomainEvent<TPayload> {
+  const { detached, ...rest } = opts
   return createEvent(type, withInherited(parent.payload, payload), {
-    ...opts,
+    ...rest,
     scope: opts.scope ?? parent.scope,
     depth: parent.depth + 1,
     parentId: parent.id,
-    executionId: opts.executionId ?? parent.executionId,
+    ...(detached ? {} : { executionId: opts.executionId ?? parent.executionId }),
   })
 }
 
