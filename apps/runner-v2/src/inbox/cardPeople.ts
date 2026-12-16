@@ -5,6 +5,7 @@
  * la bandeja se puede filtrar por persona.
  */
 import type { BoardCard } from '@ia-flow/github-tools'
+import type { InboxRelation } from '@ia-flow/shared'
 
 /** Del issue: quién lo abrió y a quién está asignado. */
 export const ISSUE_PEOPLE = 'author { login } assignees(first: 10) { nodes { login } }'
@@ -46,4 +47,18 @@ export function cardPeople(issue: RawIssuePeople, pr?: RawPrPeople): CardPeople 
     ...(author ? { author } : {}),
     ...(reviewRequests.length > 0 ? { reviewRequests } : {}),
   }
+}
+
+/**
+ * Por qué una card es de `login` (sin distinguir mayúsculas, como GitHub): asignada, la abrió, o su
+ * PR le pidió review. Vacío si no es suya.
+ */
+export function relationsOf(card: CardPeople, login: string): InboxRelation[] {
+  const who = login.toLowerCase()
+  const has = (logins: string[] | undefined) => logins?.some((l) => l.toLowerCase() === who)
+  return [
+    ...(has(card.assignees) ? (['assignee'] as const) : []),
+    ...(card.author?.toLowerCase() === who ? (['author'] as const) : []),
+    ...(has(card.reviewRequests) ? (['reviewer'] as const) : []),
+  ]
 }

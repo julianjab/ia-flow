@@ -24,6 +24,7 @@ import { type ActivityPort, type ExplainPort, taskOfKey } from './ActivityPort.j
 import { type BoardMeta, type BoardSpec, inProject, projectUrl } from './BoardReader.js'
 import { blockersWait } from './blockersWait.js'
 import { type ClosedCard, newestClosed } from './ClosedCards.js'
+import { relationsOf } from './cardPeople.js'
 import {
   anytimeActions,
   type BoardCard,
@@ -398,15 +399,24 @@ export class InboxService {
     }
   }
 
-  inbox(projectId?: string): Promise<Inbox> {
-    return this.cachedView('inbox', projectId, () => this.buildInbox(projectId))
+  /** La bandeja; con `forLogin`, sólo las tareas de esa persona (`relationsOf`): las asignadas,
+   *  las que abrió y las de un PR que le pidió review. */
+  inbox(projectId?: string, forLogin?: string): Promise<Inbox> {
+    const who = forLogin?.trim() || undefined
+    const view = who ? `inbox@${who.toLowerCase()}` : 'inbox'
+    return this.cachedView(view, projectId, () => this.buildInbox(projectId, who))
   }
 
-  private async buildInbox(projectId?: string): Promise<Inbox> {
-    const cards = await this.cards(projectId)
+  private async buildInbox(projectId?: string, who?: string): Promise<Inbox> {
+    const all = await this.cards(projectId)
+    const relations = who
+      ? new Map(all.map((card) => [card.ref, relationsOf(card, who)]))
+      : undefined
+    const cards = relations ? all.filter((card) => relations.get(card.ref)?.length) : all
     const context = this.context(cards.map((card) => card.ref))
     const { live, waiting } = context
-    const unlocks = unlocksOf(cards)
+    // Lo que destraba una tarea se cuenta sobre todo el board, no sólo sobre las de la persona.
+    const unlocks = unlocksOf(all)
     const items: InboxItem[] = []
     const activities = await Promise.all(cards.map((card) => this.activityFor(card, context)))
     for (const [index, card] of cards.entries()) {
@@ -416,6 +426,8 @@ export class InboxService {
       const item = this.toItem(card, activity, found, unlocks.get(card.ref) ?? 0)
       const count = unlocks.get(card.ref)
       if (count) item.unlocks = count
+      const mine = relations?.get(card.ref)
+      if (mine) item.relations = mine
       items.push(item)
     }
     const capacity = this.options.capacity?.()
@@ -426,6 +438,7 @@ export class InboxService {
       items: prioritize(items),
       ...(capacity ? { pipeline: pipelineOf(capacity) } : {}),
       feed: feedOf(cards, this.options.settings.statuses.todo, started),
+      ...(who ? { for: who } : {}),
     }
   }
 
