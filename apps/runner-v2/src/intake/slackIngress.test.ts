@@ -28,6 +28,7 @@ const human = (extra: Partial<SlackSocketEvent> = {}): SlackSocketEvent => ({
   isThreadReply: false,
   mentions: ['UBOT'],
   fromBot: false,
+  isDm: false,
   ...extra,
 })
 
@@ -61,6 +62,11 @@ describe('slackMessageEvent', () => {
     const reply = human({ kind: 'message', threadTs: '9.0', isThreadReply: true, fromBot: true })
     expect(slackMessageEvent(reply, 'UBOT').payload).toMatchObject({ fromBot: true })
     expect(slackMessageEvent(human(), 'UBOT').payload).toMatchObject({ fromBot: false })
+  })
+
+  it('carries isDm, so a pipeline can tell a direct message from a channel', () => {
+    const dm = human({ kind: 'message', channel: 'D1', isDm: true })
+    expect(slackMessageEvent(dm, 'UBOT').payload).toMatchObject({ isDm: true, channel: 'D1' })
   })
 })
 
@@ -111,6 +117,8 @@ const envelope = (text = 'hola', ts = '1.1', envelopeId = 'e1') => ({
 function ingress(
   opts: {
     listens?: boolean
+    /** Los tipos que escucha la pipeline de prueba; default `slack.message`. */
+    on?: string[]
     dispatch?: (event: DomainEvent<any>) => Promise<string>
     openResult?: { ok: boolean; url?: string; error?: string }
     token?: string | undefined
@@ -121,7 +129,8 @@ function ingress(
   const dispatched: DomainEvent<any>[] = []
   const logs: string[] = []
   const mounted = {
-    pipelines: () => (opts.listens === false ? [] : [{ on: ['slack.message'] }]) as never,
+    pipelines: () =>
+      (opts.listens === false ? [] : [{ on: opts.on ?? ['slack.message'] }]) as never,
     engine: {
       dispatch:
         opts.dispatch ??
@@ -178,6 +187,26 @@ describe('startSlackIngress', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(i.dispatched).toEqual([])
     expect(socket.sent).toEqual([{ envelope_id: 'e1' }])
+  })
+
+  it('dispatches opening the Home tab as slack.home_opened, once per event', async () => {
+    const i = ingress({ on: ['slack.home_opened'] })
+    const { socket } = await started(i)
+    const home = (envelopeId: string) => ({
+      type: 'events_api',
+      envelope_id: envelopeId,
+      payload: { event_id: 'EvH', event: { type: 'app_home_opened', user: 'U7', tab: 'home' } },
+    })
+    socket.receive(home('h1'))
+    socket.receive(home('h2'))
+    socket.receive(envelope())
+    await waitFor(() => expect(i.dispatched).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(i.dispatched).toHaveLength(1)
+    expect(i.dispatched[0]).toMatchObject({
+      type: 'slack.home_opened',
+      payload: { user: 'U7', eventId: 'EvH' },
+    })
   })
 
   it('logs a failed dispatch with its cause and keeps listening', async () => {
