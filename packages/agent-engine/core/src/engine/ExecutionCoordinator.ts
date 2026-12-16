@@ -4,6 +4,7 @@ import type { CapabilityInvoker } from '../capability/Capabilities.js'
 import type { TextClassifier } from '../condition/TextClassifier.js'
 import { createEvent, type DomainEvent } from '../events/DomainEvent.js'
 import type { EventBus } from '../events/EventBus.js'
+import type { MaxRuns } from '../pipeline/MaxRuns.js'
 import type { Pipeline, Resumption } from '../pipeline/Pipeline.js'
 import type {
   ExecutionHandle,
@@ -12,8 +13,10 @@ import type {
 } from '../pipeline/Runnable.js'
 import type { ConcurrencyLimits } from './ConcurrencyLimits.js'
 import type { Candidate, DispatchPlanner } from './DispatchPlanner.js'
+import type { EventFeedback } from './EventFeedback.js'
 import type { Execution, Wake } from './Execution.js'
 import type { ExecutionStore } from './ExecutionStore.js'
+import { FeedbackTracker } from './FeedbackTracker.js'
 import { type Revalidate, stillApplies } from './Revalidation.js'
 import type { DispatchOutcome, RunLauncher } from './RunLauncher.js'
 import { expireTrace, ifRunningTag, offerTag } from './tracing.js'
@@ -85,17 +88,20 @@ export interface ExecutionCoordinatorOptions {
   /** Si el engine está escuchando el bus (`Engine.start`): sólo entonces el flujo default de una
    *  salida la despacha, y la ejecución le deja sus destinos base (`ctx.defaultFlows`). */
   listening?: () => boolean
+  /** A quién contarle lo que pasó con un evento (ver `EngineOptions.feedback`). */
+  feedback?: EventFeedback
 }
 
 function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): string {
   return `llegó "${event.type}" y va a correr "${pipeline.id}"`
 }
 
-/** El aviso que lee el agente interrumpido en su próxima vuelta. */
+/** El aviso que lee el agente interrumpido en su próxima vuelta: que publique lo que lleva y ceda. */
 export function interruptNotice({ reason }: Interruption): string {
   return [
     `⚠️ Interrupción: ${reason}. Otra ejecución va a retomar esta task apenas termines.`,
-    `Dejá lo que estás haciendo en un estado consistente (sin cambios a medias) y cerrá tu turno YA con \`${YIELD_TOOL_NAME}\`, contando en qué quedaste: qué hiciste, qué falta y lo que el siguiente necesite saber.`,
+    'Antes de ceder, publicá lo que llevás para que no se pierda, aunque esté a medias: si trabajás en un worktree, commit y push de lo que tengas; si no, dejá publicado lo que alcanzaste (el documento parcial, el comentario).',
+    `Después cerrá tu turno con \`${YIELD_TOOL_NAME}\`, contando en qué quedaste: qué publicaste y dónde, qué falta y lo que el siguiente necesite saber.`,
     'No elijas ninguna salida (submit_*) ni sigas con el trabajo.',
   ].join('\n')
 }
@@ -129,6 +135,8 @@ export class ExecutionCoordinator {
   >()
   /** La primera ejecución que abrió cada evento — lo que su `dispatch` anota en el journal. */
   private readonly opened = new WeakMap<DomainEvent<any>, string>()
+  /** Qué pasó con cada evento, para la app — sólo con `feedback`. */
+  private readonly feedback?: FeedbackTracker
 
   constructor(opts: ExecutionCoordinatorOptions) {
     this.bus = opts.bus
@@ -145,6 +153,16 @@ export class ExecutionCoordinator {
     this.selfOriginated = opts.selfOriginated ?? (() => false)
     this.interruptReason = opts.interruptReason ?? defaultInterruptReason
     this.revalidate = opts.revalidate
+    if (opts.feedback) this.feedback = new FeedbackTracker(opts.feedback)
+  }
+
+  /**
+   * Ya se resolvieron todas las pipelines de `event` (`resolveRunning`): si todas las que lo iban a
+   * correr lo descartaron y su task no lo recibió (`offer`), se lo cuenta a `feedback.dropped` —
+   * o, con corridas esperando turno, cuando la última ceda.
+   */
+  settled(event: DomainEvent<any>, offer: Offer | undefined): void {
+    this.feedback?.settle(event, offer !== undefined)
   }
 
   /**
@@ -157,11 +175,13 @@ export class ExecutionCoordinator {
     const current = this.currentFor(event)
     if (current?.status !== 'running') return undefined
     if (!current.inject(this.formatMessage(event), event)) return undefined
-    return {
+    const offer: Offer = {
       kind: 'injected',
       executionId: current.id,
       ...(current.active?.id ? { stepId: current.active.id } : {}),
     }
+    this.feedback?.injected(event, offer)
+    return offer
   }
 
   /**
@@ -208,65 +228,94 @@ export class ExecutionCoordinator {
    *
    * Sólo las pipelines que necesitan ejecución, en un engine con `executions` y un evento con
    * task, pasan por las ejecuciones — el resto (reacciones sin agentes) corre como siempre, aunque
-   * el evento se haya inyectado.
+   * el evento se haya inyectado; salvo `ifInjected: skip`.
    */
   @taggedSync(ifRunningTag)
   resolveRunning(candidate: Candidate, event: DomainEvent<any>, offer?: Offer): Resolution {
     const { pipeline } = candidate
     const executions = this.executions
-    const key = executions && pipeline.needsExecution ? this.executionKey(event) : undefined
     const direct = () => this.runPipeline(candidate, event)
-    if (!executions || key === undefined) return { decision: 'direct', run: direct }
-
     // La ejecución de la task ya lo recibió (su paso activo, o reanudándose): otra corrida de
-    // agentes sobre la misma task sería hacer el trabajo dos veces.
-    if (offer) {
-      return {
-        decision: offer.kind,
-        executionId: offer.executionId,
-        ...(offer.kind === 'injected' && offer.stepId ? { agentId: offer.stepId } : {}),
-      }
+    // agentes sobre la misma task sería hacer el trabajo dos veces. Una sin agentes corre igual,
+    // salvo que pida lo contrario (`ifInjected: skip`, un intérprete que decide por un agente).
+    const taken = offer
+      ? {
+          decision: offer.kind,
+          executionId: offer.executionId,
+          ...(offer.kind === 'injected' && offer.stepId ? { agentId: offer.stepId } : {}),
+        }
+      : undefined
+    // Sin agentes ni pausas no abre ejecución, pero con `interrupt` igual corta al agente que corre.
+    if (!pipeline.needsExecution) {
+      if (taken && pipeline.ifInjected === 'skip') return taken
+      return this.reactRunning(candidate, event, direct)
     }
+    const key = executions ? this.executionKey(event) : undefined
+    if (!executions || key === undefined) return { decision: 'direct', run: direct }
+    if (taken) return taken
     const current = executions.current(key)
     const executionId = current?.id
-    if (current?.owns(event)) return { decision: 'nested', run: direct, executionId }
+    if (current?.owns(event)) {
+      this.feedback?.nested(event)
+      return { decision: 'nested', run: direct, executionId }
+    }
 
     const busy = executions.busy(key)
-    if (pipeline.ifRunning === 'skip' && busy) return { decision: 'skipped', executionId }
+    if (pipeline.ifRunning === 'skip' && busy) {
+      this.feedback?.skipped(event, pipeline.id, executionId)
+      return { decision: 'skipped', executionId }
+    }
     const interrupted =
       busy && current && pipeline.interrupts(event)
         ? this.interrupt(current, pipeline, event)
         : false
 
+    this.feedback?.queued(event)
     const run = async () => {
       const execution = await executions.start({
         key,
         pipelineId: pipeline.id,
         ifPaused: pipeline.ifPaused,
-        ifQueued: pipeline.ifQueued,
+        ...pipeline.queueFor(event),
         supersedes: pipeline.supersedes,
         event,
       })
       // Otra corrida de la misma pipeline llegó mientras ésta esperaba y la reemplazó, o la dejó
       // sin efecto una de las que la nombran en `supersedes`.
-      if (!execution) return undefined
+      if (!execution) {
+        this.feedback?.took(event)
+        return undefined
+      }
       this.noteOpened(event, execution.id)
+      // Lo que se le sumó mientras esperaba (`ifQueued: merge`), en orden, como si se lo hubieran
+      // inyectado: antes de revalidar, así si ya no aplica vuelve por las reglas al cerrar.
+      for (const merged of execution.merged) execution.deliver(this.formatMessage(merged), merged)
       // Esperó detrás de otra ejecución: lo que ésa hizo (mover la card, sacarle un label) puede
       // haber dejado sin efecto lo que decidió el `when` cuando llegó el evento.
       const now = busy ? await stillApplies(candidate, event, this.revalidate, this.log) : { event }
       if ('stale' in now) {
         execution.close('superseded', now.stale)
+        this.feedback?.stale(event, pipeline.id, now.stale, execution.id, now.current)
+        // Lo que se le sumó (`merge`) no lo leyó nadie: vuelve por las reglas.
+        this.redispatch(execution.takeUnread(), execution.id)
         return undefined
       }
+      this.feedback?.took(event)
+      if (busy) this.feedback?.started(event, pipeline.id, execution.id)
+      // Los que se le sumaron también arrancan: su ⏳ pasa a 👀 (`EventFeedback.started`).
+      for (const merged of execution.merged)
+        this.feedback?.started(merged, pipeline.id, execution.id)
       // El tope se cuenta recién acá, con el turno tomado: lo anterior de la task ya terminó, y
       // una corrida reemplazada o salteada no cuenta.
-      if (this.exhausted(pipeline, key, now.event, executions)) {
+      const exhausted = this.exhausted(pipeline, key, now.event, executions)
+      if (exhausted) {
         return this.runAsExecution(execution, () =>
-          this.runExhausted(candidate, now.event, execution),
+          this.runExhausted(candidate, now.event, execution, exhausted),
         )
       }
       return this.runAsExecution(execution, () => this.runPipeline(candidate, now.event, execution))
     }
+    if (busy) this.feedback?.waiting(event, pipeline.id, executionId)
     return {
       decision: interrupted ? 'interrupts' : busy ? 'waits' : 'starts',
       run,
@@ -276,18 +325,46 @@ export class ExecutionCoordinator {
     }
   }
 
-  /** Si `pipeline` ya agotó su `maxRuns` para la task (y, si no, cuenta esta corrida). Sólo cuentan
-   *  los disparos que pasan su `counts`. */
+  /**
+   * Una pipeline sin agentes ni pausas (una reacción: poner un label, comentar) corre directo, sin
+   * ejecución. Con `ifRunning: 'interrupt'`, si la task tiene una ejecución en curso y el evento
+   * pasa su `interruptOn`, además le avisa al agente que corre que ceda (`interrupt`) — sin esperar
+   * su turno: la reacción no ocupa la task. Ej. una persona pone `blocked` y el agente para.
+   */
+  private reactRunning(
+    { pipeline }: Candidate,
+    event: DomainEvent<any>,
+    direct: () => Promise<unknown>,
+  ): Resolution {
+    if (pipeline.ifRunning !== 'interrupt' || !this.executions) {
+      return { decision: 'direct', run: direct }
+    }
+    const current = this.currentFor(event)
+    if (current?.status !== 'running' || !pipeline.interrupts(event)) {
+      return { decision: 'direct', run: direct }
+    }
+    const interrupted = this.interrupt(current, pipeline, event)
+    return {
+      decision: interrupted ? 'interrupts' : 'direct',
+      run: direct,
+      executionId: current.id,
+    }
+  }
+
+  /** El tope (`maxRuns`) de `pipeline` que la task ya agotó, si alguno (y, si no, cuenta esta
+   *  corrida en cada uno). Sólo cuentan los topes cuyo `counts` pasa el disparo. */
   private exhausted(
     pipeline: Pipeline,
     key: string,
     event: DomainEvent<any>,
     executions: ExecutionStore,
-  ): boolean {
-    const budget = pipeline.maxRuns
-    if (!budget?.counts(event)) return false
-    const { allowed, count } = executions.admitRun(key, budget)
-    if (allowed) return false
+  ): MaxRuns | undefined {
+    const budgets = pipeline.budgets.filter((budget) => budget.counts(event))
+    if (budgets.length === 0) return undefined
+    const { exhausted, counts } = executions.admitRuns(key, budgets)
+    if (!exhausted) return undefined
+    const budget = exhausted as MaxRuns
+    const count = counts[budgets.indexOf(budget)] ?? 0
     this.log.warn(
       `${pipeline.id}: la task agotó su tope de corridas (${count}/${budget.max}, contador "${budget.counter}") — corre onExhausted`,
       {
@@ -296,7 +373,7 @@ export class ExecutionCoordinator {
         'ia.pipeline.max_runs': budget.max,
       },
     )
-    return true
+    return budget
   }
 
   /**
@@ -308,10 +385,13 @@ export class ExecutionCoordinator {
     const key = this.executions ? this.executionKey(event) : undefined
     if (key === undefined) return
     for (const pipeline of pipelines) {
-      const budget = pipeline.maxRuns
-      if (!budget?.resets(event)) continue
-      this.executions?.resetRuns(key, budget.counter)
-      this.log.info(`${pipeline.id}: "${event.type}" pone en cero el contador "${budget.counter}"`)
+      for (const budget of pipeline.budgets) {
+        if (!budget.resets(event)) continue
+        this.executions?.resetRuns(key, budget.counter)
+        this.log.info(
+          `${pipeline.id}: "${event.type}" pone en cero el contador "${budget.counter}"`,
+        )
+      }
     }
   }
 
@@ -326,7 +406,7 @@ export class ExecutionCoordinator {
     const interruption: Interruption = {
       by: pipeline.id,
       event: event.type,
-      reason: this.interruptReason(event, pipeline),
+      reason: pipeline.interruptReasonFor(event) ?? this.interruptReason(event, pipeline),
     }
     return current.interrupt(interruption, interruptNotice(interruption))
   }
@@ -444,8 +524,9 @@ export class ExecutionCoordinator {
     candidate: Candidate,
     event: DomainEvent<any>,
     execution: ExecutionHandle,
+    budget: MaxRuns,
   ): Promise<Record<string, unknown>> {
-    return candidate.pipeline.exhaust(this.contextFor(candidate, event, execution))
+    return candidate.pipeline.exhaust(this.contextFor(candidate, event, execution), budget)
   }
 
   private contextFor(

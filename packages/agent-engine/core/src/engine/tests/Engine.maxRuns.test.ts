@@ -116,3 +116,98 @@ describe('Engine — maxRuns', () => {
     ).toThrow('sólo lleva acciones')
   })
 })
+
+describe('Engine — varios maxRuns (uno por razón)', () => {
+  const reason = (value: string) => [new Condition({ field: 'reason', op: 'eq', value })]
+  const requested = (value: string) => event('build.requested', { reason: value })
+
+  function build(log: string[]) {
+    const implementer = new Agent(
+      { id: 'implementer', provider: 'fake', prompt: 'p' },
+      new ProviderRegistry().register({
+        id: 'fake',
+        run: async () => {
+          log.push('implementer')
+          return { outcome: 'success' }
+        },
+      }),
+    )
+    return new Pipeline({
+      id: 'build',
+      on: ['build.requested'],
+      do: [implementer],
+      maxRuns: [
+        {
+          max: 2,
+          counter: 'review-loop',
+          counts: [{ on: ['build.requested'], when: reason('reentry') }],
+          onExhausted: [new FunctionAction({ id: 'loop', fn: () => log.push('loop-exhausted') })],
+        },
+        {
+          max: 1,
+          counter: 'ci-red',
+          counts: [{ on: ['build.requested'], when: reason('ci_red') }],
+          resetOn: [{ on: ['ci.passed'] }],
+          onExhausted: [new FunctionAction({ id: 'ci', fn: () => log.push('ci-exhausted') })],
+        },
+      ],
+    })
+  }
+
+  it('cada razón agota su propio contador y corre su propio onExhausted', async () => {
+    const log: string[] = []
+    const engine = engineWith([build(log)])
+    await engine.dispatch(requested('ci_red'))
+    await engine.dispatch(requested('ci_red'))
+    await engine.dispatch(requested('reentry'))
+    await engine.dispatch(requested('reentry'))
+    await engine.dispatch(requested('reentry'))
+    expect(log).toEqual([
+      'implementer',
+      'ci-exhausted',
+      'implementer',
+      'implementer',
+      'loop-exhausted',
+    ])
+  })
+
+  it('lo que no cuenta para ningún tope corre siempre; resetOn pone en cero sólo el suyo', async () => {
+    const log: string[] = []
+    const engine = engineWith([build(log)])
+    await engine.dispatch(requested('ci_red'))
+    await engine.dispatch(event('ci.passed'))
+    await engine.dispatch(requested('ci_red'))
+    await engine.dispatch(requested('arrival'))
+    await engine.dispatch(requested('arrival'))
+    expect(log).toEqual(['implementer', 'implementer', 'implementer', 'implementer'])
+  })
+
+  it('pipeline.<id>.exhausted dice qué contador se agotó', async () => {
+    const log: string[] = []
+    const bus = new EventBus()
+    const exhausted: unknown[] = []
+    bus.subscribe('pipeline.build.exhausted', (e) => {
+      exhausted.push(e.payload.counter)
+    })
+    const engine = new Engine({
+      bus,
+      pipelines: new StaticPipelineSource([build(log)]),
+      executions: new InMemoryExecutionStore(),
+    })
+    await engine.dispatch(requested('ci_red'))
+    await engine.dispatch(requested('ci_red'))
+    expect(exhausted).toEqual(['ci-red'])
+  })
+
+  it('dos topes con el mismo contador no arman la pipeline', () => {
+    expect(
+      () =>
+        new Pipeline({
+          id: 'build',
+          on: ['build.requested'],
+          do: [new FunctionAction({ id: 'x', fn: () => undefined })],
+          maxRuns: [{ max: 1 }, { max: 2 }],
+        }),
+    ).toThrow(/dos maxRuns con el contador "build"/)
+  })
+})

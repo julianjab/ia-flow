@@ -3,6 +3,7 @@ import type { Agent } from '../agent/Agent.js'
 import type { ConditionalProps } from '../condition/Conditional.js'
 import { EventFilter, type EventFilterProps } from '../condition/EventFilter.js'
 import type { TextClassifier, WhenText } from '../condition/TextClassifier.js'
+import type { SupersedeRule } from '../engine/ExecutionStore.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type {
   ExitDefaults,
@@ -11,6 +12,7 @@ import type {
   ResolvedExit,
   ResolvedRoutes,
 } from '../routing/ExitRoutes.js'
+import { renderText } from '../template/Template.js'
 import type { Pause } from './actions/Pause.js'
 import { Checkpoints } from './Checkpoints.js'
 import type { ImplicitFlow } from './ExitDelegation.js'
@@ -93,9 +95,23 @@ const readsSteps = (condition: { field: string; valueFrom?: string }) =>
     (path) => path === 'steps' || path?.startsWith('steps.'),
   )
 
+const noStepRuns = (reasons: string[]) =>
+  reasons.length > 0 ? `ningún paso corre — ${reasons.join(' · ')}` : undefined
+
 export type IfRunning = 'wait' | 'skip' | 'interrupt'
 export type IfPaused = 'supersede' | 'wait'
-export type IfQueued = 'replace' | 'keep'
+export type IfQueued = 'replace' | 'keep' | 'merge'
+export type IfInjected = 'run' | 'skip'
+/** Un modo de `ifQueued` para los eventos que pasan el filtro (ver `PipelineProps.ifQueued`). */
+export interface IfQueuedRule extends EventFilterProps {
+  mode: IfQueued
+}
+
+/** Un filtro de `interruptOn`, con su propio motivo (ver `PipelineProps.interruptReason`). */
+export interface InterruptFilterProps extends EventFilterProps {
+  /** Qué pasó, en palabras, cuando ESTE filtro interrumpe. Gana sobre `interruptReason`. */
+  reason?: string
+}
 
 export interface PipelineProps extends ConditionalProps, ExitDefaults {
   id: string
@@ -125,7 +141,8 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    *   regla (`Execution.interrupt`): cede su turno, no sigue sus salidas, corre su `onInterrupt`
    *   y ésta arranca apenas cierra. Para reglas que dejan viejo lo que se está haciendo (la
    *   tarjeta cambió de columna). Un evento del propio sistema (`EngineOptions.selfOriginated`)
-   *   no interrumpe: espera.
+   *   no interrumpe: espera. Es el único modo que también aplica a una pipeline SIN agentes (una
+   *   reacción, que no abre ejecución): corta al agente y corre en el acto, sin esperar turno.
    */
   ifRunning?: IfRunning
   /**
@@ -134,7 +151,14 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    * "cambió todo" — ej. la de la columna Build corre por un cambio de status (interrumpe) y por la
    * edición de otro campo de la card (espera). Sin esto, todos interrumpen.
    */
-  interruptOn?: EventFilterProps[]
+  interruptOn?: InterruptFilterProps[]
+  /**
+   * Qué pasó, en palabras, cuando esta pipeline interrumpe: lo lee el agente en el aviso y queda en
+   * `steps.interruption.reason`. Plantilla contra el payload del evento (`{{label}}`, `{{to}}`).
+   * Gana sobre `EngineOptions.interruptReason` (el de todo el engine); el `reason` del filtro de
+   * `interruptOn` que matcheó gana sobre éste. Vacía al renderizar, cae al siguiente.
+   */
+  interruptReason?: string
   /**
    * Qué hacer si, cuando le toca correr, la task tiene una ejecución PAUSADA (esperando el CI, un
    * review…). Sólo aplica a pipelines con agentes y a un `Engine` con `executions`:
@@ -153,16 +177,33 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    *   seguidos corren una vez, con el último evento.
    * - `keep`: se encola detrás. Para reglas donde cada evento importa (un comentario que el
    *   agente no inyecta): reemplazar perdería el anterior.
+   * - `merge`: se suma a la que esperaba. Corren en UNA ejecución: la primera es el disparador
+   *   (`ctx.event`) y las demás le llegan al inbox, en orden, como si se las hubieran inyectado.
+   *   Para comentarios que llegan seguidos: N comentarios en cola corren un agente, no N.
+   *
+   * Una lista (`IfQueuedRule`) decide por evento: el primer filtro que pasa da el modo, y cada
+   * regla es un carril de cola propio — una corrida sólo reemplaza o se suma a otra de su mismo
+   * carril. Para una pipeline que junta razones con colas distintas (comentarios `keep`, cambios
+   * de status `replace`). Lo que no pasa ninguna, `replace` en el carril de la pipeline.
    */
-  ifQueued?: IfQueued
+  ifQueued?: IfQueued | IfQueuedRule[]
+  /**
+   * Una pipeline que corre directo (sin agentes, sin ejecución) corre aunque el evento lo haya
+   * recibido la ejecución de su task (inyectado a su paso activo, o despertando su pausa): `run`,
+   * el default. `skip` no corre en ese caso — para un intérprete que emite el pedido de un agente:
+   * si el agente que corre ya lo leyó, pedírselo a otro sería hacerlo dos veces.
+   */
+  ifInjected?: IfInjected
   /**
    * Las pipelines (por id) cuyo trabajo hace también ésta en la misma task. Mientras una corrida
    * de ésta espera turno, una corrida de ésas que también espera no arranca — haya llegado antes o
    * después —: dos eventos que piden lo mismo (el review devolvió la card a Build y además el PR
    * quedó en conflicto) corren un agente, no dos. La que ya corre nunca se toca. Igual que
-   * `ifQueued`, sólo con agentes y un `Engine` con `executions`.
+   * `ifQueued`, sólo con agentes y un `Engine` con `executions`. En vez de un id, un filtro
+   * (`{ on, when }`) sobre el evento de la otra corrida: deja sin efecto sólo las que pasan (ej. la
+   * `reason: pr_conflict` de la misma pipeline), sea de la pipeline que sea.
    */
-  supersedes?: string[]
+  supersedes?: (string | EventFilterProps)[]
   do: Runnable[]
   /**
    * Overrides de rutas por agente (clave: el `id` del agente) — el nivel "paso" de la cascada.
@@ -173,9 +214,10 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
   /**
    * Tope de corridas por task (ver `MaxRuns`): pasado `max`, en vez de la pipeline corre
    * `onExhausted`. Lo cuenta el engine al arrancar cada corrida — un loop entre agentes pasa por
-   * eventos, y ningún grafo lo puede acotar.
+   * eventos, y ningún grafo lo puede acotar. Una lista son varios topes, cada uno con su contador
+   * (distinto) y su `counts`: uno por razón de una pipeline que junta varias.
    */
-  maxRuns?: MaxRunsProps
+  maxRuns?: MaxRunsProps | MaxRunsProps[]
   /** Es el flujo default de una salida (`defaultFlowsOf`): lo arma el engine, no una fuente. */
   implicit?: ImplicitFlow
 }
@@ -201,13 +243,18 @@ export class Pipeline {
   readonly exclusive: boolean
   readonly firstMatch: boolean
   readonly ifRunning: IfRunning
-  private readonly interruptFilters?: EventFilter[]
+  private readonly interruptFilters?: Array<{ filter: EventFilter; reason?: string }>
+  private readonly interruptReasonTemplate?: string
   readonly ifPaused: IfPaused
+  /** El modo de `ifQueued` sin reglas (o el de lo que no pasa ninguna): ver `queueFor`. */
   readonly ifQueued: IfQueued
-  readonly supersedes: readonly string[]
+  private readonly queueRules: { filter: EventFilter; mode: IfQueued }[]
+  readonly supersedes: readonly SupersedeRule[]
+  readonly ifInjected: IfInjected
   readonly do: Runnable[]
   readonly defaults: ExitDefaults
-  readonly maxRuns?: MaxRuns
+  /** Sus topes de corridas (`maxRuns`), en orden. */
+  readonly budgets: MaxRuns[]
   readonly implicit?: ImplicitFlow
   private readonly graph: PipelineGraph
   private readonly runner: StepRunner
@@ -227,10 +274,21 @@ export class Pipeline {
     this.exclusive = props.exclusive ?? false
     this.firstMatch = props.firstMatch ?? false
     this.ifRunning = props.ifRunning ?? 'wait'
-    this.interruptFilters = props.interruptOn?.map((filter) => new EventFilter(filter))
+    this.interruptFilters = props.interruptOn?.map(({ reason, ...filter }) => ({
+      filter: new EventFilter(filter),
+      ...(reason ? { reason } : {}),
+    }))
+    if (props.interruptReason) this.interruptReasonTemplate = props.interruptReason
     this.ifPaused = props.ifPaused ?? 'supersede'
-    this.ifQueued = props.ifQueued ?? 'replace'
-    this.supersedes = props.supersedes ?? []
+    const ifQueued = props.ifQueued ?? 'replace'
+    this.ifQueued = Array.isArray(ifQueued) ? 'replace' : ifQueued
+    this.queueRules = Array.isArray(ifQueued)
+      ? ifQueued.map(({ mode, ...filter }) => ({ filter: new EventFilter(filter), mode }))
+      : []
+    this.ifInjected = props.ifInjected ?? 'run'
+    this.supersedes = (props.supersedes ?? []).map((rule) =>
+      typeof rule === 'string' ? rule : new EventFilter(rule),
+    )
     this.do = props.do
     this.defaults = {
       onError: props.onError,
@@ -245,7 +303,7 @@ export class Pipeline {
     })
     this.events = new ExitEvents(this.id)
     this.runner = new StepRunner(this.id, this.graph, this.defaults, this.events)
-    if (props.maxRuns) this.maxRuns = new MaxRuns(this.id, props.maxRuns)
+    this.budgets = budgetsOf(this.id, props.maxRuns)
     if (props.implicit) this.implicit = props.implicit
     this.checkpoints = new Checkpoints(this.id, this.do, this.graph)
   }
@@ -284,13 +342,57 @@ export class Pipeline {
       if (!reason) return undefined
       reasons.push(`${step.id ?? 'paso'}: ${reason}`)
     }
-    return reasons.length > 0 ? `ningún paso corre — ${reasons.join(' · ')}` : undefined
+    return noStepRuns(reasons)
+  }
+
+  /**
+   * Como `explainSteps`, sólo con el `when` de cada paso (sincrónico, sin modelo): lo que vuelve a
+   * mirar una regla que esperó su turno (`Revalidation`). Un paso con `whenText` cuenta como que
+   * corre: su texto no cambió mientras esperaba.
+   */
+  explainStepConditions(event: DomainEvent<any>): string | undefined {
+    const payload = typeof event.payload === 'object' && event.payload !== null ? event.payload : {}
+    const subject = { ...payload, steps: {} }
+    const reasons: string[] = []
+    for (const step of this.do) {
+      if (this.graph.routed.has(step)) continue
+      if (step.when.some((condition) => condition.leaves().some(readsSteps))) return undefined
+      const reason = step.explainConditions(subject)
+      if (!reason) return undefined
+      reasons.push(`${step.id ?? 'paso'}: ${reason}`)
+    }
+    return noStepRuns(reasons)
+  }
+
+  /** Qué hace una corrida por `event` si ya hay otra esperando turno en su carril (`ifQueued`):
+   *  el modo, y el carril si es el de una regla (`<id>#<índice>`). */
+  queueFor(event: DomainEvent<any>): { ifQueued: IfQueued; queue?: string } {
+    const index = this.queueRules.findIndex(({ filter }) => filter.matches(event))
+    const rule = this.queueRules[index]
+    return rule
+      ? { ifQueued: rule.mode, queue: `${this.id}#${index}` }
+      : { ifQueued: this.ifQueued }
   }
 
   /** Si `event` interrumpe a la ejecución que corre en su task (`ifRunning` + `interruptOn`). */
   interrupts(event: DomainEvent<any>): boolean {
     if (this.ifRunning !== 'interrupt') return false
-    return this.interruptFilters?.some((filter) => filter.matches(event)) ?? true
+    return this.interruptFilters?.some(({ filter }) => filter.matches(event)) ?? true
+  }
+
+  /**
+   * El motivo propio de esta pipeline al interrumpir por `event`: el `reason` del primer filtro de
+   * `interruptOn` que matchea y tiene uno, si no `interruptReason`, renderizados contra el payload.
+   * `undefined` (o vacío al renderizar): que decida el engine (`EngineOptions.interruptReason`).
+   */
+  interruptReasonFor(event: DomainEvent<any>): string | undefined {
+    const own = this.interruptFilters?.find(({ filter, reason }) => reason && filter.matches(event))
+    const payload = typeof event.payload === 'object' && event.payload !== null ? event.payload : {}
+    for (const template of [own?.reason, this.interruptReasonTemplate]) {
+      const text = template ? renderText(template, payload).trim() : ''
+      if (text) return text
+    }
+    return undefined
   }
 
   /**
@@ -298,14 +400,22 @@ export class Pipeline {
    * `pipeline.<id>.exhausted` y corre los pasos de `onExhausted`, en orden (acciones: avisar,
    * bloquear). Devuelve `ctx.steps`, como `execute`.
    */
-  async exhaust(ctx: PipelineExecutionContext): Promise<Record<string, unknown>> {
-    if (this.maxRuns) await this.events.exhausted(this.maxRuns, ctx)
-    for (const step of this.maxRuns?.onExhausted ?? []) {
+  async exhaust(
+    ctx: PipelineExecutionContext,
+    budget: MaxRuns | undefined = this.maxRuns,
+  ): Promise<Record<string, unknown>> {
+    if (budget) await this.events.exhausted(budget, ctx)
+    for (const step of budget?.onExhausted ?? []) {
       if (await this.runner.run(step, undefined, ctx, 'onExhausted')) {
         throw new Error(`Pipeline(${this.id}): un paso de \`onExhausted\` no puede pausar`)
       }
     }
     return ctx.steps
+  }
+
+  /** Su primer tope de corridas (el único, si `maxRuns` no es una lista). */
+  get maxRuns(): MaxRuns | undefined {
+    return this.budgets[0]
   }
 
   /** Tipos de DomainEvent que escucha. */
@@ -419,6 +529,21 @@ export class Pipeline {
       if (anchored.has(from)) this.checkpoints.progress(ctx, from, resumeAt, state)
     }
   }
+}
+
+/** Los topes de `maxRuns`: uno, o una lista con contadores distintos. */
+function budgetsOf(pipelineId: string, props: PipelineProps['maxRuns']): MaxRuns[] {
+  const budgets = (Array.isArray(props) ? props : props ? [props] : []).map(
+    (budget) => new MaxRuns(pipelineId, budget),
+  )
+  const counters = budgets.map((budget) => budget.counter)
+  const repeated = counters.find((counter, i) => counters.indexOf(counter) !== i)
+  if (repeated !== undefined) {
+    throw new Error(
+      `Pipeline(${pipelineId}): dos maxRuns con el contador "${repeated}" — con varios, cada uno lleva su counter`,
+    )
+  }
+  return budgets
 }
 
 export { isAgent } from './isAgent.js'

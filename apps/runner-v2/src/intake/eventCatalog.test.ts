@@ -71,20 +71,36 @@ function webhook(type: string, raw: Record<string, unknown>): Published {
   return { fields: located, ...('pr' in located && located.pr ? { pr: located.pr } : {}) }
 }
 
-/** Una respuesta en un hilo que abrió el bot, con el issue de la task en el mensaje raíz. */
+/** Una respuesta en un hilo de Slack, como la ubica `locateSlack` (con el raíz que trae el evento). */
 async function slackReply(): Promise<Published> {
   const located = await locateSlack(
-    { channel: 'C1', threadTs: '1.0', ts: '2.0', author: 'U1', text: 'hola', isThreadReply: true },
+    {
+      text: 'dale',
+      channel: 'C1',
+      author: 'U1',
+      ts: '2.1',
+      threadTs: '2.0',
+      isThreadReply: true,
+      authorIsBot: false,
+      mentionsBot: false,
+      root: {
+        text: 'acme/api#5',
+        fromBot: true,
+        fromSelf: true,
+        mentionsSelf: false,
+        author: 'UB',
+      },
+    },
     {
       threads: {
-        rootOf: async () => ({ text: 'review: acme/api#5', fromBot: true }),
-        permalink: async () => 'https://example.slack.com/archives/C1/p10',
+        rootOf: async () => undefined,
+        permalink: async () => 'https://x.slack.com/archives/C1/p20',
         userName: async () => 'dev',
       },
     },
   )
   if ('skip' in located) throw new Error(located.skip)
-  return { fields: located as EventFields }
+  return { fields: located }
 }
 
 /** Un puerto que anota lo que se publica: cualquier aviso derivado publica por acá. */
@@ -169,6 +185,7 @@ const BUILDERS: Record<string, () => Promise<Published[]>> = {
     webhook('projects_v2_item', itemRaw('edited', { field_name: 'Priority' })),
   ],
   issue_comment: async () => [
+    await slackReply(),
     webhook('issue_comment', issueRaw('created', { comment: { id: 3, body: 'hola' } })),
     webhook(
       'issue_comment',
@@ -177,8 +194,6 @@ const BUILDERS: Record<string, () => Promise<Published[]>> = {
         issue: { number: 9, title: 'PR', body: '', labels: [], pull_request: { url: 'x' } },
       }),
     ),
-    // Una respuesta en el hilo de Slack de la task (`intake-slack`): trae su origen y el hilo.
-    await slackReply(),
   ],
   check_suite: async () => [webhook('check_suite', ciRaw('check_suite'))],
   workflow_run: async () => [webhook('workflow_run', ciRaw('workflow_run'))],

@@ -3,7 +3,8 @@
  * evento de una task con los campos de toda task (`TASK_FIELDS`) más los suyos, y lo que el intake
  * suma al publicar (`message`, el `replayed` de un comentario repuesto). Con él, un `field` de un
  * `when` que ningún evento de `on` trae rompe la carga de la config en vez de callar en producción.
- * Los crudos (`github.*`, `slack.*`) no se declaran: un tipo que el catálogo no conoce no se juzga.
+ * Los crudos de GitHub (`github.*`) no se declaran: un tipo que el catálogo no conoce no se juzga
+ * (y no avisa como "nadie lo publica": ver `isRawType`). `slack.message` sí: lo arma el ingreso.
  */
 import { INHERITED_PAYLOAD_KEYS } from '@ia-flow/agent-engine'
 import {
@@ -12,6 +13,8 @@ import {
   type EventSchema,
 } from '@ia-flow/agent-engine-definitions'
 import { TASK_EVENTS, TASK_FIELDS } from '@ia-flow/shared'
+import { RAW_PREFIX, SLACK_PREFIX } from './listening.js'
+import { SLACK_MESSAGE, SLACK_MESSAGE_FIELDS } from './slackIngress.js'
 
 /** Lo que `resolve_task` agrega al payload de todo evento de task al publicarlo. */
 const PUBLISHED: readonly EventFieldSchema[] = [
@@ -25,8 +28,24 @@ const EXTRA: Readonly<Record<string, readonly EventFieldSchema[]>> = {
   issue_comment: [{ path: 'replayed', type: 'boolean' }],
 }
 
+/**
+ * Los eventos que publica el intake y no están en `TASK_EVENTS` (el contrato con la web): el
+ * cierre de un hijo sobre su épica (`notifyParent`, con `stateReason` y lo construido sobre él).
+ */
+const INTAKE_ONLY: readonly { type: string; fields: readonly EventFieldSchema[] }[] = [
+  {
+    type: 'issue.child_closed',
+    fields: [
+      { path: 'child', type: 'string' },
+      { path: 'childUrl', type: 'string' },
+      { path: 'stateReason', type: 'string' },
+      { path: 'builtDependents', type: 'list' },
+    ],
+  },
+]
+
 export function taskEventCatalog(): EventCatalog {
-  const schemas: EventSchema[] = TASK_EVENTS.map((event) => ({
+  const schemas: EventSchema[] = [...TASK_EVENTS, ...INTAKE_ONLY].map((event) => ({
     type: event.type,
     fields: [
       ...TASK_FIELDS.map(({ path, type }) => ({ path, type })),
@@ -35,7 +54,14 @@ export function taskEventCatalog(): EventCatalog {
       ...(EXTRA[event.type] ?? []),
     ],
   }))
-  return new EventCatalog(schemas)
+  // Lo que arma el propio ingreso (no un webhook: su forma es la del runner). Los `github.*`
+  // crudos no se declaran: su payload es el de GitHub.
+  return new EventCatalog([...schemas, { type: SLACK_MESSAGE, fields: SLACK_MESSAGE_FIELDS }])
+}
+
+/** Un webhook crudo que publica el servidor tal cual llega (`github.<evento>`, `slack.<tipo>`). */
+export function isRawType(type: string): boolean {
+  return type.startsWith(RAW_PREFIX) || type.startsWith(SLACK_PREFIX)
 }
 
 /**

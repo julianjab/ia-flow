@@ -8,6 +8,7 @@ import {
   EventDoc,
   type Located,
   PipelineDoc,
+  PoliciesDoc,
   SourceDoc,
   type SourceDocs,
 } from '@ia-flow/agent-engine-definitions'
@@ -37,6 +38,8 @@ export interface YamlSourceSpec {
   events?: YamlEntries
   /** Condiciones con nombre: archivos con `conditions: { <id>: … }` (o inline). */
   conditions?: YamlEntries
+  /** Políticas con nombre: archivos con `policies: { <id>: … }` (o inline), para `policy: <id>`. */
+  policies?: YamlEntries
 }
 
 export type YamlDefinitionSourceOptions = {
@@ -84,6 +87,7 @@ function folderSpec(dir: string): YamlSourceSpec {
     ...(has('pipelines') ? { pipelines: 'pipelines' } : {}),
     ...(has('events') ? { events: 'events' } : {}),
     ...(has('conditions') ? { conditions: 'conditions' } : {}),
+    ...(has('policies') ? { policies: 'policies' } : {}),
   }
 }
 
@@ -101,6 +105,7 @@ function folderSpec(dir: string): YamlSourceSpec {
  *   pipelines/*.yaml    una pipeline por archivo, en orden de nombre
  *   events/*.yaml       un evento por archivo (opcional): su tipo y sus campos
  *   conditions/*.yaml   condiciones con nombre (`conditions: { <id>: … }`), para `{ ref: <id> }`
+ *   policies/*.yaml     políticas con nombre (`policies: { <id>: … }`), para `policy: <id>`
  * ```
  *
  * Las `vars` se sustituyen en el YAML crudo de todos los documentos, antes de validarlos: el schema
@@ -160,6 +165,7 @@ export class YamlDefinitionSource implements DefinitionSource {
         ...this.files(spec.pipelines, spec.base),
         ...this.files(spec.events, spec.base),
         ...this.files(spec.conditions, spec.base),
+        ...this.files(spec.policies, spec.base),
       ])}`
     } catch (error) {
       // Un índice o una referencia rota: `read()` dice por qué, y la fuente sigue la anterior.
@@ -215,6 +221,7 @@ export class YamlDefinitionSource implements DefinitionSource {
       pipelines: docs(spec.pipelines, 'pipelines', PipelineDoc),
       ...(spec.events ? { events: docs(spec.events, 'events', EventDoc) } : {}),
       conditions: docs(spec.conditions, 'conditions', ConditionsDoc),
+      ...(spec.policies ? { policies: docs(spec.policies, 'policies', PoliciesDoc) } : {}),
     }
   }
 }

@@ -120,6 +120,40 @@ const CHILD_FIELDS: readonly EventField[] = [
   { path: 'childUrl', type: 'string', label: 'Link del hijo' },
 ]
 
+/** Lo que trae un comentario que llegó por Slack (`source: slack`): dónde contestar y los hechos
+ *  con los que la config decide si lo toma (también en el `slack.message` crudo). */
+const SLACK_COMMENT_FIELDS: readonly EventField[] = [
+  { path: 'source', type: 'string', label: 'De dónde llegó', values: ['slack'], optional: true },
+  { path: 'slack.channel', type: 'string', label: 'Canal de Slack', optional: true },
+  { path: 'slack.threadTs', type: 'string', label: 'Hilo de Slack (ts)', optional: true },
+  { path: 'slack.thread', type: 'string', label: 'Link del hilo de Slack', optional: true },
+  { path: 'slack.ts', type: 'string', label: 'El mensaje de Slack (ts)', optional: true },
+  {
+    path: 'slack.isThreadReply',
+    type: 'boolean',
+    label: 'Es respuesta de un hilo',
+    optional: true,
+  },
+  { path: 'slack.author', type: 'string', label: 'Autor (id de Slack)', optional: true },
+  { path: 'slack.authorIsBot', type: 'boolean', label: 'Lo escribió un bot', optional: true },
+  { path: 'slack.mentionsSelf', type: 'boolean', label: 'Menciona al runner', optional: true },
+  { path: 'slack.root.fromBot', type: 'boolean', label: 'Un bot abrió el hilo', optional: true },
+  {
+    path: 'slack.root.fromSelf',
+    type: 'boolean',
+    label: 'El runner abrió el hilo',
+    optional: true,
+  },
+  {
+    path: 'slack.root.mentionsSelf',
+    type: 'boolean',
+    label: 'El mensaje que abrió el hilo menciona al runner',
+    optional: true,
+  },
+  { path: 'slack.root.author', type: 'string', label: 'Quién abrió el hilo', optional: true },
+  { path: 'replyInstructions', type: 'string', label: 'Cómo contestar en Slack', optional: true },
+]
+
 export const TASK_EVENTS: readonly TaskEvent[] = [
   {
     type: 'issue.status_changed',
@@ -161,23 +195,7 @@ export const TASK_EVENTS: readonly TaskEvent[] = [
       { path: 'commentId', type: 'number', label: 'Id del comentario' },
       { path: 'pr.number', type: 'number', label: 'PR comentado', optional: true },
       { path: 'prNumber', type: 'number', label: 'PR comentado', optional: true },
-      // Una respuesta en el hilo de Slack de la task, publicada como comentario (`intake/slack.ts`).
-      {
-        path: 'source',
-        type: 'string',
-        label: 'De dónde viene el comentario',
-        values: ['slack'],
-        optional: true,
-      },
-      { path: 'slack.channel', type: 'string', label: 'Canal de Slack', optional: true },
-      { path: 'slack.threadTs', type: 'string', label: 'Hilo de Slack (ts)', optional: true },
-      { path: 'slack.thread', type: 'string', label: 'Link al hilo de Slack', optional: true },
-      {
-        path: 'replyInstructions',
-        type: 'string',
-        label: 'Cómo contestar en el hilo de Slack',
-        optional: true,
-      },
+      ...SLACK_COMMENT_FIELDS,
       // Un comentario que una pipeline ya miró y vuelve a publicar (un `emit` o una action con
       // `triaged: true`) para que lo atiendan otras: la marca evita que lo vuelva a tomar.
       {
