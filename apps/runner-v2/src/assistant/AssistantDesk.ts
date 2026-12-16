@@ -58,12 +58,20 @@ export class AssistantDesk {
     const payload = (ctx.event.payload ?? {}) as Record<string, unknown>
     if (SESSION_KEY in payload) return this.sessionOf(payload)
     const ref = (payload.task as { id?: unknown } | undefined)?.id
+    if (!this.backend) throw new Error('el asistente no está conectado a la bandeja (--serve)')
+    // Un mensaje de Slack (un DM o una mención) que no es de una tarea: el contexto es todo el
+    // runner, como un pedido general desde la web.
+    if (typeof ref !== 'string' && ctx.event.type.startsWith('slack.')) {
+      return new AssistantSession({ kind: 'general' }, this.backend, () => {}, {
+        agent: agent ?? 'pipeline',
+        ...(ctx.execution ? { execution_id: ctx.execution.id } : {}),
+      })
+    }
     if (typeof ref !== 'string') {
       throw new Error(
-        'esta tool sólo funciona dentro de un pedido al asistente o en la pipeline de una tarea',
+        'esta tool sólo funciona dentro de un pedido al asistente, en la pipeline de una tarea o con un mensaje de Slack',
       )
     }
-    if (!this.backend) throw new Error('el asistente no está conectado a la bandeja (--serve)')
     const pr = (payload.pr as { url?: unknown } | undefined)?.url
     return new AssistantSession({ kind: 'task', ref }, this.backend, () => {}, {
       agent: agent ?? 'pipeline',

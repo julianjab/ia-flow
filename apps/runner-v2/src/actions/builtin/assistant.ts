@@ -82,11 +82,17 @@ function tools(
   return [
     new AssistantTool(
       'assistant_list_tasks',
-      'La bandeja del contexto, en el orden a seguir: primero las decisiones (need=te necesita, fail=falló), cada una con `priority` (1 = lo primero que conviene hacer) y `reasons` (por qué va en ese lugar: cercanía a Done, cuántas tareas destraba —`unlocks`—, quién falló); después lo que corre (run) o espera turno (queue), sin `priority`. Cada tarea trae su caso, por qué está ahí y qué acciones aplican; una con ejecución viva trae `running`: cuándo fue su último paso (`last_step_at`), hace cuántos segundos (`idle_seconds`) y en qué está cada agente (`agents`). `now` es la hora del runner.',
-      z.strictObject({}),
+      'La bandeja del contexto, en el orden a seguir: primero las decisiones (need=te necesita, fail=falló), cada una con `priority` (1 = lo primero que conviene hacer) y `reasons` (por qué va en ese lugar: cercanía a Done, cuántas tareas destraba —`unlocks`—, quién falló); después lo que corre (run) o espera turno (queue), sin `priority`. Cada tarea trae su caso, por qué está ahí y qué acciones aplican; una con ejecución viva trae `running`: cuándo fue su último paso (`last_step_at`), hace cuántos segundos (`idle_seconds`) y en qué está cada agente (`agents`). Con `for` (un login de GitHub), sólo las tareas de esa persona —asignadas, abiertas por ella o con un PR que le pidió review—, cada una con `relations` (por qué es suya): la respuesta a "¿qué tengo pendiente?". `now` es la hora del runner.',
+      z.strictObject({
+        for: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('Login de GitHub de quien pregunta, para su bandeja'),
+      }),
       desk,
       agent,
-      (session) => session.listTasks(),
+      (session, input) => session.listTasks(input.for),
     ),
     listBoard(desk, agent),
     new AssistantTool(

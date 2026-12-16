@@ -17,11 +17,16 @@ const activity = {
   recentEvents: () => [],
 } as unknown as ActivityPort
 
+/** Con qué se pidió la bandeja (`projectId`, `for`). */
+const inboxCalls: unknown[][] = []
 const inbox = {
   item: async () => undefined,
   detail: async () => undefined,
   explain: async () => undefined,
-  inbox: async () => ({ items: [], projects: [] }),
+  inbox: async (...args: unknown[]) => {
+    inboxCalls.push(args)
+    return { items: [], projects: [] }
+  },
   rest: async () => ({ columns: [] }),
 } as unknown as Pick<InboxService, 'inbox' | 'item' | 'detail' | 'explain' | 'rest'>
 
@@ -209,6 +214,16 @@ describe('the assistant tools in the pipeline of a task', () => {
     await expect(
       tool('assistant_propose_action').execute({ ref: 'o/r#1', action: 'merge', reason: 'x' }, run),
     ).rejects.toThrow(/no se proponen acciones/)
+  })
+
+  it('a Slack message that is not of a task gets the whole runner; list_tasks with for asks for that person', async () => {
+    const { tool } = mount()
+    const dm = {
+      event: { type: 'slack.message', payload: { text: '¿qué tengo pendiente?', isDm: true } },
+    } as unknown as PipelineExecutionContext
+    inboxCalls.length = 0
+    expect(await tool('assistant_list_tasks').execute({ for: 'ana' }, dm)).toContain('tasks')
+    expect(inboxCalls).toEqual([[undefined, 'ana']])
   })
 
   it('outside a request and outside the pipeline of a task, it says why', async () => {
