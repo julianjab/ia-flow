@@ -15,8 +15,9 @@ con la definición del pipeline como datos y las ejecuciones en SQLite.
 - **Una pipeline que esperó su turno vuelve a mirar la card antes de correr.** Si la task estaba
   ocupada (`ifRunning: wait`/`interrupt`), al tomar el turno el runner relee la card del board
   (`engine/revalidateTask.ts`: columna, labels, bloqueada, tipo) y el engine vuelve a pasar el
-  `when` de la pipeline: si lo que hizo la ejecución anterior lo dejó sin efecto, no corre y su
-  ejecución cierra `superseded` con el motivo. Una task que ya no está en el board corre con el
+  `when` de la pipeline, el de sus pasos (si ninguno correría, tampoco ella) y la `guard` del
+  `emit` que publicó el evento: si lo que hizo la ejecución anterior lo dejó sin efecto, no corre y
+  su ejecución cierra `superseded` con el motivo. Una task que ya no está en el board corre con el
   evento original.
 - **Las ejecuciones persisten en SQLite** (`bun:sqlite`, `<IA_FLOW_HOME>/runner.sqlite`): una task
   nunca corre dos agentes a la vez, y una pausa —esperar el CI después de abrir el PR— sobrevive
@@ -64,11 +65,13 @@ onError: { … }
 onInterrupt: { … }                  # qué queda si una regla corta a un agente (el comentario)
 agents: ./agents
 pipelines: ./pipelines
+conditions: ./conditions            # condiciones con nombre: `{ ref: <id> }` en un when
+policies: ./policies                # políticas con nombre: `policy: <id>` en una pipeline
 actions: ./actions
 repos: ./repos
 ```
 
-`agents`, `pipelines` y `repos` aceptan, solos o en lista, un directorio (sus `*.yaml` en orden de
+`agents`, `pipelines`, `conditions`, `policies` y `repos` aceptan, solos o en lista, un directorio (sus `*.yaml` en orden de
 nombre), un archivo, un glob en el nombre del archivo (`./pipelines/1*.yaml`) o el documento
 inline; `actions` (código) sólo rutas — un directorio toma sus `*.ts` directos (no `_lib/`, ni
 tests). Las rutas son relativas al archivo que las declara, y una que no existe rompe el arranque.
@@ -223,6 +226,17 @@ cada paso — por tipo de task y por repo (frontend o el resto) —, y `firstMat
 el primero que pasa, así que el orden de los pasos es la prioridad. En `comment`, si el comentario
 pide un cambio lo decide su `whenText` (la capacidad `whenText`: el agente `text-classifier`, Haiku). Un mismo agente no puede ser dos pasos de una
 pipeline: por eso llegada y reentrada a Build, o CI rojo y cambios pedidos, son pipelines aparte.
+
+O, con un intérprete: una pipeline sin agentes escucha lo crudo y emite el pedido de cada agente
+con una `reason` (`emit` con `inherit`, `detach` y `guard`, e `ifInjected: skip`), y el consumidor
+elige el brief por razón (`briefs` + `briefKey`), un tope por razón (`maxRuns` como lista) y su
+cola por razón (`ifQueued` y `supersedes` por filtro). Ver "Un intérprete" en el skill
+`ia-flow-agent-authoring` (`references/pipelines.md`).
+
+Al arrancar (y en la API de bloques de la App, como `warning`), el runner avisa de cada `on` que
+nadie publica: no está en el catálogo de eventos de una task, no es un webhook crudo (`github.*`,
+`slack.*`) ni lo emite un `emit` de la fuente. Casi siempre es un typo; si lo publica una acción
+propia, declaralo en `events/`.
 
 ### El intake
 
