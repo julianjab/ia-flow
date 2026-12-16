@@ -89,3 +89,15 @@ describe('supersedes e ifQueued por filtro (YAML)', () => {
     expect(PipelineDoc.safeParse({ ...doc, ifQueued: [{ on: ['e'] }] }).success).toBe(false)
   })
 })
+
+describe('ifInjected (YAML)', () => {
+  it('pasa a la pipeline; sin él, run', () => {
+    expect(source({ ifInjected: 'skip' }).list()[0]?.ifInjected).toBe('skip')
+    expect(source({}).list()[0]?.ifInjected).toBe('run')
+  })
+
+  it('el schema sólo acepta run o skip', () => {
+    const doc = { id: 'x', on: ['e'], do: [{ agent: 'implementer' }] }
+    expect(PipelineDoc.safeParse({ ...doc, ifInjected: 'wait' }).success).toBe(false)
+  })
+})
