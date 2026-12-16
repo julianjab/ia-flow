@@ -33,6 +33,10 @@ describe('taskEventCatalog', () => {
     ).toEqual([])
   })
 
+  it('un comentario que una pipeline triada y vuelve a publicar lleva `triaged`', () => {
+    expect(paths(['issue_comment'], ['triaged'])).toEqual([])
+  })
+
   it('una pipeline que filtra los comentarios de Slack carga; un typo en el mismo campo no', () => {
     const load = (field: string) => {
       const source: DefinitionSource = {

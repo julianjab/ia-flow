@@ -52,6 +52,9 @@ export interface EventField {
   values?: readonly string[]
   /** No viene siempre (un comentario en un PR trae `prNumber`; en un issue, no). */
   optional?: true
+  /** Lo pone una pipeline al volver a publicar el evento (un `emit`), no el intake: el payload que
+   *  arma el intake nunca lo trae. Va siempre con `optional`. */
+  fromPipeline?: true
   signal?: EventSignal
 }
 
@@ -174,6 +177,15 @@ export const TASK_EVENTS: readonly TaskEvent[] = [
         type: 'string',
         label: 'Cómo contestar en el hilo de Slack',
         optional: true,
+      },
+      // Un comentario que una pipeline ya miró y vuelve a publicar (un `emit` o una action con
+      // `triaged: true`) para que lo atiendan otras: la marca evita que lo vuelva a tomar.
+      {
+        path: 'triaged',
+        type: 'boolean',
+        label: 'Ya lo triaron y se volvió a publicar',
+        optional: true,
+        fromPipeline: true,
       },
     ],
   },
