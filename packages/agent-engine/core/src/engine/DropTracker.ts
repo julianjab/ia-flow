@@ -49,10 +49,16 @@ export class DropTracker {
   }
 
   /** Una corrida suya tomó su turno y ya no aplicaba: su ejecución cerró `superseded`. */
-  stale(event: DomainEvent<any>, pipelineId: string, detail: string, executionId: string): void {
+  stale(
+    event: DomainEvent<any>,
+    pipelineId: string,
+    detail: string,
+    executionId: string,
+    current: DomainEvent<any>,
+  ): void {
     const fate = this.fate(event)
     fate.pending--
-    this.noteDrop(fate, { reason: 'superseded', pipelineId, detail, executionId })
+    this.noteDrop(fate, { reason: 'superseded', pipelineId, detail, executionId, current })
     this.check(event, fate)
   }
 

@@ -61,13 +61,25 @@ export function humanComment(drop: DroppedEvent): CommentEvent | undefined {
   return { owner, repo, body, author, commentId }
 }
 
-/** Por qué no corrió, en palabras. `what` es cómo se nombra el comentario (un link en GitHub). */
+/**
+ * Lo que lee la persona: corto y sin jerga. El motivo técnico (la pipeline, el `when`) queda en la
+ * traza y en el `closeReason` de la ejecución, no acá. `what` es cómo se nombra lo que escribió
+ * (un link en GitHub).
+ */
+export const DROP_TEXTS = {
+  skipped: (what: string) =>
+    `⏭️ ${what} llegó mientras un agente trabajaba y no se atendió. Escribilo de nuevo cuando termine.`,
+  superseded: (what: string, column: string | undefined) =>
+    column
+      ? `⏭️ ${what} esperó su turno, pero la tarea ya pasó a ${column} y no aplica. Si sigue haciendo falta, escribilo de nuevo.`
+      : `⏭️ ${what} esperó su turno, pero cuando le tocó ya no aplicaba. Si sigue haciendo falta, escribilo de nuevo.`,
+}
+
+/** Por qué no corrió, en palabras. */
 export function dropNoticeText(drop: DroppedEvent, what: string): string {
-  if (drop.reason === 'skipped') {
-    return `⏭️ ${what} no se atendió: la tarea ya tenía un agente trabajando y \`${drop.pipelineId}\` no atiende comentarios mientras tanto. Escribilo de nuevo cuando termine.`
-  }
-  const why = drop.detail.replace(/^ya no aplica al tomar su turno:\s*/, '')
-  return `⏭️ ${what} esperó su turno, pero cuando le tocó ya no aplicaba: ${why}.`
+  if (drop.reason === 'skipped') return DROP_TEXTS.skipped(what)
+  const item = (drop.current?.payload as { item?: { status?: unknown } } | undefined)?.item
+  return DROP_TEXTS.superseded(what, typeof item?.status === 'string' ? item.status : undefined)
 }
 
 /** El `dropped` del engine: avisa a la persona, sin esperar ni tumbar nada si falla. */

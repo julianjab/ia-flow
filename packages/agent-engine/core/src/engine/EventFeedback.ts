@@ -15,6 +15,8 @@ export interface DroppedEvent {
   detail: string
   /** La ejecución con la que chocó (`skipped`) o la que cerró (`superseded`). */
   executionId?: string
+  /** `superseded`: el evento con los hechos de ahora (`revalidate`) — ej. a qué columna pasó. */
+  current?: DomainEvent<any>
 }
 
 /**

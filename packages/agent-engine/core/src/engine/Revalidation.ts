@@ -5,8 +5,11 @@ import type { Candidate } from './DispatchPlanner.js'
 /** Lo que da los hechos de AHORA para un evento (ver `EngineOptions.revalidate`). */
 export type Revalidate = (event: DomainEvent<any>) => Promise<DomainEvent<any> | undefined>
 
-/** Una pipeline que esperó su turno, al tomarlo: corre con `event`, o ya no aplica (`stale`). */
-export type StillApplies = { event: DomainEvent<any> } | { stale: string }
+/** Una pipeline que esperó su turno, al tomarlo: corre con `event`, o ya no aplica (`stale`, con
+ *  los hechos de ahora en `current`). */
+export type StillApplies =
+  | { event: DomainEvent<any> }
+  | { stale: string; current: DomainEvent<any> }
 
 /**
  * Una pipeline que esperó su turno detrás de otra ejecución de la task, al tomarlo: vuelve a pasar
@@ -43,5 +46,5 @@ export async function stillApplies(
     'ia.pipeline.id': pipeline.id,
     'ia.event.id': event.id,
   })
-  return { stale: `ya no aplica al tomar su turno: ${mismatch}` }
+  return { stale: `ya no aplica al tomar su turno: ${mismatch}`, current: fresh }
 }

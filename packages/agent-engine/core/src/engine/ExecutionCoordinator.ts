@@ -282,7 +282,7 @@ export class ExecutionCoordinator {
       const now = busy ? await stillApplies(candidate, event, this.revalidate, this.log) : { event }
       if ('stale' in now) {
         execution.close('superseded', now.stale)
-        this.drops?.stale(event, pipeline.id, now.stale, execution.id)
+        this.drops?.stale(event, pipeline.id, now.stale, execution.id, now.current)
         return undefined
       }
       this.drops?.took(event)
