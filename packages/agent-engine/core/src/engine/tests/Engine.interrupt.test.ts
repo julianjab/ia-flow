@@ -531,3 +531,26 @@ describe('Engine — el motivo de una interrupción, por pipeline', () => {
     expect(await reasonFor(empty, moved, engineDefault)).toBe('la card pasó de Build a Review')
   })
 })
+
+describe('Engine — una reacción sin pasos', () => {
+  it('do: [] con ifRunning: interrupt sólo corta al agente que corre', async () => {
+    const { log, step } = journal()
+    const implementer = heldImplementer({
+      routes: { done: { to: step('move-to-review') } },
+      onInterrupt: { to: step('comment', comment) },
+    })
+    const { engine } = engineWith([
+      rule('build', 'build', [implementer.agent]),
+      rule('blocked', 'issue.labeled', [], 'interrupt'),
+    ])
+
+    const build = engine.dispatch(event('build'))
+    await implementer.running
+    await engine.dispatch(event('issue.labeled', { label: 'blocked' }))
+    implementer.release()
+    await build
+
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatch(/^comment: implementer por blocked/)
+  })
+})
