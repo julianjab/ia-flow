@@ -72,4 +72,56 @@ describe('slack actions', () => {
     expect(link).toBe('https://x.slack.com/archives/C1/p3')
     expect(calls[0]).toContain('"thread_ts":"1699999999.123456"')
   })
+
+  describe('slack_post_message with origin: only the thread or DM the request came from', () => {
+    const posting = () =>
+      fakeSlack({
+        'chat.postMessage': { channel: 'C1', ts: '3.0' },
+        'chat.getPermalink': { permalink: 'https://x.slack.com/archives/C1/p3' },
+      })
+    const THREAD = 'https://x.slack.com/archives/C1/p1699999999123456'
+
+    it('posts in the thread of the origin', async () => {
+      const { client, calls } = posting()
+      const action = new SlackPostMessageAction(client, {
+        origin: () => ({ channel: 'C1', threadTs: '1699999999.123456' }),
+      })
+      await action.asTool(ctx()).handler({ channel: 'C1', text: 'hola', thread: THREAD })
+      expect(calls[0]).toContain('"thread_ts":"1699999999.123456"')
+    })
+
+    it('rejects another channel, another thread, or a loose message outside a DM', async () => {
+      const { client, calls } = posting()
+      const action = new SlackPostMessageAction(client, {
+        origin: () => ({ channel: 'C1', threadTs: '1600000000.000001' }),
+      }).asTool(ctx())
+      await expect(action.handler({ channel: 'C2', text: 'x', thread: THREAD })).rejects.toThrow(
+        /no en C2/,
+      )
+      await expect(action.handler({ channel: 'C1', text: 'x', thread: THREAD })).rejects.toThrow(
+        /1600000000\.000001/,
+      )
+      await expect(action.handler({ channel: 'C1', text: 'x' })).rejects.toThrow(/thread/)
+      expect(calls).toEqual([])
+    })
+
+    it('in a DM, also a loose message in the same DM', async () => {
+      const { client, calls } = posting()
+      const action = new SlackPostMessageAction(client, {
+        origin: () => ({ channel: 'D1', threadTs: '1.0', isDm: true }),
+      })
+      await action.asTool(ctx()).handler({ channel: 'D1', text: 'hola' })
+      expect(calls[0]).toContain('"channel":"D1"')
+      expect(calls[0]).not.toContain('thread_ts')
+    })
+
+    it('without an origin (the request did not come from Slack) posts nothing', async () => {
+      const { client, calls } = posting()
+      const action = new SlackPostMessageAction(client, { origin: () => undefined })
+      await expect(
+        action.asTool(ctx()).handler({ channel: 'C1', text: 'x', thread: THREAD }),
+      ).rejects.toThrow(/no vino de Slack/)
+      expect(calls).toEqual([])
+    })
+  })
 })
