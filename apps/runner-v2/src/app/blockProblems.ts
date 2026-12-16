@@ -102,12 +102,37 @@ export function sourceProblems(
 ): BlockProblem[] {
   const problems = claimedExits(docs)
   try {
-    const built = new SourceBuilder({ ...catalogs, unknownWhenField: 'error' }).build(
-      relocated(docs),
-    )
+    const builder = new SourceBuilder({ ...catalogs, unknownWhenField: 'error' })
+    const built = builder.build(relocated(docs))
+    problems.push(...triggerWarnings(builder, docs, problems))
     extra?.(built.list())
   } catch (error) {
     problems.push(buildProblem((error as Error).message))
   }
   return problems
+}
+
+/**
+ * Un `on` que nadie publica (`unknownTriggers`): un aviso en el flujo, no un error (lo puede
+ * publicar una acción propia). Salvo donde ya hay un error (una salida reclamada que no existe).
+ */
+function triggerWarnings(
+  builder: SourceBuilder,
+  docs: SourceDocs,
+  errors: readonly BlockProblem[],
+): BlockProblem[] {
+  const taken = new Set(errors.map(({ ref, path }) => `${ref.kind}/${ref.id}/${path}`))
+  return builder.unknownTriggers.flatMap(({ pipeline, on }): BlockProblem[] => {
+    const index = docs.pipelines.find(({ doc }) => doc.id === pipeline)?.doc.on.indexOf(on) ?? -1
+    const path = `on[${index}]`
+    if (taken.has(`flows/${pipeline}/${path}`)) return []
+    return [
+      {
+        ref: { kind: 'flows', id: pipeline },
+        path,
+        message: `"${on}" no está en el catálogo de eventos ni lo emite un emit de la fuente — ¿un typo? Si lo publica una acción propia, declaralo en events/`,
+        severity: 'warning',
+      },
+    ]
+  })
 }

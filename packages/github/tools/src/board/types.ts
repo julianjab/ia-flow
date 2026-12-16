@@ -37,6 +37,9 @@ export interface BoardCard {
   /** Los issues abiertos que la bloquean (`owner/repo#n`). */
   blockedBy: string[]
   pr?: { number: number; url: string }
+  /** El CI del head de `pr` (su `statusCheckRollup`). Ausente sin PR, o si el head no tiene
+   *  checks ni statuses: nada que esperar. */
+  ci?: BoardCi
   /** La épica: el issue padre y cuántos de sus sub-issues cerraron. Sin padre (o un board que no
    *  sabe leerlo), ausente. */
   epic?: BoardEpic
@@ -48,6 +51,10 @@ export interface BoardCard {
    *  pedidos, ausente. */
   reviewRequests?: string[]
 }
+
+/** El rollup de los checks del head de un PR, reducido a lo que decide la bandeja: verde, todavía
+ *  corriendo, o en rojo. */
+export type BoardCi = 'success' | 'pending' | 'failure'
 
 /** El issue padre de una card y su avance. */
 export interface BoardEpic {

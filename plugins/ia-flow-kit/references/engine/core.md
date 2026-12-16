@@ -394,7 +394,9 @@ ejecuciones en paralelo. Un evento para una task con una ejecución en curso sig
    `interrupt` (corre después, y además le avisa al agente que corre que ceda su turno).
 3. **Una regla que esperó, al tomar su turno, vuelve a mirar** (con `EngineOptions.revalidate`):
    la app devuelve el evento con los hechos de ahora (el runner: la card como está) y la regla
-   vuelve a pasar el filtro de su fuente y su `when` (no el `whenText`, que cuesta un modelo). Si
+   vuelve a pasar el filtro de su fuente, su `when`, la guarda del evento (`DomainEvent.guard`,
+   la que puso el `emit` que lo publicó) y el `when` de sus pasos — si ninguno correría, tampoco
+   ella (`Pipeline.explainStepConditions`) — (no el `whenText`, que cuesta un modelo). Si
    ya no aplica —la ejecución anterior movió la card, le sacó un label— no corre: su ejecución
    cierra `superseded` con el motivo. `undefined` o un error: corre con el evento original. Sin
    `revalidate`, corre con lo que se decidió cuando llegó el evento.
@@ -414,6 +416,9 @@ Reglas que no son obvias al leer el código:
   engine) tiene que estar también en el `when` del `injects`.
 - **Las reacciones sin agentes corren igual.** Inyectar sólo reemplaza a las reglas CON agentes de
   esa task; una pipeline sin agentes que matchea el evento (poner un label) corre como siempre.
+  Salvo `ifInjected: 'skip'` (`Pipeline.ifInjected`): un intérprete que emite el pedido de un
+  agente no corre si la ejecución ya lo recibió (inyectado o despertando su pausa) —
+  `resolveRunning` mira el `offer` antes de devolver `direct`, y la traza dice `injected`/`resumed`.
 - **Sólo el paso EN SU LOOP con el modelo puede aceptar.** `Agent` marca `enter`/`leave` alrededor
   del provider. Entre pasos, o antes/después de un agente, no hay quién lo lea: el evento sigue
   por las reglas.
@@ -533,6 +538,13 @@ Reglas que no son obvias al leer el código:
   **desacoplado**: el `dispatch` no lo espera, así la ejecución que lo emitió no retiene su lugar
   bajo el tope esperando a otra task (con tope 1, o dos tasks que se emiten entre sí, sería un
   deadlock). Sus errores van al log, no al que emitió.
+- **Un `EmitStep` con `detach` publica sin `executionId` y sin esperar** (`deriveEvent` con
+  `detached`): lo que dispara espera su turno en la task como un evento de afuera —aunque sea la
+  misma task de la corrida que lo emitió—, así no anida (una pipeline anidada no puede pausar) ni
+  se espera a sí misma. Es la forma de un intérprete: `inherit` le pasa el payload entero (con el
+  espejo `event.payload` rehecho) y `guard` las filas que el consumidor revalida al tomar turno
+  (`DomainEvent.guard`, serializable, que un derivado no hereda). Un error del consumidor va al
+  log.
 - **`ExecutionRepository` es la costura para persistir.** `Execution` le anota cada transición
   (un `ExecutionRecord` serializable: la `Pause` como `PauseJSON`, el `Checkpoint`) y lo que se le
   entrega, vía `ExecutionJournal`. El repositorio es SÍNCRONO a propósito: el store ocupa la task en
@@ -567,8 +579,18 @@ Reglas que no son obvias al leer el código:
     columna Build: un cambio de status, la edición de otro campo, un desbloqueo) interrumpe sólo
     con los que pasan su `interruptOn` (`{ on, when }`); los demás esperan como `wait`. Sin él,
     todos interrumpen (`Pipeline.interrupts`).
+  - **Una reacción (pipeline sin agentes ni pausas) también interrumpe.** Con `ifRunning:
+    interrupt`, si la task tiene una ejecución corriendo y el evento pasa su `interruptOn` (y no es
+    `selfOriginated`), le avisa al agente que ceda — y corre en el acto, directo, sin abrir
+    ejecución ni esperar turno (`ExecutionCoordinator.reactRunning`). Ej. una persona pone
+    `blocked`: la reacción comenta y el agente para, sin una pausa vacía de por medio. Con otro
+    `ifRunning`, una reacción corre como siempre y no toca al agente.
   - **El texto es de la app.** `EngineOptions.interruptReason(event, pipeline)` dice qué pasó
-    ("la tarjeta pasó a Review"); el aviso al modelo lo arma `interruptNotice`.
+    ("la tarjeta pasó a Review"); el aviso al modelo lo arma `interruptNotice`. Una pipeline puede
+    traer el suyo (`interruptReason`, plantilla contra el payload) y cada filtro de `interruptOn`
+    también (`reason`): gana el del filtro que matcheó, después el de la pipeline, y si no hay (o
+    sale vacío) el del engine (`Pipeline.interruptReasonFor`). Así una pipeline que interrumpe por
+    `issue.labeled` no hereda una plantilla de `{{from}}`/`{{to}}` que sale vacía.
 - **Una pipeline no se encola dos veces en la misma task: la nueva reemplaza a la que esperaba**
   (`ifQueued: 'replace'`, el default de `Pipeline`). La decisión de cada corrida se toma al llegar
   su evento, no al arrancar: sin esto, dos cambios de status seguidos mientras el agente trabaja
@@ -577,10 +599,31 @@ Reglas que no son obvias al leer el código:
   `start` devuelve `undefined`; la nueva queda al final de la cola. La que ya corre (o está
   pausada) nunca se reemplaza — para eso están `ifRunning: 'interrupt'` e `ifPaused`. Sólo la
   MISMA pipeline: `review` y `rebuild` encoladas corren las dos.
+  - **Una lista de reglas (`IfQueuedRule`: `{ on, when, mode }`) decide por evento**
+    (`Pipeline.queueFor`): la primera que pasa da el modo, y cada regla es su propio carril de cola
+    (`StartExecution.queue`, `<id>#<índice>`): un `replace` sólo reemplaza y un `merge` sólo suma
+    dentro de su carril. Así una pipeline que junta razones mezcla comentarios `keep` con cambios
+    de status `replace`. Lo que no pasa ninguna, `replace` en el carril de la pipeline.
   - **`keep` para las reglas donde cada evento cuenta** — típicamente los comentarios que el
     agente no inyecta: con `replace`, el segundo comentario borraría el primero. Ojo también con
     `Redelivery` (y el re-despacho tras un reinicio): lo inyectado sin leer vuelve a pasar por las
     reglas, y con `replace` dos comentarios re-despachados a la misma pipeline se colapsan.
+  - **`merge` junta en UNA ejecución lo que espera turno** — para comentarios que llegan seguidos.
+    Una corrida de la pipeline que llega mientras otra suya espera turno en la task no se encola:
+    `ExecutionStore.start` le suma el evento a la que espera y devuelve `undefined` en el acto.
+    Al arrancar, la ejecución los trae en `Execution.merged` (en orden) y el coordinador los deja
+    en su inbox con `Execution.deliver` antes de revalidar: el disparador es el primero
+    (`ctx.event`) y los demás le llegan como inyectados, a cualquier paso que lea su inbox. Reglas
+    no obvias:
+    - **Sólo se suma a una que ESPERA.** La que ya corre no recibe nada así (para eso están los
+      `injects`); lo que llega después abre una cola nueva.
+    - **No se pierde nada.** Mientras la primera espera, cada evento sumado queda anotado en el
+      repositorio (`queued`) y un reinicio lo re-despacha; al arrancar pasa a estar entregado y sin
+      leer, y lo que nadie lee vuelve por las reglas al cerrar — también si al revalidar ya no
+      aplicaba (`superseded`).
+    - **Una corrida cancelada (`cancel`) se lleva lo sumado**, como todo lo de la task; una que
+      cede por `supersedes`, también (la que la deja sin efecto hace ese trabajo).
+    - Sin `event`, `merge` encola como `keep`.
   - **El default del store es `keep`**: `ExecutionStore.start` sin `ifQueued` encola como
     siempre; el que pide `replace` es el coordinador, con el de la pipeline.
 - **`supersedes: [ids]`: una pipeline deja sin efecto a OTRAS que piden lo mismo en la task.**
@@ -589,6 +632,9 @@ Reglas que no son obvias al leer el código:
   piden el mismo trabajo: el review devolvió la card a Build (`build-reentry`) y el merge de un
   hermano dejó el PR en conflicto (`pr-conflict`), con la task ocupada por el review —
   subscriptions#2042 corrió dos implementers. Reglas no obvias:
+  - **Por id o por filtro** (`SupersedeRule`): un string nombra una pipeline; un `{ on, when }` (un
+    `EventFilter`) mira el EVENTO de la otra corrida que espera, de la pipeline que sea —también
+    la misma: `build` deja sin efecto sólo su propia `reason: pr_conflict`—.
   - **Sólo entre corridas que esperan.** La que ya corre no se toca (ni la que deja sin efecto ni
     la dejada): lo que llega después espera y corre, y el `when` revalidado decide.
   - **Dos que se dejan sin efecto entre sí: gana la que ya esperaba.** Una que ya cede (reemplazada
@@ -613,6 +659,10 @@ Reglas que no son obvias al leer el código:
     antes de lanzar: un comentario resetea el loop aunque su pipeline no corra por él, y la
     corrida que ese mismo evento dispara ya cuenta desde cero.
   - **`windowMs`**: una cuenta cuya última corrida es más vieja arranca de cero.
+  - **Varios topes** (`maxRuns: [...]`, `Pipeline.budgets`; `maxRuns` es el primero): uno por razón,
+    cada uno con su contador (repetido no arma). Cuentan los que pasan su `counts`; si alguno está
+    agotado corre SU `onExhausted` y no cuenta ninguno (`ExecutionStore.admitRuns`), y
+    `pipeline.<id>.exhausted` lleva su `counter`.
   - **`RunCounter` es un puerto síncrono** (`InMemoryRunCounter` por default;
     `SqliteRunCounter` en el datasource, que sobrevive al reinicio). `resetRuns(key)` lo expone el
     store para una app (la acción `reset_runs` del runner, al destrabar una task).
@@ -645,6 +695,16 @@ Reglas que no son obvias al leer el código:
   suya.
 - **Suites de contrato.** Un store o una fuente nueva prueba que sustituye a la de memoria con
   `executionStoreContract` / `pipelineSourceContract` (`@ia-flow/agent-engine/testing`).
+- **`EngineOptions.feedback`: lo que pasó con un evento, para quien lo mandó.** `dropped` se llama
+  una vez cuando NINGUNA pipeline con agentes lo atiende: todas las que lo iban a correr lo
+  descartaron (`ifRunning: skip`) o, después de esperar, cerraron `superseded` al revalidar. No se
+  llama si alguna corrió, si se inyectó o reanudó una pausa, ni si una corrida suya cedió ante otra
+  (`ifQueued`, `supersedes`: el trabajo lo hace ésa). Lo lleva `FeedbackTracker` por evento (WeakMap);
+  sin `feedback` no se crea. Qué es "una persona" y dónde avisarle lo decide la app.
+  `injected` avisa que el paso activo lo aceptó; `queued`, que una regla con agentes lo corre
+  cuando la task se libere (`wait`/`interrupt`, una vez por evento, también si vuelve por
+  `Redelivery`); `started`, que esa corrida tomó su turno y corre (después de revalidar). Todo
+  sincrónico desde el despacho, sin intervalos.
 - **El formato del mensaje inyectado es de la app** (`formatMessage`): el engine no sabe qué es un
   comentario o una review.
 

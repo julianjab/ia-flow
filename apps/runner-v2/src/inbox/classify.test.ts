@@ -139,6 +139,29 @@ describe('classify', () => {
     ])
   })
 
+  it('Review + reviewed only offers the merge once the CI of the head is green', () => {
+    const reviewed = card({
+      status: 'Review',
+      labels: ['reviewed'],
+      itemId: 'PVTI_1',
+      pr: { number: 7, url: 'u' },
+    })
+    const pending = classify({ ...reviewed, ci: 'pending' }, idle, options)
+    expect(pending).toMatchObject({ group: 'run', kind: 'ci', why: 'Esperando el CI · PR #7' })
+    expect(pending?.actions).not.toContain('merge')
+
+    const red = classify({ ...reviewed, ci: 'failure' }, idle, options)
+    expect(red).toMatchObject({ group: 'need', why: 'CI en rojo · PR #7: no se puede mergear' })
+    expect(red?.kind).not.toBe('merge')
+    expect(red?.actions).not.toContain('merge')
+
+    expect(classify({ ...reviewed, ci: 'success' }, idle, options)).toMatchObject({
+      group: 'need',
+      kind: 'merge',
+      actions: ['merge', 'rerun_review', 'comment', 'close_pr'],
+    })
+  })
+
   it('Refined asks for the PRD approval', () => {
     expect(classify(card({ status: 'Refined' }), idle, options)).toMatchObject({
       group: 'need',

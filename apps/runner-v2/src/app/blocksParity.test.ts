@@ -59,9 +59,11 @@ const PAIRS: {
     valid: [
       ...docs.pipelines.map(({ doc }) => doc),
       { id: 'min', on: ['x'], do: [{ agent: 'a' }], outcomes: { 'a.done': 'end' } },
+      // Una reacción que sólo interrumpe: sin `do` (que sea `interrupt` lo exige el armado).
+      { id: 'sin-do', on: ['x'], ifRunning: 'interrupt' },
     ],
     invalid: [
-      { id: 'sin-do', on: ['x'] },
+      { id: 'do-no-es-lista', on: ['x'], do: { agent: 'a' } },
       { on: ['x'], do: [{ agent: 'a' }] },
     ],
   },

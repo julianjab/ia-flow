@@ -119,4 +119,10 @@ Reglas (detalle en `packages/agent-engine/core/CLAUDE.md` § "Salidas de un agen
 - **`onError`** (`{ to, input?, report? }`, mappers por nombre) y **`onInterrupt`** (`{ to }`,
   sus pasos leen `{{steps.interruption.reason}}`, y también `.progress`, `.by`, `.agent`) vienen de `project.yaml` si
   el agente o la pipeline no los pisan.
+- **Lo que llevaba un agente interrumpido no se pierde.** El aviso le pide publicarlo antes de
+  ceder; como red, un agente con worktree pone primero en su `onInterrupt`
+  `{ action: publish_branch, with: { wip: true } }`: commitea lo que quedó como
+  `wip: interrumpido por <motivo>` y lo pushea (sin force), aunque el agente no haya cedido. Nunca
+  tira, y lo que hizo queda en `steps.interruption.progress`: el paso que comenta va después. Un
+  `onInterrupt` propio pisa el del proyecto: si lo querés también, repetilo.
 - Cada salida tiene que dejar la task fuera del `when` que la disparó (ver `pipelines.md` § Loops).

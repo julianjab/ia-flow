@@ -58,7 +58,7 @@ describe('YamlDefinitionSource with explicit entries', () => {
   it('an inline document is validated and located where it was declared', () => {
     const source = new YamlDefinitionSource({
       id: 's',
-      spec: { base, origin: 'runner.yaml', pipelines: [{ id: 'p', on: ['e'] }] },
+      spec: { base, origin: 'runner.yaml', pipelines: [{ id: 'p', on: [] }] },
     })
     expect(() => source.read()).toThrow(/runner\.yaml: pipelines\[0\]: inválido/)
   })

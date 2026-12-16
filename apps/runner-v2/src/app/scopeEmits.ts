@@ -8,13 +8,19 @@
  *
  * Vetado, a cualquier profundidad de un documento: `scope` en un `emit`, un `payload` que no es un
  * objeto (una plantilla entera puede traer cualquier clave) y, en el payload, las claves que un
- * evento derivado hereda (`INHERITED_PAYLOAD_KEYS`). Las plantillas en otras claves siguen. Puro.
+ * evento derivado hereda (`INHERITED_PAYLOAD_KEYS`). Las plantillas en otras claves siguen. Y el
+ * TIPO de lo que sólo publica el ingreso (`github.*`, `slack.*`): los intakes globales lo toman como
+ * un webhook verificado y sacan del payload la instalación y el repo. Un tipo en plantilla tampoco:
+ * al correr puede ser cualquiera. Puro.
  */
 import { INHERITED_PAYLOAD_KEYS } from '@ia-flow/agent-engine'
 import type { DefinitionSource, SourceDocs } from '@ia-flow/agent-engine-definitions'
 import { type BlockKind, type BlockProblem, SOURCE_BLOCK_ID } from '@ia-flow/shared'
+import { RAW_PREFIX, SLACK_PREFIX } from '../intake/listening.js'
 
 const INHERITED: ReadonlySet<string> = new Set(INHERITED_PAYLOAD_KEYS)
+/** Los tipos que publica sólo el ingreso: un webhook de GitHub, un mensaje de Slack. */
+const INGRESS_PREFIXES = [RAW_PREFIX, SLACK_PREFIX]
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -22,6 +28,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** Los problemas de un nodo `emit` en `path`. */
 function emitProblems(node: Record<string, unknown>, path: string): Array<[string, string]> {
   const found: Array<[string, string]> = []
+  const type = String(node.emit)
+  if (type.includes('{{')) {
+    found.push([`${path}.emit`, 'el tipo de un emit de un ámbito va escrito, sin plantilla'])
+  } else if (INGRESS_PREFIXES.some((prefix) => type.startsWith(prefix))) {
+    found.push([`${path}.emit`, `"${type}" lo publica sólo el ingreso del runner`])
+  }
   if ('scope' in node) {
     found.push([`${path}.scope`, 'un emit de un ámbito no elige su scope: hereda el del evento'])
   }
