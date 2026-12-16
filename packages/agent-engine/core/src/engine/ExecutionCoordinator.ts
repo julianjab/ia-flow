@@ -279,16 +279,24 @@ export class ExecutionCoordinator {
         return undefined
       }
       this.noteOpened(event, execution.id)
+      // Lo que se le sumó mientras esperaba (`ifQueued: merge`), en orden, como si se lo hubieran
+      // inyectado: antes de revalidar, así si ya no aplica vuelve por las reglas al cerrar.
+      for (const merged of execution.merged) execution.deliver(this.formatMessage(merged), merged)
       // Esperó detrás de otra ejecución: lo que ésa hizo (mover la card, sacarle un label) puede
       // haber dejado sin efecto lo que decidió el `when` cuando llegó el evento.
       const now = busy ? await stillApplies(candidate, event, this.revalidate, this.log) : { event }
       if ('stale' in now) {
         execution.close('superseded', now.stale)
         this.feedback?.stale(event, pipeline.id, now.stale, execution.id, now.current)
+        // Lo que se le sumó (`merge`) no lo leyó nadie: vuelve por las reglas.
+        this.redispatch(execution.takeUnread(), execution.id)
         return undefined
       }
       this.feedback?.took(event)
       if (busy) this.feedback?.started(event, pipeline.id, execution.id)
+      // Los que se le sumaron también arrancan: su ⏳ pasa a 👀 (`EventFeedback.started`).
+      for (const merged of execution.merged)
+        this.feedback?.started(merged, pipeline.id, execution.id)
       // El tope se cuenta recién acá, con el turno tomado: lo anterior de la task ya terminó, y
       // una corrida reemplazada o salteada no cuenta.
       if (this.exhausted(pipeline, key, now.event, executions)) {

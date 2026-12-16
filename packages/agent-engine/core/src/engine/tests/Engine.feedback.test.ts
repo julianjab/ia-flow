@@ -249,6 +249,38 @@ describe('Engine — feedback.injected / queued / started: el acuse', () => {
     expect(seen).toEqual(['queued:issue_comment:reply', 'started:issue_comment:reply'])
   })
 
+  it('con `ifQueued: merge`, los que se suman al que espera también pasan a `started`', async () => {
+    const worker = heldAgent()
+    const { feedback, seen } = acks()
+    const { engine } = engineWith(
+      [
+        rule('build', 'build', worker.agent),
+        new Pipeline({
+          id: 'reply',
+          on: ['issue_comment'],
+          do: [worker.agent],
+          ifRunning: 'wait',
+          ifQueued: 'merge',
+        }),
+      ],
+      { feedback },
+    )
+    const build = engine.dispatch(event('build'))
+    await worker.running
+    const first = engine.dispatch(event('issue_comment', { body: 'uno' }))
+    const second = engine.dispatch(event('issue_comment', { body: 'dos' }))
+    worker.release()
+    await Promise.all([build, first, second])
+
+    expect(seen).toEqual([
+      'queued:issue_comment:reply',
+      'queued:issue_comment:reply',
+      'started:issue_comment:reply',
+      'started:issue_comment:reply',
+    ])
+    expect(worker.runs).toEqual(['build', 'reply'])
+  })
+
   it('con la task libre no hay acuse: corre en el acto', async () => {
     const worker = heldAgent()
     worker.release()
