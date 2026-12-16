@@ -326,7 +326,7 @@ export class ExecutionCoordinator {
     const interruption: Interruption = {
       by: pipeline.id,
       event: event.type,
-      reason: this.interruptReason(event, pipeline),
+      reason: pipeline.interruptReasonFor(event) ?? this.interruptReason(event, pipeline),
     }
     return current.interrupt(interruption, interruptNotice(interruption))
   }
