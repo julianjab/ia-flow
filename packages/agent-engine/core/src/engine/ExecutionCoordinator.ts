@@ -251,11 +251,16 @@ export class ExecutionCoordinator {
       // sin efecto una de las que la nombran en `supersedes`.
       if (!execution) return undefined
       this.noteOpened(event, execution.id)
+      // Lo que se le sumó mientras esperaba (`ifQueued: merge`), en orden, como si se lo hubieran
+      // inyectado: antes de revalidar, así si ya no aplica vuelve por las reglas al cerrar.
+      for (const merged of execution.merged) execution.deliver(this.formatMessage(merged), merged)
       // Esperó detrás de otra ejecución: lo que ésa hizo (mover la card, sacarle un label) puede
       // haber dejado sin efecto lo que decidió el `when` cuando llegó el evento.
       const now = busy ? await stillApplies(candidate, event, this.revalidate, this.log) : { event }
       if ('stale' in now) {
         execution.close('superseded', now.stale)
+        // Lo que se le sumó (`merge`) no lo leyó nadie: vuelve por las reglas.
+        this.redispatch(execution.takeUnread(), execution.id)
         return undefined
       }
       // El tope se cuenta recién acá, con el turno tomado: lo anterior de la task ya terminó, y

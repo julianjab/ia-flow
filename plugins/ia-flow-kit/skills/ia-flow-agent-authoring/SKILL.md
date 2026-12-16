@@ -69,7 +69,7 @@ Hechos que gobiernan todo diseño:
    `actions` no gobierna.
 7. **Una task corre un agente a la vez.** Un evento para una task ocupada: si el agente lo acepta
    (`injects`), se le inyecta; si no, la pipeline decide con `ifRunning` (`wait`/`skip`/
-   `interrupt`) e `ifQueued` (`replace`/`keep`).
+   `interrupt`) e `ifQueued` (`replace`/`keep`/`merge`).
 
 ## Flujo de trabajo
 
@@ -123,7 +123,8 @@ Un error de schema sale con archivo y campo. Con el runner en `--serve`,
 - [ ] `exclusive`/`position`/`firstMatch` resuelven quién gana entre pipelines y pasos que
       matchean el mismo evento; el orden de `do` es la prioridad con `firstMatch`.
 - [ ] `ifRunning` pensado: `interrupt` si el evento invalida lo que hace el agente (la card se
-      movió), `wait` si no. `ifQueued: keep` donde cada evento cuenta (comentarios).
+      movió), `wait` si no. `ifQueued: keep` donde cada evento cuenta (comentarios), o `merge`
+      para que N comentarios en cola corran un agente.
 - [ ] Si acepta `injects`, su `when` también excluye lo que publica el propio engine
       (`<!-- ia-flow:`): los injects son todo el filtro.
 - [ ] Cada salida de `exits` tiene `description` clara y destino (`default` en el agente u
