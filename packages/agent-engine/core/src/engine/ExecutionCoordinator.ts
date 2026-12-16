@@ -91,11 +91,12 @@ function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): st
   return `llegó "${event.type}" y va a correr "${pipeline.id}"`
 }
 
-/** El aviso que lee el agente interrumpido en su próxima vuelta. */
+/** El aviso que lee el agente interrumpido en su próxima vuelta: que publique lo que lleva y ceda. */
 export function interruptNotice({ reason }: Interruption): string {
   return [
     `⚠️ Interrupción: ${reason}. Otra ejecución va a retomar esta task apenas termines.`,
-    `Dejá lo que estás haciendo en un estado consistente (sin cambios a medias) y cerrá tu turno YA con \`${YIELD_TOOL_NAME}\`, contando en qué quedaste: qué hiciste, qué falta y lo que el siguiente necesite saber.`,
+    'Antes de ceder, publicá lo que llevás para que no se pierda, aunque esté a medias: si trabajás en un worktree, commit y push de lo que tengas; si no, dejá publicado lo que alcanzaste (el documento parcial, el comentario).',
+    `Después cerrá tu turno con \`${YIELD_TOOL_NAME}\`, contando en qué quedaste: qué publicaste y dónde, qué falta y lo que el siguiente necesite saber.`,
     'No elijas ninguna salida (submit_*) ni sigas con el trabajo.',
   ].join('\n')
 }
