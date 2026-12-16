@@ -63,10 +63,12 @@ export default defineAction({
             if (!root) return undefined
             const botId = await ctx.services.slack.botUserId().catch(() => undefined)
             const fromSelf = botId !== undefined && root.user === botId
+            const text = root.text ?? ''
             return {
-              text: root.text ?? '',
+              text,
               fromBot: root.bot_id !== undefined || fromSelf,
               fromSelf,
+              mentionsSelf: botId !== undefined && text.includes(`<@${botId}>`),
               ...(root.user ? { author: root.user } : {}),
             }
           },

@@ -1,8 +1,8 @@
 /**
  * De un `slack.message` a la task a la que contesta — el `locate` de Slack. Sólo cuenta la
- * RESPUESTA dentro de un hilo que abrió el bot con un pedido de review (`request_slack_review`):
- * el mensaje raíz trae el issue (`owner/repo#N`) y la URL del PR — la acción se asegura de
- * escribirlos siempre —, así que la task sale del propio hilo. Si falta el issue, `resolve_task`
+ * RESPUESTA dentro de un hilo de este runner: uno que abrió su bot (`request_slack_review`, que
+ * siempre escribe el issue `owner/repo#N` y la URL del PR en el mensaje raíz) o uno cuyo mensaje
+ * raíz menciona a su bot y nombra un issue o un PR. La task sale del propio hilo. Si falta el issue, `resolve_task`
  * llega a él por el PR, igual que con el comentario de un PR. Se lee el hilo en vez de buscar el
  * link en los issues porque la búsqueda de GitHub llega tarde (un índice con minutos de retraso) y
  * esto es determinista: sin modelo, sin costo y sin errores de interpretación.
@@ -17,14 +17,21 @@ import { githubLoginOf, type SlackUserDirectory } from '@ia-flow/slack-api'
 
 type Raw = Record<string, unknown>
 
+/** El mensaje que abrió un hilo. */
+export interface SlackThreadRoot {
+  text: string
+  /** Lo publicó un bot (no una persona). */
+  fromBot: boolean
+  /** Lo publicó ESTE runner (su `request_slack_review`). */
+  fromSelf?: boolean
+  /** Menciona al bot de este runner (`<@id>`). */
+  mentionsSelf?: boolean
+  author?: string
+}
+
 /** Lo que necesita de Slack: el mensaje raíz de un hilo, su link y el nombre de alguien. */
 export interface SlackThreadPort {
-  /** El mensaje que abrió el hilo; `fromBot`: lo publicó un bot (no una persona); `fromSelf`: lo
-   *  publicó ESTE runner (su `request_slack_review`). */
-  rootOf(
-    channel: string,
-    threadTs: string,
-  ): Promise<{ text: string; fromBot: boolean; fromSelf?: boolean; author?: string } | undefined>
+  rootOf(channel: string, threadTs: string): Promise<SlackThreadRoot | undefined>
   permalink(channel: string, ts: string): Promise<string>
   userName(userId: string): Promise<string>
 }
@@ -66,6 +73,17 @@ function botReplySkip(
   return undefined
 }
 
+/**
+ * Por qué el hilo no es de este runner, o `undefined` si lo es: lo abrió él, o el mensaje que lo
+ * abrió lo menciona. El hilo que abrió otro bot (otro agente, un bot viejo) y no lo nombra no
+ * cuenta, aunque linkee un issue: no es una conversación con el runner.
+ */
+function foreignThreadSkip(root: SlackThreadRoot | undefined): string | undefined {
+  if (!root) return 'el hilo no es un pedido del bot'
+  if (root.fromSelf === true || root.mentionsSelf === true) return undefined
+  return 'el hilo no lo abrió este runner ni lo menciona'
+}
+
 export async function locateSlack(raw: Raw, deps: SlackLocateDeps): Promise<Location> {
   const channel = text(raw.channel)
   const threadTs = text(raw.threadTs)
@@ -76,7 +94,10 @@ export async function locateSlack(raw: Raw, deps: SlackLocateDeps): Promise<Loca
     return { skip: 'slack.message no es la respuesta de un hilo' }
   }
   const root = await deps.threads.rootOf(channel, threadTs)
-  if (!root?.fromBot) return { skip: 'el hilo no es un pedido del bot' }
+  const foreign = foreignThreadSkip(root)
+  if (foreign !== undefined || root === undefined) {
+    return { skip: foreign ?? 'el hilo no es un pedido del bot' }
+  }
   const botSkip = botReplySkip(raw.fromBot === true, root, author)
   if (botSkip) return { skip: botSkip }
   const pr = PR_URL.exec(root.text)

@@ -4,15 +4,16 @@
  */
 import { describe, expect, it } from 'bun:test'
 import { withThreadRefs } from '../actions/RequestSlackReviewAction.js'
-import { locateSlack, type SlackThreadPort } from './slack.js'
+import { locateSlack, type SlackThreadPort, type SlackThreadRoot } from './slack.js'
 
 const ROOT =
   '<@U1> porfavor revisar\nhttps://github.com/acme/subscriptions/pull/12\nIssue: acme/subscriptions#7'
 
 function thread(
-  root: { text: string; fromBot: boolean; fromSelf?: boolean; author?: string } | null = {
+  root: SlackThreadRoot | null = {
     text: ROOT,
     fromBot: true,
+    fromSelf: true,
   },
 ) {
   const calls: string[] = []
@@ -52,7 +53,7 @@ describe('locateSlack', () => {
     expect(
       await locateSlack(reply({ author: 'UGORDO', fromBot: true }), { threads: port }),
     ).toEqual({
-      skip: 'la respuesta de un bot en un hilo que no abrió este runner',
+      skip: 'el hilo no lo abrió este runner ni lo menciona',
     })
   })
 
@@ -63,9 +64,11 @@ describe('locateSlack', () => {
     })
   })
 
-  it('still takes a person replying in a thread another bot opened', async () => {
+  it('skips a person replying in a thread another bot opened without mentioning this runner', async () => {
     const { port } = thread({ text: ROOT, fromBot: true, fromSelf: false })
-    expect(await locateSlack(reply(), { threads: port })).toMatchObject({ number: 7 })
+    expect(await locateSlack(reply(), { threads: port })).toEqual({
+      skip: 'el hilo no lo abrió este runner ni lo menciona',
+    })
   })
 
   it('turns a reply in the bot thread into a comment on the issue, from the thread itself', async () => {
@@ -97,6 +100,34 @@ describe('locateSlack', () => {
     expect(extra.replyInstructions).toContain('CREV1')
   })
 
+  it('takes a thread that another bot opened only when its first message mentions this runner', async () => {
+    const other = thread({ text: ROOT, fromBot: true, fromSelf: false })
+    expect(await locateSlack(reply(), { threads: other.port })).toEqual({
+      skip: 'el hilo no lo abrió este runner ni lo menciona',
+    })
+    const tagged = thread({ text: ROOT, fromBot: true, fromSelf: false, mentionsSelf: true })
+    expect(await locateSlack(reply(), { threads: tagged.port })).toMatchObject({
+      owner: 'acme',
+      number: 7,
+    })
+  })
+
+  it('takes a thread that a person opened mentioning this runner', async () => {
+    const { port } = thread({ text: ROOT, fromBot: false, mentionsSelf: true })
+    expect(await locateSlack(reply(), { threads: port })).toMatchObject({
+      owner: 'acme',
+      repo: 'subscriptions',
+      number: 7,
+    })
+  })
+
+  it('still skips the reply of a bot in a thread that only mentions this runner', async () => {
+    const { port } = thread({ text: ROOT, fromBot: false, mentionsSelf: true })
+    expect(
+      await locateSlack(reply({ author: 'UGORDO', fromBot: true }), { threads: port }),
+    ).toEqual({ skip: 'la respuesta de un bot en un hilo que no abrió este runner' })
+  })
+
   it('falls back to the Slack display name when the author is not in slack.users', async () => {
     const { port } = thread()
     expect(await locateSlack(reply(), { threads: port })).toMatchObject({
@@ -108,6 +139,7 @@ describe('locateSlack', () => {
     const { port } = thread({
       text: 'revisar https://github.com/acme/subscriptions/pull/12',
       fromBot: true,
+      fromSelf: true,
     })
     const location = await locateSlack(reply(), { threads: port })
     expect(location).toMatchObject({ pr: 12, inspect: 12 })
@@ -130,13 +162,13 @@ describe('locateSlack', () => {
 
     const human = thread({ text: ROOT, fromBot: false })
     expect(await locateSlack(reply(), { threads: human.port })).toEqual({
-      skip: 'el hilo no es un pedido del bot',
+      skip: 'el hilo no lo abrió este runner ni lo menciona',
     })
     const missing = thread(null)
     expect(await locateSlack(reply(), { threads: missing.port })).toEqual({
       skip: 'el hilo no es un pedido del bot',
     })
-    const noRefs = thread({ text: 'hola a todos', fromBot: true })
+    const noRefs = thread({ text: 'hola a todos', fromBot: true, fromSelf: true })
     expect(await locateSlack(reply(), { threads: noRefs.port })).toEqual({
       skip: 'el mensaje que abrió el hilo no trae un issue ni un PR',
     })
