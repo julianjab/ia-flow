@@ -1,4 +1,9 @@
-import { parseSlackEvent, type SlackSocketEvent } from './events.js'
+import {
+  parseSlackEvent,
+  parseSlackHomeOpened,
+  type SlackHomeOpenedEvent,
+  type SlackSocketEvent,
+} from './events.js'
 
 /** Lo mínimo de un `WebSocket` (el global de Bun y Node ≥ 22) que este cliente usa. */
 export interface SocketLike {
@@ -15,6 +20,9 @@ export interface SlackSocketOptions {
   appToken: string | (() => string | undefined)
   /** Cada mensaje humano (mención o mensaje) una sola vez. Si tira o rechaza, se loguea y sigue. */
   onEvent: (event: SlackSocketEvent) => void | Promise<void>
+  /** Cada vez que alguien abre la pestaña Home de la app, una sola vez por evento. Sin esto, se
+   *  ignora. */
+  onHomeOpened?: (event: SlackHomeOpenedEvent) => void | Promise<void>
   /** El id del bot (`U…`): sus propios mensajes se descartan. */
   botUserId?: string
   log?: (line: string) => void
@@ -149,6 +157,11 @@ export class SlackSocketClient {
     }
     if (message.envelope_id) socket.send(JSON.stringify({ envelope_id: message.envelope_id }))
     if (message.type !== 'events_api') return
+    const home = this.options.onHomeOpened ? parseSlackHomeOpened(message.payload) : undefined
+    if (home) {
+      if (!this.remember(`event:${home.eventId}`)) this.deliverHome(home)
+      return
+    }
     const event = parseSlackEvent(message.payload, {
       ...(this.options.botUserId ? { botUserId: this.options.botUserId } : {}),
     })
@@ -157,7 +170,11 @@ export class SlackSocketClient {
 
   /** La misma mención llega como `app_mention` y como `message`, y un reintento repite el evento. */
   private alreadySeen(event: SlackSocketEvent): boolean {
-    const keys = [`event:${event.eventId}`, `message:${event.channel}:${event.ts}`]
+    return this.remember(`event:${event.eventId}`, `message:${event.channel}:${event.ts}`)
+  }
+
+  /** Anota las claves y dice si alguna ya estaba (un evento repetido). */
+  private remember(...keys: string[]): boolean {
     const duplicated = keys.some((key) => this.seen.has(key))
     for (const key of keys) this.seen.add(key)
     while (this.seen.size > SEEN_LIMIT) {
@@ -166,6 +183,16 @@ export class SlackSocketClient {
       this.seen.delete(oldest)
     }
     return duplicated
+  }
+
+  private deliverHome(event: SlackHomeOpenedEvent): void {
+    Promise.resolve()
+      .then(() => this.options.onHomeOpened?.(event))
+      .catch((error: unknown) => {
+        this.log(
+          `slack-socket: onHomeOpened falló (${event.user}): ${error instanceof Error ? error.message : String(error)}`,
+        )
+      })
   }
 
   private deliver(event: SlackSocketEvent): void {
