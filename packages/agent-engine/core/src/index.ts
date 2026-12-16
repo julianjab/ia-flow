@@ -90,6 +90,7 @@ export { dispatchDecisions } from './engine/DispatchJournal.js'
 export type { Candidate, DispatchPlan } from './engine/DispatchPlanner.js'
 export type { EngineOptions } from './engine/Engine.js'
 export { DEFAULT_MAX_EVENT_DEPTH, Engine, scopeExecutionKey } from './engine/Engine.js'
+export type { DroppedEvent, EventFeedback } from './engine/EventFeedback.js'
 export type {
   ClosedStatus,
   ExecutionJournal,

@@ -18,6 +18,7 @@ import {
   dispatchDecisions,
 } from './DispatchJournal.js'
 import { type DispatchPlan, DispatchPlanner } from './DispatchPlanner.js'
+import type { EventFeedback } from './EventFeedback.js'
 import { ExecutionCoordinator } from './ExecutionCoordinator.js'
 import type { ExecutionStore } from './ExecutionStore.js'
 import type { PipelineSource } from './PipelineSource.js'
@@ -90,6 +91,9 @@ export interface EngineOptions {
   interruptReason?: (event: DomainEvent<any>, pipeline: Pipeline) => string
   /** Dónde anotar cada evento despachado y qué se decidió con él (ver `DispatchJournal`). */
   dispatchJournal?: DispatchJournal
+  /** A quién contarle lo que pasó con un evento frente a la ejecución de su task — ej. que ninguna
+   *  pipeline lo atendió (`dropped`), para avisarle a quien lo mandó. Sin esto no se lleva nada. */
+  feedback?: EventFeedback
 }
 
 /** La task de un evento: su `scope` con las claves ordenadas — dos eventos de la misma task
@@ -178,6 +182,7 @@ export class Engine {
       ...(opts.selfOriginated ? { selfOriginated: opts.selfOriginated } : {}),
       ...(opts.interruptReason ? { interruptReason: opts.interruptReason } : {}),
       ...(opts.revalidate ? { revalidate: opts.revalidate } : {}),
+      ...(opts.feedback ? { feedback: opts.feedback } : {}),
       listening: () => this.listening,
     })
     this.redelivery = new Redelivery({
@@ -264,8 +269,12 @@ export class Engine {
         outcome: plan.toRun.length > 0 ? 'dispatched' : offer ? 'injected' : 'skipped',
         ...(offer?.executionId ? { executionId: offer.executionId } : {}),
       })
-      const outcome = await this.launcher.launch(plan.toRun, event, offer, (candidate) =>
-        this.coordinator.resolveRunning(candidate, event, offer),
+      const outcome = await this.launcher.launch(
+        plan.toRun,
+        event,
+        offer,
+        (candidate) => this.coordinator.resolveRunning(candidate, event, offer),
+        () => this.coordinator.settled(event, offer),
       )
       const executionId =
         outcome === 'skipped'

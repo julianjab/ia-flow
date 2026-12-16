@@ -12,6 +12,8 @@ import type {
 } from '../pipeline/Runnable.js'
 import type { ConcurrencyLimits } from './ConcurrencyLimits.js'
 import type { Candidate, DispatchPlanner } from './DispatchPlanner.js'
+import { DropTracker } from './DropTracker.js'
+import type { EventFeedback } from './EventFeedback.js'
 import type { Execution, Wake } from './Execution.js'
 import type { ExecutionStore } from './ExecutionStore.js'
 import { type Revalidate, stillApplies } from './Revalidation.js'
@@ -85,6 +87,8 @@ export interface ExecutionCoordinatorOptions {
   /** Si el engine está escuchando el bus (`Engine.start`): sólo entonces el flujo default de una
    *  salida la despacha, y la ejecución le deja sus destinos base (`ctx.defaultFlows`). */
   listening?: () => boolean
+  /** A quién contarle lo que pasó con un evento (ver `EngineOptions.feedback`). */
+  feedback?: EventFeedback
 }
 
 function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): string {
@@ -129,6 +133,8 @@ export class ExecutionCoordinator {
   >()
   /** La primera ejecución que abrió cada evento — lo que su `dispatch` anota en el journal. */
   private readonly opened = new WeakMap<DomainEvent<any>, string>()
+  /** Si todas las pipelines descartaron un evento — sólo con `feedback`. */
+  private readonly drops?: DropTracker
 
   constructor(opts: ExecutionCoordinatorOptions) {
     this.bus = opts.bus
@@ -145,6 +151,16 @@ export class ExecutionCoordinator {
     this.selfOriginated = opts.selfOriginated ?? (() => false)
     this.interruptReason = opts.interruptReason ?? defaultInterruptReason
     this.revalidate = opts.revalidate
+    if (opts.feedback) this.drops = new DropTracker(opts.feedback)
+  }
+
+  /**
+   * Ya se resolvieron todas las pipelines de `event` (`resolveRunning`): si todas las que lo iban a
+   * correr lo descartaron y su task no lo recibió (`offer`), se lo cuenta a `feedback.dropped` —
+   * o, con corridas esperando turno, cuando la última ceda.
+   */
+  settled(event: DomainEvent<any>, offer: Offer | undefined): void {
+    this.drops?.settle(event, offer !== undefined)
   }
 
   /**
@@ -229,15 +245,22 @@ export class ExecutionCoordinator {
     }
     const current = executions.current(key)
     const executionId = current?.id
-    if (current?.owns(event)) return { decision: 'nested', run: direct, executionId }
+    if (current?.owns(event)) {
+      this.drops?.nested(event)
+      return { decision: 'nested', run: direct, executionId }
+    }
 
     const busy = executions.busy(key)
-    if (pipeline.ifRunning === 'skip' && busy) return { decision: 'skipped', executionId }
+    if (pipeline.ifRunning === 'skip' && busy) {
+      this.drops?.skipped(event, pipeline.id, executionId)
+      return { decision: 'skipped', executionId }
+    }
     const interrupted =
       busy && current && pipeline.interrupts(event)
         ? this.interrupt(current, pipeline, event)
         : false
 
+    this.drops?.queued(event)
     const run = async () => {
       const execution = await executions.start({
         key,
@@ -249,15 +272,20 @@ export class ExecutionCoordinator {
       })
       // Otra corrida de la misma pipeline llegó mientras ésta esperaba y la reemplazó, o la dejó
       // sin efecto una de las que la nombran en `supersedes`.
-      if (!execution) return undefined
+      if (!execution) {
+        this.drops?.took(event)
+        return undefined
+      }
       this.noteOpened(event, execution.id)
       // Esperó detrás de otra ejecución: lo que ésa hizo (mover la card, sacarle un label) puede
       // haber dejado sin efecto lo que decidió el `when` cuando llegó el evento.
       const now = busy ? await stillApplies(candidate, event, this.revalidate, this.log) : { event }
       if ('stale' in now) {
         execution.close('superseded', now.stale)
+        this.drops?.stale(event, pipeline.id, now.stale, execution.id)
         return undefined
       }
+      this.drops?.took(event)
       // El tope se cuenta recién acá, con el turno tomado: lo anterior de la task ya terminó, y
       // una corrida reemplazada o salteada no cuenta.
       if (this.exhausted(pipeline, key, now.event, executions)) {
