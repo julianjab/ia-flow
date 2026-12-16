@@ -6,7 +6,7 @@ import { createEvent, type DomainEvent } from '../../events/DomainEvent.js'
 import { EventBus } from '../../events/EventBus.js'
 import { type IfRunning, Pipeline } from '../../pipeline/Pipeline.js'
 import { Engine } from '../Engine.js'
-import type { DroppedEvent, EventFeedback } from '../EventFeedback.js'
+import type { DroppedEvent, EventFeedback, InjectedEvent, QueuedEvent } from '../EventFeedback.js'
 import { InMemoryExecutionStore } from '../InMemoryExecutionStore.js'
 import { StaticPipelineSource } from '../PipelineSource.js'
 
@@ -187,5 +187,97 @@ describe('Engine — feedback.dropped: un evento que ninguna pipeline con agente
     await expect(engine.dispatch(event('issue_comment'))).resolves.toBe('skipped')
     worker.release()
     await build
+  })
+})
+
+describe('Engine — feedback.injected / queued / started: el acuse', () => {
+  function acks() {
+    const seen: string[] = []
+    const injected: InjectedEvent[] = []
+    const queued: QueuedEvent[] = []
+    const feedback: EventFeedback = {
+      injected: (ack) => {
+        injected.push(ack)
+        seen.push(`injected:${ack.event.type}`)
+      },
+      queued: (ack) => {
+        queued.push(ack)
+        seen.push(`queued:${ack.event.type}:${ack.pipelineId}`)
+      },
+      started: (ack) => seen.push(`started:${ack.event.type}:${ack.pipelineId}`),
+      dropped: (drop) => seen.push(`dropped:${drop.event.type}`),
+    }
+    return { feedback, seen, injected, queued }
+  }
+
+  it('avisa `injected` con la ejecución y el agente que lo recibió', async () => {
+    const worker = heldAgent(['issue_comment'])
+    const { feedback, seen, injected } = acks()
+    const { engine } = engineWith([rule('build', 'build', worker.agent)], { feedback })
+    const build = engine.dispatch(event('build'))
+    await worker.running
+    await engine.dispatch(event('issue_comment'))
+    worker.release()
+    await build
+
+    expect(seen).toEqual(['injected:issue_comment'])
+    expect(injected[0]).toMatchObject({ stepId: 'worker' })
+    expect(injected[0]?.executionId).toBeDefined()
+  })
+
+  it('avisa `queued` una vez aunque esperen dos reglas, y `started` cuando la primera arranca', async () => {
+    const worker = heldAgent()
+    const { feedback, seen, queued } = acks()
+    const { engine } = engineWith(
+      [
+        rule('build', 'build', worker.agent),
+        rule('reply', 'issue_comment', worker.agent, 'wait'),
+        rule('triage', 'issue_comment', worker.agent, 'wait'),
+      ],
+      { feedback },
+    )
+    const build = engine.dispatch(event('build'))
+    await worker.running
+    const comment = engine.dispatch(event('issue_comment'))
+    // Avisa apenas se resuelve, sin esperar a que la task se libere.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(seen).toEqual(['queued:issue_comment:reply'])
+    expect(queued[0]?.executionId).toBeDefined()
+    worker.release()
+    await Promise.all([build, comment])
+
+    expect(seen).toEqual(['queued:issue_comment:reply', 'started:issue_comment:reply'])
+  })
+
+  it('con la task libre no hay acuse: corre en el acto', async () => {
+    const worker = heldAgent()
+    worker.release()
+    const { feedback, seen } = acks()
+    const { engine } = engineWith([rule('reply', 'issue_comment', worker.agent)], { feedback })
+    await engine.dispatch(event('issue_comment'))
+
+    expect(seen).toEqual([])
+  })
+
+  it('en cola y al revalidar ya no aplica: `queued` y después `dropped`, nunca `started`', async () => {
+    const worker = heldAgent()
+    const { feedback, seen } = acks()
+    const { engine } = engineWith(
+      [
+        rule('build', 'build', worker.agent),
+        rule('e2e', 'issue_comment', worker.agent, 'wait', true),
+      ],
+      {
+        feedback,
+        revalidate: async (e) => ({ ...e, payload: { ...e.payload, item: { status: 'Build' } } }),
+      },
+    )
+    const build = engine.dispatch(event('build'))
+    await worker.running
+    const comment = engine.dispatch(event('issue_comment', { item: { status: 'Review' } }))
+    worker.release()
+    await Promise.all([build, comment])
+
+    expect(seen).toEqual(['queued:issue_comment:e2e', 'dropped:issue_comment'])
   })
 })
