@@ -373,8 +373,9 @@ export const PolicyShape = {
   ifQueued: z.enum(['replace', 'keep']).optional(),
   /** Las pipelines cuyo trabajo hace también ésta en la task: ver `Pipeline.supersedes`. */
   supersedes: z.array(z.string().min(1)).min(1).optional(),
-  /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. */
-  maxRuns: MaxRunsNode.optional(),
+  /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. Una
+   *  lista son varios topes (uno por razón), cada uno con su `counter` y su `counts`. */
+  maxRuns: z.union([MaxRunsNode, z.array(MaxRunsNode).min(1)]).optional(),
 }
 
 export const PolicyNode = z.strictObject({

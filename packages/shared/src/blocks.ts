@@ -76,7 +76,10 @@ export const PolicyBlockSchema = z
     id: z.string().min(1),
     description: z.string().optional(),
     ifRunning: z.string().optional(),
-    maxRuns: z.record(z.string(), z.unknown()).optional(),
+    /** Un tope, o una lista de topes (uno por razón). */
+    maxRuns: z
+      .union([z.record(z.string(), z.unknown()), z.array(z.record(z.string(), z.unknown()))])
+      .optional(),
   })
   .passthrough()
 

@@ -406,7 +406,13 @@ export class SourceBuilder {
           ifQueued: policy.ifQueued,
           ...(policy.supersedes ? { supersedes: policy.supersedes } : {}),
           ...(policy.maxRuns
-            ? { maxRuns: this.maxRuns(policy.maxRuns, context, where('maxRuns')) }
+            ? {
+                maxRuns: Array.isArray(policy.maxRuns)
+                  ? policy.maxRuns.map((node, i) =>
+                      this.maxRuns(node, context, `${where('maxRuns')}[${i}]`),
+                    )
+                  : this.maxRuns(policy.maxRuns, context, where('maxRuns')),
+              }
             : {}),
           when: this.conditions(doc.on, doc.when, `${path}: when`),
           ...located(`${path}: whenText`, () => this.whenText(doc.whenText)),
@@ -508,7 +514,7 @@ export class SourceBuilder {
   /** El `maxRuns` de una pipeline: sus filtros como los de `interruptOn`, y `onExhausted` armado
    *  como cualquier paso. */
   private maxRuns(
-    node: NonNullable<PipelineDoc['maxRuns']>,
+    node: Exclude<NonNullable<PipelineDoc['maxRuns']>, unknown[]>,
     context: StepBuildContext,
     path: string,
   ): MaxRunsProps {

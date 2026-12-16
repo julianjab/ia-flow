@@ -159,15 +159,32 @@ export class ExecutionStore {
    * con su turno, así dos corridas de la misma task no se cuentan en paralelo.
    */
   admitRun(key: string, budget: RunBudget, now = Date.now()): { allowed: boolean; count: number } {
-    const current = this.runs.get(key, budget.counter)
-    const stale =
-      budget.windowMs !== undefined &&
-      current.lastAt !== undefined &&
-      now - current.lastAt > budget.windowMs
-    if (stale) this.runs.reset(key, budget.counter)
-    const count = stale ? 0 : current.count
-    if (count >= budget.max) return { allowed: false, count }
-    return { allowed: true, count: this.runs.hit(key, budget.counter, now) }
+    const { exhausted, counts } = this.admitRuns(key, [budget], now)
+    return { allowed: exhausted === undefined, count: counts[0] ?? 0 }
+  }
+
+  /**
+   * Como `admitRun`, con varios topes a la vez (los `maxRuns` de una pipeline que cuentan este
+   * disparo): si alguno está agotado devuelve el primero y no cuenta ninguno; si no, cuenta en
+   * todos. `counts`: la cuenta de cada uno (la nueva si se admitió).
+   */
+  admitRuns(
+    key: string,
+    budgets: readonly RunBudget[],
+    now = Date.now(),
+  ): { exhausted?: RunBudget; counts: number[] } {
+    const counts = budgets.map((budget) => {
+      const current = this.runs.get(key, budget.counter)
+      const stale =
+        budget.windowMs !== undefined &&
+        current.lastAt !== undefined &&
+        now - current.lastAt > budget.windowMs
+      if (stale) this.runs.reset(key, budget.counter)
+      return stale ? 0 : current.count
+    })
+    const index = budgets.findIndex((budget, i) => (counts[i] ?? 0) >= budget.max)
+    if (index >= 0) return { exhausted: budgets[index], counts }
+    return { counts: budgets.map((budget) => this.runs.hit(key, budget.counter, now)) }
   }
 
   /** Pone en cero el contador `counter` de la task (sin `counter`, todos los suyos). */

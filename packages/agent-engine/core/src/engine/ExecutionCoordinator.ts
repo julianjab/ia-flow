@@ -4,6 +4,7 @@ import type { CapabilityInvoker } from '../capability/Capabilities.js'
 import type { TextClassifier } from '../condition/TextClassifier.js'
 import { createEvent, type DomainEvent } from '../events/DomainEvent.js'
 import type { EventBus } from '../events/EventBus.js'
+import type { MaxRuns } from '../pipeline/MaxRuns.js'
 import type { Pipeline, Resumption } from '../pipeline/Pipeline.js'
 import type {
   ExecutionHandle,
@@ -291,9 +292,10 @@ export class ExecutionCoordinator {
       if (busy) this.feedback?.started(event, pipeline.id, execution.id)
       // El tope se cuenta recién acá, con el turno tomado: lo anterior de la task ya terminó, y
       // una corrida reemplazada o salteada no cuenta.
-      if (this.exhausted(pipeline, key, now.event, executions)) {
+      const exhausted = this.exhausted(pipeline, key, now.event, executions)
+      if (exhausted) {
         return this.runAsExecution(execution, () =>
-          this.runExhausted(candidate, now.event, execution),
+          this.runExhausted(candidate, now.event, execution, exhausted),
         )
       }
       return this.runAsExecution(execution, () => this.runPipeline(candidate, now.event, execution))
@@ -308,18 +310,20 @@ export class ExecutionCoordinator {
     }
   }
 
-  /** Si `pipeline` ya agotó su `maxRuns` para la task (y, si no, cuenta esta corrida). Sólo cuentan
-   *  los disparos que pasan su `counts`. */
+  /** El tope (`maxRuns`) de `pipeline` que la task ya agotó, si alguno (y, si no, cuenta esta
+   *  corrida en cada uno). Sólo cuentan los topes cuyo `counts` pasa el disparo. */
   private exhausted(
     pipeline: Pipeline,
     key: string,
     event: DomainEvent<any>,
     executions: ExecutionStore,
-  ): boolean {
-    const budget = pipeline.maxRuns
-    if (!budget?.counts(event)) return false
-    const { allowed, count } = executions.admitRun(key, budget)
-    if (allowed) return false
+  ): MaxRuns | undefined {
+    const budgets = pipeline.budgets.filter((budget) => budget.counts(event))
+    if (budgets.length === 0) return undefined
+    const { exhausted, counts } = executions.admitRuns(key, budgets)
+    if (!exhausted) return undefined
+    const budget = exhausted as MaxRuns
+    const count = counts[budgets.indexOf(budget)] ?? 0
     this.log.warn(
       `${pipeline.id}: la task agotó su tope de corridas (${count}/${budget.max}, contador "${budget.counter}") — corre onExhausted`,
       {
@@ -328,7 +332,7 @@ export class ExecutionCoordinator {
         'ia.pipeline.max_runs': budget.max,
       },
     )
-    return true
+    return budget
   }
 
   /**
@@ -340,10 +344,13 @@ export class ExecutionCoordinator {
     const key = this.executions ? this.executionKey(event) : undefined
     if (key === undefined) return
     for (const pipeline of pipelines) {
-      const budget = pipeline.maxRuns
-      if (!budget?.resets(event)) continue
-      this.executions?.resetRuns(key, budget.counter)
-      this.log.info(`${pipeline.id}: "${event.type}" pone en cero el contador "${budget.counter}"`)
+      for (const budget of pipeline.budgets) {
+        if (!budget.resets(event)) continue
+        this.executions?.resetRuns(key, budget.counter)
+        this.log.info(
+          `${pipeline.id}: "${event.type}" pone en cero el contador "${budget.counter}"`,
+        )
+      }
     }
   }
 
@@ -476,8 +483,9 @@ export class ExecutionCoordinator {
     candidate: Candidate,
     event: DomainEvent<any>,
     execution: ExecutionHandle,
+    budget: MaxRuns,
   ): Promise<Record<string, unknown>> {
-    return candidate.pipeline.exhaust(this.contextFor(candidate, event, execution))
+    return candidate.pipeline.exhaust(this.contextFor(candidate, event, execution), budget)
   }
 
   private contextFor(

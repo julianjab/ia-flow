@@ -176,9 +176,10 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
   /**
    * Tope de corridas por task (ver `MaxRuns`): pasado `max`, en vez de la pipeline corre
    * `onExhausted`. Lo cuenta el engine al arrancar cada corrida — un loop entre agentes pasa por
-   * eventos, y ningún grafo lo puede acotar.
+   * eventos, y ningún grafo lo puede acotar. Una lista son varios topes, cada uno con su contador
+   * (distinto) y su `counts`: uno por razón de una pipeline que junta varias.
    */
-  maxRuns?: MaxRunsProps
+  maxRuns?: MaxRunsProps | MaxRunsProps[]
   /** Es el flujo default de una salida (`defaultFlowsOf`): lo arma el engine, no una fuente. */
   implicit?: ImplicitFlow
 }
@@ -210,7 +211,8 @@ export class Pipeline {
   readonly supersedes: readonly string[]
   readonly do: Runnable[]
   readonly defaults: ExitDefaults
-  readonly maxRuns?: MaxRuns
+  /** Sus topes de corridas (`maxRuns`), en orden. */
+  readonly budgets: MaxRuns[]
   readonly implicit?: ImplicitFlow
   private readonly graph: PipelineGraph
   private readonly runner: StepRunner
@@ -248,7 +250,7 @@ export class Pipeline {
     })
     this.events = new ExitEvents(this.id)
     this.runner = new StepRunner(this.id, this.graph, this.defaults, this.events)
-    if (props.maxRuns) this.maxRuns = new MaxRuns(this.id, props.maxRuns)
+    this.budgets = budgetsOf(this.id, props.maxRuns)
     if (props.implicit) this.implicit = props.implicit
     this.checkpoints = new Checkpoints(this.id, this.do, this.graph)
   }
@@ -320,14 +322,22 @@ export class Pipeline {
    * `pipeline.<id>.exhausted` y corre los pasos de `onExhausted`, en orden (acciones: avisar,
    * bloquear). Devuelve `ctx.steps`, como `execute`.
    */
-  async exhaust(ctx: PipelineExecutionContext): Promise<Record<string, unknown>> {
-    if (this.maxRuns) await this.events.exhausted(this.maxRuns, ctx)
-    for (const step of this.maxRuns?.onExhausted ?? []) {
+  async exhaust(
+    ctx: PipelineExecutionContext,
+    budget: MaxRuns | undefined = this.maxRuns,
+  ): Promise<Record<string, unknown>> {
+    if (budget) await this.events.exhausted(budget, ctx)
+    for (const step of budget?.onExhausted ?? []) {
       if (await this.runner.run(step, undefined, ctx, 'onExhausted')) {
         throw new Error(`Pipeline(${this.id}): un paso de \`onExhausted\` no puede pausar`)
       }
     }
     return ctx.steps
+  }
+
+  /** Su primer tope de corridas (el único, si `maxRuns` no es una lista). */
+  get maxRuns(): MaxRuns | undefined {
+    return this.budgets[0]
   }
 
   /** Tipos de DomainEvent que escucha. */
@@ -441,6 +451,21 @@ export class Pipeline {
       if (anchored.has(from)) this.checkpoints.progress(ctx, from, resumeAt, state)
     }
   }
+}
+
+/** Los topes de `maxRuns`: uno, o una lista con contadores distintos. */
+function budgetsOf(pipelineId: string, props: PipelineProps['maxRuns']): MaxRuns[] {
+  const budgets = (Array.isArray(props) ? props : props ? [props] : []).map(
+    (budget) => new MaxRuns(pipelineId, budget),
+  )
+  const counters = budgets.map((budget) => budget.counter)
+  const repeated = counters.find((counter, i) => counters.indexOf(counter) !== i)
+  if (repeated !== undefined) {
+    throw new Error(
+      `Pipeline(${pipelineId}): dos maxRuns con el contador "${repeated}" — con varios, cada uno lleva su counter`,
+    )
+  }
+  return budgets
 }
 
 export { isAgent } from './isAgent.js'
