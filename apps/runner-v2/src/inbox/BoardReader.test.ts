@@ -90,6 +90,28 @@ describe('toBoardCard', () => {
     expect(card?.pr).toEqual({ number: 9, url: 'stacked-url' })
   })
 
+  it('reads who the card is for: assignees, author and the reviewers its PR asked for', () => {
+    const card = toBoardCard(
+      item({
+        author: { login: 'ana' },
+        assignees: { nodes: [{ login: 'beto' }] },
+        closedByPullRequestsReferences: {
+          nodes: [
+            {
+              number: 4,
+              state: 'OPEN',
+              url: 'pr-url',
+              repository: { name: 'subs', owner: { login: 'acme' } },
+              reviewRequests: { nodes: [{ requestedReviewer: { login: 'cami' } }] },
+            },
+          ],
+        },
+      }),
+      { projectId: 'p', board: { owner: 'acme', number: 119 } },
+    )
+    expect(card).toMatchObject({ assignees: ['beto'], author: 'ana', reviewRequests: ['cami'] })
+  })
+
   it('reads the CI of the head of the PR from its statusCheckRollup', () => {
     const spec = { projectId: 'p', board: { owner: 'acme', number: 119 } }
     const withRollup = (state: string | null) =>

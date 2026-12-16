@@ -8,6 +8,13 @@ import { Condition, type ConditionRow } from '@ia-flow/agent-engine'
 import type { GithubClient } from '@ia-flow/github-api'
 import type { BoardCard, BoardEpic, BoardMeta } from '@ia-flow/github-tools'
 import { invalidateMemoized, memoize } from '@ia-flow/shared'
+import {
+  cardPeople,
+  ISSUE_PEOPLE,
+  PR_REVIEW_REQUESTS,
+  type RawIssuePeople,
+  type RawPrPeople,
+} from './cardPeople.js'
 import { PR_CI, prCi, type RawPrCi } from './prCi.js'
 
 export interface BoardSpec {
@@ -94,20 +101,22 @@ interface RawBoardItem {
   updatedAt: string
   isArchived?: boolean
   fieldValues?: { nodes: Array<{ name?: string; field?: { name?: string } }> }
-  content?: {
+  content?: RawIssuePeople & {
     number?: number
     title?: string
     url?: string
     state?: string
     repository?: { name: string; owner: { login: string } }
     labels?: { nodes: Array<{ name: string }> }
-    closedByPullRequestsReferences?: { nodes: Array<RawIssueRef & RawPrCi> }
+    closedByPullRequestsReferences?: { nodes: Array<RawIssueRef & RawPrPeople & RawPrCi> }
     /** Las ramas vinculadas al issue y su PR abierto: el de un PR apilado, que GitHub no lista en
      *  `closedByPullRequestsReferences` (no vincula un PR que no apunta a la default branch). */
     linkedBranches?: {
       nodes: Array<{
         ref?: {
-          associatedPullRequests?: { nodes: Array<{ number: number; url?: string } & RawPrCi> }
+          associatedPullRequests?: {
+            nodes: Array<{ number: number; url?: string } & RawPrPeople & RawPrCi>
+          }
         } | null
       }>
     }
@@ -149,7 +158,7 @@ interface Optional {
 const PARENT =
   'parent { number title repository { name owner { login } } subIssuesSummary { completed total } }'
 
-const LINKED_PR = `linkedBranches(first: 5) { nodes { ref { associatedPullRequests(states: OPEN, first: 1) { nodes { number url ${PR_CI} } } } } }`
+const LINKED_PR = `linkedBranches(first: 5) { nodes { ref { associatedPullRequests(states: OPEN, first: 1) { nodes { number url ${PR_REVIEW_REQUESTS} ${PR_CI} } } } } }`
 
 const itemsQuery = (
   { blockers, epic, openOnly }: Optional,
@@ -175,7 +184,8 @@ const itemsQuery = (
               number title url state
               repository { name owner { login } }
               labels(first: 30) { nodes { name } }
-              closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { ${PR_REF} } }
+              ${ISSUE_PEOPLE}
+              closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { ${PR_REF} ${PR_REVIEW_REQUESTS} } }
               ${stacking ? LINKED_PR : ''}
               ${blockers ? `blockedBy(first: 20) { nodes { ${ISSUE_REF} } }` : ''}
               ${epic ? PARENT : ''}
@@ -236,6 +246,7 @@ export function toBoardCard(item: RawBoardItem, spec: BoardSpec): BoardCard | un
     ...(pr ? { pr: { number: pr.number, url: pr.url ?? '' } } : {}),
     ...(ci ? { ci } : {}),
     ...(epic ? { epic } : {}),
+    ...cardPeople(issue, pr),
   }
 }
 

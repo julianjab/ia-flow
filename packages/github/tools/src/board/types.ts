@@ -43,6 +43,13 @@ export interface BoardCard {
   /** La épica: el issue padre y cuántos de sus sub-issues cerraron. Sin padre (o un board que no
    *  sabe leerlo), ausente. */
   epic?: BoardEpic
+  /** Los logins asignados al issue; sin asignados, ausente. */
+  assignees?: string[]
+  /** El login de quien abrió el issue. */
+  author?: string
+  /** Los logins a los que el PR de la card les pidió review (personas, no equipos); sin PR o sin
+   *  pedidos, ausente. */
+  reviewRequests?: string[]
 }
 
 /** El rollup de los checks del head de un PR, reducido a lo que decide la bandeja: verde, todavía

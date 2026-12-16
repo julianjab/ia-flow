@@ -12,6 +12,13 @@ import type {
 import { type Location, locate } from '@ia-flow/github-webhook'
 import { invalidateMemoized, memoize } from '@ia-flow/shared'
 import { createLogger } from '@ia-flow/telemetry'
+import {
+  cardPeople,
+  ISSUE_PEOPLE,
+  PR_REVIEW_REQUESTS,
+  type RawIssuePeople,
+  type RawPrPeople,
+} from '../inbox/cardPeople.js'
 import { PR_CI, prCi, type RawPrCi } from '../inbox/prCi.js'
 import type { Board, BoardKind, BoardRef, EventLocator, RawDelivery } from './Board.js'
 import { IssueLabelFields } from './IssueLabelFields.js'
@@ -51,7 +58,7 @@ interface RawRef {
 }
 
 /** Un issue como lo devuelve la query de la bandeja. */
-export interface RawIssueCard {
+export interface RawIssueCard extends RawIssuePeople {
   number: number
   title: string
   url: string
@@ -59,13 +66,15 @@ export interface RawIssueCard {
   labels?: { nodes: Array<{ name: string }> }
   /** El Status nativo del issue: sólo lo pide el board `kind: issue-status`. */
   status?: { name: string } | null
-  closedByPullRequestsReferences?: { nodes: Array<RawRef & RawPrCi> }
+  closedByPullRequestsReferences?: { nodes: Array<RawRef & RawPrPeople & RawPrCi> }
   /** Las ramas vinculadas al issue y su PR abierto: el de un PR apilado, que GitHub no lista en
    *  `closedByPullRequestsReferences` (no vincula un PR que no apunta a la default branch). */
   linkedBranches?: {
     nodes: Array<{
       ref?: {
-        associatedPullRequests?: { nodes: Array<{ number: number; url?: string } & RawPrCi> }
+        associatedPullRequests?: {
+          nodes: Array<{ number: number; url?: string } & RawPrPeople & RawPrCi>
+        }
       } | null
     }>
   }
@@ -84,7 +93,7 @@ interface IssuesPage {
 const REF = 'number state url repository { name owner { login } }'
 
 /** El PR de un issue desde la rama vinculada a él: el de un PR apilado, que GitHub no vincula. */
-const LINKED_PR = `linkedBranches(first: 5) { nodes { ref { associatedPullRequests(states: OPEN, first: 1) { nodes { number url ${PR_CI} } } } } }`
+const LINKED_PR = `linkedBranches(first: 5) { nodes { ref { associatedPullRequests(states: OPEN, first: 1) { nodes { number url ${PR_REVIEW_REQUESTS} ${PR_CI} } } } } }`
 
 const issuesQuery = (
   withBlockers: boolean,
@@ -97,8 +106,9 @@ const issuesQuery = (
       nodes {
         number title url updatedAt
         labels(first: 100) { nodes { name } }
+        ${ISSUE_PEOPLE}
         ${nativeStatus ? 'status { name }' : ''}
-        closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { ${REF} ${PR_CI} } }
+        closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { ${REF} ${PR_REVIEW_REQUESTS} ${PR_CI} } }
         ${stacking ? LINKED_PR : ''}
         ${withBlockers ? `blockedBy(first: 20) { nodes { ${REF} } }` : ''}
       }
@@ -166,6 +176,7 @@ export function toIssueCard(
       ),
     ...(pr ? { pr: { number: pr.number, url: pr.url ?? '' } } : {}),
     ...(ci ? { ci } : {}),
+    ...cardPeople(raw, pr),
   }
 }
 
