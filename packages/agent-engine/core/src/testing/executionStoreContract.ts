@@ -127,6 +127,95 @@ export function executionStoreContract(name: string, makeStore: ExecutionStoreFa
       expect((await second)?.pipelineId).toBe('comment')
     })
 
+    it('ifQueued merge: runs of the same pipeline waiting their turn join the first one, in order', async () => {
+      const store = await makeStore({})
+      const running = await store.start({ key: 'task-1', pipelineId: 'comment' })
+      const comment = (body: string) => createEvent('issue_comment', { body })
+      const [one, two, three] = [comment('uno'), comment('dos'), comment('tres')]
+      const first = store.start({
+        key: 'task-1',
+        pipelineId: 'comment',
+        ifQueued: 'merge',
+        event: one,
+      })
+      const other = store.start({ key: 'task-1', pipelineId: 'review', ifQueued: 'merge' })
+      // Las que se suman no esperan turno: `start` contesta en el acto, sin ejecución.
+      expect(
+        await store.start({ key: 'task-1', pipelineId: 'comment', ifQueued: 'merge', event: two }),
+      ).toBeUndefined()
+      expect(
+        await store.start({
+          key: 'task-1',
+          pipelineId: 'comment',
+          ifQueued: 'merge',
+          event: three,
+        }),
+      ).toBeUndefined()
+
+      running.close('done')
+      const merged = await first
+      expect(merged?.pipelineId).toBe('comment')
+      expect(merged?.merged).toEqual([two, three])
+      merged?.close('done')
+      // Otra pipeline no se suma: corre aparte, y sin nada sumado.
+      const review = await other
+      expect(review?.pipelineId).toBe('review')
+      expect(review?.merged).toEqual([])
+      review?.close('done')
+    })
+
+    it('ifQueued merge: nothing joins a run that already started — the next one queues anew', async () => {
+      const store = await makeStore({})
+      const running = await store.start({
+        key: 'task-1',
+        pipelineId: 'comment',
+        ifQueued: 'merge',
+        event: createEvent('issue_comment', { body: 'uno' }),
+      })
+      const late = createEvent('issue_comment', { body: 'dos' })
+      const next = store.start({
+        key: 'task-1',
+        pipelineId: 'comment',
+        ifQueued: 'merge',
+        event: late,
+      })
+      expect(running?.merged).toEqual([])
+
+      running?.close('done')
+      const second = await next
+      expect(second?.pipelineId).toBe('comment')
+      expect(second?.merged).toEqual([])
+    })
+
+    it('ifQueued merge: a cancelled task takes what joined with it, and later runs start fresh', async () => {
+      const store = await makeStore({})
+      const running = await store.start({ key: 'task-1', pipelineId: 'comment' })
+      const event = (body: string) => createEvent('issue_comment', { body })
+      const first = store.start({
+        key: 'task-1',
+        pipelineId: 'comment',
+        ifQueued: 'merge',
+        event: event('uno'),
+      })
+      await store.start({
+        key: 'task-1',
+        pipelineId: 'comment',
+        ifQueued: 'merge',
+        event: event('dos'),
+      })
+
+      store.cancel('task-1', 'la tomó otro')
+      running.close('done')
+      expect(await first).toBeUndefined()
+      const after = await store.start({
+        key: 'task-1',
+        pipelineId: 'comment',
+        ifQueued: 'merge',
+        event: event('tres'),
+      })
+      expect(after?.merged).toEqual([])
+    })
+
     it('runs different tasks in parallel up to the global cap', async () => {
       const store = await makeStore({ maxConcurrent: 1 })
       const a = await store.start({ key: 'task-a', pipelineId: 'p' })

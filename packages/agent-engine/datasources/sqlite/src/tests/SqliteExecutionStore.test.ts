@@ -118,6 +118,38 @@ describe('SqliteExecutionStore across a restart', () => {
     again.close()
   })
 
+  it('ifQueued merge: what joined a waiting run survives a restart, before and after it starts', async () => {
+    const path = dbFile()
+    const before = new SqliteExecutionStore({ database: openNodeSqlite(path) })
+    const running = await before.start({ key: KEY, pipelineId: 'build' })
+    const [one, two] = [event('comment', { body: 'uno' }), event('comment', { body: 'dos' })]
+    void before.start({ key: KEY, pipelineId: 'comment', ifQueued: 'merge', event: one })
+    await before.start({ key: KEY, pipelineId: 'comment', ifQueued: 'merge', event: two })
+    // Esperando turno: los dos quedan anotados, el que espera y el que se le sumó.
+    expect(
+      before.database
+        .waiting()
+        .map((run) => run.event.payload.body)
+        .sort(),
+    ).toEqual(['dos', 'uno'])
+    running.close('done')
+    await tick()
+    // Arrancó: lo sumado ya no espera (va en su inbox, entregado y sin leer).
+    expect(before.database.waiting().map((run) => run.event.payload.body)).toEqual(['uno'])
+    const merged = before.current(KEY)
+    expect(merged?.merged).toEqual([two])
+    // Lo que hace el coordinador al arrancarla.
+    merged?.deliver('dos', two)
+    before.close()
+
+    // Murió antes de que el agente leyera: vuelven los dos, el disparador y lo sumado.
+    const after = new SqliteExecutionStore({ database: openNodeSqlite(path) })
+    const back = after.takeOrphaned().flatMap((orphan) => orphan.events)
+    expect(back.map((e) => e.payload.body).sort()).toEqual(['dos', 'uno'])
+    expect(after.database.waiting()).toEqual([])
+    after.close()
+  })
+
   it('never reuses an execution id after a restart', async () => {
     const path = dbFile()
     const before = new SqliteExecutionStore({ database: openNodeSqlite(path) })
