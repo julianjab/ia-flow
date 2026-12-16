@@ -100,6 +100,7 @@ const noStepRuns = (reasons: string[]) =>
 export type IfRunning = 'wait' | 'skip' | 'interrupt'
 export type IfPaused = 'supersede' | 'wait'
 export type IfQueued = 'replace' | 'keep' | 'merge'
+export type IfInjected = 'run' | 'skip'
 /** Un modo de `ifQueued` para los eventos que pasan el filtro (ver `PipelineProps.ifQueued`). */
 export interface IfQueuedRule extends EventFilterProps {
   mode: IfQueued
@@ -172,6 +173,13 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    */
   ifQueued?: IfQueued | IfQueuedRule[]
   /**
+   * Una pipeline que corre directo (sin agentes, sin ejecución) corre aunque el evento lo haya
+   * recibido la ejecución de su task (inyectado a su paso activo, o despertando su pausa): `run`,
+   * el default. `skip` no corre en ese caso — para un intérprete que emite el pedido de un agente:
+   * si el agente que corre ya lo leyó, pedírselo a otro sería hacerlo dos veces.
+   */
+  ifInjected?: IfInjected
+  /**
    * Las pipelines (por id) cuyo trabajo hace también ésta en la misma task. Mientras una corrida
    * de ésta espera turno, una corrida de ésas que también espera no arranca — haya llegado antes o
    * después —: dos eventos que piden lo mismo (el review devolvió la card a Build y además el PR
@@ -226,6 +234,7 @@ export class Pipeline {
   readonly ifQueued: IfQueued
   private readonly queueRules: { filter: EventFilter; mode: IfQueued }[]
   readonly supersedes: readonly SupersedeRule[]
+  readonly ifInjected: IfInjected
   readonly do: Runnable[]
   readonly defaults: ExitDefaults
   /** Sus topes de corridas (`maxRuns`), en orden. */
@@ -256,6 +265,7 @@ export class Pipeline {
     this.queueRules = Array.isArray(ifQueued)
       ? ifQueued.map(({ mode, ...filter }) => ({ filter: new EventFilter(filter), mode }))
       : []
+    this.ifInjected = props.ifInjected ?? 'run'
     this.supersedes = (props.supersedes ?? []).map((rule) =>
       typeof rule === 'string' ? rule : new EventFilter(rule),
     )

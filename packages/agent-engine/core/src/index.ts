@@ -201,6 +201,7 @@ export type {
 export { GROUP_FAILED, GROUP_PASSED, ParallelGroup } from './pipeline/ParallelGroup.js'
 export type {
   Checkpoint,
+  IfInjected,
   IfPaused,
   IfQueued,
   IfQueuedRule,

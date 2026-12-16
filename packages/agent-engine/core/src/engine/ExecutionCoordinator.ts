@@ -227,7 +227,7 @@ export class ExecutionCoordinator {
    *
    * Sólo las pipelines que necesitan ejecución, en un engine con `executions` y un evento con
    * task, pasan por las ejecuciones — el resto (reacciones sin agentes) corre como siempre, aunque
-   * el evento se haya inyectado.
+   * el evento se haya inyectado; salvo `ifInjected: skip`.
    */
   @taggedSync(ifRunningTag)
   resolveRunning(candidate: Candidate, event: DomainEvent<any>, offer?: Offer): Resolution {
@@ -235,17 +235,20 @@ export class ExecutionCoordinator {
     const executions = this.executions
     const key = executions && pipeline.needsExecution ? this.executionKey(event) : undefined
     const direct = () => this.runPipeline(candidate, event)
-    if (!executions || key === undefined) return { decision: 'direct', run: direct }
-
     // La ejecución de la task ya lo recibió (su paso activo, o reanudándose): otra corrida de
-    // agentes sobre la misma task sería hacer el trabajo dos veces.
-    if (offer) {
-      return {
-        decision: offer.kind,
-        executionId: offer.executionId,
-        ...(offer.kind === 'injected' && offer.stepId ? { agentId: offer.stepId } : {}),
-      }
+    // agentes sobre la misma task sería hacer el trabajo dos veces. Una sin agentes corre igual,
+    // salvo que pida lo contrario (`ifInjected: skip`, un intérprete que decide por un agente).
+    const taken = offer
+      ? {
+          decision: offer.kind,
+          executionId: offer.executionId,
+          ...(offer.kind === 'injected' && offer.stepId ? { agentId: offer.stepId } : {}),
+        }
+      : undefined
+    if (!executions || key === undefined) {
+      return taken && pipeline.ifInjected === 'skip' ? taken : { decision: 'direct', run: direct }
     }
+    if (taken) return taken
     const current = executions.current(key)
     const executionId = current?.id
     if (current?.owns(event)) {

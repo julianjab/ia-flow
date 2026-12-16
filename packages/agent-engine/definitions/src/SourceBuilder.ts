@@ -413,6 +413,7 @@ export class SourceBuilder {
               }
             : {}),
           ifPaused: policy.ifPaused,
+          ...(policy.ifInjected ? { ifInjected: policy.ifInjected } : {}),
           ...(policy.ifQueued !== undefined
             ? { ifQueued: this.ifQueued(policy.ifQueued, where('ifQueued')) }
             : {}),
@@ -482,6 +483,7 @@ export class SourceBuilder {
       ...(doc.ifRunning !== undefined ? { ifRunning: doc.ifRunning } : {}),
       ...(doc.interruptOn !== undefined ? { interruptOn: doc.interruptOn } : {}),
       ...(doc.ifPaused !== undefined ? { ifPaused: doc.ifPaused } : {}),
+      ...(doc.ifInjected !== undefined ? { ifInjected: doc.ifInjected } : {}),
       ...(doc.ifQueued !== undefined ? { ifQueued: doc.ifQueued } : {}),
       ...(doc.supersedes !== undefined ? { supersedes: doc.supersedes } : {}),
       ...(doc.maxRuns !== undefined ? { maxRuns: doc.maxRuns } : {}),

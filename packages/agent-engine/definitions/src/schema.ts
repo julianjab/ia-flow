@@ -372,6 +372,9 @@ export const PolicyShape = {
   /** Con `ifRunning: interrupt`: qué eventos interrumpen; los demás esperan. */
   interruptOn: z.array(EventFilterNode).optional(),
   ifPaused: z.enum(['supersede', 'wait']).optional(),
+  /** Una pipeline sin agentes que no corre si el evento ya lo recibió la ejecución de su task
+   *  (`skip`): ver `Pipeline.ifInjected`. */
+  ifInjected: z.enum(['run', 'skip']).optional(),
   /** Un modo, o una lista `{ on, when?, mode }`: el primer filtro que pasa da el modo, y cada
    *  regla es un carril de cola propio (ver `Pipeline.ifQueued`). */
   ifQueued: z
