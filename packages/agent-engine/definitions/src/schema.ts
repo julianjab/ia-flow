@@ -452,6 +452,15 @@ export const PipelineDoc = z.strictObject({
   when: ConditionRows.optional(),
   /** Después del `when`: un modelo decide si la pipeline corre (ver `WhenTextNode`). */
   whenText: WhenTextNode.optional(),
+  /** Lo que cada `emit` del `do` (y de sus destinos) lleva si no lo dice: `inherit`, `detach` y
+   *  `guard: true` (éste, sólo en los pasos con `when`). Un paso lo pisa con su propio valor. */
+  emitDefaults: z
+    .strictObject({
+      inherit: z.boolean().optional(),
+      detach: z.boolean().optional(),
+      guard: z.literal(true).optional(),
+    })
+    .optional(),
   do: z.array(StepNode).min(1),
   /** Overrides por agente: `routes.<agentId>.routes.<salida>` (`null` la elimina). */
   routes: z

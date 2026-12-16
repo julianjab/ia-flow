@@ -364,7 +364,8 @@ export class SourceBuilder {
     }
   }
 
-  private pipeline({ path, doc }: Located<PipelineDoc>): Pipeline {
+  private pipeline({ path, doc: raw }: Located<PipelineDoc>): Pipeline {
+    const doc = withEmitDefaults(raw)
     const local = new Map<string, Runnable>()
     const context = this.context(path, local, undefined, doc.on)
     this.warnOldRoutes(doc, path)
@@ -972,4 +973,30 @@ function outcomeOf(
     )
   }
   return { stepId: (owners[0] as Runnable).id as string, exit: key }
+}
+
+/**
+ * La pipeline con sus `emitDefaults` puestos en cada `emit` que no los dice, en cualquier nivel (el
+ * `do`, los destinos de `outcomes`/`routes`, `onError`, `onExhausted`). `guard: true` sólo va a un
+ * `emit` con `when`: sin él no hay nada que revalidar.
+ */
+function withEmitDefaults(doc: PipelineDoc): PipelineDoc {
+  const defaults = doc.emitDefaults
+  if (!defaults) return doc
+  const apply = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(apply)
+    if (node === null || typeof node !== 'object') return node
+    const record = Object.fromEntries(
+      Object.entries(node as Record<string, unknown>).map(([key, value]) => [key, apply(value)]),
+    )
+    if (typeof record.emit !== 'string') return record
+    const { guard, ...rest } = defaults
+    return {
+      ...rest,
+      ...(guard && record.when !== undefined ? { guard } : {}),
+      ...record,
+    }
+  }
+  const { emitDefaults: _, ...pipeline } = doc
+  return apply(pipeline) as PipelineDoc
 }
