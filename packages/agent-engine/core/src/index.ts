@@ -116,6 +116,7 @@ export type {
   OrphanedEvents,
   RunBudget,
   StartExecution,
+  SupersedeRule,
 } from './engine/ExecutionStore.js'
 export { ExecutionStore, RESTART_NOTE } from './engine/ExecutionStore.js'
 export { InMemoryExecutionRepository } from './engine/InMemoryExecutionRepository.js'
@@ -202,6 +203,7 @@ export type {
   Checkpoint,
   IfPaused,
   IfQueued,
+  IfQueuedRule,
   IfRunning,
   PipelineProps,
   Resumption,

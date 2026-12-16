@@ -269,7 +269,7 @@ export class ExecutionCoordinator {
         key,
         pipelineId: pipeline.id,
         ifPaused: pipeline.ifPaused,
-        ifQueued: pipeline.ifQueued,
+        ...pipeline.queueFor(event),
         supersedes: pipeline.supersedes,
         event,
       })

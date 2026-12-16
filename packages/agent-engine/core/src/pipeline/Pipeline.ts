@@ -3,6 +3,7 @@ import type { Agent } from '../agent/Agent.js'
 import type { ConditionalProps } from '../condition/Conditional.js'
 import { EventFilter, type EventFilterProps } from '../condition/EventFilter.js'
 import type { TextClassifier, WhenText } from '../condition/TextClassifier.js'
+import type { SupersedeRule } from '../engine/ExecutionStore.js'
 import type { DomainEvent } from '../events/DomainEvent.js'
 import type {
   ExitDefaults,
@@ -99,6 +100,10 @@ const noStepRuns = (reasons: string[]) =>
 export type IfRunning = 'wait' | 'skip' | 'interrupt'
 export type IfPaused = 'supersede' | 'wait'
 export type IfQueued = 'replace' | 'keep' | 'merge'
+/** Un modo de `ifQueued` para los eventos que pasan el filtro (ver `PipelineProps.ifQueued`). */
+export interface IfQueuedRule extends EventFilterProps {
+  mode: IfQueued
+}
 
 export interface PipelineProps extends ConditionalProps, ExitDefaults {
   id: string
@@ -159,16 +164,23 @@ export interface PipelineProps extends ConditionalProps, ExitDefaults {
    * - `merge`: se suma a la que esperaba. Corren en UNA ejecución: la primera es el disparador
    *   (`ctx.event`) y las demás le llegan al inbox, en orden, como si se las hubieran inyectado.
    *   Para comentarios que llegan seguidos: N comentarios en cola corren un agente, no N.
+   *
+   * Una lista (`IfQueuedRule`) decide por evento: el primer filtro que pasa da el modo, y cada
+   * regla es un carril de cola propio — una corrida sólo reemplaza o se suma a otra de su mismo
+   * carril. Para una pipeline que junta razones con colas distintas (comentarios `keep`, cambios
+   * de status `replace`). Lo que no pasa ninguna, `replace` en el carril de la pipeline.
    */
-  ifQueued?: IfQueued
+  ifQueued?: IfQueued | IfQueuedRule[]
   /**
    * Las pipelines (por id) cuyo trabajo hace también ésta en la misma task. Mientras una corrida
    * de ésta espera turno, una corrida de ésas que también espera no arranca — haya llegado antes o
    * después —: dos eventos que piden lo mismo (el review devolvió la card a Build y además el PR
    * quedó en conflicto) corren un agente, no dos. La que ya corre nunca se toca. Igual que
-   * `ifQueued`, sólo con agentes y un `Engine` con `executions`.
+   * `ifQueued`, sólo con agentes y un `Engine` con `executions`. En vez de un id, un filtro
+   * (`{ on, when }`) sobre el evento de la otra corrida: deja sin efecto sólo las que pasan (ej. la
+   * `reason: pr_conflict` de la misma pipeline), sea de la pipeline que sea.
    */
-  supersedes?: string[]
+  supersedes?: (string | EventFilterProps)[]
   do: Runnable[]
   /**
    * Overrides de rutas por agente (clave: el `id` del agente) — el nivel "paso" de la cascada.
@@ -210,8 +222,10 @@ export class Pipeline {
   readonly ifRunning: IfRunning
   private readonly interruptFilters?: EventFilter[]
   readonly ifPaused: IfPaused
+  /** El modo de `ifQueued` sin reglas (o el de lo que no pasa ninguna): ver `queueFor`. */
   readonly ifQueued: IfQueued
-  readonly supersedes: readonly string[]
+  private readonly queueRules: { filter: EventFilter; mode: IfQueued }[]
+  readonly supersedes: readonly SupersedeRule[]
   readonly do: Runnable[]
   readonly defaults: ExitDefaults
   /** Sus topes de corridas (`maxRuns`), en orden. */
@@ -237,8 +251,14 @@ export class Pipeline {
     this.ifRunning = props.ifRunning ?? 'wait'
     this.interruptFilters = props.interruptOn?.map((filter) => new EventFilter(filter))
     this.ifPaused = props.ifPaused ?? 'supersede'
-    this.ifQueued = props.ifQueued ?? 'replace'
-    this.supersedes = props.supersedes ?? []
+    const ifQueued = props.ifQueued ?? 'replace'
+    this.ifQueued = Array.isArray(ifQueued) ? 'replace' : ifQueued
+    this.queueRules = Array.isArray(ifQueued)
+      ? ifQueued.map(({ mode, ...filter }) => ({ filter: new EventFilter(filter), mode }))
+      : []
+    this.supersedes = (props.supersedes ?? []).map((rule) =>
+      typeof rule === 'string' ? rule : new EventFilter(rule),
+    )
     this.do = props.do
     this.defaults = {
       onError: props.onError,
@@ -312,6 +332,16 @@ export class Pipeline {
       reasons.push(`${step.id ?? 'paso'}: ${reason}`)
     }
     return noStepRuns(reasons)
+  }
+
+  /** Qué hace una corrida por `event` si ya hay otra esperando turno en su carril (`ifQueued`):
+   *  el modo, y el carril si es el de una regla (`<id>#<índice>`). */
+  queueFor(event: DomainEvent<any>): { ifQueued: IfQueued; queue?: string } {
+    const index = this.queueRules.findIndex(({ filter }) => filter.matches(event))
+    const rule = this.queueRules[index]
+    return rule
+      ? { ifQueued: rule.mode, queue: `${this.id}#${index}` }
+      : { ifQueued: this.ifQueued }
   }
 
   /** Si `event` interrumpe a la ejecución que corre en su task (`ifRunning` + `interruptOn`). */

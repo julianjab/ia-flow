@@ -214,6 +214,8 @@ const Defaults = {
   report: StepNode.nullable().optional(),
 }
 
+const IfQueuedMode = z.enum(['replace', 'keep', 'merge'])
+
 const EventFilterNode = z.strictObject({
   on: z.array(z.string().min(1)).min(1),
   when: ConditionRows.optional(),
@@ -370,9 +372,17 @@ export const PolicyShape = {
   /** Con `ifRunning: interrupt`: qué eventos interrumpen; los demás esperan. */
   interruptOn: z.array(EventFilterNode).optional(),
   ifPaused: z.enum(['supersede', 'wait']).optional(),
-  ifQueued: z.enum(['replace', 'keep', 'merge']).optional(),
-  /** Las pipelines cuyo trabajo hace también ésta en la task: ver `Pipeline.supersedes`. */
-  supersedes: z.array(z.string().min(1)).min(1).optional(),
+  /** Un modo, o una lista `{ on, when?, mode }`: el primer filtro que pasa da el modo, y cada
+   *  regla es un carril de cola propio (ver `Pipeline.ifQueued`). */
+  ifQueued: z
+    .union([IfQueuedMode, z.array(EventFilterNode.extend({ mode: IfQueuedMode })).min(1)])
+    .optional(),
+  /** Las pipelines cuyo trabajo hace también ésta en la task (por id), o un filtro `{ on, when }`
+   *  sobre el evento de la otra corrida: ver `Pipeline.supersedes`. */
+  supersedes: z
+    .array(z.union([z.string().min(1), EventFilterNode]))
+    .min(1)
+    .optional(),
   /** Tope de corridas por task: pasado `max`, corre `onExhausted` en vez de la pipeline. Una
    *  lista son varios topes (uno por razón), cada uno con su `counter` y su `counts`. */
   maxRuns: z.union([MaxRunsNode, z.array(MaxRunsNode).min(1)]).optional(),

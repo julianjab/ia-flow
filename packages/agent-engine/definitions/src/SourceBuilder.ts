@@ -7,9 +7,12 @@ import {
   DONE_EXIT,
   END,
   type ErrorRoute,
+  type EventFilterProps,
   type ExitDefaults,
   type ExitRoute,
   type ExitRoutes,
+  type IfQueued,
+  type IfQueuedRule,
   type InterruptRoute,
   type MaxRunsProps,
   type McpServerRef,
@@ -410,8 +413,12 @@ export class SourceBuilder {
               }
             : {}),
           ifPaused: policy.ifPaused,
-          ifQueued: policy.ifQueued,
-          ...(policy.supersedes ? { supersedes: policy.supersedes } : {}),
+          ...(policy.ifQueued !== undefined
+            ? { ifQueued: this.ifQueued(policy.ifQueued, where('ifQueued')) }
+            : {}),
+          ...(policy.supersedes
+            ? { supersedes: this.supersedes(policy.supersedes, where('supersedes')) }
+            : {}),
           ...(policy.maxRuns
             ? {
                 maxRuns: Array.isArray(policy.maxRuns)
@@ -516,6 +523,31 @@ export class SourceBuilder {
       }
     }
     return policies
+  }
+
+  /** `ifQueued`: un modo, o reglas cuyos filtros se arman como los de `interruptOn`. */
+  private ifQueued(
+    node: NonNullable<PolicyNode['ifQueued']>,
+    path: string,
+  ): IfQueued | IfQueuedRule[] {
+    if (!Array.isArray(node)) return node
+    return node.map((rule, i) => ({
+      on: rule.on,
+      when: this.conditions(rule.on, rule.when, `${path}[${i}].when`),
+      mode: rule.mode,
+    }))
+  }
+
+  /** `supersedes`: ids de pipeline, o filtros armados como los de `interruptOn`. */
+  private supersedes(
+    node: NonNullable<PolicyNode['supersedes']>,
+    path: string,
+  ): (string | EventFilterProps)[] {
+    return node.map((rule, i) =>
+      typeof rule === 'string'
+        ? rule
+        : { on: rule.on, when: this.conditions(rule.on, rule.when, `${path}[${i}].when`) },
+    )
   }
 
   /** El `maxRuns` de una pipeline: sus filtros como los de `interruptOn`, y `onExhausted` armado
