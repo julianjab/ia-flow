@@ -75,7 +75,7 @@ describe('noticeDropped — el aviso a quien comentó y no corrió', () => {
     const body = JSON.parse(String(requests[1]?.init?.body)).body as string
     expect(body.startsWith(DROP_MARK)).toBe(true)
     expect(body).toContain('[Tu comentario](https://github.com/acme/app/pull/34#issuecomment-555)')
-    expect(body).toContain('`comment`')
+    expect(body).toContain('llegó mientras un agente trabajaba')
   })
 
   it('un mensaje de Slack se contesta en su hilo, no en GitHub', async () => {
@@ -87,7 +87,7 @@ describe('noticeDropped — el aviso a quien comentó y no corrió', () => {
     expect(requests).toEqual([])
     expect(slack).toHaveLength(1)
     expect(slack[0]).toMatchObject({ channel: 'C1', threadTs: '1700.1' })
-    expect(slack[0]?.text).toContain('Tu mensaje no se atendió')
+    expect(slack[0]?.text).toContain('Tu mensaje llegó mientras un agente trabajaba')
   })
 
   it('un bot, un comentario del engine u otro tipo de evento no avisan', async () => {
@@ -132,17 +132,26 @@ describe('noticeDropped — el aviso a quien comentó y no corrió', () => {
 })
 
 describe('dropNoticeText', () => {
-  it('superseded cuenta qué dejó de cumplirse, sin el prefijo del engine', () => {
-    const text = dropNoticeText(
-      {
-        ...skipped(),
-        reason: 'superseded',
-        detail: 'ya no aplica al tomar su turno: item.status es "Build"',
-      },
-      'Tu comentario',
+  it('skip: corto, sin nombrar la pipeline', () => {
+    expect(dropNoticeText(skipped(), 'Tu comentario')).toBe(
+      '⏭️ Tu comentario llegó mientras un agente trabajaba y no se atendió. Escribilo de nuevo cuando termine.',
     )
-    expect(text).toBe(
-      '⏭️ Tu comentario esperó su turno, pero cuando le tocó ya no aplicaba: item.status es "Build".',
+  })
+
+  it('superseded: dice a qué columna pasó la tarea, no el `when`', () => {
+    const drop: DroppedEvent = {
+      ...skipped(),
+      reason: 'superseded',
+      detail: 'ya no aplica al tomar su turno: item.status es "Build"',
+      current: comment({ item: { status: 'Build' } }),
+    }
+    expect(dropNoticeText(drop, 'Tu comentario')).toBe(
+      '⏭️ Tu comentario esperó su turno, pero la tarea ya pasó a Build y no aplica. Si sigue haciendo falta, escribilo de nuevo.',
     )
+  })
+
+  it('superseded sin columna conocida: no la inventa', () => {
+    const drop: DroppedEvent = { ...skipped(), reason: 'superseded', detail: 'x' }
+    expect(dropNoticeText(drop, 'Tu mensaje')).toContain('cuando le tocó ya no aplicaba')
   })
 })

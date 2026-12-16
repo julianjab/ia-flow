@@ -164,6 +164,7 @@ describe('Engine — feedback.dropped: un evento que ninguna pipeline con agente
     expect(dropped).toHaveLength(1)
     expect(dropped[0]).toMatchObject({ event: comment, reason: 'superseded', pipelineId: 'e2e' })
     expect(dropped[0]?.detail).toContain('ya no aplica al tomar su turno')
+    expect(dropped[0]?.current?.payload).toMatchObject({ item: { status: 'Build' } })
   })
 
   it('una `dropped` que tira no corta el despacho', async () => {
