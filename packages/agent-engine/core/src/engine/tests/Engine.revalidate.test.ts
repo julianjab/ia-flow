@@ -259,6 +259,46 @@ describe('Engine — revalidate: los `when` de paso y la guarda de quien emitió
     expect(lane?.closeReason).toContain('ningún paso corre')
   })
 
+  it('una que no esperó turno no cambia: corre con lo que se decidió al llegar, sin releer pasos ni guarda', async () => {
+    const worker = recordingAgent()
+    worker.release()
+    const revalidate = vi.fn(movedTo('Build'))
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: new StaticPipelineSource([
+        new Pipeline({
+          id: 'lane',
+          on: ['issue.labeled'],
+          do: [
+            new Agent(
+              { id: 'worker', provider: 'rec', prompt: 'p', when: [status('Review')] },
+              new ProviderRegistry().register({
+                id: 'rec',
+                run: async (ctx) => {
+                  worker.runs.push(`${ctx.ctx.pipelineId}:ran`)
+                  return { outcome: 'success' }
+                },
+              }),
+            ),
+          ],
+        }),
+      ]),
+      executions: new InMemoryExecutionStore(),
+      revalidate,
+    })
+
+    await engine.dispatch(
+      createEvent('issue.labeled', inReview, {
+        scope: TASK,
+        depth: 1,
+        guard: [status('Review').toRow()],
+      }),
+    )
+
+    expect(worker.runs).toEqual(['lane:ran'])
+    expect(revalidate).not.toHaveBeenCalled()
+  })
+
   it('un emit desacoplado desde una ejecución de la misma task no anida: el consumidor espera y puede pausar', async () => {
     const worker = recordingAgent()
     const executions = new InMemoryExecutionStore()
