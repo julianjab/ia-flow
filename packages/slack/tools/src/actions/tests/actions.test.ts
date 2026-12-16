@@ -3,6 +3,7 @@ import { SlackClient } from '@ia-flow/slack-api'
 import { describe, expect, it, vi } from 'vitest'
 import { SlackChannelHistoryAction } from '../SlackChannelHistoryAction.js'
 import { SlackPostMessageAction } from '../SlackPostMessageAction.js'
+import { SlackPublishHomeAction } from '../SlackPublishHomeAction.js'
 import { SlackReadThreadAction } from '../SlackReadThreadAction.js'
 
 const ctx = (): PipelineExecutionContext => ({
@@ -71,6 +72,25 @@ describe('slack actions', () => {
     })
     expect(link).toBe('https://x.slack.com/archives/C1/p3')
     expect(calls[0]).toContain('"thread_ts":"1699999999.123456"')
+  })
+
+  it('slack_publish_home writes the whole Home view of a user', async () => {
+    const { client, calls } = fakeSlack({ 'views.publish': {} })
+    const action = new SlackPublishHomeAction(client)
+    expect(action.sideEffects).toBe('write')
+    const blocks = [{ type: 'header', text: { type: 'plain_text', text: 'Tu bandeja' } }]
+    expect(await action.asTool(ctx()).handler({ user: 'U7', blocks })).toContain('U7')
+    expect(calls[0]).toContain('views.publish')
+    expect(calls[0]).toContain('"user_id":"U7"')
+    expect(calls[0]).toContain('"type":"home"')
+  })
+
+  it('slack_publish_home refuses an empty view (Slack would show a blank tab)', async () => {
+    const { client, calls } = fakeSlack({ 'views.publish': {} })
+    await expect(
+      new SlackPublishHomeAction(client).asTool(ctx()).handler({ user: 'U7', blocks: [] }),
+    ).rejects.toThrow()
+    expect(calls).toEqual([])
   })
 
   describe('slack_post_message with origin: only the thread or DM the request came from', () => {
