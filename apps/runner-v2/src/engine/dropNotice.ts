@@ -9,13 +9,10 @@
  */
 import type { DroppedEvent, EventFeedback } from '@ia-flow/agent-engine'
 import type { GithubClient } from '@ia-flow/github-api'
-import { isHumanComment } from '../intake/heldComments.js'
+import { type CommentEvent, humanComment } from './humanComment.js'
 
 /** La marca del aviso: un comentario del engine, no un pedido (`isHumanComment`). */
 export const DROP_MARK = '<!-- ia-flow:dropped -->'
-
-/** Un owner o un repo que se puede poner en una ruta de la API. */
-const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
 
 /** Dónde avisa: GitHub por repo (el cliente de su instalación) y Slack, si hay token. */
 export interface DropNoticePorts {
@@ -25,40 +22,6 @@ export interface DropNoticePorts {
     postMessage(input: { channel: string; text: string; threadTs?: string }): Promise<unknown>
   }
   log(line: string): void
-}
-
-interface CommentEvent {
-  owner: string
-  repo: string
-  body: string
-  author: string
-  commentId: number
-  slack?: { channel: string; threadTs: string }
-}
-
-/** El comentario de una persona que trae el evento, o `undefined` si no es uno. */
-export function humanComment(drop: DroppedEvent): CommentEvent | undefined {
-  if (drop.event.type !== 'issue_comment') return undefined
-  const payload = (drop.event.payload ?? {}) as Record<string, unknown>
-  const { owner, repo, body, author, commentId } = payload
-  if (typeof owner !== 'string' || !SAFE_SEGMENT.test(owner)) return undefined
-  if (typeof repo !== 'string' || !SAFE_SEGMENT.test(repo)) return undefined
-  if (typeof body !== 'string' || typeof author !== 'string') return undefined
-  if (!isHumanComment(body, author)) return undefined
-  if (payload.source === 'slack') {
-    const slack = payload.slack as { channel?: unknown; threadTs?: unknown } | undefined
-    if (typeof slack?.channel !== 'string' || typeof slack.threadTs !== 'string') return undefined
-    return {
-      owner,
-      repo,
-      body,
-      author,
-      commentId: Number(commentId),
-      slack: { channel: slack.channel, threadTs: slack.threadTs },
-    }
-  }
-  if (typeof commentId !== 'number') return undefined
-  return { owner, repo, body, author, commentId }
 }
 
 /**
@@ -85,7 +48,7 @@ export function dropNoticeText(drop: DroppedEvent, what: string): string {
 /** El `dropped` del engine: avisa a la persona, sin esperar ni tumbar nada si falla. */
 export function noticeDropped(ports: DropNoticePorts): NonNullable<EventFeedback['dropped']> {
   return (drop) => {
-    const comment = humanComment(drop)
+    const comment = humanComment(drop.event)
     if (!comment) return
     post(ports, drop, comment).catch((err: unknown) => {
       ports.log(
@@ -105,18 +68,31 @@ async function post(ports: DropNoticePorts, drop: DroppedEvent, comment: Comment
     })
     return
   }
-  const github = ports.github(comment.owner, comment.repo)
-  // El issue o el PR donde está el comentario: un comentario en un PR llega con la task del issue.
+  await replyToComment(
+    ports.github(comment.owner, comment.repo),
+    comment,
+    (link) => `${DROP_MARK}\n${dropNoticeText(drop, `[Tu comentario](${link})`)}`,
+  )
+}
+
+/**
+ * Comenta en el issue o el PR donde está el comentario de GitHub `comment`. Lo lee primero, porque
+ * un comentario en un PR llega con la task del issue. `body` recibe el link al comentario.
+ */
+export async function replyToComment(
+  github: Pick<GithubClient, 'requestJson'>,
+  comment: CommentEvent,
+  body: (link: string) => string,
+): Promise<void> {
+  const { owner, repo, commentId } = comment
   const { issue_url: issueUrl, html_url: htmlUrl } = await github.requestJson<{
     issue_url: string
     html_url: string
-  }>(`/repos/${comment.owner}/${comment.repo}/issues/comments/${comment.commentId}`)
+  }>(`/repos/${owner}/${repo}/issues/comments/${commentId}`)
   const number = /\/issues\/(\d+)$/.exec(issueUrl)?.[1]
   if (!number) throw new Error(`no entiendo el issue_url del comentario: ${issueUrl}`)
-  await github.requestJson(`/repos/${comment.owner}/${comment.repo}/issues/${number}/comments`, {
+  await github.requestJson(`/repos/${owner}/${repo}/issues/${number}/comments`, {
     method: 'POST',
-    body: JSON.stringify({
-      body: `${DROP_MARK}\n${dropNoticeText(drop, `[Tu comentario](${htmlUrl})`)}`,
-    }),
+    body: JSON.stringify({ body: body(htmlUrl) }),
   })
 }

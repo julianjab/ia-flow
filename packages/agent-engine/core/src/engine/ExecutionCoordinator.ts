@@ -12,10 +12,10 @@ import type {
 } from '../pipeline/Runnable.js'
 import type { ConcurrencyLimits } from './ConcurrencyLimits.js'
 import type { Candidate, DispatchPlanner } from './DispatchPlanner.js'
-import { DropTracker } from './DropTracker.js'
 import type { EventFeedback } from './EventFeedback.js'
 import type { Execution, Wake } from './Execution.js'
 import type { ExecutionStore } from './ExecutionStore.js'
+import { FeedbackTracker } from './FeedbackTracker.js'
 import { type Revalidate, stillApplies } from './Revalidation.js'
 import type { DispatchOutcome, RunLauncher } from './RunLauncher.js'
 import { expireTrace, ifRunningTag, offerTag } from './tracing.js'
@@ -133,8 +133,8 @@ export class ExecutionCoordinator {
   >()
   /** La primera ejecución que abrió cada evento — lo que su `dispatch` anota en el journal. */
   private readonly opened = new WeakMap<DomainEvent<any>, string>()
-  /** Si todas las pipelines descartaron un evento — sólo con `feedback`. */
-  private readonly drops?: DropTracker
+  /** Qué pasó con cada evento, para la app — sólo con `feedback`. */
+  private readonly feedback?: FeedbackTracker
 
   constructor(opts: ExecutionCoordinatorOptions) {
     this.bus = opts.bus
@@ -151,7 +151,7 @@ export class ExecutionCoordinator {
     this.selfOriginated = opts.selfOriginated ?? (() => false)
     this.interruptReason = opts.interruptReason ?? defaultInterruptReason
     this.revalidate = opts.revalidate
-    if (opts.feedback) this.drops = new DropTracker(opts.feedback)
+    if (opts.feedback) this.feedback = new FeedbackTracker(opts.feedback)
   }
 
   /**
@@ -160,7 +160,7 @@ export class ExecutionCoordinator {
    * o, con corridas esperando turno, cuando la última ceda.
    */
   settled(event: DomainEvent<any>, offer: Offer | undefined): void {
-    this.drops?.settle(event, offer !== undefined)
+    this.feedback?.settle(event, offer !== undefined)
   }
 
   /**
@@ -173,11 +173,13 @@ export class ExecutionCoordinator {
     const current = this.currentFor(event)
     if (current?.status !== 'running') return undefined
     if (!current.inject(this.formatMessage(event), event)) return undefined
-    return {
+    const offer: Offer = {
       kind: 'injected',
       executionId: current.id,
       ...(current.active?.id ? { stepId: current.active.id } : {}),
     }
+    this.feedback?.injected(event, offer)
+    return offer
   }
 
   /**
@@ -246,13 +248,13 @@ export class ExecutionCoordinator {
     const current = executions.current(key)
     const executionId = current?.id
     if (current?.owns(event)) {
-      this.drops?.nested(event)
+      this.feedback?.nested(event)
       return { decision: 'nested', run: direct, executionId }
     }
 
     const busy = executions.busy(key)
     if (pipeline.ifRunning === 'skip' && busy) {
-      this.drops?.skipped(event, pipeline.id, executionId)
+      this.feedback?.skipped(event, pipeline.id, executionId)
       return { decision: 'skipped', executionId }
     }
     const interrupted =
@@ -260,7 +262,7 @@ export class ExecutionCoordinator {
         ? this.interrupt(current, pipeline, event)
         : false
 
-    this.drops?.queued(event)
+    this.feedback?.queued(event)
     const run = async () => {
       const execution = await executions.start({
         key,
@@ -273,7 +275,7 @@ export class ExecutionCoordinator {
       // Otra corrida de la misma pipeline llegó mientras ésta esperaba y la reemplazó, o la dejó
       // sin efecto una de las que la nombran en `supersedes`.
       if (!execution) {
-        this.drops?.took(event)
+        this.feedback?.took(event)
         return undefined
       }
       this.noteOpened(event, execution.id)
@@ -282,10 +284,11 @@ export class ExecutionCoordinator {
       const now = busy ? await stillApplies(candidate, event, this.revalidate, this.log) : { event }
       if ('stale' in now) {
         execution.close('superseded', now.stale)
-        this.drops?.stale(event, pipeline.id, now.stale, execution.id, now.current)
+        this.feedback?.stale(event, pipeline.id, now.stale, execution.id, now.current)
         return undefined
       }
-      this.drops?.took(event)
+      this.feedback?.took(event)
+      if (busy) this.feedback?.started(event, pipeline.id, execution.id)
       // El tope se cuenta recién acá, con el turno tomado: lo anterior de la task ya terminó, y
       // una corrida reemplazada o salteada no cuenta.
       if (this.exhausted(pipeline, key, now.event, executions)) {
@@ -295,6 +298,7 @@ export class ExecutionCoordinator {
       }
       return this.runAsExecution(execution, () => this.runPipeline(candidate, now.event, execution))
     }
+    if (busy) this.feedback?.waiting(event, pipeline.id, executionId)
     return {
       decision: interrupted ? 'interrupts' : busy ? 'waits' : 'starts',
       run,
