@@ -10,7 +10,7 @@ const agents = [
   },
 ]
 
-function source(maxRuns: Record<string, unknown>) {
+function source(maxRuns: Record<string, unknown> | Record<string, unknown>[]) {
   return new DefinitionPipelineSource(
     new MemorySource({
       id: 's',
@@ -59,5 +59,38 @@ describe('maxRuns (YAML)', () => {
   it('sin onExhausted carga: el tope lo atiende un flujo sobre pipeline.<id>.exhausted', () => {
     const [pipeline] = source({ max: 1 }).list()
     expect(pipeline?.maxRuns?.onExhausted).toEqual([])
+  })
+})
+
+describe('maxRuns como lista (YAML)', () => {
+  it('arma un tope por entrada, cada uno con su contador y sus filtros', () => {
+    const [pipeline] = source([
+      {
+        max: 3,
+        counter: 'review-loop',
+        counts: [{ on: ['check_suite'], when: [{ field: 'reason', op: 'eq', value: 'reentry' }] }],
+      },
+      { max: 2, counter: 'ci-red', counts: [{ on: ['check_suite'] }] },
+    ]).list()
+    expect(pipeline?.budgets.map((budget) => [budget.counter, budget.max])).toEqual([
+      ['review-loop', 3],
+      ['ci-red', 2],
+    ])
+    expect(pipeline?.budgets[0]?.counts(createEvent('check_suite', { reason: 'ci_red' }))).toBe(
+      false,
+    )
+  })
+
+  it('onExhausted con un agente en cualquier entrada no carga', () => {
+    expect(() =>
+      source([
+        { max: 1, counter: 'a' },
+        { max: 1, counter: 'b', onExhausted: [{ agent: 'implementer' }] },
+      ]).list(),
+    ).toThrow(/sólo lleva acciones/)
+  })
+
+  it('dos entradas sin counter no cargan: compartirían el contador', () => {
+    expect(() => source([{ max: 1 }, { max: 2 }]).list()).toThrow(/dos maxRuns con el contador/)
   })
 })
