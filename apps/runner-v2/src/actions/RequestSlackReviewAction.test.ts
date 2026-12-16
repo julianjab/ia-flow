@@ -56,9 +56,20 @@ function github(opts: {
   return { client: { requestJson } as unknown as GithubClient, patched, requestJson }
 }
 
-function slack() {
+/** `root`: el texto del mensaje que abrió el hilo (`conversations.replies`); sin él, esa
+ *  llamada falla (como un Slack sin el scope). */
+function slack(root?: string) {
   const posted: Array<Record<string, unknown>> = []
   const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes('conversations.replies')) {
+      return new Response(
+        JSON.stringify(
+          root === undefined
+            ? { ok: false, error: 'missing_scope' }
+            : { ok: true, messages: [{ ts: '1699999999.123456', text: root }] },
+        ),
+      )
+    }
     if (url.includes('chat.postMessage')) {
       posted.push(JSON.parse(String(init?.body)))
       return new Response(JSON.stringify({ ok: true, channel: 'CREV1', ts: '1699999999.123456' }))
@@ -105,7 +116,8 @@ describe('request_slack_review', () => {
     const gh = github({
       body: `El PRD\n\n<!-- ia-flow:slack -->\n## Slack\n\n${THREAD}\n<!-- /ia-flow:slack -->`,
     })
-    const sl = slack()
+    // Un hilo que nació en el pedido de review: su raíz trae el PR.
+    const sl = slack('<@U1> revisar\nhttps://github.com/pr/12\nIssue: acme/subscriptions#7')
 
     const result = await action(gh, sl, { slackReviewers: [{ id: 'U9' }] }).run(ctx(), {})
 
@@ -113,6 +125,52 @@ describe('request_slack_review', () => {
     expect(sl.posted[0]).toMatchObject({ thread_ts: '1699999999.123456' })
     expect(String(sl.posted[0]?.text)).toContain('<@U9>')
     expect(gh.patched).toEqual([])
+  })
+
+  it('a thread that was not born for this PR (its PRD): the first request goes inside, and the PR is noted', async () => {
+    const section = `<!-- ia-flow:slack -->\n## Slack\n\n${THREAD}\n<!-- /ia-flow:slack -->`
+    const gh = github({ body: `El PRD\n\n${section}` })
+    const sl = slack('<@U2> el PRD quedó listo para revisar\nIssue: acme/subscriptions#7')
+
+    const result = await action(gh, sl).run(ctx(), {})
+
+    expect(result).toBe(`Review pedido en el hilo: ${THREAD}`)
+    expect(sl.posted[0]).toMatchObject({ thread_ts: '1699999999.123456' })
+    // El texto del primer pedido (el default trae «revisar y aprobar»), no el del re-review.
+    expect(String(sl.posted[0]?.text)).toContain('revisar y aprobar')
+    expect(String(sl.posted[0]?.text)).toContain('https://github.com/pr/12')
+    expect(gh.patched[0]).toContain(`## Slack\n\n${THREAD}\nPR: https://github.com/pr/12`)
+  })
+
+  it('once the PR is noted in the block, the next request is a re-review without reading Slack', async () => {
+    const gh = github({
+      body: `<!-- ia-flow:slack -->\n## Slack\n\n${THREAD}\nPR: https://github.com/pr/12\n<!-- /ia-flow:slack -->`,
+    })
+    const sl = slack('el PRD quedó listo')
+
+    const result = await action(gh, sl).run(ctx(), {})
+
+    expect(result).toBe(`Re-review pedido en el hilo: ${THREAD}`)
+    expect(String(sl.posted[0]?.text)).not.toContain('revisar y aprobar')
+    expect(gh.patched).toEqual([])
+  })
+
+  it('a thread of an earlier PR of the task: the new PR gets the first request', async () => {
+    const gh = github({
+      body: `<!-- ia-flow:slack -->\n## Slack\n\n${THREAD}\n<!-- /ia-flow:slack -->`,
+    })
+    const sl = slack('<@U1> revisar\nhttps://github.com/pr/3\nIssue: acme/subscriptions#7')
+
+    expect(await action(gh, sl).run(ctx(), {})).toBe(`Review pedido en el hilo: ${THREAD}`)
+  })
+
+  it('if the root of the thread cannot be read, it stays a re-review, as before', async () => {
+    const gh = github({
+      body: `<!-- ia-flow:slack -->\n## Slack\n\n${THREAD}\n<!-- /ia-flow:slack -->`,
+    })
+    const sl = slack()
+
+    expect(await action(gh, sl).run(ctx(), {})).toBe(`Re-review pedido en el hilo: ${THREAD}`)
   })
 
   it('does not post while the CI runs, nor on red CI unless allowed', async () => {
