@@ -6,11 +6,11 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { PipelineExecutionContext } from '@ia-flow/agent-engine'
+import { INTERRUPTION_STEP, type PipelineExecutionContext } from '@ia-flow/agent-engine'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { PublishBranchAction } from '../actions/PublishBranchAction.js'
 import type { WorkspaceSession } from '../actions/WorkspaceSession.js'
-import { describePublish, type PublishResult, publishBranch } from '../publish.js'
+import { commitWip, describePublish, type PublishResult, publishBranch } from '../publish.js'
 import { NodeShellRunner } from '../shell.js'
 
 const git = (cwd: string, ...args: string[]) =>
@@ -150,6 +150,40 @@ describe('publishBranch', () => {
   })
 })
 
+describe('commitWip — el trabajo a medias de un agente interrumpido', () => {
+  let repo: ReturnType<typeof setup>
+  beforeEach(() => {
+    repo = setup()
+  })
+
+  it('commitea lo sin commitear (nuevo y modificado) y publishBranch lo sube, sin force', async () => {
+    git(repo.work, 'push', '-q', 'origin', 'ia-flow/7')
+    writeFileSync(join(repo.work, 'README.md'), 'base\ncambio a medias\n')
+    writeFileSync(join(repo.work, 'endpoint.ts'), 'export {}\n')
+
+    const message = 'wip: interrumpido por una persona puso blocked'
+    expect(await commitWip(shell, repo.work, 'ia-flow/7', message)).toBe(true)
+    expect(await publishBranch(shell, [], repo.work, 'ia-flow/7')).toEqual({
+      status: 'pushed',
+      commits: 1,
+    })
+    expect(git(repo.bare, 'log', '-1', '--format=%s', 'ia-flow/7')).toBe(message)
+    expect(git(repo.work, 'status', '--porcelain')).toBe('')
+  })
+
+  it('con el árbol limpio no commitea nada', async () => {
+    expect(await commitWip(shell, repo.work, 'ia-flow/7', 'wip: x')).toBe(false)
+    expect(git(repo.work, 'log', '-1', '--format=%s')).toBe('README.md: base')
+  })
+
+  it('nunca en una branch protegida ni si HEAD está en otra', async () => {
+    writeFileSync(join(repo.work, 'dirty.txt'), 'x\n')
+    expect(await commitWip(shell, repo.work, 'main', 'wip: x')).toBe(false)
+    expect(await commitWip(shell, repo.work, 'ia-flow/8', 'wip: x')).toBe(false)
+    expect(git(repo.work, 'status', '--porcelain')).toBe('?? dirty.txt')
+  })
+})
+
 describe('publish_branch', () => {
   const ctx = {} as PipelineExecutionContext
   const sessionWith = (
@@ -192,6 +226,79 @@ describe('publish_branch', () => {
         /^publish_branch: .* — la rama del PR no tiene lo que se commiteó$/,
       )
     }
+  })
+
+  describe('con `wip` (el onInterrupt de un implementer)', () => {
+    const interrupted = () =>
+      ({
+        steps: {
+          [INTERRUPTION_STEP]: {
+            by: 'blocked',
+            event: 'issue.labeled',
+            reason: 'una persona puso blocked',
+            agent: 'implementer',
+            progress: 'tests escritos',
+          },
+        },
+      }) as unknown as PipelineExecutionContext
+    const progressOf = (c: PipelineExecutionContext) =>
+      (c.steps[INTERRUPTION_STEP] as { progress: string }).progress
+    const wipSession = (
+      commitWip: (path: string, branch: string, message: string) => Promise<boolean>,
+      result: PublishResult,
+    ) =>
+      ({
+        prepared: () => Promise.resolve(worktree),
+        manager: { commitWip, publishBranch: async () => result },
+      }) as unknown as WorkspaceSession
+
+    it('commitea con el motivo, publica y lo suma a lo que lee el reporte', async () => {
+      const messages: string[] = []
+      const session = wipSession(
+        async (_path, _branch, message) => {
+          messages.push(message)
+          return true
+        },
+        { status: 'pushed', commits: 1 },
+      )
+      const c = interrupted()
+      const out = await new PublishBranchAction(session).execute({ wip: true }, c)
+
+      expect(messages).toEqual(['wip: interrumpido por una persona puso blocked'])
+      expect(out).toBe(
+        'commiteé lo que quedó sin commitear ("wip: interrumpido por una persona puso blocked"); publiqué 1 commit(s) locales en origin/ia-flow/7',
+      )
+      expect(progressOf(c)).toBe(`tests escritos\n\nPublicación: ${out}`)
+    })
+
+    it('sin nada pendiente no commitea y lo dice', async () => {
+      const out = await new PublishBranchAction(
+        wipSession(async () => false, { status: 'up-to-date' }),
+      ).execute({ wip: true }, interrupted())
+      expect(out).toBe('origin/ia-flow/7 ya tenía todo lo commiteado')
+    })
+
+    it('si publicar falla no tira: el error queda en la traza y en el reporte', async () => {
+      const c = interrupted()
+      const failing = new PublishBranchAction(
+        wipSession(
+          async () => {
+            throw new Error('git commit: index.lock')
+          },
+          { status: 'up-to-date' },
+        ),
+      )
+      const out = await failing.execute({ wip: true }, c)
+      expect(out).toBe('no pude publicar lo que quedó: git commit: index.lock')
+      expect(progressOf(c)).toContain('Publicación: no pude publicar lo que quedó')
+
+      const denied = new PublishBranchAction(
+        wipSession(async () => true, { status: 'failed', error: 'denied' }),
+      )
+      expect(await denied.execute({ wip: true, required: true }, interrupted())).toContain(
+        'no pude publicar en origin/ia-flow/7: denied',
+      )
+    })
   })
 
   it('con `required`, lo ya publicado o sin worktree sigue', async () => {

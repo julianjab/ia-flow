@@ -368,6 +368,46 @@ describe('Engine — ifRunning: interrupt en una pipeline sin agentes (una reacc
     expect(store.busy(scopeExecutionKey(event('any')) as string)).toBe(false)
   })
 
+  it('el agente que no cede igual deja publicado lo que llevaba: su onInterrupt corre con el motivo', async () => {
+    const { log, step } = journal()
+    const implementer = heldImplementer({
+      obeys: false,
+      routes: { done: { to: step('move-to-review') } },
+      onInterrupt: {
+        to: [
+          step('publish', (ctx) => {
+            const report = ctx.steps[INTERRUPTION_STEP] as Record<string, string>
+            return `publish: wip: interrumpido por ${report.reason}`
+          }),
+          step('comment', comment),
+        ],
+      },
+    })
+    const { engine, store } = engineWith(
+      [
+        rule('build', 'build', [implementer.agent]),
+        rule('blocked', 'issue.labeled', [step('note-blocked')], 'interrupt'),
+      ],
+      { interruptReason: () => 'una persona puso blocked' },
+    )
+
+    const build = engine.dispatch(event('build'))
+    await implementer.running
+    await engine.dispatch(event('issue.labeled', { label: 'blocked' }))
+    const execution = store.current(scopeExecutionKey(event('any')) as string)
+    implementer.release()
+    await build
+
+    // El aviso le pide publicar antes de ceder.
+    expect(implementer.inbox[0]?.[0]).toMatch(/publicá lo que llevás/)
+    expect(log).toEqual([
+      'note-blocked',
+      'publish: wip: interrumpido por una persona puso blocked',
+      'comment: implementer por blocked (issue.labeled) — una persona puso blocked — quedó en: terminé el endpoint',
+    ])
+    expect(execution?.toRecord().closeReason).toBe('interrupted by blocked')
+  })
+
   it('respeta interruptOn y selfOriginated: lo demás sólo corre la reacción', async () => {
     const { log, step } = journal()
     const implementer = heldImplementer({ routes: { done: { to: step('move-to-review') } } })
