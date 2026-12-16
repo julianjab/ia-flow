@@ -365,7 +365,8 @@ export class SourceBuilder {
   }
 
   private pipeline({ path, doc: raw }: Located<PipelineDoc>): Pipeline {
-    const doc = withEmitDefaults(raw)
+    // Un `do` ausente es `[]` (el schema lo pone; un datasource que no pasa por él, también).
+    const doc = withEmitDefaults({ ...raw, do: raw.do ?? [] })
     const local = new Map<string, Runnable>()
     const context = this.context(path, local, undefined, doc.on)
     this.warnOldRoutes(doc, path)
@@ -379,6 +380,11 @@ export class SourceBuilder {
       return step
     })
     const { policy, where } = this.policyOf(doc, path)
+    if (steps.length === 0 && policy.ifRunning !== 'interrupt') {
+      throw new Error(
+        `${path}: do: una pipeline sin pasos sólo sirve para interrumpir al agente que corre (ifRunning: interrupt)`,
+      )
+    }
     const routes: Record<string, ExitRoutes> = Object.fromEntries(
       Object.entries(doc.routes ?? {}).map(([agentId, override]) => [
         agentId,

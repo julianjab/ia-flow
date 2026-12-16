@@ -461,7 +461,9 @@ export const PipelineDoc = z.strictObject({
       guard: z.literal(true).optional(),
     })
     .optional(),
-  do: z.array(StepNode).min(1),
+  /** Sus pasos. Vacío (o ausente) sólo con `ifRunning: interrupt`: una reacción que sólo corta al
+   *  agente que corre (una persona puso `blocked`), sin nada que hacer después. */
+  do: z.array(StepNode).default([]),
   /** Overrides por agente: `routes.<agentId>.routes.<salida>` (`null` la elimina). */
   routes: z
     .record(

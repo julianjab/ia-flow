@@ -43,7 +43,8 @@ export const FlowBlockSchema = z
     id: z.string().min(1),
     name: z.string().optional(),
     on: z.array(z.string()),
-    do: z.array(Doc),
+    /** Vacío o ausente: una reacción que sólo interrumpe (`ifRunning: interrupt`). */
+    do: z.array(Doc).default([]),
     outcomes: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough()
