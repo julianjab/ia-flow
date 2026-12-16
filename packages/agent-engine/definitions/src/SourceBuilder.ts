@@ -181,6 +181,7 @@ export class SourceBuilder {
                 }
               : {}),
             prompt: variant.brief ? `${variant.brief.trim()}\n\n${doc.prompt}` : doc.prompt,
+            ...(variant.briefs ? { briefs: variant.briefs } : {}),
             ...(doc.input ? { input: this.input(doc.input) } : {}),
             systemPrompts: this.agentSystemPrompts(
               [...this.sourceSystemPrompts, ...(doc.systemPrompts ?? [])],

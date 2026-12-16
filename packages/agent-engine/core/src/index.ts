@@ -5,6 +5,7 @@ export { unwrapConversation, wrapConversation } from './agent/AgentConversation.
 export type {
   AgentDefinitionProps,
   AgentVariableValue,
+  KeyedBriefs,
   McpServerRef,
   SystemPromptRef,
   Tool,
