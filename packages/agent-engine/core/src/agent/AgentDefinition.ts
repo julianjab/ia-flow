@@ -85,6 +85,9 @@ export interface AgentDefinitionProps extends ConditionalProps, ExitRoutes {
    */
   providers?: ProviderChoice[]
   prompt: string
+  /** Un brief por valor de un campo del evento, antepuesto al prompt al correr (ver `KeyedBriefs`):
+   *  un paso por variante del agente, no uno por (razón × variante). */
+  briefs?: KeyedBriefs
   /** Lo que el agente recibe cuando lo alcanza una ruta — disponible como `{{input.x}}` en el
    *  prompt. Un agente que también corre por evento (sin input) necesita campos opcionales. */
   input?: ToolInputSchema
@@ -132,4 +135,14 @@ export interface AgentDefinitionProps extends ConditionalProps, ExitRoutes {
   position?: number
   /** Comandos que correría el ENGINE en el worktree — necesita un ShellRunner + workspace. */
   verify?: string[]
+}
+
+/**
+ * El brief según por qué corre el agente: el valor de `key` (una ruta del payload, ej. `reason`)
+ * elige el texto de `texts`; sin ese valor, `texts.default`; sin `default`, ninguno. El texto va
+ * antes del prompt y se interpola con él (`{{author}}`, `{{event.payload.x}}`).
+ */
+export interface KeyedBriefs {
+  key: string
+  texts: Record<string, string>
 }

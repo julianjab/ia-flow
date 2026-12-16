@@ -56,7 +56,7 @@ import {
 } from './layout.js'
 import { noopLogger, type WorkspaceLogger } from './logger.js'
 import { type DependencyStatus, NodeDependencies } from './nodeDeps.js'
-import { type PublishResult, publishBranch } from './publish.js'
+import { commitWip, type PublishResult, publishBranch } from './publish.js'
 import { type GithubTokenOption, RepoCredentials } from './repoCredentials.js'
 import type { ShellRunner } from './shell.js'
 
@@ -751,6 +751,12 @@ export class WorkspaceManager {
   async publishBranch(worktreePath: string, branch: string): Promise<PublishResult> {
     const auth = await this.#credentials.argsAt(worktreePath)
     return publishBranch(this.#shell, auth, worktreePath, branch)
+  }
+
+  /** Commitea lo sin commitear del worktree como trabajo a medias, para que `publishBranch` lo
+   *  publique (`publish.ts`). Devuelve si commiteó. */
+  async commitWip(worktreePath: string, branch: string, message: string): Promise<boolean> {
+    return commitWip(this.#shell, worktreePath, branch, message)
   }
 
   /**

@@ -14,9 +14,11 @@ const socket = new SlackSocketClient({
   botUserId: 'U0BOT', // sus propios mensajes se descartan
   onEvent: async (event) => {
     // event.kind: 'app_mention' | 'message'
-    // event.user / channel / ts / threadTs / isThreadReply / mentions
+    // event.user / channel / ts / threadTs / isThreadReply / mentions / isDm
     console.log(stripMention(event.text, 'U0BOT'))
   },
+  // Opcional: alguien abrió la pestaña Home de la app (para publicarle su vista).
+  onHomeOpened: async ({ user }) => console.log(`home de ${user}`),
   log: console.log,
 })
 if (socket.enabled) await socket.start() // resuelve con el `hello` de Slack
@@ -29,17 +31,24 @@ socket.stop()
 - **Ack inmediato** de cada envelope (Slack reintenta lo que no se confirma en 3 s).
 - **Una entrega por mensaje**: Slack manda `app_mention` Y `message` para la misma mención, y repite
   el evento si reintenta — se deduplica por `event_id` y por `canal:ts`.
-- **Sólo mensajes humanos**: se descartan los de bots (`bot_id`), los editados o borrados
-  (`subtype`) y los del propio bot (`botUserId`), para que lo que el agente publique no lo despierte.
+- **Personas, y bots sólo en hilos**: de otros bots (`bot_id`) pasan únicamente las respuestas
+  dentro de un hilo —los reviewers son agentes y contestan en el hilo del pedido— marcadas con
+  `fromBot`. Se descartan los editados o borrados (`subtype`) y los del propio bot (`botUserId`),
+  para que lo que el agente publique no lo despierte.
 - **Reconexión sola** cuando Slack cierra la conexión (`disconnect`, cada pocas horas) o se cae, con
   espera creciente (1 s → 30 s). `start()` tira si la PRIMERA conexión no se puede abrir.
-- Un `onEvent` que tira se loguea y no corta la conexión.
+- **Mensajes directos**: un mensaje en el DM con el bot llega como cualquier otro, con `isDm: true`.
+- **Las pestañas de la app**: cada `app_home_opened` va a `onHomeOpened` (una vez por evento) con
+  su `tab` (`home` o `messages`, que también lo dispara); cuál le interesa lo decide quien lo
+  recibe. Sin `onHomeOpened`, nada.
+- Un `onEvent` o un `onHomeOpened` que tira se loguea y no corta la conexión.
 
 ## Configuración en Slack
 
 1. *Socket Mode* activado y un app-level token con `connections:write` (`SLACK_APP_TOKEN`).
 2. Eventos suscritos: `app_mention`, y `message.channels` / `message.groups` para las respuestas
-   dentro de un hilo.
+   dentro de un hilo. Para los DMs, `message.im` (scope `im:history`) y la pestaña Mensajes
+   habilitada; para la Home, `app_home_opened` y la pestaña Home habilitada.
 3. El bot invitado al canal.
 
 Publicar sigue siendo del bot token: `@ia-flow/slack-api`.

@@ -58,8 +58,11 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   sus comandos permitidos. Como tool de un agente puede armar varias; como paso, una sola.
 - **`allowWrites: true` en un agente** habilita todas sus acciones aunque escriban: listarlas ya
   es la decisión del operador. Sin eso, cada una que escribe lleva `allowWrite: true`.
-- **Un paso de agente con `brief`, `when`, `whenText`, `report: null`, `withoutActions` o `exits`**
-  es una instancia propia de ese paso (el `brief` se antepone al prompt; `report: null` le saca el
+- **Un paso de agente con `brief`, `briefs`, `when`, `whenText`, `report: null`, `withoutActions` o `exits`**
+  es una instancia propia de ese paso (el `brief` se antepone al prompt; `briefs: { <valor>: texto,
+  default? }` + `briefKey: <campo>` elige el brief al correr por el valor de ese campo del evento
+  —`KeyedBriefs` del core—, va antes del prompt y se interpola con él; sin uno de los dos, o junto a
+  `brief`, no carga; `report: null` le saca el
   reporte; `withoutActions` le saca esas tools, y nombrar una que no tiene no carga). Sin ellos,
   el agente es uno por fuente, compartido.
 - **`exits` de un paso de agente es una lista blanca** (`SourceBuilder.offeredExits`):
@@ -105,6 +108,20 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   catálogo no conoce no se juzga (un evento que nadie declaró no puede romper una carga), y un
   tipo `open` acepta cualquier campo (un webhook crudo). NO se valida el `when` de un agente ni el
   de sus `providers`: sin `on` propio, no hay contra qué. Sin `catalogs.events`, nada cambia.
+- **`emit` como pedido de trabajo** (`EmitStepFactory`): `inherit: true` (payload del padre con
+  el propio encima), `detach: true` (publica sin esperar ni `executionId`) y `guard: true | [filas]`
+  (`true` = el `when` del paso, ya con sus `ref` resueltos; las filas propias también resuelven
+  `ref`). Una guarda que lee `steps.*`, o `guard: true` sin `when`, no carga. `emitDefaults:
+  { inherit?, detach?, guard?: true }` en la pipeline los pone en cada `emit` que no los dice, en
+  cualquier nivel (`withEmitDefaults`, antes de armar); `guard` sólo a uno con `when`.
+- **Una pipeline sin pasos** (`do` ausente o `[]`) sólo carga con `ifRunning: interrupt` (suelto
+  o por su política): una reacción que sólo corta al agente que corre.
+- **Un `on` que nadie publica avisa** (`unknownTriggers`, `triggers.ts`): no está en el catálogo
+  (app + engine + `events/`), ni lo publica la app por fuera (`Catalogs.publishedOutside`: los
+  webhooks crudos), ni lo emite un `emit` de la fuente con el tipo escrito. Un aviso por carga
+  (`SourceBuilder.unknownTriggers`, `DefinitionPipelineSource.unknownTriggers`), nunca un error:
+  una acción propia puede publicar lo que sea; declararlo en `events/` lo silencia. Sin catálogo
+  no se juzga.
 - **Los eventos que publica el engine también están** (`engineEvents.ts`, core v3): por cada agente
   de la fuente, `agent.<id>.<salida>` de cada salida que declara (`done` si ninguna; campos
   `pipeline`, `execution`, `agent`, `exit`, `payload` —lo que entregó en `submit_<salida>`—,
@@ -168,14 +185,17 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   alternativas: corre la primera cuyo `when`/`whenText` pasa, y lo que sigue en `do` corre igual
   (`firstMatch: true` sigue valiendo para toda la lista). Las alternativas con `id` se pueden
   reusar por `ref` como cualquier paso del `do`. Ver `ChooseStep` en el CLAUDE.md del core.
-- **Una política con nombre** (`policies.<id>` en `source.yaml`, `PolicyNode`) junta cómo convive
-  una pipeline con las demás corridas de su task: `exclusive`, `ifRunning`, `interruptOn`,
-  `ifPaused`, `ifQueued`, `supersedes`, `maxRuns`. Una pipeline la nombra en
+- **Una política con nombre** (`policies.<id>` en `source.yaml` o en archivos `policies/*.yaml`,
+  `PolicyNode`) junta cómo convive una pipeline con las demás corridas de su task: `exclusive`,
+  `ifRunning`, `interruptOn`, `ifPaused`, `ifInjected`, `ifQueued`, `supersedes`, `maxRuns`.
+  `ifQueued` acepta reglas `[{ on, when?, mode }]` y `supersedes` filtros `{ on, when }` además de
+  ids; sus filas se validan contra su `on`, como `interruptOn`. Una pipeline la nombra en
   `policy: <id>` (o la trae inline, `policy: { … }`) y lo que declara suelto pisa lo de la
   política campo por campo; un id que no existe rompe la carga diciendo cuáles hay. Sin `policy`,
   los campos sueltos valen como siempre. `firstMatch` no es de la política: es forma del `do`.
 - **`maxRuns`** en una pipeline: `{ max, counter?, counts?: [{ on, when }], resetOn?: [{ on, when }],
-  window?: 24h, onExhausted?: [pasos] }`. Los filtros se arman como `interruptOn`; `onExhausted`, como
+  window?: 24h, onExhausted?: [pasos] }`, o una lista de esos (uno por razón, cada uno con su
+  `counter`). Los filtros se arman como `interruptOn`; `onExhausted`, como
   cualquier paso (acciones: un agente no carga). Sin `onExhausted`, el tope lo atiende un flujo
   `on: [pipeline.<id>.exhausted]`, que puede filtrar por los campos de la task que el evento hereda
   (`Catalogs.inheritedFields`). Ver `maxRuns` en el CLAUDE.md del core.

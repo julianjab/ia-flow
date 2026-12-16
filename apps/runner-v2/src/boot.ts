@@ -33,7 +33,11 @@ import {
   withMembers,
 } from '@ia-flow/agent-engine'
 import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
-import { DefinitionPipelineSource, type DefinitionSource } from '@ia-flow/agent-engine-definitions'
+import {
+  DefinitionPipelineSource,
+  type DefinitionSource,
+  unknownTriggersWarning,
+} from '@ia-flow/agent-engine-definitions'
 import { GithubClient } from '@ia-flow/github-api'
 import type { GithubAuth } from '@ia-flow/github-auth'
 import { SlackClient } from '@ia-flow/slack-api'
@@ -53,6 +57,7 @@ import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
 import { ProjectRegistry } from './config/ProjectRegistry.js'
 import type { ProjectConfig, RunnerConfig } from './config/RunnerConfig.js'
+import { commentFeedback } from './engine/commentFeedback.js'
 import { LocalClaims } from './engine/LocalClaims.js'
 import { memoryDriver, mountEngine, type StoreDriver } from './engine/mountEngine.js'
 import { revalidateTask } from './engine/revalidateTask.js'
@@ -70,7 +75,7 @@ import {
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
-import { inheritedTaskFields, taskEventCatalog } from './intake/taskEventCatalog.js'
+import { inheritedTaskFields, isRawType, taskEventCatalog } from './intake/taskEventCatalog.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
 import { agentConfigValidator, validateProviderDefaults } from './providers/providers.js'
@@ -460,6 +465,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     events: taskEventCatalog(),
     // Lo que un evento del engine hereda de la task que lo originó (`deriveEvent`).
     inheritedFields: inheritedTaskFields(),
+    // Los webhooks crudos (`github.*`, `slack.*`): los publica el servidor sin catálogo.
+    publishedOutside: isRawType,
     ...(cfg.engine.unknownWhenField ? { unknownWhenField: cfg.engine.unknownWhenField } : {}),
   }
 
@@ -500,6 +507,9 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     ...(opts.dispatchJournal ? { dispatchJournal: opts.dispatchJournal } : {}),
     // Una pipeline que esperó detrás de otra ejecución vuelve a mirar la card antes de correr.
     revalidate: revalidateTask(boards),
+    // A quien comentó, una línea si su comentario no corrió (`ifRunning: skip` o `superseded`).
+    // El acuse de un comentario humano: 👀 si lo recibió el agente que corre, ⏳ si espera turno.
+    feedback: commentFeedback({ github: repos.clientFor, slack: services.slack, log: opts.log }),
   })
   executions = mounted.executions
   services.localClaims.connect(mounted.executions)
@@ -533,6 +543,10 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     cfg.dir,
   )
   if (deprecated) warnings.push(deprecated)
+  for (const { source } of sources) {
+    const triggers = source.unknownTriggers
+    if (triggers.length > 0) warnings.push(`${source.id}: ${unknownTriggersWarning(triggers)}`)
+  }
 
   return {
     engine: mounted.engine,

@@ -2,7 +2,14 @@ import { describe, expect, it } from 'bun:test'
 import type { DomainEvent } from '@ia-flow/agent-engine'
 import type { SlackSocketEvent } from '@ia-flow/slack-socket'
 import { listenedTypes } from './listening.js'
-import { slackMessageEvent, slackScope, startSlackIngress } from './slackIngress.js'
+import {
+  SLACK_HOME_OPENED_FIELDS,
+  SLACK_MESSAGE_FIELDS,
+  slackHomeOpenedEvent,
+  slackMessageEvent,
+  slackScope,
+  startSlackIngress,
+} from './slackIngress.js'
 
 /** Reintenta `check` hasta que no tire (o vence): lo que `vi.waitFor` hace en vitest. */
 async function waitFor(check: () => unknown, timeoutMs = 1_000): Promise<void> {
@@ -27,6 +34,8 @@ const human = (extra: Partial<SlackSocketEvent> = {}): SlackSocketEvent => ({
   ts: '10.1',
   isThreadReply: false,
   mentions: ['UBOT'],
+  fromBot: false,
+  isDm: false,
   ...extra,
 })
 
@@ -54,6 +63,24 @@ describe('slackMessageEvent', () => {
       isThreadReply: true,
       mentionsBot: false,
     })
+  })
+
+  it('carries authorIsBot, so a pipeline can tell a reviewer agent from a person', () => {
+    const reply = human({ kind: 'message', threadTs: '9.0', isThreadReply: true, fromBot: true })
+    expect(slackMessageEvent(reply, 'UBOT').payload).toMatchObject({ authorIsBot: true })
+    expect(slackMessageEvent(human(), 'UBOT').payload).toMatchObject({ authorIsBot: false })
+  })
+
+  it('carries the root of the thread when it has one, and nothing otherwise', () => {
+    const root = { text: 'acme/api#7', fromBot: true, fromSelf: true, mentionsSelf: false }
+    const reply = human({ kind: 'message', threadTs: '9.0', isThreadReply: true })
+    expect(slackMessageEvent(reply, 'UBOT', root).payload).toMatchObject({ root })
+    expect(slackMessageEvent(human(), 'UBOT').payload).not.toHaveProperty('root')
+  })
+
+  it('carries isDm, so a pipeline can tell a direct message from a channel', () => {
+    const dm = human({ kind: 'message', channel: 'D1', isDm: true })
+    expect(slackMessageEvent(dm, 'UBOT').payload).toMatchObject({ isDm: true, channel: 'D1' })
   })
 })
 
@@ -104,17 +131,21 @@ const envelope = (text = 'hola', ts = '1.1', envelopeId = 'e1') => ({
 function ingress(
   opts: {
     listens?: boolean
+    /** Los tipos que escucha la pipeline de prueba; default `slack.message`. */
+    on?: string[]
     dispatch?: (event: DomainEvent<any>) => Promise<string>
     openResult?: { ok: boolean; url?: string; error?: string }
     token?: string | undefined
     botUserId?: () => Promise<string>
+    replies?: (ref: { channel: string; ts: string }) => Promise<unknown[]>
   } = {},
 ) {
   FakeSocket.all = []
   const dispatched: DomainEvent<any>[] = []
   const logs: string[] = []
   const mounted = {
-    pipelines: () => (opts.listens === false ? [] : [{ on: ['slack.message'] }]) as never,
+    pipelines: () =>
+      (opts.listens === false ? [] : [{ on: opts.on ?? ['slack.message'] }]) as never,
     engine: {
       dispatch:
         opts.dispatch ??
@@ -124,7 +155,15 @@ function ingress(
         }),
     },
   }
-  const slack = { enabled: true, botUserId: opts.botUserId ?? (async () => 'UBOT') }
+  const reads: string[] = []
+  const slack = {
+    enabled: true,
+    botUserId: opts.botUserId ?? (async () => 'UBOT'),
+    replies: (async (ref: { channel: string; ts: string }) => {
+      reads.push(`${ref.channel}:${ref.ts}`)
+      return opts.replies ? opts.replies(ref) : [{ user: 'UBOT', text: 'revisar acme/api#7' }]
+    }) as never,
+  }
   const start = () =>
     startSlackIngress(mounted as never, slack, {
       appToken: () => ('token' in opts ? opts.token : 'xapp-1'),
@@ -137,7 +176,7 @@ function ingress(
         webSocketImpl: FakeSocket as never,
       },
     })
-  return { start, dispatched, logs }
+  return { start, dispatched, logs, reads }
 }
 
 /** Arranca el ingreso y contesta el `hello` de Slack. */
@@ -164,6 +203,53 @@ describe('startSlackIngress', () => {
     expect(i.logs).toContain('→ escuchando Slack por Socket Mode')
   })
 
+  it('a thread reply carries its root, read once per thread', async () => {
+    const i = ingress()
+    const { socket } = await started(i)
+    const reply = (ts: string, id: string) => ({
+      ...envelope('dale', ts, id),
+      payload: {
+        event_id: `Ev-${ts}`,
+        event: { type: 'message', user: 'U1', channel: 'C1', ts, text: 'dale', thread_ts: '9.0' },
+      },
+    })
+    socket.receive(reply('9.1', 'e1'))
+    socket.receive(reply('9.2', 'e2'))
+    await waitFor(() => expect(i.dispatched).toHaveLength(2))
+    expect(i.dispatched[0]?.payload).toMatchObject({
+      isThreadReply: true,
+      authorIsBot: false,
+      root: { text: 'revisar acme/api#7', fromBot: true, fromSelf: true, author: 'UBOT' },
+    })
+    expect(i.reads).toEqual(['C1:9.0'])
+  })
+
+  it('if the root cannot be read, the reply still goes out, without it', async () => {
+    const i = ingress({
+      replies: async () => {
+        throw new Error('ratelimited')
+      },
+    })
+    const { socket } = await started(i)
+    socket.receive({
+      ...envelope('dale', '9.1'),
+      payload: {
+        event_id: 'Ev-9.1',
+        event: {
+          type: 'message',
+          user: 'U1',
+          channel: 'C1',
+          ts: '9.1',
+          text: 'dale',
+          thread_ts: '9.0',
+        },
+      },
+    })
+    await waitFor(() => expect(i.dispatched).toHaveLength(1))
+    expect(i.dispatched[0]?.payload).not.toHaveProperty('root')
+    expect(i.logs.some((line) => line.includes('no pude leer el raíz del hilo'))).toBe(true)
+  })
+
   it('drops the message silently when no pipeline listens to slack.message', async () => {
     const i = ingress({ listens: false })
     const { socket } = await started(i)
@@ -171,6 +257,27 @@ describe('startSlackIngress', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(i.dispatched).toEqual([])
     expect(socket.sent).toEqual([{ envelope_id: 'e1' }])
+  })
+
+  it('dispatches opening any tab as slack.home_opened with its tab, once per event', async () => {
+    const i = ingress({ on: ['slack.home_opened'] })
+    const { socket } = await started(i)
+    const opened = (envelopeId: string, eventId: string, tab: string) => ({
+      type: 'events_api',
+      envelope_id: envelopeId,
+      payload: { event_id: eventId, event: { type: 'app_home_opened', user: 'U7', tab } },
+    })
+    socket.receive(opened('h1', 'EvH', 'home'))
+    socket.receive(opened('h2', 'EvH', 'home'))
+    socket.receive(opened('m1', 'EvM', 'messages'))
+    socket.receive(envelope())
+    await waitFor(() => expect(i.dispatched).toHaveLength(2))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(i.dispatched).toHaveLength(2)
+    expect(i.dispatched.map((event) => [event.type, event.payload])).toEqual([
+      ['slack.home_opened', { user: 'U7', tab: 'home', eventId: 'EvH' }],
+      ['slack.home_opened', { user: 'U7', tab: 'messages', eventId: 'EvM' }],
+    ])
   })
 
   it('logs a failed dispatch with its cause and keeps listening', async () => {
@@ -216,5 +323,39 @@ describe('startSlackIngress', () => {
     const { handle, socket } = await started(i)
     handle?.stop()
     expect(socket.closed).toBe(true)
+  })
+})
+
+describe('SLACK_MESSAGE_FIELDS', () => {
+  /** Las hojas de un payload (`root.fromSelf`). */
+  const leaves = (value: Record<string, unknown>, prefix = ''): string[] =>
+    Object.entries(value).flatMap(([key, child]) =>
+      child !== null && typeof child === 'object' && !Array.isArray(child)
+        ? leaves(child as Record<string, unknown>, `${prefix}${key}.`)
+        : [`${prefix}${key}`],
+    )
+
+  it('declara exactamente lo que trae el slack.message, con raíz y sin ella', () => {
+    const root = { text: 'x', fromBot: true, fromSelf: true, mentionsSelf: false, author: 'UB' }
+    const reply = human({ kind: 'message', threadTs: '9.0', isThreadReply: true })
+    const declared = SLACK_MESSAGE_FIELDS.map((field) => field.path).sort()
+    expect(leaves(slackMessageEvent(reply, 'UBOT', root).payload).sort()).toEqual(declared)
+    for (const path of leaves(slackMessageEvent(human(), 'UBOT').payload)) {
+      expect(declared).toContain(path)
+    }
+  })
+})
+
+describe('SLACK_HOME_OPENED_FIELDS', () => {
+  it('declara exactamente lo que trae el slack.home_opened', () => {
+    const event = slackHomeOpenedEvent({
+      kind: 'home_opened',
+      eventId: 'EvH',
+      user: 'U7',
+      tab: 'messages',
+    })
+    expect(Object.keys(event.payload).sort()).toEqual(
+      SLACK_HOME_OPENED_FIELDS.map((field) => field.path).sort(),
+    )
   })
 })

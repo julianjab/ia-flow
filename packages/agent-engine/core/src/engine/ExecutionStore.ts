@@ -20,32 +20,56 @@ export interface StartExecution {
    *  que termine (`Pipeline.ifPaused`). */
   ifPaused?: IfPaused
   /** Si ya hay una corrida de esta misma pipeline ESPERANDO turno en la task: reemplazarla
-   *  (`replace`: la que esperaba no arranca, `start` le devuelve `undefined`) o encolarse detrás
-   *  (`keep`, el default del store; el de una `Pipeline` es `replace`). La que ya corre nunca se
-   *  reemplaza. */
+   *  (`replace`: la que esperaba no arranca, `start` le devuelve `undefined`), encolarse detrás
+   *  (`keep`, el default del store; el de una `Pipeline` es `replace`) o sumarle su `event`
+   *  (`merge`: ésta no arranca y `start` devuelve `undefined`; la que esperaba lo trae en
+   *  `Execution.merged`). La que ya corre nunca se reemplaza ni recibe nada así. */
   ifQueued?: IfQueued
-  /** Las pipelines que esta corrida deja sin efecto en la task (`Pipeline.supersedes`): mientras
-   *  ésta espera turno, una corrida de ésas que también espera no arranca — haya llegado antes o
-   *  después. La que ya corre nunca se toca. */
-  supersedes?: readonly string[]
+  /** El carril de cola dentro de la pipeline sobre el que actúa `ifQueued` (`Pipeline.queueFor`):
+   *  sólo se reemplazan o se suman corridas del mismo carril. Default: la pipeline entera. */
+  queue?: string
+  /** Lo que esta corrida deja sin efecto en la task (`Pipeline.supersedes`): pipelines por id, o
+   *  un filtro sobre el evento de la otra corrida. Mientras ésta espera turno, una corrida que
+   *  también espera y cae en alguna no arranca — haya llegado antes o después. La que ya corre
+   *  nunca se toca. */
+  supersedes?: readonly SupersedeRule[]
   /** El evento que la disparó: mientras espera, queda anotado en el repositorio
    *  (`ExecutionRepository.queued`) y, si el proceso muere antes de que arranque, se re-despacha al
    *  reiniciar (`takeOrphaned`). */
   event?: DomainEvent<any>
 }
 
+/** Lo que deja sin efecto una corrida: una pipeline por id, o las corridas cuyo evento pasa un
+ *  filtro (un `EventFilter`: `{ on, when }`). */
+export type SupersedeRule = string | { matches(event: DomainEvent<any>): boolean }
+
 /** Una corrida esperando turno que se puede reemplazar: la marca la corrida que llega después. */
 interface QueuedTicket {
+  /** Su lugar en la cola de reemplazo o de `merge` (`queueSlot`), si tiene. */
+  slot?: string
   replaced: boolean
   /** La pipeline (`supersedes`) que la dejó sin efecto mientras esperaba. */
   supersededBy?: string
+  /** Con `ifQueued: merge`: los eventos que se le sumaron mientras esperaba, y sus esperas
+   *  anotadas en el repositorio (se borran cuando arranca: ya van en su inbox). */
+  merged?: { events: DomainEvent<any>[]; notes: string[] }
 }
 
 /** Una corrida esperando turno en su task, con lo que deja sin efecto. */
 interface WaitingRun {
   pipelineId: string
-  supersedes: readonly string[]
+  supersedes: readonly SupersedeRule[]
   ticket: QueuedTicket
+  event?: DomainEvent<any>
+}
+
+/** Si `rules` deja sin efecto a `run`: por su pipeline, o por su evento. */
+function supersedesRun(rules: readonly SupersedeRule[], run: WaitingRun): boolean {
+  return rules.some((rule) =>
+    typeof rule === 'string'
+      ? rule === run.pipelineId
+      : run.event !== undefined && rule.matches(run.event),
+  )
 }
 
 export interface ExecutionStoreOptions {
@@ -105,6 +129,8 @@ export class ExecutionStore {
   private readonly byKey = new Map<string, Execution>()
   /** La última corrida `replace` esperando turno, por task y pipeline. */
   private readonly queued = new Map<string, QueuedTicket>()
+  /** La corrida `merge` esperando turno, por task y pipeline: a la que se suman las que llegan. */
+  private readonly merging = new Map<string, { key: string; ticket: QueuedTicket }>()
   /** Las corridas esperando turno, por task: lo que mira `supersedes`. */
   private readonly waitingRuns = new Map<string, Set<WaitingRun>>()
   /** Cuántas veces se canceló cada task (`cancel`): una corrida que empezó a esperar antes de la
@@ -159,15 +185,32 @@ export class ExecutionStore {
    * con su turno, así dos corridas de la misma task no se cuentan en paralelo.
    */
   admitRun(key: string, budget: RunBudget, now = Date.now()): { allowed: boolean; count: number } {
-    const current = this.runs.get(key, budget.counter)
-    const stale =
-      budget.windowMs !== undefined &&
-      current.lastAt !== undefined &&
-      now - current.lastAt > budget.windowMs
-    if (stale) this.runs.reset(key, budget.counter)
-    const count = stale ? 0 : current.count
-    if (count >= budget.max) return { allowed: false, count }
-    return { allowed: true, count: this.runs.hit(key, budget.counter, now) }
+    const { exhausted, counts } = this.admitRuns(key, [budget], now)
+    return { allowed: exhausted === undefined, count: counts[0] ?? 0 }
+  }
+
+  /**
+   * Como `admitRun`, con varios topes a la vez (los `maxRuns` de una pipeline que cuentan este
+   * disparo): si alguno está agotado devuelve el primero y no cuenta ninguno; si no, cuenta en
+   * todos. `counts`: la cuenta de cada uno (la nueva si se admitió).
+   */
+  admitRuns(
+    key: string,
+    budgets: readonly RunBudget[],
+    now = Date.now(),
+  ): { exhausted?: RunBudget; counts: number[] } {
+    const counts = budgets.map((budget) => {
+      const current = this.runs.get(key, budget.counter)
+      const stale =
+        budget.windowMs !== undefined &&
+        current.lastAt !== undefined &&
+        now - current.lastAt > budget.windowMs
+      if (stale) this.runs.reset(key, budget.counter)
+      return stale ? 0 : current.count
+    })
+    const index = budgets.findIndex((budget, i) => (counts[i] ?? 0) >= budget.max)
+    if (index >= 0) return { exhausted: budgets[index], counts }
+    return { counts: budgets.map((budget) => this.runs.hit(key, budget.counter, now)) }
   }
 
   /** Pone en cero el contador `counter` de la task (sin `counter`, todos los suyos). */
@@ -201,15 +244,28 @@ export class ExecutionStore {
     pipelineId,
     ifPaused = 'supersede',
     ifQueued = 'keep',
+    queue = pipelineId,
     supersedes = [],
     event,
   }: StartExecution): Promise<Execution | undefined> {
     if (this.closed) return never()
+    const slot = queueSlot(key, queue)
+    if (ifQueued === 'merge' && event && this.joinWaiting(slot, key, pipelineId, event))
+      return undefined
     const queuedAt = Date.now()
     const cancelled = this.cancellations.get(key) ?? 0
     const ticket =
-      ifQueued === 'replace' ? this.enqueueReplacing(key, pipelineId) : { replaced: false }
-    const run = this.enterWaiting(key, { pipelineId, supersedes, ticket })
+      ifQueued === 'replace'
+        ? this.enqueueReplacing(slot)
+        : ifQueued === 'merge' && event
+          ? this.enqueueMerging(slot, key)
+          : { replaced: false }
+    const run = this.enterWaiting(key, {
+      pipelineId,
+      supersedes,
+      ticket,
+      ...(event ? { event } : {}),
+    })
     const waiting = this.noteQueued(key, pipelineId, queuedAt, event)
     let execution: Execution | undefined
     try {
@@ -275,7 +331,8 @@ export class ExecutionStore {
       const ceded = this.cedes(key, ticket, cancelled)
       if (ceded) {
         release()
-        if (ticket) this.dequeue(key, pipelineId, ticket)
+        if (ticket) this.dequeue(ticket)
+        this.unqueueMerged(ticket)
         this.log.info(`${pipelineId} en cola para ${key} ${ceded}`, {
           'ia.pipeline.id': pipelineId,
         })
@@ -294,7 +351,7 @@ export class ExecutionStore {
         continue
       }
       // Arranca: ya no está en cola, ninguna posterior la reemplaza.
-      if (ticket) this.dequeue(key, pipelineId, ticket)
+      if (ticket) this.dequeue(ticket)
       // Primero cierra la pausa que reemplaza: una task tiene una sola ejecución viva.
       if (previous?.status === 'paused') previous.close('superseded')
       const execution = Execution.open({
@@ -303,8 +360,12 @@ export class ExecutionStore {
         pipelineId,
         queuedAt,
         journal: this.journal,
+        ...(ticket?.merged ? { merged: [...ticket.merged.events] } : {}),
       })
       this.admit(execution, release)
+      // Lo sumado ya no espera: va en `merged`, y quien la corre lo entrega a su inbox (anotado
+      // como entregado: un reinicio lo re-despacha como lo que una interrumpida no leyó).
+      this.unqueueMerged(ticket)
       return execution
     }
   }
@@ -322,12 +383,11 @@ export class ExecutionStore {
     return undefined
   }
 
-  /** Marca reemplazada la corrida de `pipelineId` que esperaba turno en `key`, y deja ésta. */
-  private enqueueReplacing(key: string, pipelineId: string): QueuedTicket {
-    const slot = queueSlot(key, pipelineId)
+  /** Marca reemplazada la corrida que esperaba turno en `slot` (la task y el carril), y deja ésta. */
+  private enqueueReplacing(slot: string): QueuedTicket {
     const previous = this.queued.get(slot)
     if (previous) previous.replaced = true
-    const ticket: QueuedTicket = { replaced: false }
+    const ticket: QueuedTicket = { slot, replaced: false }
     this.queued.set(slot, ticket)
     return ticket
   }
@@ -340,11 +400,11 @@ export class ExecutionStore {
   private enterWaiting(key: string, run: WaitingRun): WaitingRun {
     const others = this.waitingRuns.get(key) ?? new Set<WaitingRun>()
     const live = [...others].filter((other) => !other.ticket.replaced && !other.ticket.supersededBy)
-    const by = live.find((other) => other.supersedes.includes(run.pipelineId))
+    const by = live.find((other) => supersedesRun(other.supersedes, run))
     if (by) run.ticket.supersededBy = by.pipelineId
     else {
       for (const other of live) {
-        if (run.supersedes.includes(other.pipelineId)) other.ticket.supersededBy = run.pipelineId
+        if (supersedesRun(run.supersedes, other)) other.ticket.supersededBy = run.pipelineId
       }
     }
     others.add(run)
@@ -358,9 +418,46 @@ export class ExecutionStore {
     if (others?.size === 0) this.waitingRuns.delete(key)
   }
 
-  private dequeue(key: string, pipelineId: string, ticket: QueuedTicket): void {
-    const slot = queueSlot(key, pipelineId)
+  private dequeue(ticket: QueuedTicket): void {
+    const { slot } = ticket
+    if (slot === undefined) return
     if (this.queued.get(slot) === ticket) this.queued.delete(slot)
+    if (this.merging.get(slot)?.ticket === ticket) this.merging.delete(slot)
+  }
+
+  /** Anota la corrida `merge` que espera turno en `key`: a ésta se suman las que lleguen. */
+  private enqueueMerging(slot: string, key: string): QueuedTicket {
+    const ticket: QueuedTicket = { slot, replaced: false, merged: { events: [], notes: [] } }
+    this.merging.set(slot, { key, ticket })
+    return ticket
+  }
+
+  /**
+   * Si `pipelineId` ya tiene una corrida `merge` esperando turno en `key` (que no cede), le suma
+   * `event` y devuelve `true`: esta corrida no se encola. Su espera queda anotada en el repositorio
+   * hasta que la otra arranque, así un reinicio no la pierde.
+   */
+  private joinWaiting(
+    slot: string,
+    key: string,
+    pipelineId: string,
+    event: DomainEvent<any>,
+  ): boolean {
+    const head = this.merging.get(slot)?.ticket
+    if (!head?.merged || head.supersededBy) return false
+    head.merged.events.push(event)
+    const note = this.noteQueued(key, pipelineId, Date.now(), event)
+    if (note) head.merged.notes.push(note)
+    this.log.info(`${pipelineId} en cola para ${key}: se suma a la que ya espera (merge)`, {
+      'ia.pipeline.id': pipelineId,
+      'ia.event.id': event.id,
+    })
+    return true
+  }
+
+  /** Borra las esperas anotadas de lo que se le sumó a `ticket`: arrancó con ellas, o cedió. */
+  private unqueueMerged(ticket: QueuedTicket | undefined): void {
+    for (const note of ticket?.merged?.notes.splice(0) ?? []) this.repository.unqueued?.(note)
   }
 
   /**
@@ -372,6 +469,8 @@ export class ExecutionStore {
   cancel(key: string, reason: string): { execution?: string; waiting: boolean } {
     const waiting = this.scheduler.waitingKeys().includes(key)
     if (waiting) this.cancellations.set(key, (this.cancellations.get(key) ?? 0) + 1)
+    // Lo que llegue después no se suma a una corrida cancelada.
+    for (const [slot, merging] of this.merging) if (merging.key === key) this.merging.delete(slot)
     const current = this.byKey.get(key)
     const execution = current?.cancel(reason) ? current.id : undefined
     return { ...(execution ? { execution } : {}), waiting }
@@ -585,6 +684,6 @@ function never(): Promise<never> {
   return new Promise<never>(() => {})
 }
 
-function queueSlot(key: string, pipelineId: string): string {
-  return JSON.stringify([key, pipelineId])
+function queueSlot(key: string, queue: string): string {
+  return JSON.stringify([key, queue])
 }
