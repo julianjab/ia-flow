@@ -35,6 +35,7 @@ export {
   PolicyShape,
   SourceDoc,
   StepNode,
+  StepsDoc,
   WhenTextNode,
 } from './schema.js'
 export { sourceEventCatalog } from './sourceEvents.js'

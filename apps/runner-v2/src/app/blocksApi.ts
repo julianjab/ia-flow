@@ -9,8 +9,9 @@
  *   POST   …/validate                  un borrador, sin guardar
  *   GET    …/export                    la fuente en YAML
  *
- * `blockKind`: `agents`, `flows`, `events` o `source` (su único id es `source`). Leer pide `read`;
- * escribir y validar, `admin` (`AppAccess.authorize`). Un ámbito sin flujo, 404.
+ * `blockKind`: `agents`, `flows`, `events`, `conditions`, `policies`, `steps` o `source` (su único
+ * id es `source`). Leer pide `read`; escribir y validar, `admin` (`AppAccess.authorize`). Un
+ * ámbito sin flujo, 404.
  */
 import type { ServerResponse } from 'node:http'
 import {

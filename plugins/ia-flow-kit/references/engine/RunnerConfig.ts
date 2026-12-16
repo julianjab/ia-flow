@@ -144,6 +144,8 @@ export const ProjectFileSchema = z.strictObject({
   /** Condiciones con nombre (`conditions: { <id>: … }` por archivo) que sus pipelines usan con
    *  `{ ref: <id> }`. */
   conditions: Entries.optional(),
+  /** Pasos guardados con nombre (`steps/<id>.yaml`, el export de la App): el engine no los lee. */
+  steps: Entries.optional(),
   actions: Paths.optional(),
   /** El catálogo de repos del proyecto. */
   repos: Entries.optional(),
@@ -468,6 +470,7 @@ function sourceSpec(
     | 'agents'
     | 'pipelines'
     | 'conditions'
+    | 'steps'
     | 'vars'
     | 'systemPrompts'
     | 'onError'
@@ -489,6 +492,7 @@ function sourceSpec(
     ...(file.agents !== undefined ? { agents: file.agents } : {}),
     ...(file.pipelines !== undefined ? { pipelines: file.pipelines } : {}),
     ...(file.conditions !== undefined ? { conditions: file.conditions } : {}),
+    ...(file.steps !== undefined ? { steps: file.steps } : {}),
   }
 }
 

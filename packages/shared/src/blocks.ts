@@ -14,14 +14,15 @@
  */
 import { z } from 'zod'
 
-/** Las clases de bloque: las listas de la fuente (agentes, flujos, eventos, condiciones y
- *  políticas con nombre) y su documento (`source`). */
+/** Las clases de bloque: las listas de la fuente (agentes, flujos, eventos, condiciones,
+ *  políticas y pasos con nombre) y su documento (`source`). */
 export const BlockKindSchema = z.enum([
   'agents',
   'flows',
   'events',
   'conditions',
   'policies',
+  'steps',
   'source',
 ])
 
@@ -77,6 +78,17 @@ export const PolicyBlockSchema = z
     description: z.string().optional(),
     ifRunning: z.string().optional(),
     maxRuns: z.record(z.string(), z.unknown()).optional(),
+  })
+  .passthrough()
+
+/** Unos pasos guardados con nombre (`StepsDoc`): la App los inserta como copia en un flujo; el
+ *  engine no los lee. */
+export const StepsBlockSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().optional(),
+    description: z.string().optional(),
+    steps: z.array(Doc).min(1),
   })
   .passthrough()
 
@@ -162,8 +174,8 @@ export const ValidateResultSchema = z.object({
 })
 
 /** `GET …/export`: la fuente en YAML con el layout de un proyecto (`source.yaml`,
- *  `agents/<id>.yaml`, `pipelines/<id>.yaml`, `events/<id>.yaml`, `conditions/<id>.yaml`; las
- *  políticas con nombre van en `source.yaml`, que el YAML lee). */
+ *  `agents/<id>.yaml`, `pipelines/<id>.yaml`, `events/<id>.yaml`, `conditions/<id>.yaml`,
+ *  `steps/<id>.yaml`; las políticas con nombre van en `source.yaml`, que el YAML lee). */
 export const BlockExportSchema = z.object({ files: z.record(z.string(), z.string()) })
 
 export type BlockKind = z.infer<typeof BlockKindSchema>
@@ -172,6 +184,7 @@ export type FlowBlock = z.infer<typeof FlowBlockSchema>
 export type EventBlock = z.infer<typeof EventBlockSchema>
 export type ConditionBlock = z.infer<typeof ConditionBlockSchema>
 export type PolicyBlock = z.infer<typeof PolicyBlockSchema>
+export type StepsBlock = z.infer<typeof StepsBlockSchema>
 export type SourceBlock = z.infer<typeof SourceBlockSchema>
 export type BlockRef = z.infer<typeof BlockRefSchema>
 export type BlockProblem = z.infer<typeof BlockProblemSchema>

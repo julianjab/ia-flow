@@ -10,6 +10,7 @@ import {
   PolicyDoc,
   SourceDoc,
   type SourceDocs,
+  StepsDoc,
 } from '@ia-flow/agent-engine-definitions'
 import { z } from 'zod'
 import { migrate } from './migrations.js'
@@ -19,6 +20,7 @@ import type { SqliteDatabase } from './SqliteDatabase.js'
  * El schema de cada clase de documento. La columna `kind` no tiene CHECK: una clase nueva se suma
  * acá, sin migración. Las condiciones y las políticas con nombre van una por fila, con su `id`
  * (`ConditionDoc`, `PolicyDoc`): al leer, cada una es un archivo de condiciones o de políticas.
+ * Los pasos guardados (`steps`) también, uno por fila: el engine no los lee.
  */
 const DOC_SCHEMAS = {
   source: SourceDoc,
@@ -27,6 +29,7 @@ const DOC_SCHEMAS = {
   event: EventDoc,
   condition: ConditionDoc,
   policy: PolicyDoc,
+  steps: StepsDoc,
 } as const
 
 export type DefinitionKind = keyof typeof DOC_SCHEMAS
@@ -42,6 +45,7 @@ export interface DefinitionDocs {
   events?: EventDoc[]
   conditions?: ConditionDoc[]
   policies?: PolicyDoc[]
+  steps?: StepsDoc[]
 }
 
 /**
@@ -62,6 +66,7 @@ export function definitionDocsOf(docs: SourceDocs): DefinitionDocs {
     ...(docs.events ? { events: docs.events.map(({ doc }) => doc) } : {}),
     ...(conditions.length > 0 ? { conditions } : {}),
     ...(policies.length > 0 ? { policies } : {}),
+    ...(docs.steps?.length ? { steps: docs.steps.map(({ doc }) => doc) } : {}),
   }
 }
 
@@ -179,6 +184,7 @@ export class SqliteDefinitionSource implements DefinitionWriter {
       ['event', docs.events ?? []],
       ['condition', docs.conditions ?? []],
       ['policy', docs.policies ?? []],
+      ['steps', docs.steps ?? []],
     ]
     const rows = lists.flatMap(([kind, list]) =>
       list.map((doc) => [kind, checked(sourceId, kind, doc)] as const),
@@ -204,6 +210,7 @@ export class SqliteDefinitionSource implements DefinitionWriter {
         })
     const [source] = of('source')
     const events = of('event')
+    const steps = of('steps')
     // Cada condición y cada política, un archivo de un solo id: un error dice qué bloque es.
     const conditions = of('condition').map(
       ({ path, doc: { id, ...node } }): Located<ConditionsDoc> => ({
@@ -225,6 +232,7 @@ export class SqliteDefinitionSource implements DefinitionWriter {
       ...(events.length > 0 ? { events } : {}),
       ...(conditions.length > 0 ? { conditions } : {}),
       ...(policies.length > 0 ? { policies } : {}),
+      ...(steps.length > 0 ? { steps } : {}),
     }
   }
 

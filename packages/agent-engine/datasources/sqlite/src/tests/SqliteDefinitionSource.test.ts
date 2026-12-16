@@ -276,3 +276,52 @@ describe('SqliteDefinitionSource: named conditions and policies, one per row (T1
     ).toHaveLength(1)
   })
 })
+
+describe('SqliteDefinitionSource: saved steps, one per row (T254)', () => {
+  const ask = {
+    id: 'ask-owner',
+    name: 'Pedir decisión',
+    steps: [{ action: 'comment', with: { body: '@{{task.owner}} ¿seguimos?' } }],
+  }
+
+  it('saves them, reads them back as a list, and the pipelines build without them', () => {
+    const definitions = store()
+    definitions.put('app-1', 'steps', ask)
+    definitions.put('app-1', 'pipeline', { id: 'solo', on: ['x'], do: [{ function: 'record' }] })
+    const docs = definitions.source('app-1').read()
+    expect(docs.steps).toEqual([{ path: 'sqlite:app-1/steps/ask-owner', doc: ask }])
+    expect(
+      new DefinitionPipelineSource(definitions.source('app-1'), catalogs([])).list(),
+    ).toHaveLength(1)
+  })
+
+  it('validates them on write: an id and at least one step', () => {
+    const definitions = store()
+    expect(() => definitions.put('app-1', 'steps', { ...ask, steps: [] })).toThrow(
+      'sqlite:app-1/steps/ask-owner: inválido',
+    )
+    expect(() => definitions.put('app-1', 'steps', { steps: ask.steps })).toThrow(
+      'sqlite:app-1/steps/?: inválido',
+    )
+    expect(definitions.rev('app-1')).toBe(0)
+  })
+
+  it('replaceAll and definitionDocsOf carry them', () => {
+    const definitions = store()
+    const docs = definitionDocsOf({
+      id: 'yaml',
+      source: { path: 'source.yaml', doc: {} },
+      agents: [],
+      pipelines: [],
+      steps: [{ path: 'steps/ask-owner.yaml', doc: ask }],
+    })
+    expect(docs.steps).toEqual([ask])
+    definitions.replaceAll('app-1', docs)
+    expect(
+      definitions
+        .source('app-1')
+        .read()
+        .steps?.map((s) => s.doc.id),
+    ).toEqual(['ask-owner'])
+  })
+})

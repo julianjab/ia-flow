@@ -403,6 +403,21 @@ export type PoliciesDoc = z.infer<typeof PoliciesDoc>
 export const PolicyDoc = PolicyNode.extend({ id: z.string().min(1) })
 export type PolicyDoc = z.infer<typeof PolicyDoc>
 
+/**
+ * Unos pasos guardados con nombre (la App, «compuesto A»): se insertan **como copia** en el `do`
+ * de una pipeline o en la cadena de una salida, y desde ahí son de esa pipeline. El engine no los
+ * lee ni los arma: un cambio acá no llega a las pipelines que ya los copiaron. Cada paso se valida
+ * recién al copiarse, con la pipeline que lo recibe.
+ */
+export const StepsDoc = z.strictObject({
+  id: z.string().min(1),
+  /** Para leerlos: no cambia nada. */
+  name: z.string().optional(),
+  description: z.string().optional(),
+  steps: z.array(StepNode).min(1),
+})
+export type StepsDoc = z.infer<typeof StepsDoc>
+
 export const SourceDoc = z.strictObject({
   /** Su id, si el datasource lo lee de la definición (ver `SourceDocs.id`). */
   id: z.string().min(1).optional(),
