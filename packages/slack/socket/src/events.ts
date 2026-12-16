@@ -30,13 +30,15 @@ export interface SlackSocketEvent {
   isDm: boolean
 }
 
-/** Alguien abrió la pestaña Home de la app (`app_home_opened`, `tab: home`). */
+/** Alguien abrió una pestaña de la app (`app_home_opened`): la Home o la de Mensajes. */
 export interface SlackHomeOpenedEvent {
   kind: 'home_opened'
   /** Id del evento (`Ev…`): lo repite Slack si reintenta la entrega. */
   eventId: string
   /** El id de Slack de quien la abrió (`U…`). */
   user: string
+  /** La pestaña que abrió, como la manda Slack: `home` o `messages`. */
+  tab: string
 }
 
 interface RawSlackEvent {
@@ -125,14 +127,15 @@ export function parseSlackEvent(
 }
 
 /**
- * El payload de un `app_home_opened` como `SlackHomeOpenedEvent`, o `undefined` si es otro evento
- * o la pestaña que se abrió no es la Home (la de Mensajes también lo dispara).
+ * El payload de un `app_home_opened` como `SlackHomeOpenedEvent`, o `undefined` si es otro evento.
+ * Pasa cualquier pestaña (la de Mensajes también lo dispara): cuál cuenta lo decide quien escucha.
  */
 export function parseSlackHomeOpened(payload: unknown): SlackHomeOpenedEvent | undefined {
   const body = payload as { event?: RawSlackEvent; event_id?: unknown } | undefined
   const event = body?.event
-  if (event?.type !== 'app_home_opened' || event.tab !== 'home') return undefined
+  if (event?.type !== 'app_home_opened') return undefined
   const user = str(event.user)
   const eventId = str(body?.event_id)
-  return user && eventId ? { kind: 'home_opened', eventId, user } : undefined
+  const tab = str(event.tab)
+  return user && eventId && tab ? { kind: 'home_opened', eventId, user, tab } : undefined
 }

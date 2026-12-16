@@ -3,7 +3,9 @@ import type { DomainEvent } from '@ia-flow/agent-engine'
 import type { SlackSocketEvent } from '@ia-flow/slack-socket'
 import { listenedTypes } from './listening.js'
 import {
+  SLACK_HOME_OPENED_FIELDS,
   SLACK_MESSAGE_FIELDS,
+  slackHomeOpenedEvent,
   slackMessageEvent,
   slackScope,
   startSlackIngress,
@@ -257,24 +259,25 @@ describe('startSlackIngress', () => {
     expect(socket.sent).toEqual([{ envelope_id: 'e1' }])
   })
 
-  it('dispatches opening the Home tab as slack.home_opened, once per event', async () => {
+  it('dispatches opening any tab as slack.home_opened with its tab, once per event', async () => {
     const i = ingress({ on: ['slack.home_opened'] })
     const { socket } = await started(i)
-    const home = (envelopeId: string) => ({
+    const opened = (envelopeId: string, eventId: string, tab: string) => ({
       type: 'events_api',
       envelope_id: envelopeId,
-      payload: { event_id: 'EvH', event: { type: 'app_home_opened', user: 'U7', tab: 'home' } },
+      payload: { event_id: eventId, event: { type: 'app_home_opened', user: 'U7', tab } },
     })
-    socket.receive(home('h1'))
-    socket.receive(home('h2'))
+    socket.receive(opened('h1', 'EvH', 'home'))
+    socket.receive(opened('h2', 'EvH', 'home'))
+    socket.receive(opened('m1', 'EvM', 'messages'))
     socket.receive(envelope())
-    await waitFor(() => expect(i.dispatched).toHaveLength(1))
+    await waitFor(() => expect(i.dispatched).toHaveLength(2))
     await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(i.dispatched).toHaveLength(1)
-    expect(i.dispatched[0]).toMatchObject({
-      type: 'slack.home_opened',
-      payload: { user: 'U7', eventId: 'EvH' },
-    })
+    expect(i.dispatched).toHaveLength(2)
+    expect(i.dispatched.map((event) => [event.type, event.payload])).toEqual([
+      ['slack.home_opened', { user: 'U7', tab: 'home', eventId: 'EvH' }],
+      ['slack.home_opened', { user: 'U7', tab: 'messages', eventId: 'EvM' }],
+    ])
   })
 
   it('logs a failed dispatch with its cause and keeps listening', async () => {
@@ -340,5 +343,19 @@ describe('SLACK_MESSAGE_FIELDS', () => {
     for (const path of leaves(slackMessageEvent(human(), 'UBOT').payload)) {
       expect(declared).toContain(path)
     }
+  })
+})
+
+describe('SLACK_HOME_OPENED_FIELDS', () => {
+  it('declara exactamente lo que trae el slack.home_opened', () => {
+    const event = slackHomeOpenedEvent({
+      kind: 'home_opened',
+      eventId: 'EvH',
+      user: 'U7',
+      tab: 'messages',
+    })
+    expect(Object.keys(event.payload).sort()).toEqual(
+      SLACK_HOME_OPENED_FIELDS.map((field) => field.path).sort(),
+    )
   })
 })

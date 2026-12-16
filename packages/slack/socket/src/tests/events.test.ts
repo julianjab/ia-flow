@@ -109,16 +109,19 @@ describe('parseSlackEvent: direct messages', () => {
 })
 
 describe('parseSlackHomeOpened', () => {
-  it('opening the Home tab: who opened it and the event id', () => {
+  it('opening a tab: who opened it, which tab and the event id', () => {
     expect(
       parseSlackHomeOpened(payload({ type: 'app_home_opened', user: 'U7', tab: 'home' }, 'EvH')),
-    ).toEqual({ kind: 'home_opened', eventId: 'EvH', user: 'U7' })
+    ).toEqual({ kind: 'home_opened', eventId: 'EvH', user: 'U7', tab: 'home' })
+    expect(
+      parseSlackHomeOpened(
+        payload({ type: 'app_home_opened', user: 'U7', tab: 'messages' }, 'EvM'),
+      ),
+    ).toEqual({ kind: 'home_opened', eventId: 'EvM', user: 'U7', tab: 'messages' })
   })
 
-  it('the Messages tab, another event or a missing user is not a Home opening', () => {
-    expect(
-      parseSlackHomeOpened(payload({ type: 'app_home_opened', user: 'U7', tab: 'messages' })),
-    ).toBeUndefined()
+  it('another event, a missing user or a missing tab is not an opening', () => {
+    expect(parseSlackHomeOpened(payload({ type: 'app_home_opened', user: 'U7' }))).toBeUndefined()
     expect(parseSlackHomeOpened(payload({ type: 'message', user: 'U7' }))).toBeUndefined()
     expect(
       parseSlackHomeOpened(payload({ type: 'app_home_opened', tab: 'home', user: undefined })),

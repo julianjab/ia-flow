@@ -38,8 +38,9 @@ socket.stop()
 - **Reconexión sola** cuando Slack cierra la conexión (`disconnect`, cada pocas horas) o se cae, con
   espera creciente (1 s → 30 s). `start()` tira si la PRIMERA conexión no se puede abrir.
 - **Mensajes directos**: un mensaje en el DM con el bot llega como cualquier otro, con `isDm: true`.
-- **La pestaña Home**: `app_home_opened` con `tab: home` va a `onHomeOpened` (una vez por evento);
-  la pestaña Mensajes también dispara `app_home_opened` y se ignora. Sin `onHomeOpened`, nada.
+- **Las pestañas de la app**: cada `app_home_opened` va a `onHomeOpened` (una vez por evento) con
+  su `tab` (`home` o `messages`, que también lo dispara); cuál le interesa lo decide quien lo
+  recibe. Sin `onHomeOpened`, nada.
 - Un `onEvent` o un `onHomeOpened` que tira se loguea y no corta la conexión.
 
 ## Configuración en Slack

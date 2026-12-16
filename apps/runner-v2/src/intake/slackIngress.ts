@@ -1,7 +1,8 @@
 /**
  * Slack → engine, por Socket Mode: cada mensaje humano (mención, mensaje de un canal donde está el
  * bot o mensaje directo, `isDm`) se despacha como `slack.message`, el equivalente del
- * `github.<evento>` crudo de un webhook; abrir la pestaña Home de la app, como `slack.home_opened`.
+ * `github.<evento>` crudo de un webhook; abrir una pestaña de la app (Home o Mensajes, `tab`), como
+ * `slack.home_opened`.
  * Acá no se interpreta nada: qué mensaje es un pedido, de qué task es un hilo y quién lo atiende es
  * trabajo de las pipelines de entrada (`on: [slack.message]`), igual que con GitHub.
  *
@@ -72,6 +73,16 @@ export const SLACK_MESSAGE_FIELDS: readonly EventFieldSchema[] = [
 ]
 
 /**
+ * Los campos del `slack.home_opened` (`slackHomeOpenedEvent`), para el catálogo: un `when` sobre
+ * `tab` (`home` o `messages`) o con un campo mal escrito se valida al cargar.
+ */
+export const SLACK_HOME_OPENED_FIELDS: readonly EventFieldSchema[] = [
+  { path: 'user', type: 'string' },
+  { path: 'tab', type: 'string' },
+  { path: 'eventId', type: 'string' },
+]
+
+/**
  * El `slack.message` de un mensaje: lo que trae y los hechos con los que una config decide si es
  * para este runner —`authorIsBot`, `mentionsBot` y, en una respuesta de hilo, `root` (quién abrió el
  * hilo, si menciona al runner, y su texto, de donde `resolve_task` saca la task)—. Nada se filtra
@@ -103,13 +114,16 @@ export function slackMessageEvent(
   )
 }
 
-/** El `slack.home_opened` de alguien que abrió la pestaña Home de la app: `user` es su id de Slack. */
+/**
+ * El `slack.home_opened` de alguien que abrió una pestaña de la app: `user` es su id de Slack y `tab`
+ * cuál abrió. Las dos pasan: la de Mensajes se descarta, si hace falta, en el `when` de quien escucha.
+ */
 export function slackHomeOpenedEvent(
   event: SlackHomeOpenedEvent,
 ): DomainEvent<Record<string, unknown>> {
   return createEvent(
     SLACK_HOME_OPENED,
-    { user: event.user, eventId: event.eventId },
+    { user: event.user, tab: event.tab, eventId: event.eventId },
     { scope: { source: 'slack', user: event.user } },
   )
 }

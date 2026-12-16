@@ -14,7 +14,12 @@ import {
 } from '@ia-flow/agent-engine-definitions'
 import { TASK_EVENTS, TASK_FIELDS } from '@ia-flow/shared'
 import { RAW_PREFIX, SLACK_PREFIX } from './listening.js'
-import { SLACK_MESSAGE, SLACK_MESSAGE_FIELDS } from './slackIngress.js'
+import {
+  SLACK_HOME_OPENED,
+  SLACK_HOME_OPENED_FIELDS,
+  SLACK_MESSAGE,
+  SLACK_MESSAGE_FIELDS,
+} from './slackIngress.js'
 
 /** Lo que `resolve_task` agrega al payload de todo evento de task al publicarlo. */
 const PUBLISHED: readonly EventFieldSchema[] = [
@@ -56,7 +61,11 @@ export function taskEventCatalog(): EventCatalog {
   }))
   // Lo que arma el propio ingreso (no un webhook: su forma es la del runner). Los `github.*`
   // crudos no se declaran: su payload es el de GitHub.
-  return new EventCatalog([...schemas, { type: SLACK_MESSAGE, fields: SLACK_MESSAGE_FIELDS }])
+  return new EventCatalog([
+    ...schemas,
+    { type: SLACK_MESSAGE, fields: SLACK_MESSAGE_FIELDS },
+    { type: SLACK_HOME_OPENED, fields: SLACK_HOME_OPENED_FIELDS },
+  ])
 }
 
 /** Un webhook crudo que publica el servidor tal cual llega (`github.<evento>`, `slack.<tipo>`). */
