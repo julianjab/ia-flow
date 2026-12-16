@@ -272,6 +272,43 @@ rama, así una card descartada no llama al `branch-namer`.
 
 Si `intake-unblock` tiene que respetar la misma regla, se repite en su paso (o con un ancla YAML).
 
+**Slack: qué mensajes toma lo decide la config.** Cada mensaje de un canal donde está el bot llega
+como `slack.message` (de otros bots, sólo las respuestas en un hilo; nunca lo del propio bot), con
+los hechos para decidir: `isThreadReply`, `author`, `authorIsBot`, `mentionsBot` y, en una
+respuesta de hilo, `root` —el mensaje que lo abrió: `fromBot`, `fromSelf` (lo abrió este runner),
+`mentionsSelf`, `author` y `text`—. `resolve_task` sólo ubica la task: el issue (`owner/repo#N`) o
+la URL del PR del raíz o, fuera de un hilo, del propio mensaje; sin ninguno no hay task. Publica un
+`issue_comment` con los mismos hechos en `slack.*` (`slack.isThreadReply`, `slack.authorIsBot`,
+`slack.mentionsSelf`, `slack.root.*`). Sin `when`, el intake toma todo mensaje que nombre una task.
+Lo de antes —una persona que contesta en el hilo que abrió un bot— es:
+
+```yaml
+- id: intake-slack
+  on: [ slack.message ]
+  when:
+    - { field: isThreadReply, op: eq, value: true }
+    - { field: root.fromBot, op: eq, value: true }
+    - { field: authorIsBot, op: eq, value: false }
+  do:
+    - action: resolve_task
+```
+
+Y «el hilo lo abrió este runner o lo menciona, y de los bots sólo contesta otro que no sea el que
+lo abrió»:
+
+```yaml
+  when:
+    - { field: isThreadReply, op: eq, value: true }
+    - any:
+        - { field: root.fromSelf, op: eq, value: true }
+        - { field: root.mentionsSelf, op: eq, value: true }
+    - any:
+        - { field: authorIsBot, op: eq, value: false }
+        - all:
+            - { field: root.fromSelf, op: eq, value: true }
+            - { field: author, op: neq, valueFrom: root.author }
+```
+
 **Qué cards muestra la bandeja: el `when` del proyecto** (`project.yaml`). Las mismas filas, sólo
 sobre la card (`item.labels`, `item.status`, `item.type`, `item.repos`, `item.blocked`); sin él,
 todas las cards del board. Es independiente del intake: cada uno filtra lo suyo.
