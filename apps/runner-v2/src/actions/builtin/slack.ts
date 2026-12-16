@@ -1,5 +1,6 @@
 /**
- * Slack: leer un hilo o un canal y publicar (`@ia-flow/slack-tools`), y pedir review del PR de la
+ * Slack: leer un hilo o un canal, publicar y armar la pestaña Home de una persona
+ * (`@ia-flow/slack-tools`), y pedir review del PR de la
  * task (`request_slack_review`). Todas usan el bot token de `SLACK_BOT_TOKEN`; sin él, fallan al
  * llamarlas diciendo por qué.
  */
@@ -7,6 +8,7 @@
 import {
   SlackChannelHistoryAction,
   SlackPostMessageAction,
+  SlackPublishHomeAction,
   SlackReadThreadAction,
 } from '@ia-flow/slack-tools'
 import { defineAction, SlackReviewSchema } from '../defineAction.js'
@@ -25,6 +27,12 @@ export default [
   defineAction({
     id: 'slack_post_message',
     create: (ctx) => new SlackPostMessageAction(ctx.services.slack),
+  }),
+  // La pestaña Home de una persona (`views.publish`): el `slack.home_opened` trae a quién; qué
+  // mostrar lo arma la config (`with: { user: '{{user}}', blocks: '{{steps.<render>.blocks}}' }`).
+  defineAction({
+    id: 'slack_publish_home',
+    create: (ctx) => new SlackPublishHomeAction(ctx.services.slack),
   }),
   defineAction({
     id: 'request_slack_review',

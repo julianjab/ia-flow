@@ -46,6 +46,19 @@ describe('SlackClient', () => {
     })
   })
 
+  it('publishes the Home tab of a user, replacing the whole view', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => answer({ ok: true }))
+    const client = new SlackClient({ token: 'xoxb', fetchImpl: fetchImpl as never })
+    const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: 'hola' } }]
+    await client.publishHome({ userId: 'U7', blocks })
+    const [url, init] = fetchImpl.mock.calls[0] ?? []
+    expect(url).toBe('https://slack.com/api/views.publish')
+    expect(JSON.parse(String(init?.body))).toEqual({
+      user_id: 'U7',
+      view: { type: 'home', blocks },
+    })
+  })
+
   it('adds and removes reactions, tolerating the ones already there (or already gone)', async () => {
     const fetchImpl = vi.fn(async (url: string, _init?: RequestInit) =>
       url.endsWith('reactions.add')

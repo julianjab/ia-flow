@@ -2,7 +2,7 @@ import type { SlackMessageRef } from './permalink.js'
 
 /**
  * La Web API de Slack con un bot token (`xoxb-…`), sin SDK. Scopes: `chat:write` para
- * publicar; `reactions:write` para reaccionar; `channels:history`/`groups:history` para leer;
+ * publicar (también la pestaña Home, `views.publish`); `reactions:write` para reaccionar; `channels:history`/`groups:history` para leer;
  * `users:read` para los nombres.
  * Todo lo que Slack contesta con `ok: false` tira con su `error`.
  */
@@ -56,6 +56,16 @@ export class SlackClient {
       'POST',
     )
     return { channel, ts }
+  }
+
+  /** Publica la pestaña Home de la app para `userId`: reemplaza la vista entera con `blocks`
+   *  (Block Kit, hasta 100). La app tiene que tener la pestaña Home habilitada. */
+  async publishHome(input: { userId: string; blocks: unknown[] }): Promise<void> {
+    await this.call(
+      'views.publish',
+      { user_id: input.userId, view: { type: 'home', blocks: input.blocks } },
+      'POST',
+    )
   }
 
   /** Le pone la reacción `name` (sin `:`, ej. `eyes`) a un mensaje. Si ya la tenía, no es error. */
