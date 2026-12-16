@@ -44,7 +44,7 @@ describe('locateSlack', () => {
     const location = await locateSlack(reply({ author: 'UGORDO', fromBot: true }), {
       threads: port,
     })
-    expect(location).toMatchObject({ owner: 'la-haus', repo: 'subscriptions', number: 7, pr: 12 })
+    expect(location).toMatchObject({ owner: 'acme', repo: 'subscriptions', number: 7, pr: 12 })
   })
 
   it('skips the reply of a bot in a thread another bot opened (agents talking among themselves)', async () => {
