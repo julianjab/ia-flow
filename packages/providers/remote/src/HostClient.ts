@@ -65,7 +65,8 @@ export class HostClient {
   private statsTimer: ReturnType<typeof setInterval> | undefined
   /** Un runner anterior a `/stats` contesta 404: se avisa una vez y se deja de insistir. */
   private statsUnsupported = false
-  /** Un runner anterior a `providerType`: se supo una vez y no se vuelve a intentar. */
+  /** Un runner anterior a `providerType`: se supo una vez y no se vuelve a intentar mientras viva
+   *  este proceso. Si el runner se actualiza, el host recién manda su tipo al reiniciarse. */
   private untypedRunner = false
 
   constructor(private readonly options: HostClientOptions) {

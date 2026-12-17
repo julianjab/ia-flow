@@ -996,7 +996,7 @@ providers:
     mode: tmux
     agentLimits:
       allow: [ model, env, timeoutMinutes ]           # las claves del providerConfig que puede traer
-      args: [ --verbose ]                             # los flags permitidos, tal cual
+      args: [ --verbose, --effort=high ]              # los flags permitidos, tal cual
       env: [ CLAUDE_CODE_MAX_OUTPUT_TOKENS ]          # los nombres de variable permitidos
       models: [ opus, sonnet ]
       max: { timeoutMinutes: 120 }
@@ -1004,11 +1004,20 @@ host:
   provider: claude-tmux
 ```
 
-- **Un host con identidad de GitHub sin `agentLimits` se cierra solo.** Usa los defaults de la
-  máquina de una persona: `allow: [model, env, timeoutMinutes, maxStopNudges]`, ningún `args`, y en
-  `env` sólo `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` y
-  `MAX_THINKING_TOKENS`. Un agente no puede cambiarle `disallowedTools`, `mode` ni `surface`.
-- **Un host del token compartido** (un pod del deploy) sin `agentLimits` sigue como siempre.
+- **Un host con identidad de GitHub parte cerrado.** Usa los defaults de la máquina de una persona:
+  - `allow: [model, env, timeoutMinutes, maxStopNudges]`, así que un agente no puede cambiarle
+    `disallowedTools`, `mode` ni `surface`;
+  - ningún `args`;
+  - en `env`, sólo `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` y
+    `MAX_THINKING_TOKENS`;
+  - en `models`, los alias `opus`, `sonnet` y `haiku` y sus ids;
+  - un tope de 240 minutos.
+- **Su `agentLimits` pisa esos defaults clave por clave**, también dentro de `max`. Escribir sólo
+  `models` restringe el modelo y deja todo lo demás cerrado: lo que no escribe, no se abre.
+- **Un host del token compartido** (un pod del deploy) usa sólo su `agentLimits`, y sin él sigue
+  como siempre.
+- **`args` se compara elemento por elemento**, no por parejas: con `[--a, x, --b, y]` también pasa
+  `[--a, y]`. Para fijar el valor de un flag, listalo pegado (`--effort=high`).
 - **En cualquier host**, una variable `IA_FLOW_*` en `env` no pasa nunca.
 - **Lo que se pasa hace fallar la corrida**, con un error que nombra la clave, el flag o la
   variable, nunca su valor. Un `agentLimits` mal escrito no deja arrancar el host.

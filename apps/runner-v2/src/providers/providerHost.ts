@@ -184,12 +184,13 @@ export async function mountHost(
     log: opts.log,
   })
   // Se arma antes de suscribirse: una config del provider mal escrita no arranca.
-  const run = hostTaskRunner(
-    cfg,
-    settings.provider,
-    { provider, session, gitCredential: () => github.auth.getToken(), log: opts.log, worktrees },
-    settings.authScheme === 'GitHub',
-  )
+  const run = hostTaskRunner(cfg, settings, {
+    provider,
+    session,
+    gitCredential: () => github.auth.getToken(),
+    log: opts.log,
+    worktrees,
+  })
   const client = new HostClient({
     runnerUrl: settings.runner,
     token: settings.token,
@@ -209,12 +210,13 @@ export async function mountHost(
  *  (escrito para el CLI) se traduce (`hostApiConfig.ts`); con claude-cli, tal cual. */
 export function hostTaskRunner(
   cfg: RunnerConfig,
-  providerId: string,
+  /** Con qué corre y cómo se suscribe (de `hostSettings`): con identidad de GitHub es la máquina de
+   *  una persona, y el CLI parte de los límites cerrados (`hostCliConfig.ts`). */
+  host: Pick<HostSettings, 'provider' | 'authScheme'>,
   deps: Omit<Parameters<typeof providerTaskRunner>[0], 'providerConfig'>,
-  /** El host se suscribe con identidad de GitHub: es la máquina de una persona, y sin `agentLimits`
-   *  propios el CLI se cierra (`hostCliConfig.ts`). */
-  identity = false,
 ): TaskRunner {
+  const providerId = host.provider
+  const identity = host.authScheme === 'GitHub'
   if (providerId === ANTHROPIC_PROVIDER) {
     const adapt = apiConfigTranslator(cfg.providers[ANTHROPIC_PROVIDER], deps.log)
     return providerTaskRunner({ ...deps, providerConfig: adapt })

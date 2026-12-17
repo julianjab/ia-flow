@@ -9,15 +9,18 @@
  *
  * - `allow`: las claves del `providerConfig` que puede traer.
  * - `args`: los flags permitidos, tal cual (cada elemento de `args` tiene que estar en la lista).
+ *   Se compara elemento por elemento, no por parejas: con `[--a, x, --b, y]` también pasa
+ *   `[--a, y]`. Para fijar un valor, listalo pegado a su flag (`--effort=high`).
  * - `env`: los nombres de variable permitidos.
  * - `models`: los modelos permitidos.
  * - `max.timeoutMinutes`: el tope de la corrida.
  *
- * Sin `agentLimits`, un host con identidad de GitHub (la máquina de una persona) usa
- * `IDENTITY_DEFAULTS`, que son cerrados: sin `args`, sin `disallowedTools`, sin cambiar `mode` ni
- * `surface`, y sólo las variables de `SAFE_ENV`. Un host del token compartido (un pod del deploy)
- * sigue como siempre. En los dos, una variable `IA_FLOW_*` en `env` no pasa nunca. Lo que se pasa
- * hace fallar la corrida.
+ * Un host con identidad de GitHub (la máquina de una persona) parte de `IDENTITY_DEFAULTS`, que son
+ * cerrados: sin `args`, sin `disallowedTools`, sin cambiar `mode` ni `surface`, sólo las variables
+ * de `SAFE_ENV`, los modelos de siempre y un tope de tiempo. Su `agentLimits` los pisa **clave por
+ * clave**: escribir sólo `models` restringe el modelo y deja el resto cerrado. Un host del token
+ * compartido (un pod del deploy) usa sólo su `agentLimits`, y sin él sigue como siempre. En los
+ * dos, una variable `IA_FLOW_*` en `env` no pasa nunca. Lo que se pasa hace fallar la corrida.
  */
 
 /** Las variables que un agente puede fijar en la sesión de un host de una persona, por defecto:
@@ -41,6 +44,19 @@ export const IDENTITY_DEFAULTS: CliLimits = {
   allow: ['model', 'env', 'timeoutMinutes', 'maxStopNudges'],
   args: [],
   env: [...SAFE_ENV],
+  // Los alias del CLI y sus ids: lo que piden los agentes. Otro modelo lo abre el host.
+  models: ['opus', 'sonnet', 'haiku', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+  max: { timeoutMinutes: 240 },
+}
+
+/** Los límites de un host: los suyos y, si es de una persona, `IDENTITY_DEFAULTS` en cada clave que
+ *  no escribió (también dentro de `max`). */
+export function effectiveLimits(
+  own: CliLimits | undefined,
+  identity: boolean,
+): CliLimits | undefined {
+  if (!identity) return own
+  return { ...IDENTITY_DEFAULTS, ...own, max: { ...IDENTITY_DEFAULTS.max, ...own?.max } }
 }
 
 /** `providers.<id>.agentLimits` de la config del host, validado; `undefined` si no hay. */
@@ -111,15 +127,15 @@ export function cliViolation(
 /**
  * Lo que arma un host con claude-cli para cada corrida: la config que viajó, si cabe en sus
  * límites; si no, la corrida falla diciendo qué se pasó (nombres, nunca valores). `identity`: el
- * host se suscribe con identidad de GitHub (es la máquina de una persona), y sin `agentLimits`
- * propios se cierra con `IDENTITY_DEFAULTS`. Valida los límites al armarse: uno mal escrito no
+ * host se suscribe con identidad de GitHub (es la máquina de una persona): parte de
+ * `IDENTITY_DEFAULTS`, y su `agentLimits` los pisa clave por clave. Valida los límites al armarse: uno mal escrito no
  * deja arrancar el host.
  */
 export function cliConfigGuard(
   providerConfig: Record<string, unknown> | undefined,
   identity: boolean,
 ): (raw: Record<string, unknown>, agentId: string) => Record<string, unknown> {
-  const limits = cliLimitsOf(providerConfig) ?? (identity ? IDENTITY_DEFAULTS : undefined)
+  const limits = effectiveLimits(cliLimitsOf(providerConfig), identity)
   return (raw, agentId) => {
     const why = cliViolation(raw, limits)
     if (why) throw new Error(`${agentId}: providerConfig: ${why} (agentLimits de este host)`)
