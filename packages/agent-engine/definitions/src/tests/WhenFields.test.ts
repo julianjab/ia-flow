@@ -155,6 +155,22 @@ describe('los campos de un when se validan contra el catálogo de eventos al car
     expect(() => load({ events: [orphan] })).toThrow(/mem:events\/o: el evento "o" extiende "nope"/)
   })
 
+  it('los fields de un whenText (pipeline y paso) se validan como un when', () => {
+    const on = ['issue_comment']
+    const fields = (bad: string) => ({ text: 'pide un cambio', fields: ['body', bad] })
+    const pipeline = pipelineDoc({ id: 'p', on, whenText: fields('bodi'), do: [{ emit: 'x' }] })
+    expect(() => load({ pipelines: [pipeline] })).toThrow(
+      /mem:pipelines\/p: whenText: fields: "bodi" no es un campo de issue_comment — ¿body\?/,
+    )
+    const step = pipelineDoc({ id: 's', on, do: [{ emit: 'x', whenText: fields('autor') }] })
+    expect(() => load({ pipelines: [step] })).toThrow(/do\[0\]: whenText: fields: "autor"/)
+    const ok = pipelineDoc({ id: 'ok', on, whenText: fields('author'), do: [{ emit: 'x' }] })
+    expect(load({ pipelines: [ok] }).list()[0]?.whenText).toEqual({
+      text: 'pide un cambio',
+      fields: ['body', 'author'],
+    })
+  })
+
   it('item.* dentro de un forEach es el elemento, no la card: no se valida', () => {
     const each = pipelineDoc({
       id: 'e',

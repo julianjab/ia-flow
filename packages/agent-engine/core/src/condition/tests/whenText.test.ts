@@ -235,6 +235,55 @@ describe('CapabilityTextClassifier', () => {
     expect(event).toContain('Por qué no hiciste lo que te indiqué')
   })
 
+  it('with fields, the classifier sees only those fields, with their structure', async () => {
+    let event = ''
+    const classifier = classifierWith((ctx) => {
+      event = String((ctx.event.payload as { event: string }).event)
+      return { matches: true, reason: '' }
+    })
+    const subject = {
+      task: { description: 'd'.repeat(30_000), comments: 'c'.repeat(30_000) },
+      review: { body: 'Falta el test del borde', state: 'commented', author: 'dev' },
+      threads: { unresolved: 2 },
+    }
+    await classifier.classify({
+      whenText: { text: 'x', fields: ['review.body', 'review.state', 'threads', 'nope.missing'] },
+      subject,
+    })
+    expect(JSON.parse(event)).toEqual({
+      review: { body: 'Falta el test del borde', state: 'commented' },
+      threads: { unresolved: 2 },
+    })
+    // A parent and its child: the child does not leak into the event.
+    await classifier.classify({
+      whenText: { text: 'y', fields: ['review', 'review.body'] },
+      subject,
+    })
+    expect(JSON.parse(event)).toEqual({ review: subject.review })
+    expect(subject.review).toEqual({
+      body: 'Falta el test del borde',
+      state: 'commented',
+      author: 'dev',
+    })
+  })
+
+  it('with fields and none of them in the event, it does not ask a model: no verdict', async () => {
+    let asked = false
+    const classifier = classifierWith(() => {
+      asked = true
+      return { matches: true, reason: '' }
+    })
+    const verdict = await classifier.classify({
+      whenText: { text: 'x', fields: ['review.body', 'threads.list'] },
+      subject: { body: 'otra cosa' },
+    })
+    expect(asked).toBe(false)
+    expect(verdict).toEqual({
+      matches: null,
+      reason: 'el evento no trae ninguno de los fields del whenText (review.body, threads.list)',
+    })
+  })
+
   it('without anyone, with an error or with an answer off-contract, it cannot decide', async () => {
     const whenText = { text: 'x' }
     expect(
