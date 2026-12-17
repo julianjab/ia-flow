@@ -233,7 +233,7 @@ async function startServing(
   route.to(journal)
   // Los hosts que se suscriben (`remote:<name>`), en el mismo puerto que los webhooks — y su
   // telemetría, que se anota y reexporta como la del runner.
-  const hosts = mountRemoteHosts(hostIngest(journal))
+  const hosts = mountRemoteHosts(hostIngest(journal), undefined, cfg.hosts.github, cfg.mcp)
   const appLogin = cfg.app ? appLoginFromEnv() : undefined
   const ownRunners = ownRunnersOf(appStore, mounted)
   const inbox = mountInbox(mounted, cfg, store, {
@@ -383,9 +383,10 @@ async function dispatchOne(
 ): Promise<void> {
   registerProviders(cfg.providers, { cwd: (ctx) => mounted.services.session.dirFor(ctx), log })
   // Un agente con `remote:*` necesita que sus hosts lo alcancen también en un evento suelto.
-  const hosts = process.env.IA_FLOW_HOST_TOKEN?.trim()
-    ? mountRemoteHosts(hostIngest(route))
-    : undefined
+  const hosts =
+    process.env.IA_FLOW_HOST_TOKEN?.trim() || cfg.hosts.github
+      ? mountRemoteHosts(hostIngest(route), undefined, cfg.hosts.github, cfg.mcp)
+      : undefined
   const server = hosts
     ? await listenHosts(hosts, positiveInt(process.env.IA_FLOW_SERVER_PORT, 3001), log)
     : undefined

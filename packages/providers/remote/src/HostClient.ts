@@ -14,7 +14,9 @@ import {
  *  no se manda. */
 export type TaskRunner = (
   task: HostTask,
-  runner: { base: string },
+  /** `mcpAuth`: con qué se presenta este host ante el proxy de MCP de la corrida (su sesión con el
+   *  runner, que sólo él tiene); sin identidad, nada. */
+  runner: { base: string; mcpAuth?: () => string },
   signal: AbortSignal,
 ) => Promise<RunResult>
 
@@ -24,8 +26,11 @@ export const CLOSED_BY_RUNNER = 'el runner cerró la corrida'
 export interface HostClientOptions {
   /** La base del runner (`https://ia-flow.example.com`), sin `/v1`. */
   runnerUrl: string
-  /** El bearer de hosts del runner. */
+  /** El bearer de hosts del runner, o (con `authScheme: 'GitHub'`) el token de GitHub de quien
+   *  presta la máquina: el runner lo verifica y le amarra el nombre a su login. */
   token: string
+  /** Default: `Bearer` (el token compartido de hosts). */
+  authScheme?: 'Bearer' | 'GitHub'
   name: string
   maxConcurrent: number
   accepts: AcceptRow[]
@@ -164,7 +169,7 @@ export class HostClient {
         result = await withSpan(
           `host.run ${task.agentId}`,
           { 'ia.host.name': this.options.name, 'ia.host.run_id': task.runId },
-          () => this.options.run(task, { base: this.base }, controller.signal),
+          () => this.options.run(task, this.runnerInfo(), controller.signal),
         )
       } catch (error) {
         result = { status: 'failed', message: (error as Error).message }
@@ -189,12 +194,19 @@ export class HostClient {
     }
   }
 
+  /** Ante el proxy de MCP el host se presenta con su sesión, no con su token de GitHub: el token no
+   *  llega a la config de MCP del agente, y la sesión cambia en cada suscripción. */
+  private runnerInfo(): { base: string; mcpAuth?: () => string } {
+    if (this.options.authScheme !== 'GitHub') return { base: this.base }
+    return { base: this.base, mcpAuth: () => this.session ?? '' }
+  }
+
   private post(path: string, body: unknown): Promise<Response> {
     return this.fetchImpl(`${this.base}${PROTOCOL_PREFIX}${path}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.options.token}`,
+        authorization: `${this.options.authScheme ?? 'Bearer'} ${this.options.token}`,
       },
       body: JSON.stringify(body),
     })

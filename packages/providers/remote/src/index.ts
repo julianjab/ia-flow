@@ -1,5 +1,9 @@
 export type { HostClientOptions, TaskRunner } from './HostClient.js'
 export { CLOSED_BY_RUNNER, HostClient } from './HostClient.js'
+export type { GithubHostIdentityOptions, HostIdentity, IdentityCheck } from './HostIdentity.js'
+export { GithubHostIdentity, MAX_IDENTITY_TTL_MS, normalizeLogin } from './HostIdentity.js'
+export type { McpProxyLimits, McpProxyPolicy, McpProxyTarget } from './McpProxy.js'
+export { RunMcpProxy } from './McpProxy.js'
 export {
   AcceptRow,
   ConversationPost,

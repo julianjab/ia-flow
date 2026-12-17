@@ -18,6 +18,9 @@ export interface RunnerLinkOptions {
   fetchImpl?: typeof fetch
   /** Cada cuánto manda el texto acumulado. Default: 1 s. */
   textEveryMs?: number
+  /** Con qué se presenta ante el proxy de MCP de la corrida (`endpoints.mcp`): la sesión del host
+   *  con el runner (nunca su token de GitHub). */
+  mcpAuth?: (() => string) | undefined
 }
 
 /**
@@ -90,7 +93,21 @@ export class RunnerLink {
   }
 
   mcpServers(): McpServerRef[] {
+    const proxy = this.options.task.endpoints.mcp
     return this.options.task.mcpServers.map(({ id, config }) => {
+      // Por el proxy del runner: la URL es la de la corrida y la credencial, la sesión del host. El
+      // token del MCP no existe de este lado.
+      if (config.proxied === true) {
+        const auth = this.options.mcpAuth
+        return {
+          id,
+          config: {
+            type: 'http',
+            url: proxy ? `${this.options.base}${proxy}/${encodeURIComponent(id)}` : undefined,
+            ...(auth ? { authorizationToken: async () => auth() } : {}),
+          },
+        }
+      }
       let current = typeof config.authorizationToken === 'string' ? config.authorizationToken : ''
       if (!current) return { id, config }
       const authorizationToken = async (options?: { force?: boolean }) => {

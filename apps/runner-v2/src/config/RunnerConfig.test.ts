@@ -530,3 +530,82 @@ describe('project.yaml events', () => {
     expect(build).toThrow(/reasn/)
   })
 })
+
+describe('runner.yaml hosts.github', () => {
+  function withHosts(hosts: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))
+    writeFileSync(join(dir, 'runner.yaml'), hosts)
+    return dir
+  }
+
+  it('without the key nothing changes: no hosts with a GitHub identity', () => {
+    expect(loadRunnerConfig(withHosts('settings: {}\n')).hosts).toEqual({})
+  })
+
+  it('takes orgs, teams, deny and the name prefix, with a 5 min TTL by default', () => {
+    const cfg = loadRunnerConfig(
+      withHosts(
+        'hosts:\n  github:\n    orgs: [acme]\n    teams: [acme/devs]\n    deny: [mallory]\n    namePrefix: dev-\n',
+      ),
+    )
+    expect(cfg.hosts.github).toEqual({
+      orgs: ['acme'],
+      teams: ['acme/devs'],
+      deny: ['mallory'],
+      namePrefix: 'dev-',
+      ttlSeconds: 300,
+    })
+  })
+
+  it('needs an org or a team: otherwise any GitHub account would be a host', () => {
+    expect(() =>
+      loadRunnerConfig(withHosts('hosts:\n  github: { deny: [mallory], namePrefix: dev- }\n')),
+    ).toThrow(/al menos una org o un equipo/)
+  })
+
+  it('needs a non-empty namePrefix: people hosts live apart from the shared-token ones', () => {
+    expect(() => loadRunnerConfig(withHosts('hosts:\n  github: { orgs: [acme] }\n'))).toThrow()
+    expect(() =>
+      loadRunnerConfig(withHosts("hosts:\n  github: { orgs: [acme], namePrefix: '' }\n")),
+    ).toThrow()
+  })
+
+  it('caps the TTL at 5 minutes and rejects a team that is not org/slug', () => {
+    expect(() =>
+      loadRunnerConfig(
+        withHosts('hosts:\n  github: { orgs: [acme], namePrefix: dev-, ttlSeconds: 3600 }\n'),
+      ),
+    ).toThrow()
+    expect(() =>
+      loadRunnerConfig(withHosts('hosts:\n  github: { teams: [devs], namePrefix: dev- }\n')),
+    ).toThrow(/org\/slug/)
+  })
+})
+
+describe('runner.yaml mcp proxy', () => {
+  function withMcp(mcp: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))
+    writeFileSync(join(dir, 'runner.yaml'), mcp)
+    return dir
+  }
+
+  it('takes readOnly and allowTools next to config, out of what reaches the providers', () => {
+    const cfg = loadRunnerConfig(
+      withMcp(
+        'mcp:\n  - id: ci\n    config: { type: http, url: https://mcp.example.com/ci }\n    proxy: { readOnly: true, allowTools: [get_job_logs] }\n',
+      ),
+    )
+    expect(cfg.mcp[0]?.proxy).toEqual({ readOnly: true, allowTools: ['get_job_logs'] })
+    expect(cfg.mcp[0]?.config).toEqual({ type: 'http', url: 'https://mcp.example.com/ci' })
+  })
+
+  it('rejects a key it does not know', () => {
+    expect(() =>
+      loadRunnerConfig(
+        withMcp(
+          'mcp:\n  - id: ci\n    config: { type: http, url: https://x }\n    proxy: { readonly: true }\n',
+        ),
+      ),
+    ).toThrow()
+  })
+})
