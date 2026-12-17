@@ -72,8 +72,11 @@ export function createProvider(
  *  (`remote:*`: lo valida el host, que es el que sabe qué acepta). */
 export function agentConfigValidator(
   providers: ProvidersConfig,
-): (providerId: string) => ((raw: unknown) => void) | undefined {
-  return (providerId) => {
+): (providerId: string, type?: string) => ((raw: unknown) => void) | undefined {
+  return (providerId, type) => {
+    // Una entrada con `type` (un `remote:*` de un tipo) tiene la config de ese tipo: se valida como
+    // tal, aunque el provider sea un host que todavía no se suscribió.
+    if (type !== undefined) return typedValidator(type)
     if (providerId === ANTHROPIC_PROVIDER) {
       return (raw) => void parseAnthropicAgentConfig(raw as Record<string, unknown>)
     }
@@ -83,12 +86,34 @@ export function agentConfigValidator(
   }
 }
 
+/** Los tipos que una entrada `type` puede pedir, con el schema de su config. */
+function typedValidator(type: string): (raw: unknown) => void {
+  if (type === ANTHROPIC_PROVIDER)
+    return (raw) => void parseAnthropicAgentConfig(raw as Record<string, unknown>)
+  if (type === CLAUDE_CLI_TYPE) return (raw) => void parseClaudeCliConfig(raw)
+  throw new Error(
+    `type "${type}": no es un tipo de provider (hay: ${ANTHROPIC_PROVIDER}, ${CLAUDE_CLI_TYPE})`,
+  )
+}
+
+/** El tipo de un provider de `providers:` (lo que el host declara al suscribirse). */
+export function providerTypeOf(providers: ProvidersConfig, id: string): string | undefined {
+  if (id === ANTHROPIC_PROVIDER) return ANTHROPIC_PROVIDER
+  return providers[id]?.type === CLAUDE_CLI_TYPE ? CLAUDE_CLI_TYPE : undefined
+}
+
 /** Valida las entradas `claude-cli` de `runner.yaml` (sin registrarlas). */
 export function validateProviderDefaults(providers: ProvidersConfig): void {
   for (const [id, config] of Object.entries(providers)) {
     try {
       if (config.type === CLAUDE_CLI_TYPE) {
-        const { type: _type, maxConcurrent: _max, bin: _bin, ...defaults } = config
+        const {
+          type: _type,
+          maxConcurrent: _max,
+          bin: _bin,
+          agentLimits: _limits,
+          ...defaults
+        } = config
         parseClaudeCliConfig(defaults)
       }
     } catch (error) {
@@ -136,7 +161,8 @@ function claudeCli(
   config: Record<string, unknown>,
   options: RegisterProvidersOptions,
 ): Provider {
-  const { type: _type, maxConcurrent, bin, ...defaults } = config
+  // `agentLimits` es del host (lo que un agente le puede pedir, `hostCliConfig.ts`), no del CLI.
+  const { type: _type, maxConcurrent, bin, agentLimits: _limits, ...defaults } = config
   return new ClaudeCliProvider({
     id,
     cwd: options.cwd,

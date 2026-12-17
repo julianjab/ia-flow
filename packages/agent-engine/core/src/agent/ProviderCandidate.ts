@@ -13,16 +13,28 @@ export interface ProviderChoice extends ConditionalProps {
   id: string
   /** Su `providerConfig` en este agente: cada provider tiene la suya. */
   config?: Record<string, unknown>
+  /** Sólo providers de este tipo (`Provider.kind`): un `remote:*` con `type: anthropic-api` cubre
+   *  sólo los hosts que corren la Messages API, y su `config` es la de ese tipo. Sin esto,
+   *  cualquiera. */
+  type?: string
 }
 
 export class ProviderCandidate extends Conditional {
   readonly id: string
   readonly config: Record<string, unknown>
+  readonly type: string | undefined
 
   constructor(private readonly choice: ProviderChoice) {
     super(choice)
     this.id = choice.id
     this.config = choice.config ?? {}
+    this.type = choice.type
+  }
+
+  /** Por qué `provider` no es del tipo que pide, o `undefined` si lo es (o no pide ninguno). */
+  wrongKind(provider: { kind?: string } | undefined): string | undefined {
+    if (!this.type || provider?.kind === this.type) return undefined
+    return `pide un provider ${this.type} y éste es ${provider?.kind ?? 'de tipo desconocido'}`
   }
 
   /** Un comodín (`remote:*`): se resuelve contra lo registrado al elegir. */

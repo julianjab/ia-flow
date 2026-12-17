@@ -247,7 +247,9 @@ export class ProviderSelector {
     const taken = new Set<string>()
     for (const candidate of candidates) {
       if (taken.has(candidate.id)) continue
-      const reason = await candidate.ineligible(ctx)
+      const reason =
+        candidate.wrongKind(this.registry.resolve(candidate.id)) ??
+        (await candidate.ineligible(ctx))
       if (reason) {
         skipped.push(`${candidate.id}: ${reason}`)
         continue

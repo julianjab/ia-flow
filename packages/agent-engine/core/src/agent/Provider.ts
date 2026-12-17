@@ -76,6 +76,9 @@ export function toolsFor<T extends Pick<Tool, 'workspace'>>(
 
 export interface Provider {
   readonly id: string
+  /** De qué tipo es (`anthropic-api`, `claude-cli`…): lo que una entrada con `type` pide (ver
+   *  `ProviderChoice.type`). Un host remoto declara el de su provider al suscribirse. */
+  readonly kind?: string
   /** Ver `ProviderWorkspace`. Default: `runner`. */
   readonly workspace?: ProviderWorkspace
   /** Cuántos agentes corren a la vez sobre este provider, entre todas las tasks. Default: sin

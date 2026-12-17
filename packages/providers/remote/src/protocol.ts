@@ -59,6 +59,14 @@ export const SubscribeRequest = z.strictObject({
   /** Qué trabajo toma: condiciones sobre el payload del evento, más `agentId` y `eventType`. Sin
    *  condiciones, todo. */
   accepts: z.array(AcceptRow).default([]),
+  /** El tipo de su provider (`claude-cli`, `anthropic-api`…): con eso el runner le ofrece las
+   *  entradas `type` de ese tipo. Lo afirma el host: sirve para rutear, no da nada más (ver
+   *  `RemoteProvider.kind`). Un runner anterior no lo conoce y responde 400 (`HostClient` reintenta
+   *  una vez sin él). */
+  providerType: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]*$/)
+    .optional(),
 })
 export type SubscribeRequest = z.infer<typeof SubscribeRequest>
 

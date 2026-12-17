@@ -249,6 +249,7 @@ function needsSubmit(terminalTools: Tool[]): boolean {
  */
 export class AnthropicProvider implements Provider {
   readonly id: string
+  readonly kind = 'anthropic-api'
   readonly maxConcurrent?: number
   readonly log = createLogger('provider-anthropic-api')
   private readonly client: AnthropicClient

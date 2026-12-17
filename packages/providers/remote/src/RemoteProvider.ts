@@ -55,6 +55,13 @@ export class RemoteProvider implements Provider {
     this.id = providerId(options.host)
   }
 
+  /** El tipo que el host declaró al suscribirse (`SubscribeRequest.providerType`). Es una
+   *  afirmación del host: decide a qué entradas `type` se le ofrece la corrida, nada más. Qué
+   *  secretos recibe lo decide su dueño (`proxied`), y lo que el agente puede pedirle, el host. */
+  get kind(): string | undefined {
+    return this.options.hub.host(this.options.host)?.subscription.providerType
+  }
+
   /**
    * Lo decide el runner, con lo que el host declaró al suscribirse: su tope y sus condiciones —
    * las del `when` de las pipelines, sobre el payload del evento más `agentId` y `eventType`. Sin
