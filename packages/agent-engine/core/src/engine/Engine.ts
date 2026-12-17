@@ -70,9 +70,9 @@ export interface EngineOptions {
   capabilities?: CapabilityBindings
   /** Quién evalúa los `whenText`. Default: la capacidad `whenText` (`CapabilityTextClassifier`). */
   textClassifier?: TextClassifier
-  /** Con el clasificador default: los campos del evento que se recortan primero si no entra
-   *  (`CapabilityTextClassifierOptions.expendable`). */
-  whenTextExpendable?: readonly string[]
+  /** Con el clasificador default: los campos del evento que se recortan primero si no entra, por
+   *  niveles (`CapabilityTextClassifierOptions.expendable`). */
+  whenTextExpendable?: readonly (readonly string[])[]
   /**
    * Aplicar los topes por agente (`AgentDefinitionProps.maxConcurrent`) y por provider
    * (`Provider.maxConcurrent`, `canAccept`). Default: sí. Un agente pide su lugar al entrar a su

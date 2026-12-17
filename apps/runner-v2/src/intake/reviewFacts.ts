@@ -5,7 +5,10 @@
  * (`GithubTaskReader.context`), no hay llamada nueva.
  *
  * Un autor es bot por el tipo de cuenta que dice GitHub (`__typename == Bot`), no por el sufijo
- * `[bot]` del login: un agente con cuenta de usuario cuenta como persona.
+ * `[bot]` del login: un agente con cuenta de usuario cuenta como persona. Una cuenta borrada (sin
+ * autor, o `ghost`) no es un bot pero tampoco una persona a quien atender: no cuenta como humano.
+ * Un hilo desactualizado (`outdated`) sin resolver cuenta como pendiente, como en `task.comments`:
+ * GitHub lo sigue mostrando abierto.
  */
 import type { RawThread } from '@ia-flow/github-tools'
 
@@ -40,17 +43,25 @@ interface Opened {
   thread: RawThread
   author: string
   authorIsBot: boolean
+  /** Lo abrió una persona: ni una App ni una cuenta borrada. */
+  human: boolean
   ofReview: boolean
   createdAt: string
   body: string
 }
 
+/** El login con que GitHub muestra una cuenta borrada. */
+const GHOST = 'ghost'
+
 function opened(thread: RawThread, reviewId: number): Opened {
   const first = thread.comments?.nodes?.[0]
+  const author = first?.author?.login ?? ''
+  const authorIsBot = first?.author?.type === 'Bot'
   return {
     thread,
-    author: first?.author?.login ?? '',
-    authorIsBot: first?.author?.type === 'Bot',
+    author,
+    authorIsBot,
+    human: author !== '' && author !== GHOST && !authorIsBot,
     ofReview: first?.pullRequestReview?.databaseId === reviewId,
     createdAt: first?.createdAt ?? '',
     body: (first?.body ?? '').trim(),
@@ -68,7 +79,7 @@ export function reviewThreadFacts(
 ): ReviewThreadFacts {
   const all = threads.map((thread) => opened(thread, reviewId))
   const unresolved = all.filter((t) => !t.thread.isResolved)
-  const human = (list: Opened[]) => list.filter((t) => !t.authorIsBot).length
+  const human = (list: Opened[]) => list.filter((t) => t.human).length
   const own = all.filter((t) => t.ofReview)
   const ownUnresolved = own.filter((t) => !t.thread.isResolved)
   // Estable: primero los del review, después por fecha del pedido (y por id si empatan).

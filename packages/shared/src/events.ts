@@ -158,7 +158,9 @@ const SLACK_COMMENT_FIELDS: readonly EventField[] = [
  * Los hechos de un review para decidir con un `when`, sin un modelo: el review entero (`review.*`,
  * el body sin recortar) y los hilos del PR (`threads.*`), de la misma lectura que `task.comments`.
  * Un autor es bot por su tipo de cuenta en GitHub (una App, `__typename == Bot`), no por el
- * sufijo `[bot]`: un agente con cuenta de usuario cuenta como persona.
+ * sufijo `[bot]`: un agente con cuenta de usuario cuenta como persona. Los hechos de los hilos
+ * sólo vienen si el intake los leyó (con el PR abierto); un hilo desactualizado (outdated) sin
+ * resolver cuenta como pendiente, como en `task.comments`.
  */
 const REVIEW_FACTS: readonly EventField[] = [
   { path: 'review.id', type: 'number', label: 'Id del review' },
@@ -176,33 +178,50 @@ const REVIEW_FACTS: readonly EventField[] = [
     label: 'Lo hizo una App (cuenta Bot de GitHub; un agente con cuenta de usuario no)',
   },
   { path: 'review.url', type: 'string', label: 'Link del review' },
-  { path: 'review.threads.total', type: 'number', label: 'Hilos que abrió el review' },
+  {
+    path: 'review.threads.total',
+    type: 'number',
+    label:
+      'Hilos que abrió el review (su primer comentario es del review; uno que sólo responde hilos existentes da 0)',
+    optional: true,
+  },
   {
     path: 'review.threads.unresolved',
     type: 'number',
     label: 'Hilos del review sin resolver',
+    optional: true,
   },
   {
     path: 'review.threads.unresolvedHuman',
     type: 'number',
-    label: 'Hilos del review sin resolver abiertos por una persona (no una App)',
+    label:
+      'Hilos del review sin resolver abiertos por una persona (ni una App ni una cuenta borrada)',
+    optional: true,
   },
-  { path: 'threads.unresolved', type: 'number', label: 'Hilos del PR sin resolver' },
+  {
+    path: 'threads.unresolved',
+    type: 'number',
+    label: 'Hilos del PR sin resolver',
+    optional: true,
+  },
   {
     path: 'threads.unresolvedHuman',
     type: 'number',
-    label: 'Hilos del PR sin resolver abiertos por una persona (no una App)',
+    label: 'Hilos del PR sin resolver abiertos por una persona (ni una App ni una cuenta borrada)',
+    optional: true,
   },
   {
     path: 'threads.truncated',
     type: 'boolean',
     label: 'El PR tiene más hilos de los leídos (30): los conteos pueden quedar cortos',
+    optional: true,
   },
   {
     path: 'threads.list',
     type: 'list',
     label:
       'Hilos del PR sin resolver, primero los del review y después por fecha (máx. 20; de cada uno id, path, line, author, authorIsBot, ofReview y el body de su primer comentario, hasta 1000 caracteres)',
+    optional: true,
   },
 ]
 

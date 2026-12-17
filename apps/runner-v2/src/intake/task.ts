@@ -138,11 +138,14 @@ function withStatus(extra: Input | undefined, status: string | undefined): Input
 
 /**
  * Un `pull_request_review` suma a su `review` (lo del webhook, `locate`) los hechos de los hilos
- * del PR, y `threads` en la raíz (`reviewThreadFacts`). Cualquier otro evento, tal cual.
+ * del PR, y `threads` en la raíz (`reviewThreadFacts`), si el intake los leyó. Cualquier otro
+ * evento, tal cual.
  */
 function withReviewFacts(input: TaskInput, extra: Input | undefined): Input | undefined {
   const review = extra?.review as Input | undefined
   if (input.emit !== 'pull_request_review' || !Number.isFinite(review?.id)) return extra
+  // Sin hilos leídos (el PR ya no está abierto) no hay hechos: unos conteos en 0 mentirían.
+  if (input.threads === undefined) return extra
   const facts = reviewThreadFacts(review?.id as number, input.threads ?? [], input.threadsTotal)
   return { ...extra, review: { ...review, ...facts.review }, threads: facts.threads }
 }

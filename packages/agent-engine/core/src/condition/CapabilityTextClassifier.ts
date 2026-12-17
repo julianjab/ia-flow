@@ -33,10 +33,11 @@ const log = createLogger('agent-engine.when-text')
 const MAX_EVENT_CHARS = 12_000
 
 export interface CapabilityTextClassifierOptions {
-  /** Los campos que se recortan primero si el evento no entra (rutas punteadas, lo de abajo
-   *  también): los grandes y de poco valor para decidir, como el PRD o el timeline. Los pone la
-   *  app, que conoce la forma de sus eventos. */
-  expendable?: readonly string[]
+  /** Los campos que se recortan primero si el evento no entra, por niveles: todo el primer nivel
+   *  se vacía antes de tocar el segundo, y todos antes que el resto (rutas punteadas, lo de abajo
+   *  también). Lo grande y de poco valor para decidir (el PRD, el timeline) va primero. Los pone
+   *  la app, que conoce la forma de sus eventos. */
+  expendable?: readonly (readonly string[])[]
 }
 
 /**
@@ -109,28 +110,42 @@ function valueAt(subject: unknown, keys: readonly string[]): unknown {
   return keys.reduce<unknown>((node, key) => (isObject(node) ? node[key] : undefined), subject)
 }
 
+/** Un índice de una lista en la ruta (`threads.list.0.body`): lo nuevo bajo él va en una lista. */
+const isIndex = (key: string | undefined) => key !== undefined && /^\d+$/.test(key)
+
 function setAt(target: Record<string, unknown>, keys: readonly string[], value: unknown): void {
   let node = target
-  for (const key of keys.slice(0, -1)) {
+  keys.slice(0, -1).forEach((key, i) => {
     // Una copia: un campo padre ya elegido (`review` y `review.body`) es el objeto del evento.
     const next = node[key]
-    node[key] = Array.isArray(next) ? [...next] : isObject(next) ? { ...next } : {}
+    const fresh = isIndex(keys[i + 1]) ? [] : {}
+    node[key] = Array.isArray(next) ? [...next] : isObject(next) ? { ...next } : fresh
     node = node[key] as Record<string, unknown>
-  }
+  })
   node[keys[keys.length - 1] as string] = value
 }
 
 /** Topes por string, de mayor a menor: se baja hasta que el evento entra en `MAX_EVENT_CHARS`. */
 const STRING_CAPS = [4_000, 1_500, 600, 250, 100]
 
-/** Los topes de los campos prescindibles: se bajan ANTES de tocar cualquier otro texto. */
-const EXPENDABLE_CAPS = [1_500, 250, 0]
+/** Los topes de los campos prescindibles: se bajan ANTES de tocar cualquier otro texto. Después
+ *  del último, el campo entero (con lo de abajo) queda en `CUT`. */
+const EXPENDABLE_CAPS = [1_500, 250]
+
+const CUT = '…(recortado)'
+
+/** Un tope de `capStrings` que saca el campo entero, no sólo sus textos. */
+const DROP = -1
+
+/** Desde qué largo un texto repetido se cuenta una sola vez (`dedupe`). */
+const DEDUPE_MIN_CHARS = 200
 
 /** Cada string de `value` recortado a lo que diga `capOf` para su ruta (`task.description`). */
 function capStrings(value: unknown, path: string, capOf: (path: string) => number): unknown {
+  const cap = path ? capOf(path) : Number.POSITIVE_INFINITY
+  if (cap === DROP) return CUT
   if (typeof value === 'string') {
-    const cap = capOf(path)
-    return value.length > cap ? `${value.slice(0, cap)}…(recortado)` : value
+    return value.length > cap ? `${value.slice(0, cap)}${CUT}` : value
   }
   if (Array.isArray(value)) return value.map((item, i) => capStrings(item, `${path}.${i}`, capOf))
   if (!isObject(value)) return value
@@ -142,34 +157,63 @@ function capStrings(value: unknown, path: string, capOf: (path: string) => numbe
   )
 }
 
+/** Un texto largo que ya apareció antes (el mismo body en la raíz y en `review.body`, un espejo
+ *  del payload) queda como una referencia a la primera ruta: cuenta una sola vez. */
+function dedupe(value: unknown, path = '', seen = new Map<string, string>()): unknown {
+  if (typeof value === 'string') {
+    if (value.length < DEDUPE_MIN_CHARS) return value
+    const first = seen.get(value)
+    if (first !== undefined) return `(igual que ${first})`
+    seen.set(value, path)
+    return value
+  }
+  if (Array.isArray(value)) return value.map((item, i) => dedupe(item, `${path}.${i}`, seen))
+  if (!isObject(value)) return value
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [
+      key,
+      dedupe(child, path ? `${path}.${key}` : key, seen),
+    ]),
+  )
+}
+
 /**
  * El evento en JSON, recortado POR CAMPO: un corte desde el principio se llevaba lo que viene al
- * final (el `body` del comentario, detrás de la descripción y el timeline del issue). Primero se
- * recortan los campos prescindibles (`expendable`, rutas punteadas: lo de abajo también) hasta
- * vaciarlos; sólo si no alcanza se baja el tope de todos los textos a la vez. Así los campos chicos
- * y decisivos (el body de un review) sobreviven a un PRD largo.
+ * final (el `body` del comentario, detrás de la descripción y el timeline del issue). Si no entra:
+ * un texto largo repetido cuenta una vez; después se recortan los prescindibles, nivel por nivel
+ * (`expendable`), hasta sacarlos enteros; sólo si no alcanza se baja el tope de todos los demás
+ * textos a la vez. Así los
+ * campos chicos y decisivos (el body de un review) sobreviven a un PRD largo.
  */
 export function eventJson(
   subject: Record<string, unknown>,
-  expendable: readonly string[] = [],
+  expendable: readonly (readonly string[])[] = [],
 ): string {
-  const isExpendable = (path: string) =>
-    expendable.some((root) => path === root || path.startsWith(`${root}.`))
+  const under = (path: string, root: string) => path === root || path.startsWith(`${root}.`)
+  const levelOf = (path: string) =>
+    expendable.findIndex((level) => level.some((root) => under(path, root)))
   const fits = (json: string) => json.length <= MAX_EVENT_CHARS
-  const capped = (capOf: (path: string) => number) =>
-    JSON.stringify(capStrings(subject, '', capOf), null, 2)
   let json = JSON.stringify(subject, null, 2)
   if (fits(json)) return json
-  if (expendable.length > 0) {
-    for (const cap of EXPENDABLE_CAPS) {
-      json = capped((path) => (isExpendable(path) ? cap : Number.POSITIVE_INFINITY))
+  const base = dedupe(subject)
+  const capped = (capOf: (path: string) => number) =>
+    JSON.stringify(capStrings(base, '', capOf), null, 2)
+  json = capped(() => Number.POSITIVE_INFINITY)
+  if (fits(json)) return json
+  for (let current = 0; current < expendable.length; current++) {
+    for (const cap of [...EXPENDABLE_CAPS, DROP]) {
+      json = capped((path) => {
+        const level = levelOf(path)
+        if (level < 0 || level > current) return Number.POSITIVE_INFINITY
+        return level < current ? DROP : cap
+      })
       if (fits(json)) return json
     }
   }
-  // Los prescindibles ya quedaron vacíos: ahora, el tope parejo para el resto.
+  // Los prescindibles ya no están: ahora, el tope parejo para el resto.
   for (const cap of STRING_CAPS) {
-    json = capped((path) => (isExpendable(path) ? 0 : cap))
+    json = capped((path) => (levelOf(path) >= 0 ? DROP : cap))
     if (fits(json)) return json
   }
-  return `${json.slice(0, MAX_EVENT_CHARS)}\n…(recortado)`
+  return `${json.slice(0, MAX_EVENT_CHARS)}\n${CUT}`
 }

@@ -82,7 +82,7 @@ export interface MountEngineOptions {
   /** Gana sobre la capacidad `whenText` (tests). */
   textClassifier?: TextClassifier
   /** Lo que el clasificador del `whenText` recorta primero (`EngineOptions.whenTextExpendable`). */
-  whenTextExpendable?: readonly string[]
+  whenTextExpendable?: readonly (readonly string[])[]
   /** Dónde queda cada evento con lo que decidió cada pipeline (la base de actividad). */
   dispatchJournal?: DispatchJournal
   /** Los hechos de ahora para una pipeline que esperó su turno (ver `EngineOptions.revalidate`). */
