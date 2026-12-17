@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.52.0](https://github.com/julianjab/ia-flow/compare/v2.51.0...v2.52.0) (2026-12-17)
+
+
+### Features
+
+* **slack:** slack_set_status muestra que el agente trabaja; un evento con guarda se revalida siempre (T71, T70) ([#516](https://github.com/julianjab/ia-flow/issues/516)) ([2e52aac](https://github.com/julianjab/ia-flow/commit/2e52aacda57ebd7958cc712c79145adaab6c6516))
+
+
+### Bug Fixes
+
+* **runner:** la poda no borra traza reciente ni recorre event_log al vaciar payloads (hotfix de [#513](https://github.com/julianjab/ia-flow/issues/513)) ([#514](https://github.com/julianjab/ia-flow/issues/514)) ([96ac2be](https://github.com/julianjab/ia-flow/commit/96ac2bed92791252e245a69ef78218a76c60837f))
+
 ## [2.51.0](https://github.com/julianjab/ia-flow/compare/v2.50.0...v2.51.0) (2026-12-17)
 
 
