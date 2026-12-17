@@ -35,11 +35,18 @@ export function makeHub(overrides: Partial<ConstructorParameters<typeof RemoteHu
 export function makeHost(
   hub: RemoteHub,
   run: TaskRunner,
-  options: { name?: string; maxConcurrent?: number; accepts?: AcceptRow[]; token?: string } = {},
+  options: {
+    name?: string
+    maxConcurrent?: number
+    accepts?: AcceptRow[]
+    token?: string
+    authScheme?: 'Bearer' | 'GitHub'
+  } = {},
 ): HostClient {
   return new HostClient({
     runnerUrl: RUNNER,
     token: options.token ?? TOKEN,
+    ...(options.authScheme ? { authScheme: options.authScheme } : {}),
     name: options.name ?? 'laptop',
     maxConcurrent: options.maxConcurrent ?? 1,
     accepts: options.accepts ?? [],

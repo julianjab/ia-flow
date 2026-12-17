@@ -530,3 +530,45 @@ describe('project.yaml events', () => {
     expect(build).toThrow(/reasn/)
   })
 })
+
+describe('runner.yaml hosts.github', () => {
+  function withHosts(hosts: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))
+    writeFileSync(join(dir, 'runner.yaml'), hosts)
+    return dir
+  }
+
+  it('without the key nothing changes: no hosts with a GitHub identity', () => {
+    expect(loadRunnerConfig(withHosts('settings: {}\n')).hosts).toEqual({})
+  })
+
+  it('takes orgs, teams, deny and the name prefix, with a 5 min TTL by default', () => {
+    const cfg = loadRunnerConfig(
+      withHosts(
+        'hosts:\n  github:\n    orgs: [acme]\n    teams: [acme/devs]\n    deny: [mallory]\n    namePrefix: dev-\n',
+      ),
+    )
+    expect(cfg.hosts.github).toEqual({
+      orgs: ['acme'],
+      teams: ['acme/devs'],
+      deny: ['mallory'],
+      namePrefix: 'dev-',
+      ttlSeconds: 300,
+    })
+  })
+
+  it('needs an org or a team: otherwise any GitHub account would be a host', () => {
+    expect(() => loadRunnerConfig(withHosts('hosts:\n  github: { deny: [mallory] }\n'))).toThrow(
+      /al menos una org o un equipo/,
+    )
+  })
+
+  it('caps the TTL at 5 minutes and rejects a team that is not org/slug', () => {
+    expect(() =>
+      loadRunnerConfig(withHosts('hosts:\n  github: { orgs: [acme], ttlSeconds: 3600 }\n')),
+    ).toThrow()
+    expect(() => loadRunnerConfig(withHosts('hosts:\n  github: { teams: [devs] }\n'))).toThrow(
+      /org\/slug/,
+    )
+  })
+})

@@ -120,6 +120,7 @@ describe('hostResources', () => {
       running: 1,
       accepts: [],
       lastSeen: '2026-10-15T12:00:00.000Z',
+      owner: 'token',
     }
     const [good, bad, none] = hostResources([
       { ...base, name: 'a', stats: { at: '2026-10-15T12:00:00.000Z', worktrees: 4 } },

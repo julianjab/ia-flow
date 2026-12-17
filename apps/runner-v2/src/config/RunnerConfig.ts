@@ -232,6 +232,44 @@ export const RunnerFileSchema = z.strictObject({
        *  evento más `agentId` y `eventType` (ej. `{ field: repo, op: in, value: [eks] }`). Sin
        *  condiciones, todo. Las evalúa el runner, antes de darle la tarea. */
       accepts: z.array(AcceptRow).optional(),
+      /** Cómo se presenta ante el runner. `token` (default): el bearer compartido, en
+       *  IA_FLOW_HOST_TOKEN. `github`: el token de GitHub de quien presta la máquina
+       *  (IA_FLOW_HOST_GITHUB_TOKEN, o GITHUB_TOKEN); el runner lo verifica contra `hosts.github`
+       *  y el host se tiene que llamar como su login (con el prefijo del runner). Scopes mínimos:
+       *  `read:user` y `read:org`. */
+      auth: z.enum(['token', 'github']).optional(),
+    })
+    .optional(),
+  /**
+   * Del lado del runner: hosts que se presentan con su propia identidad de GitHub en vez del token
+   * compartido de hosts (que sigue funcionando igual). Cada uno queda amarrado a su login: se
+   * suscribe como `<namePrefix><login>`, nadie más puede tomar ese nombre, y sacar a la persona de
+   * las orgs/equipos le saca el host (a más tardar en `ttlSeconds`). Sin esta clave, nada cambia.
+   */
+  hosts: z
+    .strictObject({
+      github: z
+        .strictObject({
+          /** Basta con ser miembro activo de una (`acme`). */
+          orgs: z.array(z.string().min(1)).default([]),
+          /** `org/slug`: basta con uno. Con `orgs` y `teams`, hacen falta las dos cosas. */
+          teams: z.array(z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'org/slug')).default([]),
+          /** Logins que no entran aunque sean de la org (sin distinguir mayúsculas). */
+          deny: z.array(z.string().min(1)).default([]),
+          /** El nombre del host es `<namePrefix><login>` (`dev-` → `remote:dev-alice`). */
+          namePrefix: z
+            .string()
+            .regex(/^([a-z0-9][a-z0-9-]*)?$/, 'minúsculas, dígitos y guiones')
+            .default(''),
+          /** Cuánto vale una verificación. Tope: 300 (5 min). */
+          ttlSeconds: z.number().int().positive().max(300).default(300),
+          /** Para GitHub Enterprise. Default: `https://api.github.com`. */
+          apiUrl: z.url().optional(),
+        })
+        .refine((github) => github.orgs.length > 0 || github.teams.length > 0, {
+          message: 'hosts.github necesita al menos una org o un equipo',
+        })
+        .optional(),
     })
     .optional(),
   /** Los system prompts del deploy que cualquier agente nombra por id
@@ -395,6 +433,8 @@ export interface RunnerConfig {
   slack: { users: SlackUserDirectory }
   providers: Record<string, Record<string, unknown>>
   host: NonNullable<RunnerFile['host']>
+  /** `hosts:` de runner.yaml: los hosts con identidad de GitHub (del lado del runner). */
+  hosts: NonNullable<RunnerFile['hosts']>
   /** `systemPrompts` de `runner.yaml`: el catálogo que el engine resuelve por id. Se relee con la
    *  fuente global. */
   systemPrompts: SystemPromptCatalog
@@ -628,6 +668,7 @@ export function loadRunnerConfig(path: string): RunnerConfig {
     slack: { users: file.slack?.users ?? {} },
     providers: file.providers,
     host: file.host ?? {},
+    hosts: file.hosts ?? {},
     systemPrompts: { resolve: (id) => prompts.get(id) },
     mcp: file.mcp,
     mcpHost: file.mcpHost,

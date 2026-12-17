@@ -51,6 +51,8 @@ export interface HostSettings {
   name: string
   runner: string
   token: string
+  /** Cómo presenta `token`: el bearer compartido o (`GitHub`) su identidad de GitHub. */
+  authScheme: 'Bearer' | 'GitHub'
   maxConcurrent: number
   accepts: NonNullable<RunnerConfig['host']['accepts']>
   /** El id del provider con que corre las tareas (de `providers`). */
@@ -61,17 +63,26 @@ export interface HostSettings {
 export function hostSettings(cfg: RunnerConfig, env = process.env): HostSettings {
   const name = env.IA_FLOW_HOST_NAME?.trim() || cfg.host.name
   const runner = env.IA_FLOW_HOST_RUNNER_URL?.trim() || cfg.host.runner
-  const token = env.IA_FLOW_HOST_TOKEN?.trim()
+  const github = cfg.host.auth === 'github'
+  // Con `auth: github`, el token de GitHub de quien presta la máquina: el runner sólo le pregunta a
+  // GitHub quién es (`read:user`, `read:org`) y no lo reenvía.
+  const token = github
+    ? env.IA_FLOW_HOST_GITHUB_TOKEN?.trim() || env.GITHUB_TOKEN?.trim()
+    : env.IA_FLOW_HOST_TOKEN?.trim()
   const missing = [
     !name && 'host.name (o IA_FLOW_HOST_NAME)',
     !runner && 'host.runner (o IA_FLOW_HOST_RUNNER_URL)',
-    !token && 'IA_FLOW_HOST_TOKEN (el token de hosts del runner)',
+    !token &&
+      (github
+        ? 'IA_FLOW_HOST_GITHUB_TOKEN o GITHUB_TOKEN (tu token de GitHub, con read:user y read:org)'
+        : 'IA_FLOW_HOST_TOKEN (el token de hosts del runner)'),
   ].filter(Boolean)
   if (missing.length > 0) throw new Error(`--host necesita ${missing.join(', ')}`)
   return {
     name: name as string,
     runner: runner as string,
     token: token as string,
+    authScheme: github ? 'GitHub' : 'Bearer',
     maxConcurrent: cfg.host.maxConcurrent ?? 1,
     accepts: cfg.host.accepts ?? [],
     provider: hostProvider(cfg),
@@ -152,6 +163,7 @@ export async function mountHost(
   const client = new HostClient({
     runnerUrl: settings.runner,
     token: settings.token,
+    authScheme: settings.authScheme,
     name: settings.name,
     maxConcurrent: settings.maxConcurrent,
     accepts: settings.accepts,

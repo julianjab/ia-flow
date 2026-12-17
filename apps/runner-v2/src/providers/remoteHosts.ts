@@ -6,17 +6,40 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { providerRegistry } from '@ia-flow/agent-engine'
-import { type HostInfo, RemoteHub, type RemoteHubOptions } from '@ia-flow/provider-remote'
+import {
+  GithubHostIdentity,
+  type HostInfo,
+  RemoteHub,
+  type RemoteHubOptions,
+} from '@ia-flow/provider-remote'
 import { type HostResources, MachineResourcesSchema } from '@ia-flow/shared'
+import type { RunnerConfig } from '../config/RunnerConfig.js'
 
-/** `onTelemetry`: lo que exportan los hosts (ver `hostTelemetry.ts`). */
+/** `hosts.github` de runner.yaml. */
+export type HostsGithub = NonNullable<RunnerConfig['hosts']['github']>
+
+/** `onTelemetry`: lo que exportan los hosts (ver `hostTelemetry.ts`). `github`: los hosts con
+ *  identidad de GitHub (`hosts.github`), junto al token compartido. */
 export function mountRemoteHosts(
   onTelemetry?: RemoteHubOptions['onTelemetry'],
   token = process.env.IA_FLOW_HOST_TOKEN?.trim(),
+  github?: HostsGithub,
 ): RemoteHub {
   return new RemoteHub({
     registry: providerRegistry,
     token: token || undefined,
+    ...(github
+      ? {
+          identity: new GithubHostIdentity({
+            orgs: github.orgs,
+            teams: github.teams,
+            deny: github.deny,
+            ttlMs: github.ttlSeconds * 1_000,
+            ...(github.apiUrl ? { apiUrl: github.apiUrl } : {}),
+          }),
+          identityNamePrefix: github.namePrefix,
+        }
+      : {}),
     ...(onTelemetry ? { onTelemetry } : {}),
   })
 }
