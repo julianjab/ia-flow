@@ -1,6 +1,7 @@
 import { Action, type PipelineExecutionContext } from '@ia-flow/agent-engine'
 import { type SlackClient, threadTsOf } from '@ia-flow/slack-api'
 import { z } from 'zod'
+import { type SlackWorkingMarks, WORKING_REACTION } from './SlackSetStatusAction.js'
 
 const Input = z.strictObject({
   channel: z.string().min(1).describe('El id del canal (ej. C0ABC123).'),
@@ -24,6 +25,8 @@ export interface SlackPostMessageOptions {
   /** Sólo contesta donde vino el pedido: el hilo o el DM de `origin(ctx)`. Sin origen (el pedido
    *  no vino de Slack), no publica nada. */
   origin?: (ctx: PipelineExecutionContext) => SlackOrigin | undefined
+  /** Las 👀 que puso `slack_set_status`: al publicar en un hilo que tiene una, la saca. */
+  marks?: SlackWorkingMarks
 }
 
 /** `slack_post_message`: publica en un canal o en un hilo. Escribe: un agente sólo la recibe con
@@ -49,7 +52,18 @@ export class SlackPostMessageAction extends Action<typeof Input, string> {
       text: input.text,
       ...(threadTs ? { threadTs } : {}),
     })
+    if (threadTs) await this.clearMark(input.channel, threadTs)
     return this.client.permalink(posted.channel, posted.ts)
+  }
+
+  /** La 👀 de «estoy trabajando» del hilo, si `slack_set_status` puso una: ya se contestó. Que no
+   *  se pueda sacar no hace fallar lo que ya se publicó. */
+  private async clearMark(channel: string, threadTs: string): Promise<void> {
+    const messageTs = this.options.marks?.take(channel, threadTs)
+    if (!messageTs) return
+    await this.client
+      .removeReaction({ channel, ts: messageTs, name: WORKING_REACTION })
+      .catch(() => undefined)
   }
 }
 
