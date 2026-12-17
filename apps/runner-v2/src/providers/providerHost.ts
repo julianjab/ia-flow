@@ -45,7 +45,8 @@ import { machineResources } from '../telemetry/resources.js'
 import { ClosedPrWorktrees, githubPullRequests } from '../workspace/ClosedPrWorktrees.js'
 import { HostWorktrees } from '../workspace/HostWorktrees.js'
 import { mountWorkspace } from '../workspace/mountWorkspace.js'
-import { CLAUDE_CLI_TYPE, createProvider, providerIds } from './providers.js'
+import { apiProviderConfig, modelAliasesOf } from './hostApiConfig.js'
+import { ANTHROPIC_PROVIDER, CLAUDE_CLI_TYPE, createProvider, providerIds } from './providers.js'
 
 export interface HostSettings {
   name: string
@@ -85,6 +86,24 @@ export function hostSettings(cfg: RunnerConfig, env = process.env): HostSettings
     maxConcurrent: cfg.host.maxConcurrent ?? 1,
     accepts: cfg.host.accepts ?? [],
     provider: hostProvider(cfg),
+  }
+}
+
+/** Para un host con la Messages API: alias del CLI → id de la API, y fuera lo que sólo entiende el
+ *  CLI, con una línea de log por corrida que lo cambió. */
+export function apiConfigTranslator(
+  providerConfig: Record<string, unknown> | undefined,
+  log: (line: string) => void,
+): (raw: Record<string, unknown>, agentId: string) => Record<string, unknown> {
+  const aliases = modelAliasesOf(providerConfig)
+  return (raw, agentId) => {
+    const { config, dropped, aliased } = apiProviderConfig(raw, aliases)
+    const notes = [
+      ...(aliased ? [`model ${aliased.from} → ${aliased.to}`] : []),
+      ...(dropped.length ? [`sin ${dropped.join(', ')} (son del CLI)`] : []),
+    ]
+    if (notes.length) log(`${agentId}: providerConfig para la Messages API: ${notes.join('; ')}`)
+    return config
   }
 }
 
@@ -185,6 +204,9 @@ export async function mountHost(
       gitCredential: () => github.auth.getToken(),
       log: opts.log,
       worktrees,
+      ...(settings.provider === ANTHROPIC_PROVIDER
+        ? { providerConfig: apiConfigTranslator(cfg.providers[ANTHROPIC_PROVIDER], opts.log) }
+        : {}),
     }),
   })
   return { client, settings, githubAuthMode: github.mode, worktrees, closedPrs }
@@ -205,7 +227,11 @@ export function providerTaskRunner(opts: {
    *  worktree queda en disco. */
   worktrees?: Pick<HostWorktrees, 'begin' | 'end' | 'adopt'>
   fetchImpl?: typeof fetch
+  /** Cómo se adapta el `providerConfig` que viajó al provider de este host (ver
+   *  `hostApiConfig.ts`). Sin esto, tal cual. */
+  providerConfig?: (raw: Record<string, unknown>, agentId: string) => Record<string, unknown>
 }): TaskRunner {
+  const adapt = opts.providerConfig ?? ((raw: Record<string, unknown>) => raw)
   return async (task, runner, signal): Promise<RunResult> => {
     const ctx = contextOf(task)
     const prepare = () => opts.session.dirFor(ctx)
@@ -238,7 +264,7 @@ export function providerTaskRunner(opts: {
         prompt,
         systemPrompts: task.systemPrompts,
         variables: task.variables,
-        providerConfig: task.providerConfig,
+        providerConfig: adapt(task.providerConfig, task.agentId),
         mcpServers: link.mcpServers(),
         tools,
         ctx,

@@ -913,6 +913,28 @@ host:
   `readOnlyHint` lo declara el propio servidor, `allowTools` es la garantía. Con política, un cuerpo
   que no es JSON-RPC legible se rechaza.
 
+**Un host con la Messages API** (`host.provider: anthropic-api`). El `providerConfig` que un agente
+declara para `remote:*` suele estar escrito para el CLI. El host lo traduce así antes de correr:
+
+| Viene | Qué hace el host |
+| --- | --- |
+| `model: opus`, `sonnet` (un alias del CLI) | Lo traduce al id con `providers.anthropic-api.modelAliases` (defaults: `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`). Un alias que no está hace fallar la corrida, y el error dice cuáles hay |
+| `model: claude-…` | Pasa tal cual |
+| `mode`, `surface`, `env`, `timeoutMinutes`, `maxStopNudges` | Los descarta: sólo cambian cómo se lanza el CLI. Una línea de log nombra las claves, nunca los valores de `env` |
+| `args`, `disallowedTools` con algo | La corrida falla: cambian lo que el agente puede hacer, y la Messages API no lo puede cumplir (sus tools son las que manda el runner) |
+
+```yaml
+# runner.yaml del host
+providers:
+  anthropic-api:
+    modelAliases: { haiku: claude-haiku-5-5 }   # se suma a los defaults (o los pisa)
+host:
+  provider: anthropic-api
+```
+
+La credencial va en el ambiente del proceso del host (`CLAUDE_CODE_OAUTH_TOKEN` o `ANTHROPIC_API_KEY`),
+nunca en el `runner.yaml`. La lee el provider; los procesos que corre el agente no la heredan.
+
 **Las credenciales del host no llegan al agente.** El `claude` que lanza un provider `claude-cli`
 no recibe `ANTHROPIC_API_KEY`, ninguna `IA_FLOW_HOST_*` ni ninguna `IA_FLOW_*` con
 TOKEN/SECRET/KEY/PASSWORD/PEM en el nombre. Las mismas tampoco llegan a lo que el CLI corre.
