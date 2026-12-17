@@ -953,6 +953,66 @@ host:
 La credencial va en el ambiente del proceso del host (`CLAUDE_CODE_OAUTH_TOKEN` o `ANTHROPIC_API_KEY`),
 nunca en el `runner.yaml`. La lee el provider; los procesos que corre el agente no la heredan.
 
+**Entradas `remote:*` de un tipo (`type`).** Un host es un provider más, de un tipo: el de su
+`host.provider` (`anthropic-api`, o una entrada `type: claude-cli`). Lo declara al suscribirse
+(`providerType`) y el runner lo usa para rutear. Un agente puede escribir una entrada `remote:*` por
+tipo, cada una con la config de ese tipo:
+
+```yaml
+# el agente, en el runner
+providers:
+  - id: remote:*
+    type: claude-cli                # sólo hosts que corren el CLI
+    config: { model: opus, timeoutMinutes: 90 }
+  - id: remote:*
+    type: anthropic-api             # sólo hosts con la Messages API
+    config: { model: claude-opus-5-5, maxToolRounds: 200 }
+  - id: anthropic-api               # el respaldo
+```
+
+- **Sin `type`, como siempre:** la entrada cubre cualquier host, y su config viaja tal cual (un host
+  con la Messages API la traduce, arriba).
+- **Con `type`, se valida al cargar** contra el schema de ese tipo, aunque todavía no haya ningún
+  host suscrito. Un tipo desconocido rompe la carga. Hoy hay `anthropic-api` y `claude-cli`.
+- **`providerType` sólo rutea.** Lo afirma el host, así que no le da nada más: un host que miente
+  sobre su tipo recibe las mismas credenciales y MCP que cualquier host con su autenticación. En el
+  peor caso corre una config escrita para otro tipo, igual que con una entrada sin `type`.
+- **Versiones mezcladas.** Un runner anterior no conoce `providerType` y responde `400`. El host
+  reintenta **una** vez sin él, y sólo si el `400` nombra `providerType`. Desde ahí recibe sólo las
+  entradas sin `type`. Un host anterior, que no lo manda, también recibe sólo las entradas sin
+  `type`.
+
+**Qué le puede pedir un agente a un host CLI (`agentLimits`).** Un host `claude-cli` corre en SU
+máquina con la config que viaja del runner: `args` (flags del CLI tal cual), `env`,
+`disallowedTools`, `mode`, `surface`. Sin un límite del lado del host, un agente decidiría con qué
+permisos corre `claude` en la laptop de una persona (`--dangerously-skip-permissions`,
+`disallowedTools: []`). `providers.<id>.agentLimits` de la config del host lo acota:
+
+```yaml
+# runner.yaml del host
+providers:
+  claude-tmux:
+    type: claude-cli
+    mode: tmux
+    agentLimits:
+      allow: [ model, env, timeoutMinutes ]           # las claves del providerConfig que puede traer
+      args: [ --verbose ]                             # los flags permitidos, tal cual
+      env: [ CLAUDE_CODE_MAX_OUTPUT_TOKENS ]          # los nombres de variable permitidos
+      models: [ opus, sonnet ]
+      max: { timeoutMinutes: 120 }
+host:
+  provider: claude-tmux
+```
+
+- **Un host con identidad de GitHub sin `agentLimits` se cierra solo.** Usa los defaults de la
+  máquina de una persona: `allow: [model, env, timeoutMinutes, maxStopNudges]`, ningún `args`, y en
+  `env` sólo `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` y
+  `MAX_THINKING_TOKENS`. Un agente no puede cambiarle `disallowedTools`, `mode` ni `surface`.
+- **Un host del token compartido** (un pod del deploy) sin `agentLimits` sigue como siempre.
+- **En cualquier host**, una variable `IA_FLOW_*` en `env` no pasa nunca.
+- **Lo que se pasa hace fallar la corrida**, con un error que nombra la clave, el flag o la
+  variable, nunca su valor. Un `agentLimits` mal escrito no deja arrancar el host.
+
 **Las credenciales del host no llegan al agente.** El `claude` que lanza un provider `claude-cli`
 no recibe `ANTHROPIC_API_KEY`, ninguna `IA_FLOW_HOST_*` ni ninguna `IA_FLOW_*` con
 TOKEN/SECRET/KEY/PASSWORD/PEM en el nombre. Las mismas tampoco llegan a lo que el CLI corre.
