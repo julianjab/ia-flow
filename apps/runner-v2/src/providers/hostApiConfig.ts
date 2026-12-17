@@ -101,7 +101,12 @@ export function apiProviderConfig(
   if (Array.isArray(config.systemPrompts) && options.hostSystemPrompts?.length) {
     config.systemPrompts = [...options.hostSystemPrompts, ...(config.systemPrompts as string[])]
   }
-  if (options.limits) checkLimits(config, options.limits)
+  if (options.limits) {
+    checkLimits(config, options.limits)
+    // Con tope de `maxTokens`, el provider no puede pasarlo por su cuenta: su reintento ante una
+    // respuesta cortada duplica `maxTokens` (hasta 128k).
+    if (options.limits.max?.maxTokens !== undefined) config.bumpMaxTokensOnTruncation = false
+  }
   return { config, dropped, ...(aliased ? { aliased } : {}) }
 }
 

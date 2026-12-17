@@ -123,9 +123,6 @@ export interface MountedHost {
   worktrees: HostWorktrees
   /** Lo que quedó en disco de un PR que ya se cerró: worktree, carriles y branch local. */
   closedPrs: ClosedPrWorktrees
-  /** Con la Messages API: cómo se traduce el `providerConfig` de cada corrida (`hostApiConfig.ts`).
-   *  Es el mismo que recibe `providerTaskRunner`. */
-  adaptConfig?: (raw: Record<string, unknown>, agentId: string) => Record<string, unknown>
 }
 
 /** Cada cuánto barre los worktrees que quedaron en disco (además de al arrancar). */
@@ -174,12 +171,14 @@ export async function mountHost(
     cwd: (ctx) => session.dirFor(ctx),
     log: opts.log,
   })
-  // Con la Messages API, el `providerConfig` que viaja (escrito para el CLI) se traduce; con
-  // claude-cli, tal cual. Se arma antes de suscribirse: una config mal escrita no arranca.
-  const adaptConfig =
-    settings.provider === ANTHROPIC_PROVIDER
-      ? apiConfigTranslator(cfg.providers[ANTHROPIC_PROVIDER], opts.log)
-      : undefined
+  // Se arma antes de suscribirse: una config del provider mal escrita no arranca.
+  const run = hostTaskRunner(cfg, settings.provider, {
+    provider,
+    session,
+    gitCredential: () => github.auth.getToken(),
+    log: opts.log,
+    worktrees,
+  })
   const client = new HostClient({
     runnerUrl: settings.runner,
     token: settings.token,
@@ -189,23 +188,21 @@ export async function mountHost(
     accepts: settings.accepts,
     // La memoria, el disco de sus worktrees y cuántos hay: el runner los muestra con este host.
     stats: () => machineResources({ diskPath: root, worktreesRoot: root }),
-    run: providerTaskRunner({
-      provider,
-      session,
-      gitCredential: () => github.auth.getToken(),
-      log: opts.log,
-      worktrees,
-      ...(adaptConfig ? { providerConfig: adaptConfig } : {}),
-    }),
+    run,
   })
-  return {
-    client,
-    settings,
-    githubAuthMode: github.mode,
-    worktrees,
-    closedPrs,
-    ...(adaptConfig ? { adaptConfig } : {}),
-  }
+  return { client, settings, githubAuthMode: github.mode, worktrees, closedPrs }
+}
+
+/** Las corridas del host con su provider: con la Messages API, el `providerConfig` que viaja
+ *  (escrito para el CLI) se traduce (`hostApiConfig.ts`); con claude-cli, tal cual. */
+export function hostTaskRunner(
+  cfg: RunnerConfig,
+  providerId: string,
+  deps: Omit<Parameters<typeof providerTaskRunner>[0], 'providerConfig'>,
+): TaskRunner {
+  if (providerId !== ANTHROPIC_PROVIDER) return providerTaskRunner(deps)
+  const adapt = apiConfigTranslator(cfg.providers[ANTHROPIC_PROVIDER], deps.log)
+  return providerTaskRunner({ ...deps, providerConfig: adapt })
 }
 
 /**

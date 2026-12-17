@@ -930,6 +930,12 @@ perder un tope que el agente pusiera ahí (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`); `ag
 para tenerlo. Los `systemPrompts` del agente se **suman** a los del host, después de ellos, y no los
 reemplazan.
 
+- **`max.maxTokens` es el tope real.** Con él, el host fuerza `bumpMaxTokensOnTruncation: false`. Si
+  no, ante una respuesta cortada el provider reintenta con el doble, hasta 128k.
+- **`allow` es lo que cierra el resto.** Sin `allow`, un agente todavía puede traer `resumeMessages`
+  (una conversación arbitraria, que se paga como tokens de entrada), `mcpTransport`, `clearToolUses`
+  o `stream`. Para el host de una persona, poné `allow` con las claves que de verdad usan los agentes.
+
 ```yaml
 # runner.yaml del host
 providers:

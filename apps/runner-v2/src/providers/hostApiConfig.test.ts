@@ -1,7 +1,4 @@
 import { describe, expect, it } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { parseAnthropicAgentConfig } from '@ia-flow/provider-anthropic-api'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
 import {
@@ -10,7 +7,7 @@ import {
   DEFAULT_MODEL_ALIASES,
   modelAliasesOf,
 } from './hostApiConfig.js'
-import { mountHost, providerTaskRunner } from './providerHost.js'
+import { hostTaskRunner, providerTaskRunner } from './providerHost.js'
 
 /** Un `remote:*` como los de hoy: escrito para el CLI. */
 const CLI_REMOTE = {
@@ -103,7 +100,7 @@ describe('agentLimits: what an agent can ask of the host', () => {
       expect(() => translate({ [key]: max + 1 }, { max: { [key]: max } })).toThrow(
         new RegExp(`${key} ${max + 1} pasa el tope de ${max}`),
       )
-      expect(translate({ [key]: max }, { max: { [key]: max } })).toEqual({ [key]: max })
+      expect(translate({ [key]: max }, { max: { [key]: max } })).toMatchObject({ [key]: max })
     }
     // `thinking.budgetTokens` cuenta contra thinkingBudgetTokens.
     expect(() =>
@@ -119,6 +116,21 @@ describe('agentLimits: what an agent can ask of the host', () => {
     expect(() => translate({ model: 'opus' }, limits)).toThrow(/claude-opus-5-5 no está entre/)
     expect(translate({ model: 'sonnet' }, limits)).toEqual({ model: 'claude-sonnet-5-5' })
     expect(() => translate({ effort: 'max' }, limits)).toThrow(/effort max no está entre/)
+  })
+
+  it('with a maxTokens cap the provider cannot pass it on its own (no bump on truncation)', () => {
+    expect(translate({ maxTokens: 8000 }, { max: { maxTokens: 8000 } })).toEqual({
+      maxTokens: 8000,
+      bumpMaxTokensOnTruncation: false,
+    })
+    // Aunque el agente lo pida en true.
+    expect(
+      translate({ bumpMaxTokensOnTruncation: true }, { max: { maxTokens: 8000 } }),
+    ).toMatchObject({ bumpMaxTokensOnTruncation: false })
+    // Sin tope de maxTokens, no se toca.
+    expect(translate({ maxTokens: 8000 }, { max: { maxToolRounds: 10 } })).toEqual({
+      maxTokens: 8000,
+    })
   })
 
   it('allow: a key not in the list fails', () => {
@@ -141,35 +153,35 @@ describe('agentLimits: what an agent can ask of the host', () => {
 })
 
 describe('the host wiring', () => {
-  const cfgOf = (provider: string, providers: RunnerConfig['providers']) =>
-    ({
-      host: { name: 'laptop', runner: 'http://127.0.0.1:1', provider },
-      providers,
-    }) as RunnerConfig
+  const cfg = {
+    providers: { 'anthropic-api': {}, claude: { type: 'claude-cli' } },
+  } as unknown as RunnerConfig
 
-  async function mount(provider: string, providers: RunnerConfig['providers']) {
-    const saved = { ...process.env }
-    Object.assign(process.env, {
-      IA_FLOW_HOST_TOKEN: 'secreto',
-      IA_FLOW_GITHUB_AUTH_MODE: 'static',
-      GITHUB_TOKEN: 'gh',
+  async function runOnce(providerId: string): Promise<Record<string, unknown>> {
+    let seen: Record<string, unknown> = {}
+    const run = hostTaskRunner(cfg, providerId, {
+      provider: {
+        id: providerId,
+        workspace: 'native',
+        run: async (ctx: { providerConfig: Record<string, unknown> }) => {
+          seen = ctx.providerConfig
+          return { outcome: 'success' }
+        },
+      } as never,
+      session: { dirFor: async () => '/tmp', takeNotice: async () => undefined } as never,
+      gitCredential: async () => undefined,
+      log: () => {},
     })
-    try {
-      return await mountHost(cfgOf(provider, providers), {
-        workspaceDir: mkdtempSync(join(tmpdir(), 'host-api-')),
-        log: () => {},
-      })
-    } finally {
-      for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name]
-      Object.assign(process.env, saved)
-    }
+    await run(task({ ...CLI_REMOTE }), { base: 'http://127.0.0.1:1' }, new AbortController().signal)
+    return seen
   }
 
-  it('mountHost with the Messages API translates; with claude-cli the config arrives untouched', async () => {
-    const api = await mount('anthropic-api', { 'anthropic-api': {} })
-    expect(api.adaptConfig?.(CLI_REMOTE, 'implementer')).toEqual({ model: 'claude-opus-5-5' })
-    const cli = await mount('claude', { claude: { type: 'claude-cli', mode: 'print' } })
-    expect(cli.adaptConfig).toBeUndefined()
+  it('the run of a host with the Messages API gets the translated config', async () => {
+    expect(await runOnce('anthropic-api')).toEqual({ model: 'claude-opus-5-5' })
+  })
+
+  it('with claude-cli the config arrives untouched', async () => {
+    expect(await runOnce('claude')).toEqual(CLI_REMOTE)
   })
 
   it('end to end through providerTaskRunner: no env value reaches the provider or the log', async () => {
@@ -190,19 +202,7 @@ describe('the host wiring', () => {
       providerConfig: apiConfigTranslator({}, (line: string) => logs.push(line)),
     })
     const result = await run(
-      {
-        runId: 'r1',
-        agentId: 'implementer',
-        prompt: 'hacé la tarea',
-        systemPrompts: [],
-        variables: {},
-        mcpServers: [],
-        providerConfig: { model: 'sonnet', env: { SECRET_THING: 'valor-SECRETO' } },
-        tools: [],
-        workspaceTools: [],
-        event: { id: 'e', type: 'issue.status_changed', payload: {}, occurredAt: 'x' },
-        endpoints: { tools: '/t', inbox: '/i', conversation: '/c', text: '/x', result: '/r' },
-      },
+      task({ model: 'sonnet', env: { SECRET_THING: 'valor-SECRETO' } }),
       { base: 'http://127.0.0.1:1' },
       new AbortController().signal,
     )
@@ -216,3 +216,19 @@ describe('the host wiring', () => {
     expect(everything).not.toContain('SECRET_THING')
   })
 })
+
+function task(providerConfig: Record<string, unknown>) {
+  return {
+    runId: 'r1',
+    agentId: 'implementer',
+    prompt: 'hacé la tarea',
+    systemPrompts: [],
+    variables: {},
+    mcpServers: [],
+    providerConfig,
+    tools: [],
+    workspaceTools: [],
+    event: { id: 'e', type: 'issue.status_changed', payload: {}, occurredAt: 'x' },
+    endpoints: { tools: '/t', inbox: '/i', conversation: '/c', text: '/x', result: '/r' },
+  }
+}
