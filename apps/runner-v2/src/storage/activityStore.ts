@@ -141,6 +141,9 @@ function* pruneSteps(
   const events = daysAgo(cfg.inbox.retentionDays)
   const traces = daysAgo(cfg.inbox.traceRetentionDays ?? cfg.inbox.retentionDays)
   const reader = new SqliteActivityReader(database)
+  if (cfg.inbox.skippedPayloadDays !== undefined) {
+    yield* reader.clearSkippedPayloads(daysAgo(cfg.inbox.skippedPayloadDays))
+  }
   yield* reader.pruneSteps({ events, traces })
   improvements.prune(events)
   yield

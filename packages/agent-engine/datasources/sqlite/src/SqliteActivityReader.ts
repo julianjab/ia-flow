@@ -493,6 +493,38 @@ export class SqliteActivityReader {
   }
 
   /**
+   * Vacía el payload de los eventos que nadie despachó (`skipped`, `ignored`) anteriores a
+   * `olderThan`, de a `batch` por paso: quedan su tipo, su motivo, sus ids y su scope. El payload es
+   * lo que más pesa de `event_log`, y lo de un skipped sólo lo leen los replays (`--replay-events`,
+   * el de un ámbito), que miran lo reciente. Por `event_log_occurred`, con un cursor: no vuelve a
+   * pasar por lo que ya vació.
+   */
+  *clearSkippedPayloads(olderThan: string, batch = PRUNE_BATCH): Generator<{ payloads: number }> {
+    const next = this.db.prepare(
+      `SELECT rowid AS id, occurred_at AS at FROM event_log
+         WHERE occurred_at >= $from AND occurred_at < $cutoff
+           AND outcome IN ('skipped', 'ignored') AND payload_json IS NOT NULL
+         ORDER BY occurred_at LIMIT $batch`,
+    )
+    const clear = this.db.prepare(
+      'UPDATE event_log SET payload_json = NULL WHERE rowid IN (SELECT value FROM json_each($ids))',
+    )
+    for (let from = ''; ; ) {
+      const rows = next.all({ $from: from, $cutoff: olderThan, $batch: batch }) as {
+        id: number
+        at: string
+      }[]
+      if (rows.length === 0) return
+      const payloads = this.inTransaction(() =>
+        this.changed(clear, { $ids: JSON.stringify(rows.map((row) => row.id)) }),
+      )
+      yield { payloads }
+      if (rows.length < batch) return
+      from = (rows[rows.length - 1] as { at: string }).at
+    }
+  }
+
+  /**
    * Devuelve al disco las páginas que liberó la poda, de a `pages` por paso (`PRAGMA
    * incremental_vacuum`). Sólo si la base está en `auto_vacuum = INCREMENTAL` —eso se elige al
    * crearla o con un `VACUUM` a mano—; si no, no hace nada: un `VACUUM` entero bloquea la base.

@@ -558,6 +558,7 @@ inbox:
   staleHours: 24        # "sin movimiento"
   retentionDays: 14
   # traceRetentionDays: 3   # la traza (execution_trace) con su propio corte; sin esto, retentionDays
+  # skippedPayloadDays: 7   # el payload de un evento skipped/ignored (lo leen sólo los replays); sin esto, retentionDays
   conversationRetentionDays: 90   # una conversación del asistente sin tocar
   commentExcerpt: 140   # cuánto de un comentario queda en el resumen del evento
   mergeMethod: squash

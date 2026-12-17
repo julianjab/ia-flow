@@ -39,6 +39,10 @@ export const InboxSection = z.strictObject({
   /** Cuántos días se guarda la traza de las ejecuciones (`execution_trace`, el grueso de la base).
    *  Sin esto, `retentionDays`. */
   traceRetentionDays: z.number().int().positive().optional(),
+  /** Cuántos días se guarda el payload de un evento que nadie despachó (`skipped`, `ignored`): lo
+   *  que más pesa de `event_log`, y sólo lo leen los replays. Después quedan su tipo, su motivo,
+   *  sus ids y su scope. Sin esto, `retentionDays` (se borra con el evento). */
+  skippedPayloadDays: z.number().int().positive().optional(),
   /** Cuántos días sin tocar se guarda una conversación del asistente. */
   conversationRetentionDays: z.number().int().positive().default(90),
   /** Cuánto de un comentario queda en el resumen de un evento. */
