@@ -10,7 +10,7 @@ export type {
   StoredEvent,
   StoredTraceRecord,
 } from './SqliteActivityReader.js'
-export { PRUNE_BATCH, SqliteActivityReader } from './SqliteActivityReader.js'
+export { PRUNE_BATCH, SqliteActivityReader, VACUUM_PAGES } from './SqliteActivityReader.js'
 export type { SqliteDatabase, SqliteStatement } from './SqliteDatabase.js'
 export type {
   DefinitionDocs,

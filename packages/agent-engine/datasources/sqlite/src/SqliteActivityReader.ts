@@ -99,10 +99,16 @@ export type PruneCutoff = string | { events: string; traces: string }
 /** Cuántas filas borra cada lote de la poda (`pruneSteps`): una transacción corta por lote. */
 export const PRUNE_BATCH = 5_000
 
+/** Cuántas páginas libres devuelve al disco cada paso de `vacuumSteps` (4 KB cada una). */
+export const VACUUM_PAGES = 2_000
+
 /** Las ejecuciones que una poda nunca toca. */
 const LIVE_EXECUTIONS = `SELECT id FROM executions WHERE status IN ('running', 'paused')`
 
 type SeqRow = { v: number | null } | null | undefined
+
+/** `PRAGMA auto_vacuum`: 0 = NONE, 1 = FULL, 2 = INCREMENTAL. */
+const INCREMENTAL_VACUUM = 2
 
 const AGENT_FAILURE = /el agente declaró que falló: ([\s\S]*)$/
 
@@ -483,6 +489,26 @@ export class SqliteActivityReader {
       })
       yield { ...none, executions }
       if (ids.length < batch) break
+    }
+  }
+
+  /**
+   * Devuelve al disco las páginas que liberó la poda, de a `pages` por paso (`PRAGMA
+   * incremental_vacuum`). Sólo si la base está en `auto_vacuum = INCREMENTAL` —eso se elige al
+   * crearla o con un `VACUUM` a mano—; si no, no hace nada: un `VACUUM` entero bloquea la base.
+   */
+  *vacuumSteps(pages = VACUUM_PAGES): Generator<{ freed: number }> {
+    const mode = (this.db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum: number } | null)
+      ?.auto_vacuum
+    if (mode !== INCREMENTAL_VACUUM) return
+    const free = () =>
+      (this.db.prepare('PRAGMA freelist_count').get() as { freelist_count: number }).freelist_count
+    for (let before = free(); before > 0; ) {
+      this.db.exec(`PRAGMA incremental_vacuum(${Math.max(1, Math.floor(pages))})`)
+      const after = free()
+      if (after >= before) return
+      yield { freed: before - after }
+      before = after
     }
   }
 

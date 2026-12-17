@@ -130,7 +130,8 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString()
 
 /** La poda de la base de actividad, paso por paso: la traza y los eventos por lotes
- *  (`SqliteActivityReader.pruneSteps`), las mejoras y las conversaciones (tablas chicas) al final. */
+ *  (`SqliteActivityReader.pruneSteps`), las mejoras y las conversaciones (tablas chicas), y al
+ *  final el espacio liberado, de vuelta al disco por lotes (`vacuumSteps`). */
 function* pruneSteps(
   cfg: RunnerConfig,
   database: Database,
@@ -139,8 +140,12 @@ function* pruneSteps(
 ): Generator<unknown> {
   const events = daysAgo(cfg.inbox.retentionDays)
   const traces = daysAgo(cfg.inbox.traceRetentionDays ?? cfg.inbox.retentionDays)
-  yield* new SqliteActivityReader(database).pruneSteps({ events, traces })
+  const reader = new SqliteActivityReader(database)
+  yield* reader.pruneSteps({ events, traces })
   improvements.prune(events)
   yield
   conversations.prune(daysAgo(cfg.inbox.conversationRetentionDays))
+  yield
+  // Lo que se borró vuelve al disco, si la base está en `auto_vacuum = INCREMENTAL`.
+  yield* reader.vacuumSteps()
 }
