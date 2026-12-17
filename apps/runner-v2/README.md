@@ -468,6 +468,7 @@ todas, comentadas: copialo a `.env`. Las principales:
 | `MEMORY_MCP_URL` | el MCP de memoria (`runner.yaml` lo nombra como `${MEMORY_MCP_URL}`) |
 | `IA_FLOW_HOST_TOKEN` | el token de hosts: el runner lo exige a los que se suscriben, y el host lo presenta |
 | `IA_FLOW_HOST_NAME`, `IA_FLOW_HOST_RUNNER_URL` | `--host`: pisan `host.name` y `host.runner` |
+| `IA_FLOW_HOST_GITHUB_TOKEN` | `--host` con `host.auth: github`: un token de GitHub de quien presta la máquina, sólo para esto (nunca cae en `GITHUB_TOKEN`). Clásico, con `read:user` y `read:org` y nada más: el runner rechaza uno con más scopes o que no los declara |
 | `IA_FLOW_API_TOKEN` | el token de la API de la web (`x-ia-flow-token`); sin él, la API responde 503 |
 | `IA_FLOW_GITHUB_CLIENT_ID` | (o `github.clientId`) el client id del login de cada persona en la web (device flow). De una GitHub App: el token actúa donde la App está instalada. De una OAuth App (con «Enable Device Flow»): actúa en todo lo que la persona ve, en cualquier cuenta |
 | `IA_FLOW_GITHUB_SCOPES` | (o `github.scopes`) sólo con una OAuth App: los scopes del login, p. ej. `repo project read:org` (`project` para mover cards del board; `repo` para issues y PRs privados). Una GitHub App los ignora |
@@ -804,6 +805,55 @@ providers:
     config: { model: opus }
   - id: claude-tmux         # el respaldo si no hay ninguno (sin respaldo, espera a que llegue uno)
 ```
+
+**Hosts con identidad de GitHub.** El token compartido sirve para máquinas propias, como un pod o
+tu laptop. Para que cada persona de un equipo preste su máquina sin repartir ese secreto, el
+runner puede aceptar hosts que se presentan con **su propio token de GitHub**:
+
+```yaml
+# runner.yaml del runner
+hosts:
+  github:
+    orgs: [ acme ]              # basta con ser miembro activo de una
+    teams: [ acme/devs ]        # opcional: org/slug; con orgs y teams hacen falta las dos
+    deny: [ mallory ]           # no entran aunque sean de la org
+    namePrefix: dev-            # obligatorio: el host de alice se llama dev-alice → remote:dev-alice
+    ttlSeconds: 300             # cuánto vale una verificación (tope: 5 min)
+
+# runner.yaml del host de alice
+host:
+  name: dev-alice
+  runner: https://ia-flow.example.com
+  auth: github                  # IA_FLOW_HOST_GITHUB_TOKEN
+```
+
+- **El nombre queda amarrado al login.** Con su identidad, alice sólo puede suscribirse como
+  `<namePrefix>alice`. El login se compara en minúsculas, como lo trata GitHub. `namePrefix` es
+  obligatorio y no vacío: los hosts de personas viven en un espacio de nombres aparte, así que el
+  login `ci` nunca puede tomar el host `ci` del token compartido, ni siquiera si ese pod se cayó.
+  Al revés tampoco: con `hosts.github`, el token compartido no puede suscribir un nombre que empiece
+  con el prefijo (`dev-pod` lo pisaría el login `pod`). Un nombre ya
+  suscrito por otro dueño (otra persona, o un host del token compartido) responde `409`: nadie
+  toma las tareas de otro host. El token compartido sigue funcionando igual, y sin `hosts.github`
+  nada cambia.
+- **Cada request se revalida.** `subscribe`, `poll` y `stats` verifican la identidad
+  (`GET /user` más la membresía) con un cache de a lo sumo `ttlSeconds`. Si a la persona la sacan
+  de la org o la ponen en `deny`, su host se cae en el siguiente poll, a más tardar al vencer el
+  cache. Sus corridas en curso terminan como perdidas y el engine las retoma con otro candidato.
+  Sólo saca un host lo que GitHub dice de ese mismo login: un token basura no saca a nadie. Un
+  rechazo se recuerda 60 s, para no gastar el límite de GitHub de la IP del runner.
+- **Falla cerrado.** Si el cache venció y GitHub no responde (responde 5xx, un 403 o 429 por
+  límite, o un 200 que no es JSON), la API contesta `503` y no reusa una verificación vieja. El host
+  no se cae por eso: si GitHub no vuelve, lo saca el lease.
+- **El token sólo se usa para preguntarle a GitHub quién es.** No se guarda (el cache es por su
+  hash), no se reenvía y no aparece en respuestas ni logs. Tiene que ser un token clásico con
+  `read:user` y `read:org` y **nada más** (`X-OAuth-Scopes`). Se rechaza uno con `repo` u otro
+  scope, y uno que no declara sus scopes, como un fine-grained o el de una App, porque no hay cómo
+  saber qué puede. El host clona y pushea con sus propias credenciales (`github:` de su runner.yaml),
+  no con este token.
+- **Telemetría.** Una persona sólo exporta si tiene un host suscrito, con un tope de 120 exports
+  por minuto. Cada export queda anotado con su dueño (`ia.host.owner`, que pisa lo que traiga el
+  host). Los hosts del token compartido exportan como siempre: sin tope y sin anotación.
 
 **Qué corre dónde.** La tarea es el `ProviderRunContext` del agente en JSON: prompt, system
 prompts, variables, `providerConfig`, los MCP externos (con su credencial resuelta), la conversación

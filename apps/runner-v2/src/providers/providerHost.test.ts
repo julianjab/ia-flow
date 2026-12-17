@@ -135,10 +135,21 @@ describe('hostSettings', () => {
       name: 'otra',
       runner: 'https://runner',
       token: 'secreto',
+      authScheme: 'Bearer',
       maxConcurrent: 1,
       accepts: [{ field: 'repo', op: 'eq', value: 'eks' }],
       provider: 'claude-tmux',
     })
+  })
+
+  it('with auth: github, presents the GitHub token of whoever lends the machine', () => {
+    const cfg = cfgOf({ name: 'alice', runner: 'https://runner', auth: 'github' }, CLI)
+    const env = { IA_FLOW_HOST_TOKEN: 'shared', GITHUB_TOKEN: 'gho_clone_with_repo' }
+    expect(
+      hostSettings(cfg, { ...env, IA_FLOW_HOST_GITHUB_TOKEN: 'gho_alice_host' }),
+    ).toMatchObject({ token: 'gho_alice_host', authScheme: 'GitHub' })
+    // Neither the shared token nor GITHUB_TOKEN (the clone one, usually with `repo`) is a fallback.
+    expect(() => hostSettings(cfg, env)).toThrow(/IA_FLOW_HOST_GITHUB_TOKEN/)
   })
 
   it('runs with any provider of providers — the Messages API too — named in host.provider', () => {

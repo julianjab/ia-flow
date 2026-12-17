@@ -6,17 +6,40 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { providerRegistry } from '@ia-flow/agent-engine'
-import { type HostInfo, RemoteHub, type RemoteHubOptions } from '@ia-flow/provider-remote'
+import {
+  GithubHostIdentity,
+  type HostInfo,
+  RemoteHub,
+  type RemoteHubOptions,
+} from '@ia-flow/provider-remote'
 import { type HostResources, MachineResourcesSchema } from '@ia-flow/shared'
+import type { RunnerConfig } from '../config/RunnerConfig.js'
 
-/** `onTelemetry`: lo que exportan los hosts (ver `hostTelemetry.ts`). */
+/** `hosts.github` de runner.yaml. */
+export type HostsGithub = NonNullable<RunnerConfig['hosts']['github']>
+
+/** `onTelemetry`: lo que exportan los hosts (ver `hostTelemetry.ts`). `github`: los hosts con
+ *  identidad de GitHub (`hosts.github`), junto al token compartido. */
 export function mountRemoteHosts(
   onTelemetry?: RemoteHubOptions['onTelemetry'],
   token = process.env.IA_FLOW_HOST_TOKEN?.trim(),
+  github?: HostsGithub,
 ): RemoteHub {
   return new RemoteHub({
     registry: providerRegistry,
     token: token || undefined,
+    ...(github
+      ? {
+          identity: new GithubHostIdentity({
+            orgs: github.orgs,
+            teams: github.teams,
+            deny: github.deny,
+            ttlMs: github.ttlSeconds * 1_000,
+            ...(github.apiUrl ? { apiUrl: github.apiUrl } : {}),
+          }),
+          identityNamePrefix: github.namePrefix,
+        }
+      : {}),
     ...(onTelemetry ? { onTelemetry } : {}),
   })
 }
@@ -48,7 +71,15 @@ export function nodeHandler(fetchLike: (req: Request) => Promise<Response | unde
       if (!url.pathname.startsWith('/v1/hosts') && !url.pathname.startsWith('/v1/runs')) {
         return false
       }
-      const response = await fetchLike(await toRequest(url, req))
+      let request: Request
+      try {
+        request = await toRequest(url, req)
+      } catch (error) {
+        if (!(error instanceof TooLarge)) throw error
+        res.writeHead(413).end()
+        return true
+      }
+      const response = await fetchLike(request)
       if (!response) return false
       res.writeHead(response.status, Object.fromEntries(response.headers.entries()))
       res.end(Buffer.from(await response.arrayBuffer()))
@@ -56,6 +87,11 @@ export function nodeHandler(fetchLike: (req: Request) => Promise<Response | unde
     },
   }
 }
+
+/** Lo más que se lee de un request antes de saber de quién es: el hub corta en 5 MB después. */
+const MAX_REQUEST_BYTES = 6 * 1024 * 1024
+
+class TooLarge extends Error {}
 
 async function toRequest(url: URL, req: IncomingMessage): Promise<Request> {
   const headers = new Headers()
@@ -65,7 +101,12 @@ async function toRequest(url: URL, req: IncomingMessage): Promise<Request> {
   const method = req.method ?? 'GET'
   if (method === 'GET' || method === 'HEAD') return new Request(url, { method, headers })
   const chunks: Buffer[] = []
-  for await (const chunk of req) chunks.push(chunk as Buffer)
+  let size = 0
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length
+    if (size > MAX_REQUEST_BYTES) throw new TooLarge()
+    chunks.push(chunk as Buffer)
+  }
   return new Request(url, { method, headers, body: Buffer.concat(chunks) })
 }
 

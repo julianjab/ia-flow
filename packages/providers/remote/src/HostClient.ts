@@ -24,8 +24,11 @@ export const CLOSED_BY_RUNNER = 'el runner cerró la corrida'
 export interface HostClientOptions {
   /** La base del runner (`https://ia-flow.example.com`), sin `/v1`. */
   runnerUrl: string
-  /** El bearer de hosts del runner. */
+  /** El bearer de hosts del runner, o (con `authScheme: 'GitHub'`) el token de GitHub de quien
+   *  presta la máquina: el runner lo verifica y le amarra el nombre a su login. */
   token: string
+  /** Default: `Bearer` (el token compartido de hosts). */
+  authScheme?: 'Bearer' | 'GitHub'
   name: string
   maxConcurrent: number
   accepts: AcceptRow[]
@@ -194,7 +197,7 @@ export class HostClient {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.options.token}`,
+        authorization: `${this.options.authScheme ?? 'Bearer'} ${this.options.token}`,
       },
       body: JSON.stringify(body),
     })

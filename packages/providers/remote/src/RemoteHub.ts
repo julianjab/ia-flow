@@ -2,6 +2,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { Condition, type ProviderRegistry } from '@ia-flow/agent-engine'
 import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
+import { type HostIdentity, normalizeLogin } from './HostIdentity.js'
 import {
   type AcceptRow,
   ConversationPost,
@@ -29,6 +30,13 @@ export interface RemoteHubOptions {
   /** El bearer que presentan los hosts. Sin él, la API de hosts responde 503: nunca queda abierta
    *  por olvido. Las rutas de una corrida no lo usan: su token va en el path. */
   token: string | undefined
+  /** Hosts que se presentan con su propio token de GitHub (`Authorization: GitHub <token>`): su
+   *  nombre queda amarrado a su login (`identityNamePrefix` + login). Convive con `token`. */
+  identity?: HostIdentity
+  /** Obligatorio con `identity`, y no vacío: los hosts de personas se llaman `<prefijo><login>`, en
+   *  un espacio de nombres aparte de los del token compartido (un login `ci` no puede ser el host
+   *  `ci` del deploy). */
+  identityNamePrefix?: string
   /** Cuánto sin pedir tareas hasta dar un host por ido. Default: 45 s. */
   leaseMs?: number
   /** Cuánto espera un poll sin novedades antes de volver vacío. Default: 20 s. */
@@ -39,6 +47,8 @@ export interface RemoteHubOptions {
   /** Lo que un host exporta con el SDK estándar (OTLP/HTTP JSON, ya parseado), para que el runner
    *  lo guarde y lo reexporte como suyo. Sin esto, esas rutas responden 404. */
   onTelemetry?: (signal: TelemetrySignal, payload: unknown) => void | Promise<void>
+  /** Exports de telemetría por minuto que acepta de cada dueño. Default: 120. */
+  telemetryPerMinute?: number
 }
 
 export type TelemetrySignal = 'traces' | 'logs'
@@ -51,6 +61,8 @@ export interface HostInfo {
   running: number
   accepts: AcceptRow[]
   lastSeen: string
+  /** Quién lo suscribió: el token compartido, o el login de GitHub al que está amarrado. */
+  owner: string
   /** Lo último que mandó de sus recursos (`POST /stats`), tal cual, y cuándo. */
   stats?: HostStats
   statsAt?: string
@@ -96,6 +108,9 @@ class RemoteRunState {
   }
 }
 
+/** Quién se presenta ante la API de hosts: el token compartido, o una persona de GitHub. */
+type Owner = 'token' | `github:${string}`
+
 class HostState {
   session = randomUUID()
   lastSeen: number
@@ -110,6 +125,7 @@ class HostState {
   constructor(
     public subscription: SubscribeRequest,
     now: number,
+    readonly owner: Owner,
   ) {
     this.lastSeen = now
     this.accept(subscription)
@@ -167,11 +183,20 @@ export class RemoteHub {
   private readonly now: () => number
   private readonly timer: ReturnType<typeof setInterval> | undefined
 
+  /** Exports de telemetría de cada dueño en el minuto en curso. */
+  private readonly telemetryWindow = new Map<string, { start: number; count: number }>()
+
   constructor(private readonly options: RemoteHubOptions) {
+    if (options.identity && !options.identityNamePrefix) {
+      throw new Error(
+        'hosts con identidad de GitHub necesitan un identityNamePrefix no vacío: si no, un login ' +
+          'podría tomar el nombre de un host del token compartido',
+      )
+    }
     // Un agente que nombra `remote:<name>` espera a que su host se suscriba (el runner recién
     // arrancado retoma lo pausado antes de que vuelvan los hosts), en vez de fallar. Sin token
     // ningún host se puede suscribir: ahí no hay nada que esperar, y falla como siempre.
-    if (options.token) options.registry.expectDynamic(providerId(''))
+    if (options.token || options.identity) options.registry.expectDynamic(providerId(''))
     this.now = options.now ?? Date.now
     const every = options.sweepIntervalMs ?? DEFAULT_SWEEP_MS
     if (every > 0) {
@@ -193,6 +218,7 @@ export class RemoteHub {
       running: host.runs.size,
       accepts: host.subscription.accepts,
       lastSeen: new Date(host.lastSeen).toISOString(),
+      owner: host.owner,
       ...(host.stats ? { stats: host.stats } : {}),
       ...(host.statsAt !== undefined ? { statsAt: new Date(host.statsAt).toISOString() } : {}),
     }))
@@ -261,13 +287,16 @@ export class RemoteHub {
     const parts = path.slice(PROTOCOL_PREFIX.length + 1).split('/')
     try {
       if (parts[0] === 'runs') return await this.onRun(parts, req)
-      const denied = this.authorize(req)
-      if (denied) return denied
-      if (parts[1] === 'subscribe') return await this.onSubscribe(req)
-      if (parts[1] === 'telemetry') return await this.onTelemetry(parts[2], req)
-      if (parts[2] === 'poll' && parts[1]) return await this.onPoll(parts[1], req)
-      if (parts[2] === 'stats' && parts[1]) return await this.onStats(parts[1], req)
-      return json(404, { error: 'ruta desconocida' })
+      const auth = await this.authorize(req)
+      if ('response' in auth) {
+        // Una persona que dejó de entrar (revocada, sacada de la org) pierde su host ya, no al
+        // vencer el lease: sus corridas terminan `lost` y el engine las reasigna. Sólo si GitHub
+        // dijo que ESE login ya no entra: un token basura no saca a nadie, y un 503 (GitHub no
+        // responde) tampoco — falla cerrado y, si no vuelve, la saca el lease.
+        if (auth.revoked) this.dropSession(parts, auth.revoked)
+        return auth.response
+      }
+      return await this.onHosts(parts, req, auth.owner)
     } catch (error) {
       if (error instanceof BadRequest) return json(400, { error: error.message })
       this.log.error(`api de hosts: ${(error as Error).message}`)
@@ -275,8 +304,24 @@ export class RemoteHub {
     }
   }
 
-  /** Un export OTLP/HTTP de un host. Sólo JSON: el exporter `-http` del SDK lo manda así. */
-  private async onTelemetry(signal: string | undefined, req: Request): Promise<Response> {
+  private async onHosts(parts: string[], req: Request, owner: Owner): Promise<Response> {
+    const [, session, kind] = parts
+    if (session === 'subscribe') return await this.onSubscribe(req, owner)
+    if (session === 'telemetry') return await this.onTelemetry(kind, req, owner)
+    if (kind === 'poll' && session) return await this.onPoll(session, req, owner)
+    if (kind === 'stats' && session) return await this.onStats(session, req, owner)
+    return json(404, { error: 'ruta desconocida' })
+  }
+
+  /** Un export OTLP/HTTP de un host. Sólo JSON: el exporter `-http` del SDK lo manda así. Una
+   *  persona sólo exporta si tiene un host suscrito, con tope por minuto, y lo que manda queda
+   *  anotado con quién es (`ia.host.owner`, pisando lo que traiga). Un host del token compartido,
+   *  como siempre. */
+  private async onTelemetry(
+    signal: string | undefined,
+    req: Request,
+    owner: Owner,
+  ): Promise<Response> {
     const handler = this.options.onTelemetry
     if (!handler || (signal !== 'traces' && signal !== 'logs')) {
       return json(404, { error: 'ruta desconocida' })
@@ -284,14 +329,56 @@ export class RemoteHub {
     if (!(req.headers.get('content-type') ?? '').includes('application/json')) {
       return json(415, { error: 'sólo OTLP/HTTP JSON' })
     }
-    await handler(signal, await body(req))
+    if (owner !== 'token' && ![...this.hosts.values()].some((host) => host.owner === owner)) {
+      return json(403, { error: 'sin host suscrito no hay telemetría' })
+    }
+    // Los pods del token compartido quedan como siempre: sin tope ni anotación.
+    if (owner === 'token') {
+      await handler(signal, await body(req))
+      return json(200, {})
+    }
+    if (!this.withinTelemetryLimit(owner)) return json(429, { error: 'demasiada telemetría' })
+    await handler(signal, annotateOwner(signal, await body(req), owner))
     return json(200, {})
   }
 
-  private async onSubscribe(req: Request): Promise<Response> {
+  private withinTelemetryLimit(owner: Owner): boolean {
+    const now = this.now()
+    const window = this.telemetryWindow.get(owner)
+    if (!window || now - window.start >= 60_000) {
+      this.telemetryWindow.set(owner, { start: now, count: 1 })
+      return true
+    }
+    window.count += 1
+    return window.count <= (this.options.telemetryPerMinute ?? 120)
+  }
+
+  private async onSubscribe(req: Request, owner: Owner): Promise<Response> {
     const subscription = parse(SubscribeRequest, await body(req))
+    // El prefijo es de las personas: con identidades activas, el token compartido no puede tomar
+    // un nombre `<prefijo>…` (si no, el login `pod` pisaría al host `dev-pod` cuando se cae).
+    const prefix = this.options.identityNamePrefix
+    if (
+      owner === 'token' &&
+      this.options.identity &&
+      prefix &&
+      subscription.name.startsWith(prefix)
+    ) {
+      return json(403, { error: `los nombres ${prefix}… son de los hosts con identidad de GitHub` })
+    }
+    if (owner !== 'token') {
+      const expected = `${this.options.identityNamePrefix ?? ''}${owner.slice('github:'.length)}`
+      if (subscription.name !== expected) {
+        return json(403, { error: `con tu identidad de GitHub el host se llama ${expected}` })
+      }
+    }
+    // De acá al `set` no hay ningún await: dos suscripciones simultáneas con el mismo nombre no
+    // pueden ganar las dos.
     const existing = this.hosts.get(subscription.name)
-    const host = existing ?? new HostState(subscription, this.now())
+    if (existing && existing.owner !== owner) {
+      return json(409, { error: `el host ${subscription.name} ya está suscrito por otro dueño` })
+    }
+    const host = existing ?? new HostState(subscription, this.now(), owner)
     if (existing) {
       // El mismo host que vuelve (se reinició, se cortó la red): sesión nueva, sus corridas siguen.
       existing.accept(subscription)
@@ -312,17 +399,19 @@ export class RemoteHub {
     return json(200, response)
   }
 
-  private async onStats(session: string, req: Request): Promise<Response> {
-    const host = [...this.hosts.values()].find((candidate) => candidate.session === session)
+  private async onStats(session: string, req: Request, owner: Owner): Promise<Response> {
+    const host = this.bySession(session)
     if (!host) return json(404, { error: 'sesión desconocida: volvé a suscribirte' })
+    if (host.owner !== owner) return json(403, { error: 'la sesión es de otro dueño' })
     host.stats = parse(HostStats, await body(req))
     host.statsAt = this.now()
     return json(200, {})
   }
 
-  private async onPoll(session: string, req: Request): Promise<Response> {
-    const host = [...this.hosts.values()].find((candidate) => candidate.session === session)
+  private async onPoll(session: string, req: Request, owner: Owner): Promise<Response> {
+    const host = this.bySession(session)
     if (!host) return json(404, { error: 'sesión desconocida: volvé a suscribirte' })
+    if (host.owner !== owner) return json(403, { error: 'la sesión es de otro dueño' })
     const { running } = parse(PollRequest, await body(req))
     host.lastSeen = this.now()
     this.checkRunning(host, new Set(running))
@@ -408,19 +497,70 @@ export class RemoteHub {
     this.log.warn(`host ${host.name} fuera: ${reason}`)
   }
 
-  private authorize(req: Request): Response | undefined {
-    const expected = this.options.token
-    if (!expected) return json(503, { error: 'la API de hosts no tiene token configurado' })
-    const given = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
-    const a = Buffer.from(given)
-    const b = Buffer.from(expected)
+  private bySession(session: string): HostState | undefined {
+    return [...this.hosts.values()].find((candidate) => candidate.session === session)
+  }
+
+  /** Un poll/stats rechazado por identidad: esa sesión se cae (si era de una persona). */
+  private dropSession(parts: string[], revoked: string): void {
+    const session = parts[2] === 'poll' || parts[2] === 'stats' ? parts[1] : undefined
+    const host = session ? this.bySession(session) : undefined
+    if (host && host.owner === `github:${revoked}`) {
+      this.drop(host, `la identidad de ${revoked} ya no entra`)
+    }
+  }
+
+  /** Quién llama: el token compartido (`Bearer`) o una persona de GitHub (`GitHub <token>`). El
+   *  token de GitHub nunca sale de acá: ni en la respuesta ni en el log. */
+  private async authorize(
+    req: Request,
+  ): Promise<{ owner: Owner } | { response: Response; revoked?: string }> {
+    const { token, identity } = this.options
+    if (!token && !identity) {
+      return { response: json(503, { error: 'la API de hosts no tiene token configurado' }) }
+    }
+    const header = req.headers.get('authorization') ?? ''
+    const [scheme = '', given = ''] = header.split(/\s+/, 2)
+    if (/^github$/i.test(scheme)) {
+      if (!identity) return { response: json(401, { error: 'no autorizado' }) }
+      const check = await identity.verify(given)
+      if (!check.ok) {
+        this.log.warn(`host rechazado (${check.status}): ${check.reason}`)
+        const response = json(check.status, { error: check.reason })
+        return check.status === 403 && check.login
+          ? { response, revoked: normalizeLogin(check.login) }
+          : { response }
+      }
+      return { owner: `github:${normalizeLogin(check.login)}` }
+    }
+    if (!token) return { response: json(401, { error: 'no autorizado' }) }
+    const a = Buffer.from(header.replace(/^Bearer\s+/i, ''))
+    const b = Buffer.from(token)
     if (a.length !== b.length || !timingSafeEqual(a, b))
-      return json(401, { error: 'no autorizado' })
-    return undefined
+      return { response: json(401, { error: 'no autorizado' }) }
+    return { owner: 'token' }
   }
 }
 
 class BadRequest extends Error {}
+
+/** Un export OTLP con `ia.host.owner` en cada resource: quién lo mandó lo dice el runner, no el
+ *  host (lo que traiga con esa clave se pisa). Lo que no tiene la forma OTLP pasa tal cual. */
+function annotateOwner(signal: TelemetrySignal, payload: unknown, owner: Owner): unknown {
+  const key = signal === 'traces' ? 'resourceSpans' : 'resourceLogs'
+  const groups = (payload as Record<string, unknown> | null)?.[key]
+  if (!Array.isArray(groups)) return payload
+  for (const group of groups as Array<{ resource?: { attributes?: unknown[] } }>) {
+    if (!group || typeof group !== 'object') continue
+    group.resource ??= {}
+    const attrs = Array.isArray(group.resource.attributes) ? group.resource.attributes : []
+    group.resource.attributes = [
+      ...attrs.filter((attr) => (attr as { key?: unknown })?.key !== 'ia.host.owner'),
+      { key: 'ia.host.owner', value: { stringValue: owner } },
+    ]
+  }
+  return payload
+}
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value)
