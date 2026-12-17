@@ -50,9 +50,10 @@ export interface ActivityStore {
   /** Cada evento anotado y cada registro de traza, en el momento. */
   onDispatch(listener: (entry: DispatchRecord) => void): () => void
   onTrace(listener: (record: TraceRecord) => void): () => void
-  /** Borra lo que tiene más de `retentionDays` (las conversaciones, `conversationRetentionDays`;
-   *  de las mejoras, sólo las ya decididas). */
-  prune(): void
+  /** Borra lo que tiene más de `retentionDays` (la traza, `traceRetentionDays`; las
+   *  conversaciones, `conversationRetentionDays`; de las mejoras, sólo las ya decididas), por
+   *  lotes: cada paso es una transacción corta. Quien la corre cede entre pasos (`startPruning`). */
+  pruneSteps(): Iterable<unknown>
   close(): void
 }
 
@@ -120,14 +121,34 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
       traceListeners.add(listener)
       return () => traceListeners.delete(listener)
     },
-    prune: () => {
-      const cutoff = new Date(Date.now() - cfg.inbox.retentionDays * DAY_MS).toISOString()
-      new SqliteActivityReader(database).prune(cutoff)
-      improvements.prune(cutoff)
-      conversations.prune(
-        new Date(Date.now() - cfg.inbox.conversationRetentionDays * DAY_MS).toISOString(),
-      )
-    },
+    pruneSteps: () => pruneSteps(cfg, database, improvements, conversations),
     close: () => database.close(),
   }
+}
+
+/** Hace `days` días, en ISO. */
+const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString()
+
+/** La poda de la base de actividad, paso por paso: la traza y los eventos por lotes
+ *  (`SqliteActivityReader.pruneSteps`), las mejoras y las conversaciones (tablas chicas), y al
+ *  final el espacio liberado, de vuelta al disco por lotes (`vacuumSteps`). */
+function* pruneSteps(
+  cfg: RunnerConfig,
+  database: Database,
+  improvements: { prune(cutoff: string): void },
+  conversations: { prune(cutoff: string): void },
+): Generator<unknown> {
+  const events = daysAgo(cfg.inbox.retentionDays)
+  const traces = daysAgo(cfg.inbox.traceRetentionDays ?? cfg.inbox.retentionDays)
+  const reader = new SqliteActivityReader(database)
+  if (cfg.inbox.skippedPayloadDays !== undefined) {
+    yield* reader.clearSkippedPayloads(daysAgo(cfg.inbox.skippedPayloadDays))
+  }
+  yield* reader.pruneSteps({ events, traces })
+  improvements.prune(events)
+  yield
+  conversations.prune(daysAgo(cfg.inbox.conversationRetentionDays))
+  yield
+  // Lo que se borró vuelve al disco, si la base está en `auto_vacuum = INCREMENTAL`.
+  yield* reader.vacuumSteps()
 }

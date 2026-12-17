@@ -544,7 +544,11 @@ En el mismo puerto que los webhooks, `--serve` expone la API de la web (contrato
 log de cada ejecución, en el momento: tools, mensajes del modelo con sus tokens, hooks del CLI,
 lo que vuelve de un host remoto). Es lo mismo que sale por OTLP, emitido una sola vez: la
 telemetría se registra siempre y OTLP es un destino más cuando hay endpoint. Se borra lo que tiene
-más de `inbox.retentionDays`.
+más de `inbox.retentionDays` (la traza, si se configura, con `inbox.traceRetentionDays`: es el
+grueso de la base). La poda corre en segundo plano, recién con el servidor escuchando (30 s después
+de arrancar y cada hora), por lotes de transacciones cortas: nunca demora el arranque ni frena un
+webhook. Borrar no achica el archivo (SQLite reusa el espacio); recuperarlo es un `VACUUM` a mano,
+con el runner parado.
 
 ```yaml
 # runner.yaml — todo opcional, estos son los defaults
@@ -553,6 +557,8 @@ inbox:
   statuses: { refine: Refine, refined: Refined, build: Build, review: Review }
   staleHours: 24        # "sin movimiento"
   retentionDays: 14
+  # traceRetentionDays: 3   # la traza (execution_trace) con su propio corte; sin esto, retentionDays
+  # skippedPayloadDays: 7   # el payload de un evento skipped/ignored (lo leen sólo los replays); sin esto, retentionDays
   conversationRetentionDays: 90   # una conversación del asistente sin tocar
   commentExcerpt: 140   # cuánto de un comentario queda en el resumen del evento
   mergeMethod: squash

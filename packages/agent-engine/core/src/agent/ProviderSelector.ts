@@ -1,10 +1,14 @@
 import type { Logger } from '@ia-flow/telemetry'
+import type { Lease } from '../engine/ConcurrencyLimits.js'
 import type { PipelineExecutionContext } from '../pipeline/Runnable.js'
 import type { Provider, ProviderRegistry } from './Provider.js'
 import type { ProviderCandidate } from './ProviderCandidate.js'
 
 /** Cuánto espera un agente cuyo provider dijo que no puede tomarlo, si no dice cuánto. */
 export const DEFAULT_RETRY_AFTER_MS = 30_000
+
+/** Sin topes (`ctx.limits`): no hay lugar que tomar ni devolver. */
+const NO_LEASE: Lease = Object.assign(() => {}, { withdraw: () => {} })
 
 /** El provider elegido para una corrida, con su lugar tomado: `release` lo devuelve. */
 export interface SelectedProvider {
@@ -48,6 +52,13 @@ export class ProviderSelector {
     let absentSince = Date.now()
     // La conversación que se retoma en un provider que va y viene: se lo espera (hasta su tope)
     // antes de seguir en otro candidato, que la empezaría de cero.
+    // Lo que se anotó de la espera en curso: una línea por espera, no por vuelta (ia-flow#382).
+    let noted: string | undefined
+    const note = (line: string) => {
+      if (line === noted) return
+      noted = line
+      this.log.info(line)
+    }
     let awaitPrefer =
       prefer !== undefined &&
       this.registry.isDynamic(prefer) &&
@@ -64,7 +75,7 @@ export class ProviderSelector {
         awaitPrefer = false
       }
       if (concrete.length === 0) {
-        await this.waitForAny(absentSince)
+        await this.waitForAny(absentSince, note)
         continue
       }
       absentSince = Date.now()
@@ -81,9 +92,7 @@ export class ProviderSelector {
         const absent = this.absentBefore(picked.candidate)
         return { ...picked, skipped: [...skipped, ...picked.skipped, ...absent] }
       }
-      this.log.info(
-        `${this.agentId}: ningún provider puede tomarlo ahora (${picked.busy.join('; ')})`,
-      )
+      note(`${this.agentId}: ningún provider puede tomarlo ahora (${picked.busy.join('; ')})`)
       await Promise.race([
         this.somethingFrees(ctx, picked.retryAfterMs),
         ...(dynamic ? [this.registry.changed()] : []),
@@ -159,13 +168,11 @@ export class ProviderSelector {
 
   /** Sin ningún candidato registrado: espera a que llegue uno — sin tope con un comodín; con el
    *  de los dinámicos con nombre, y pasado ese tope es un error que dice qué no llegó. */
-  private async waitForAny(absentSince: number): Promise<void> {
+  private async waitForAny(absentSince: number, note: (line: string) => void): Promise<void> {
     const ids = this.candidates.map((c) => c.id).join(', ')
     const maxWaitMs = this.namedDynamicWaitMs()
     if (maxWaitMs === undefined) {
-      this.log.info(
-        `${this.agentId}: ningún provider registrado para ${ids} — espera a que llegue uno`,
-      )
+      note(`${this.agentId}: ningún provider registrado para ${ids} — espera a que llegue uno`)
       await this.registryChange()
       return
     }
@@ -212,14 +219,16 @@ export class ProviderSelector {
         busy.push(`${candidate.id}: ya no está registrado`)
         continue
       }
-      const release = ctx.limits ? ctx.limits.tryAcquire(this.slots(provider)) : () => {}
-      if (!release) {
+      const lease = ctx.limits ? ctx.limits.tryAcquire(this.slots(provider)) : NO_LEASE
+      if (!lease) {
         busy.push(`${candidate.id}: sin lugar`)
         continue
       }
       const admission = await this.admission(provider, ctx)
-      if (admission.accept) return { candidate, provider, release, skipped: busy }
-      release()
+      if (admission.accept) return { candidate, provider, release: lease, skipped: busy }
+      // Se tomó sólo para preguntar: devolverlo no despierta a los que esperan. Si despertara,
+      // dos agentes que esperan se despiertan entre sí sin fin (ia-flow#382).
+      lease.withdraw()
       busy.push(`${candidate.id}: ${admission.reason}`)
       retryAfterMs = Math.min(retryAfterMs ?? Number.POSITIVE_INFINITY, admission.retryAfterMs)
     }
@@ -317,13 +326,12 @@ export class ProviderSelector {
     }
   }
 
-  /** Hasta que se libere un lugar (cualquiera) o pase `retryAfterMs` si un provider lo pidió. */
+  /** Hasta que se libere un lugar que se usó (cualquiera) o pase `retryAfterMs` (sin él, el
+   *  default): el plazo siempre, también si todos estaban sin lugar — el lugar que faltaba pudo
+   *  ser uno que otro tomó sólo para preguntar, y devolverlo no despierta a nadie. */
   private somethingFrees(ctx: PipelineExecutionContext, retryAfterMs?: number): Promise<void> {
-    const waits: Promise<void>[] = []
+    const waits = [delay(retryAfterMs ?? DEFAULT_RETRY_AFTER_MS)]
     if (ctx.limits) waits.push(ctx.limits.released())
-    if (retryAfterMs !== undefined || !ctx.limits) {
-      waits.push(delay(retryAfterMs ?? DEFAULT_RETRY_AFTER_MS))
-    }
     return Promise.race(waits)
   }
 }

@@ -480,3 +480,66 @@ describe('Agent with several provider candidates', () => {
     })
   })
 })
+
+describe('ProviderSelector — sin provider libre (ia-flow#382)', () => {
+  /** Un logger que anota lo que se escribe en la traza. */
+  function recorder() {
+    const lines: string[] = []
+    const log = {
+      ...createLogger('test'),
+      info: (line: string) => void lines.push(line),
+      warn: (line: string) => void lines.push(line),
+    }
+    return { lines, log }
+  }
+  const declining = (id: string, accepts: { now: boolean }) => ({
+    id,
+    run: async () => ({ outcome: 'success' as const }),
+    canAccept: async () =>
+      accepts.now
+        ? { accept: true as const }
+        : { accept: false as const, reason: 'al tope (1/1)', retryAfterMs: 60_000 },
+  })
+
+  it('dos agentes que esperan no se despiertan entre sí: una línea por espera, y el event loop sigue', async () => {
+    const accepts = { now: false }
+    const registry = new ProviderRegistry()
+    registry.register(declining('host-a', accepts))
+    registry.register(declining('host-b', accepts))
+    const limits = new ConcurrencyLimits()
+    const { lines, log } = recorder()
+    const candidates = ['host-a', 'host-b'].map((id) => new ProviderCandidate({ id }))
+    const selecting = []
+    for (const id of ['a', 'b']) {
+      selecting.push(
+        new ProviderSelector(id, undefined, candidates, registry, log).select(ctx(limits)),
+      )
+      // Desfasados: así entraban en el ida y vuelta.
+      await sleep(5)
+    }
+    // Antes, este timer nunca corría: el ida y vuelta era sólo de microtareas.
+    await sleep(50)
+    const busy = lines.filter((line) => line.includes('ningún provider puede tomarlo'))
+    expect(busy).toHaveLength(2)
+    expect(busy.map((line) => line.split(':')[0])).toEqual(['a', 'b'])
+
+    // Cuando de verdad se libera un lugar, el que espera lo toma.
+    accepts.now = true
+    limits.tryAcquire([{ key: 'agent:otro', max: 1 }])?.()
+    const picked = await Promise.all(selecting)
+    expect(picked.map((selected) => selected.provider.id)).toEqual(['host-a', 'host-a'])
+  })
+
+  it('withdraw devuelve el lugar sin despertar a quien espera; soltarlo de verdad, sí', async () => {
+    const limits = new ConcurrencyLimits()
+    let woken = 0
+    void limits.released().then(() => woken++)
+    limits.tryAcquire([{ key: 'provider:x', max: 1 }])?.withdraw()
+    await tick()
+    expect(woken).toBe(0)
+    expect(limits.active('provider:x')).toBe(0)
+    limits.tryAcquire([{ key: 'provider:x', max: 1 }])?.()
+    await tick()
+    expect(woken).toBe(1)
+  })
+})

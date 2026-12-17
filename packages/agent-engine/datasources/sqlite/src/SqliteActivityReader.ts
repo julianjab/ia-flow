@@ -6,7 +6,7 @@ import type {
 } from '@ia-flow/agent-engine'
 import type { TraceRecord, TraceValue } from '@ia-flow/telemetry'
 import { migrate } from './migrations.js'
-import type { SqliteDatabase } from './SqliteDatabase.js'
+import type { SqliteDatabase, SqliteStatement } from './SqliteDatabase.js'
 import type { EventLogOutcome, EventSummaryValue } from './SqliteDispatchJournal.js'
 
 /** Una fila de `event_log`: un evento y qué se decidió con él. */
@@ -91,6 +91,24 @@ export interface PruneResult {
   traces: number
   executions: number
 }
+
+/** Desde cuándo se borra (ISO): uno para todo, o las trazas con su propio corte —son el grueso de
+ *  la base— y el resto (eventos, ejecuciones cerradas) con otro. */
+export type PruneCutoff = string | { events: string; traces: string }
+
+/** Cuántas filas borra cada lote de la poda (`pruneSteps`): una transacción corta por lote. */
+export const PRUNE_BATCH = 5_000
+
+/** Cuántas páginas libres devuelve al disco cada paso de `vacuumSteps` (4 KB cada una). */
+export const VACUUM_PAGES = 2_000
+
+/** Las ejecuciones que una poda nunca toca. */
+const LIVE_EXECUTIONS = `SELECT id FROM executions WHERE status IN ('running', 'paused')`
+
+type SeqRow = { v: number | null } | null | undefined
+
+/** `PRAGMA auto_vacuum`: 0 = NONE, 1 = FULL, 2 = INCREMENTAL. */
+const INCREMENTAL_VACUUM = 2
 
 const AGENT_FAILURE = /el agente declaró que falló: ([\s\S]*)$/
 
@@ -402,30 +420,167 @@ export class SqliteActivityReader {
   /**
    * Borra lo anterior a `olderThan` (ISO): los eventos, la traza de las ejecuciones que ya no
    * están vivas, y las ejecuciones que cerraron antes (con lo que recibieron). Una ejecución
-   * corriendo o pausada nunca se toca, por vieja que sea.
+   * corriendo o pausada nunca se toca, por vieja que sea. Todo de una vez: el runner, que no puede
+   * frenar su event loop, recorre `pruneSteps` cediendo entre lotes.
    */
-  prune(olderThan: string): PruneResult {
-    const changes = () =>
-      Number((this.db.prepare('SELECT changes() AS n').get() as { n: number }).n)
-    const cutoff = { $cutoff: olderThan }
+  prune(olderThan: PruneCutoff, batch = PRUNE_BATCH): PruneResult {
+    const total: PruneResult = { events: 0, traces: 0, executions: 0 }
+    for (const step of this.pruneSteps(olderThan, batch)) {
+      total.events += step.events
+      total.traces += step.traces
+      total.executions += step.executions
+    }
+    return total
+  }
+
+  /**
+   * La poda por lotes: cada paso borra hasta `batch` filas en su propia transacción y dice cuántas.
+   * Ninguna sentencia recorre una tabla grande: los eventos van por `event_log_occurred`, y la
+   * traza —sin índice sobre `start_time`, y crearlo sobre una base de GB sería otro recorrido—
+   * por rango de `seq` hasta el primero que no venció (`traceSeqFrom`). `seq` crece con el orden
+   * en que se anota cada span (al cerrarse), no con su `start_time`: el corte puede correrse lo
+   * que dura un span, nada para una retención en días.
+   */
+  *pruneSteps(olderThan: PruneCutoff, batch = PRUNE_BATCH): Generator<PruneResult> {
+    const cutoff =
+      typeof olderThan === 'string' ? { events: olderThan, traces: olderThan } : olderThan
+    const none = { events: 0, traces: 0, executions: 0 }
+    const deleteEvents = this.db.prepare(
+      `DELETE FROM event_log WHERE rowid IN (
+         SELECT rowid FROM event_log WHERE occurred_at < $cutoff LIMIT $batch)`,
+    )
+    for (;;) {
+      const events = this.inTransaction(() =>
+        this.changed(deleteEvents, { $cutoff: cutoff.events, $batch: batch }),
+      )
+      if (events > 0) yield { ...none, events }
+      if (events < batch) break
+    }
+    const end = this.traceSeqFrom(cutoff.traces)
+    const deleteTraces = this.db.prepare(
+      `DELETE FROM execution_trace WHERE seq >= $from AND seq < $to
+         AND execution_id NOT IN (${LIVE_EXECUTIONS})`,
+    )
+    for (let from = this.minTraceSeq() ?? end; from < end; from += batch) {
+      const to = Math.min(end, from + batch)
+      const traces = this.inTransaction(() => this.changed(deleteTraces, { $from: from, $to: to }))
+      yield { ...none, traces }
+    }
+    const closed = this.db.prepare(
+      `SELECT id FROM executions WHERE status NOT IN ('running', 'paused')
+         AND closed_at IS NOT NULL AND closed_at < $cutoff LIMIT $batch`,
+    )
+    for (;;) {
+      const ids = (closed.all({ $cutoff: cutoff.events, $batch: batch }) as { id: string }[]).map(
+        (row) => row.id,
+      )
+      if (ids.length === 0) break
+      const executions = this.inTransaction(() => {
+        const list = JSON.stringify(ids)
+        this.db
+          .prepare(
+            'DELETE FROM execution_inbox WHERE execution_id IN (SELECT value FROM json_each($ids))',
+          )
+          .run({ $ids: list })
+        return this.changed(
+          this.db.prepare('DELETE FROM executions WHERE id IN (SELECT value FROM json_each($ids))'),
+          { $ids: list },
+        )
+      })
+      yield { ...none, executions }
+      if (ids.length < batch) break
+    }
+  }
+
+  /**
+   * Vacía el payload de los eventos que nadie despachó (`skipped`, `ignored`) anteriores a
+   * `olderThan`, de a `batch` por paso: quedan su tipo, su motivo, sus ids y su scope. El payload es
+   * lo que más pesa de `event_log`, y lo de un skipped sólo lo leen los replays (`--replay-events`,
+   * el de un ámbito), que miran lo reciente. Por `event_log_occurred`, con un cursor: no vuelve a
+   * pasar por lo que ya vació.
+   */
+  *clearSkippedPayloads(olderThan: string, batch = PRUNE_BATCH): Generator<{ payloads: number }> {
+    const next = this.db.prepare(
+      `SELECT rowid AS id, occurred_at AS at FROM event_log
+         WHERE occurred_at >= $from AND occurred_at < $cutoff
+           AND outcome IN ('skipped', 'ignored') AND payload_json IS NOT NULL
+         ORDER BY occurred_at LIMIT $batch`,
+    )
+    const clear = this.db.prepare(
+      'UPDATE event_log SET payload_json = NULL WHERE rowid IN (SELECT value FROM json_each($ids))',
+    )
+    for (let from = ''; ; ) {
+      const rows = next.all({ $from: from, $cutoff: olderThan, $batch: batch }) as {
+        id: number
+        at: string
+      }[]
+      if (rows.length === 0) return
+      const payloads = this.inTransaction(() =>
+        this.changed(clear, { $ids: JSON.stringify(rows.map((row) => row.id)) }),
+      )
+      yield { payloads }
+      if (rows.length < batch) return
+      from = (rows[rows.length - 1] as { at: string }).at
+    }
+  }
+
+  /**
+   * Devuelve al disco las páginas que liberó la poda, de a `pages` por paso (`PRAGMA
+   * incremental_vacuum`). Sólo si la base está en `auto_vacuum = INCREMENTAL` —eso se elige al
+   * crearla o con un `VACUUM` a mano—; si no, no hace nada: un `VACUUM` entero bloquea la base.
+   */
+  *vacuumSteps(pages = VACUUM_PAGES): Generator<{ freed: number }> {
+    const mode = (this.db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum: number } | null)
+      ?.auto_vacuum
+    if (mode !== INCREMENTAL_VACUUM) return
+    const free = () =>
+      (this.db.prepare('PRAGMA freelist_count').get() as { freelist_count: number }).freelist_count
+    for (let before = free(); before > 0; ) {
+      this.db.exec(`PRAGMA incremental_vacuum(${Math.max(1, Math.floor(pages))})`)
+      const after = free()
+      if (after >= before) return
+      yield { freed: before - after }
+      before = after
+    }
+  }
+
+  /** El primer `seq` cuyo span empezó en o después de `cutoff` (o uno más que el último): hasta
+   *  ahí se poda. Búsqueda binaria por la clave primaria, sin recorrer la tabla. */
+  private traceSeqFrom(cutoff: string): number {
+    const first = this.minTraceSeq()
+    // Cada extremo en su propia consulta: `MIN(seq), MAX(seq)` juntos recorren la tabla.
+    const last = (this.db.prepare('SELECT MAX(seq) AS v FROM execution_trace').get() as SeqRow)?.v
+    if (first === undefined || last === null || last === undefined) return 0
+    const at = this.db.prepare(
+      'SELECT seq, start_time FROM execution_trace WHERE seq >= $seq ORDER BY seq LIMIT 1',
+    )
+    let lo = first
+    let hi = last + 1
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2)
+      const row = at.get({ $seq: mid }) as { seq: number; start_time: string } | null | undefined
+      if (!row || row.start_time >= cutoff) hi = mid
+      else lo = row.seq + 1
+    }
+    return lo
+  }
+
+  private minTraceSeq(): number | undefined {
+    const row = this.db.prepare('SELECT MIN(seq) AS v FROM execution_trace').get() as SeqRow
+    return row?.v ?? undefined
+  }
+
+  private changed(statement: SqliteStatement, params: Record<string, unknown>): number {
+    statement.run(params)
+    return Number((this.db.prepare('SELECT changes() AS n').get() as { n: number }).n)
+  }
+
+  private inTransaction<T>(fn: () => T): T {
     this.db.exec('BEGIN')
     try {
-      this.db.prepare('DELETE FROM event_log WHERE occurred_at < $cutoff').run(cutoff)
-      const events = changes()
-      this.db
-        .prepare(
-          `DELETE FROM execution_trace WHERE start_time < $cutoff AND execution_id NOT IN (
-             SELECT id FROM executions WHERE status IN ('running', 'paused'))`,
-        )
-        .run(cutoff)
-      const traces = changes()
-      const closed = `SELECT id FROM executions
-        WHERE status NOT IN ('running', 'paused') AND closed_at IS NOT NULL AND closed_at < $cutoff`
-      this.db.prepare(`DELETE FROM execution_inbox WHERE execution_id IN (${closed})`).run(cutoff)
-      this.db.prepare(`DELETE FROM executions WHERE id IN (${closed})`).run(cutoff)
-      const executions = changes()
+      const result = fn()
       this.db.exec('COMMIT')
-      return { events, traces, executions }
+      return result
     } catch (error) {
       this.db.exec('ROLLBACK')
       throw error

@@ -52,6 +52,7 @@ import {
 } from './providers/remoteHosts.js'
 import { runReplay } from './replay/runReplay.js'
 import { type ActivityStore, databasePath, openActivityStore } from './storage/activityStore.js'
+import { startPruning } from './storage/pruneScheduler.js'
 import { type AppStore, openAppStore } from './storage/SqliteAppScopes.js'
 import { aesGcmSealer, type SecretSealer, secretsKey } from './storage/secretSealer.js'
 import { startHeartbeat } from './telemetry/heartbeat.js'
@@ -286,6 +287,9 @@ async function startServing(
     onDelivery: (delivery) => inbox.delivered(delivery),
     onIgnored: (event, reason) => store.ignored(event, reason),
   })
+  // La poda de la base, recién con el servidor escuchando y por lotes: sincrónica al montar, con
+  // una base de GB, el pod no llegaba a responder `/health` antes de la liveness (T47).
+  const stopPruning = startPruning({ steps: () => store.pruneSteps(), log })
   // Lo que se retoma tras un reinicio queda vencido: que corra ya, con los providers registrados
   // — no en el primer tick, y nunca en una validación o un evento suelto. Recién con el servidor
   // escuchando: un MCP `hosted` lo sirve este proceso, y Anthropic llega a él por la URL pública;
@@ -300,6 +304,7 @@ async function startServing(
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
       stopHeartbeat()
+      stopPruning()
       stopClosedPrSweep()
       mcpHost?.close()
       hosts.close()
