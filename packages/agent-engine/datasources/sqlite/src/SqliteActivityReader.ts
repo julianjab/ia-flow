@@ -457,13 +457,18 @@ export class SqliteActivityReader {
       if (events < batch) break
     }
     const end = this.traceSeqFrom(cutoff.traces)
+    // `start_time` también: el rango sale de una búsqueda binaria que supone `seq` y `start_time`
+    // en orden, y una fila nueva con un `start_time` viejo (un timestamp que faltó y quedó en 1970,
+    // el reloj corrido de un host) podía correr el corte y llevarse traza reciente.
     const deleteTraces = this.db.prepare(
-      `DELETE FROM execution_trace WHERE seq >= $from AND seq < $to
+      `DELETE FROM execution_trace WHERE seq >= $from AND seq < $to AND start_time < $cutoff
          AND execution_id NOT IN (${LIVE_EXECUTIONS})`,
     )
     for (let from = this.minTraceSeq() ?? end; from < end; from += batch) {
       const to = Math.min(end, from + batch)
-      const traces = this.inTransaction(() => this.changed(deleteTraces, { $from: from, $to: to }))
+      const traces = this.inTransaction(() =>
+        this.changed(deleteTraces, { $from: from, $to: to, $cutoff: cutoff.traces }),
+      )
       yield { ...none, traces }
     }
     const closed = this.db.prepare(
