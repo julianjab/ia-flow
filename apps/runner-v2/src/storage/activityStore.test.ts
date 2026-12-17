@@ -43,7 +43,7 @@ describe('openActivityStore — la poda', () => {
     const store = storeWith('{ retentionDays: 14, traceRetentionDays: 3 }')
     prune(store)
     expect(store.activity.trace('closed')).toEqual([])
-    expect(store.activity.recentEvents()).toHaveLength(1)
+    expect(store.activity.recentEvents(10)).toHaveLength(1)
     store.close()
   })
 
@@ -51,7 +51,7 @@ describe('openActivityStore — la poda', () => {
     const store = storeWith('{ retentionDays: 14 }')
     prune(store)
     expect(store.activity.trace('closed')).toHaveLength(1)
-    expect(store.activity.recentEvents()).toHaveLength(1)
+    expect(store.activity.recentEvents(10)).toHaveLength(1)
     store.close()
   })
 })
