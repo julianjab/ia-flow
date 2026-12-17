@@ -92,3 +92,20 @@ export function assemblePayload(
   // `{{event.payload.x}}` en los briefs: el payload se ve a sí mismo bajo `event.payload`.
   return { ...payload, event: { payload: { ...payload } } }
 }
+
+/**
+ * Lo que el clasificador de un `whenText` recorta primero si el evento no entra: lo grande y de
+ * poco valor para decidir (el PRD, el timeline, las notas de los repos, el PRD de un hijo) y
+ * `event.payload`, el espejo del payload entero. Lo chico y decisivo (el body de un comentario o
+ * de un review, sus hechos) se recorta sólo si con esto no alcanza.
+ */
+export const WHEN_TEXT_EXPENDABLE: readonly string[] = [
+  'event.payload',
+  'task.description',
+  'task.comments',
+  'task.news',
+  'task.repo_prompts',
+  'task.blockers',
+  'project.repos',
+  'childPrd',
+]

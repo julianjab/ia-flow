@@ -32,12 +32,22 @@ const log = createLogger('agent-engine.when-text')
 /** Cuánto del evento se le muestra a quien decide. */
 const MAX_EVENT_CHARS = 12_000
 
+export interface CapabilityTextClassifierOptions {
+  /** Los campos que se recortan primero si el evento no entra (rutas punteadas, lo de abajo
+   *  también): los grandes y de poco valor para decidir, como el PRD o el timeline. Los pone la
+   *  app, que conoce la forma de sus eventos. */
+  expendable?: readonly string[]
+}
+
 /**
  * El `TextClassifier` del engine: pide la capacidad `whenText`. Sin nadie que la cumpla, o si
  * falla, el veredicto es `null` — lo que tiene el gate no corre, nunca se adivina.
  */
 export class CapabilityTextClassifier implements TextClassifier {
-  constructor(private readonly capabilities: CapabilityInvoker) {}
+  constructor(
+    private readonly capabilities: CapabilityInvoker,
+    private readonly options: CapabilityTextClassifierOptions = {},
+  ) {}
 
   async classify({
     whenText,
@@ -59,7 +69,7 @@ export class CapabilityTextClassifier implements TextClassifier {
     try {
       const verdict = await this.capabilities.invoke(WHEN_TEXT, {
         criterion: whenText.text,
-        event: eventJson(event),
+        event: eventJson(event, this.options.expendable),
         // Siempre, aunque vacío: un `{{instructions}}` sin valor quedaría literal en el prompt.
         instructions: (whenText.systemPrompts ?? []).join('\n\n'),
       })
@@ -113,23 +123,53 @@ function setAt(target: Record<string, unknown>, keys: readonly string[], value: 
 /** Topes por string, de mayor a menor: se baja hasta que el evento entra en `MAX_EVENT_CHARS`. */
 const STRING_CAPS = [4_000, 1_500, 600, 250, 100]
 
+/** Los topes de los campos prescindibles: se bajan ANTES de tocar cualquier otro texto. */
+const EXPENDABLE_CAPS = [1_500, 250, 0]
+
+/** Cada string de `value` recortado a lo que diga `capOf` para su ruta (`task.description`). */
+function capStrings(value: unknown, path: string, capOf: (path: string) => number): unknown {
+  if (typeof value === 'string') {
+    const cap = capOf(path)
+    return value.length > cap ? `${value.slice(0, cap)}…(recortado)` : value
+  }
+  if (Array.isArray(value)) return value.map((item, i) => capStrings(item, `${path}.${i}`, capOf))
+  if (!isObject(value)) return value
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [
+      key,
+      capStrings(child, path ? `${path}.${key}` : key, capOf),
+    ]),
+  )
+}
+
 /**
  * El evento en JSON, recortado POR CAMPO: un corte desde el principio se llevaba lo que viene al
- * final (el `body` del comentario, detrás de la descripción y el timeline del issue). Así toda la
- * estructura sobrevive y sólo se acortan los textos largos.
+ * final (el `body` del comentario, detrás de la descripción y el timeline del issue). Primero se
+ * recortan los campos prescindibles (`expendable`, rutas punteadas: lo de abajo también) hasta
+ * vaciarlos; sólo si no alcanza se baja el tope de todos los textos a la vez. Así los campos chicos
+ * y decisivos (el body de un review) sobreviven a un PRD largo.
  */
-function eventJson(subject: Record<string, unknown>): string {
+export function eventJson(
+  subject: Record<string, unknown>,
+  expendable: readonly string[] = [],
+): string {
+  const isExpendable = (path: string) =>
+    expendable.some((root) => path === root || path.startsWith(`${root}.`))
+  const fits = (json: string) => json.length <= MAX_EVENT_CHARS
+  const capped = (capOf: (path: string) => number) =>
+    JSON.stringify(capStrings(subject, '', capOf), null, 2)
   let json = JSON.stringify(subject, null, 2)
-  for (const cap of STRING_CAPS) {
-    if (json.length <= MAX_EVENT_CHARS) return json
-    json = JSON.stringify(
-      subject,
-      (_key, value) =>
-        typeof value === 'string' && value.length > cap
-          ? `${value.slice(0, cap)}…(recortado)`
-          : value,
-      2,
-    )
+  if (fits(json)) return json
+  if (expendable.length > 0) {
+    for (const cap of EXPENDABLE_CAPS) {
+      json = capped((path) => (isExpendable(path) ? cap : Number.POSITIVE_INFINITY))
+      if (fits(json)) return json
+    }
   }
-  return json.length > MAX_EVENT_CHARS ? `${json.slice(0, MAX_EVENT_CHARS)}\n…(recortado)` : json
+  // Los prescindibles ya quedaron vacíos: ahora, el tope parejo para el resto.
+  for (const cap of STRING_CAPS) {
+    json = capped((path) => (isExpendable(path) ? 0 : cap))
+    if (fits(json)) return json
+  }
+  return `${json.slice(0, MAX_EVENT_CHARS)}\n…(recortado)`
 }

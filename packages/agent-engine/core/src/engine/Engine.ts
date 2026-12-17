@@ -70,6 +70,9 @@ export interface EngineOptions {
   capabilities?: CapabilityBindings
   /** Quién evalúa los `whenText`. Default: la capacidad `whenText` (`CapabilityTextClassifier`). */
   textClassifier?: TextClassifier
+  /** Con el clasificador default: los campos del evento que se recortan primero si no entra
+   *  (`CapabilityTextClassifierOptions.expendable`). */
+  whenTextExpendable?: readonly string[]
   /**
    * Aplicar los topes por agente (`AgentDefinitionProps.maxConcurrent`) y por provider
    * (`Provider.maxConcurrent`, `canAccept`). Default: sí. Un agente pide su lugar al entrar a su
@@ -147,7 +150,12 @@ export class Engine {
     this.dispatchJournal = opts.dispatchJournal
     const capabilities = new Capabilities(opts.capabilities ?? {}, opts.bus)
     this.capabilities = capabilities
-    const classifier = opts.textClassifier ?? new CapabilityTextClassifier(capabilities)
+    const classifier =
+      opts.textClassifier ??
+      new CapabilityTextClassifier(
+        capabilities,
+        opts.whenTextExpendable ? { expendable: opts.whenTextExpendable } : {},
+      )
     // Cada fuente, con los flujos default de las salidas de sus agentes (`DefaultFlowsSource`).
     // El envoltorio de cada fuente se arma una vez por instancia (sus flujos se cachean adentro).
     const wrapped = new WeakMap<PipelineSource, DefaultFlowsSource>()
