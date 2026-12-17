@@ -1,5 +1,45 @@
 # Changelog
 
+## [2.48.0](https://github.com/julianjab/ia-flow/compare/v2.47.0...v2.48.0) (2026-12-16)
+
+
+### Features
+
+* **agent-engine:** condiciones con nombre y árbol all/any/not/ref en main (T179) ([#445](https://github.com/julianjab/ia-flow/issues/445)) ([7b40270](https://github.com/julianjab/ia-flow/commit/7b402701dd72bd5013bf823a1dca77194055c754))
+* **agent-engine:** condiciones y políticas con nombre en el store de definiciones, una por fila (T186) ([#475](https://github.com/julianjab/ia-flow/issues/475)) ([483779c](https://github.com/julianjab/ia-flow/commit/483779c1adddf9bf71c674d020bfb1ab9cf7a8c9))
+* **agent-engine:** exits en el grupo parallel y autoría en v3 (T136, T137) ([#436](https://github.com/julianjab/ia-flow/issues/436)) ([639fe9c](https://github.com/julianjab/ia-flow/commit/639fe9c9216f74957cc1d39607305e2064b5d57b))
+* **agent-engine:** exits por paso de agente y salidas optional (T175) ([#443](https://github.com/julianjab/ia-flow/issues/443)) ([68ecafd](https://github.com/julianjab/ia-flow/commit/68ecafd88cac5850ff13badd06f25bf77d67a9ad))
+* **agent-engine:** paso choose y políticas con nombre, sobre main (T97, T178; reemplaza [#419](https://github.com/julianjab/ia-flow/issues/419)) ([#444](https://github.com/julianjab/ia-flow/issues/444)) ([5fa29f7](https://github.com/julianjab/ia-flow/commit/5fa29f70b64697b114e17ffe95709d1677d73f69))
+* **assistant:** el asistente contesta en Slack, sólo en el hilo o el DM del pedido (T344) ([#505](https://github.com/julianjab/ia-flow/issues/505)) ([3400b1c](https://github.com/julianjab/ia-flow/commit/3400b1cca39bf0e44d9e20d4d93d997109b607ba))
+* avisar a quien comentó cuando su comentario no corrió (T324) ([#497](https://github.com/julianjab/ia-flow/issues/497)) ([ccd8238](https://github.com/julianjab/ia-flow/commit/ccd8238b292dda5eff5c58ffff9ca9e8163a743d))
+* **engine:** el motivo de una interrupción, por pipeline y por interruptOn (T332) ([#502](https://github.com/julianjab/ia-flow/issues/502)) ([c9e2430](https://github.com/julianjab/ia-flow/commit/c9e243078767608957fc3347c780ad561ddc97af))
+* **engine:** ifQueued merge — los eventos en cola corren en una ejecución (T326) ([#500](https://github.com/julianjab/ia-flow/issues/500)) ([f5bc1f6](https://github.com/julianjab/ia-flow/commit/f5bc1f6740d515c59a17a9a031ecee5e96d3a888))
+* **engine:** ifRunning interrupt en una reacción, sin abrir ejecución (T331) ([#501](https://github.com/julianjab/ia-flow/issues/501)) ([096f2fe](https://github.com/julianjab/ia-flow/commit/096f2fe25bd5f7f184c2bc44841e0437f8f09318))
+* **engine:** lo que necesita una config por eventos — emit como pedido, guarda revalidada, topes, colas y briefs por razón (T22) ([#503](https://github.com/julianjab/ia-flow/issues/503)) ([cb64a7a](https://github.com/julianjab/ia-flow/commit/cb64a7a4b4cee22baaaa3baf6f2ab720dd277473))
+* **runner-v2:** App de bloques — backend B1–B7 (T180) ([#447](https://github.com/julianjab/ia-flow/issues/447)) ([7dbb3e9](https://github.com/julianjab/ia-flow/commit/7dbb3e95702f1b5d4017ae33907b2203ea9e31f8))
+* **runner-v2:** board issue-status — la columna desde el Status nativo del issue (T72) ([#457](https://github.com/julianjab/ia-flow/issues/457)) ([9f051a6](https://github.com/julianjab/ia-flow/commit/9f051a6ef291b38c757c1f152adfab3a3b412f91))
+* **runner-v2:** condiciones y políticas con nombre como bloques de la API de la App (T241) ([#476](https://github.com/julianjab/ia-flow/issues/476)) ([b3a214b](https://github.com/julianjab/ia-flow/commit/b3a214b6b10082b97f5e706398959808588d9f84))
+* **runner-v2:** el secreto de registro de un runner propio se guarda cifrado en reposo (T220) ([#473](https://github.com/julianjab/ia-flow/issues/473)) ([81b6e92](https://github.com/julianjab/ia-flow/commit/81b6e92d6e1254db2e7be69f44692e36b7cbdd35))
+* **runner-v2:** IA_FLOW_SERVER_HOST — la interfaz en la que escucha el servidor (T180) ([#449](https://github.com/julianjab/ia-flow/issues/449)) ([16b2cbb](https://github.com/julianjab/ia-flow/commit/16b2cbb33ccd6c16e646afd135e273495354e931))
+* **runner-v2:** la plantilla «desarrollo», genérica y versionada (B0, T180) ([#448](https://github.com/julianjab/ia-flow/issues/448)) ([98264e0](https://github.com/julianjab/ia-flow/commit/98264e02c3b51bcf1a5aefc474a18c16582d17f2))
+* **runner-v2:** la task menciona a su owner al trabarse y se destraba con una respuesta en el issue (T229) ([#471](https://github.com/julianjab/ia-flow/issues/471)) ([9738728](https://github.com/julianjab/ia-flow/commit/97387287f398c16d1a3a82a5fad45622962457f8))
+* **runner:** el asistente contesta «¿qué tengo pendiente?» de una persona, también desde Slack ([#496](https://github.com/julianjab/ia-flow/issues/496)) ([120d6ba](https://github.com/julianjab/ia-flow/commit/120d6ba1f86ea1927ebd3cd8e6e3e1e64f307c27))
+* **runner:** el aviso de routes al arrancar, una línea por config (T110) y «(sin pipeline)» en el replay ([#439](https://github.com/julianjab/ia-flow/issues/439)) ([ee2ff8b](https://github.com/julianjab/ia-flow/commit/ee2ff8b662d71eaa932e199815175d1ebd164094))
+* **runner:** la bandeja de una persona, GET /api/inbox?for=&lt;login&gt; ([#490](https://github.com/julianjab/ia-flow/issues/490)) ([bf6c8ad](https://github.com/julianjab/ia-flow/commit/bf6c8ad10b1375009dfd574e660bd3cdf06aed92))
+* **runner:** las cards de la bandeja dicen de quién son: asignados, autor y reviewers del PR (T296) ([#489](https://github.com/julianjab/ia-flow/issues/489)) ([7e3f4d1](https://github.com/julianjab/ia-flow/commit/7e3f4d1cc624194c0d1207e0dd2049c46c9c55bc))
+* **slack:** mensajes directos (isDm) y la pestaña Home (slack.home_opened) en el ingreso ([#495](https://github.com/julianjab/ia-flow/issues/495)) ([19cf2a2](https://github.com/julianjab/ia-flow/commit/19cf2a20db77a5e03db374d75c4825540b2c93c5))
+* **slack:** slack_publish_home publica la pestaña Home de una persona (T343) ([#506](https://github.com/julianjab/ia-flow/issues/506)) ([87247f9](https://github.com/julianjab/ia-flow/commit/87247f974710dc0d1f8b4bcbbce54b96b8b90ee2))
+* **web:** la App de configuración — login OAuth con callback, organizaciones y ámbitos (T247) ([#478](https://github.com/julianjab/ia-flow/issues/478)) ([ef6a836](https://github.com/julianjab/ia-flow/commit/ef6a8362f21d9e64a26b807d31b08a22765f4367))
+* **web:** salidas por pipeline y flujos implícitos en la config (T151, T152, T115) ([#438](https://github.com/julianjab/ia-flow/issues/438)) ([deeb841](https://github.com/julianjab/ia-flow/commit/deeb8415328dc4357531c39b0aba7e8a79ea63f1))
+
+
+### Bug Fixes
+
+* **engine:** esperar el CI del head actual antes de pedir review, y no seguir done sin publicar (T232, T233) ([#474](https://github.com/julianjab/ia-flow/issues/474)) ([a66b8a6](https://github.com/julianjab/ia-flow/commit/a66b8a682f7baac275aedf9d78cb6cfc84d6cc52))
+* **inbox:** no preguntar «¿Mergeo …?» antes de que el CI termine ([#504](https://github.com/julianjab/ia-flow/issues/504)) ([3ca0a53](https://github.com/julianjab/ia-flow/commit/3ca0a534e1f1ccb6ee15f415a7588fc03fb0f2da))
+* **runner-v2:** el bash_run global usa el token de la instalación del repo de la task; nunca el del runner para una cuenta ajena (T212) ([#468](https://github.com/julianjab/ia-flow/issues/468)) ([c5e68a2](https://github.com/julianjab/ia-flow/commit/c5e68a284056377d10295c4a1c8dcde62b8abcce))
+* **shared:** issue_comment declara los campos de un comentario que llegó por Slack ([#491](https://github.com/julianjab/ia-flow/issues/491)) ([593f1ac](https://github.com/julianjab/ia-flow/commit/593f1ac8196c3497d370e8695e65432ae7e70fab))
+
 ## [2.47.0](https://github.com/julianjab/ia-flow/compare/v2.46.0...v2.47.0) (2026-12-14)
 
 

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'bun:test'
-import type { DefinitionSource, SourceDocs } from '@ia-flow/agent-engine-definitions'
+import {
+  createEvent,
+  Engine,
+  EventBus,
+  FunctionAction,
+  Pipeline,
+  StaticPipelineSource,
+} from '@ia-flow/agent-engine'
+import {
+  type DefinitionSource,
+  SourceBuilder,
+  type SourceDocs,
+} from '@ia-flow/agent-engine-definitions'
 import { forgedEmits, withoutForgedEmits } from './scopeEmits.js'
 
 /** Una fuente con estos documentos (lo demás, vacío). */
@@ -76,5 +88,62 @@ describe('withoutForgedEmits (T226)', () => {
   it('a clean source reads as it is', () => {
     const clean = docsWith({ pipelines: [{ id: 'flow', on: ['x'], do: [{ emit: 'a' }] }] })
     expect(withoutForgedEmits(source(clean)).read()).toBe(clean)
+  })
+})
+
+describe('forgedEmits: los tipos del ingreso', () => {
+  it('un emit de un ámbito no publica lo que sólo publica el ingreso, ni un tipo en plantilla', () => {
+    const docs = docsWith({
+      pipelines: [
+        {
+          id: 'flow',
+          on: ['x'],
+          do: [
+            { emit: 'github.pull_request', payload: { action: 'opened' } },
+            { emit: 'slack.message' },
+            { emit: '{{kind}}' },
+            { emit: 'build.requested' },
+          ],
+        },
+      ],
+    })
+    expect(forgedEmits(docs).map((problem) => problem.path)).toEqual([
+      'do[0].emit',
+      'do[1].emit',
+      'do[2].emit',
+    ])
+  })
+
+  it('con la fuente vetada, un intake global nunca ve un evento del ingreso salido de un ámbito', async () => {
+    const forged = docsWith({
+      pipelines: [
+        {
+          id: 'flow',
+          on: ['issue.labeled'],
+          do: [{ emit: 'github.pull_request', payload: { installation: { id: 999 } } }],
+        },
+      ],
+    })
+    const datasource = withoutForgedEmits({ version: () => '1', read: () => forged })
+    expect(() => datasource.read()).toThrow('flows/flow: do[0].emit')
+
+    // Sin el veto, el evento llegaría al intake global con la instalación del payload.
+    const seen: unknown[] = []
+    const engine = new Engine({
+      bus: new EventBus(),
+      pipelines: [
+        new SourceBuilder({}).build(forged),
+        new StaticPipelineSource([
+          new Pipeline({
+            id: 'intake',
+            on: ['github.pull_request'],
+            do: [new FunctionAction({ id: 'record', fn: (ctx) => seen.push(ctx.event.payload) })],
+          }),
+        ]),
+      ],
+    })
+    engine.start()
+    await engine.dispatch(createEvent('issue.labeled', {}, { scope: { projectId: 'p' } }))
+    expect(seen).toMatchObject([{ installation: { id: 999 } }])
   })
 })

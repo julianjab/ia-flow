@@ -14,6 +14,7 @@ import type { Snapshot } from '../model/snapshot.js'
 import {
   type AskSpec,
   askRequest,
+  checksGreen,
   confirmsInAsk,
   desiredAsks,
   noticeFor,
@@ -73,6 +74,14 @@ export class PulseSync {
   private done = new Map<string, number>()
   /** Las que esperan al runner para volver a preguntarse, por la key de su pregunta base. */
   private retry = new Map<string, Retry>()
+  /**
+   * Las preguntas de merge que se retiraron con la card todavía esperando (el CI volvió a correr),
+   * por su key base, con cuándo: la que vuelve lleva `:again-<cuándo>`. Con la misma key, pulse-termd
+   * devolvería la retirada y no se volvería a preguntar nunca.
+   */
+  private rearm = new Map<string, number>()
+  /** Lo último que se leyó de cada PR: mientras tenga checks pendientes, se relee sin caché. */
+  private facts = new Map<string, PrFacts>()
   private custodia: { pane: string; custodia: boolean } | null = null
   private lastMeta = ''
   private running: Promise<void> | null = null
@@ -167,29 +176,50 @@ export class PulseSync {
 
   private async syncAsks(snap: Snapshot, now: number): Promise<void> {
     const prFacts: Record<string, PrFacts> = {}
+    const merging = new Set<string>()
     for (const c of snap.cards) {
       if (c.kind !== 'merge') continue
-      // antes de preguntar por primera vez, lo de ahora (no los 5 min de la caché): si el PR sigue abierto
+      merging.add(c.ref)
+      // antes de preguntar por primera vez, lo de ahora (no los 5 min de la caché): si el PR sigue
+      // abierto; y mientras sus checks no terminen, también: la pregunta sale cuando quedan en verde
+      // y una abierta se retira si vuelven a correr
       const asked = [...this.open.keys()].some((k) => k.startsWith(`iaflow:merge:${c.ref}:`))
-      const f = await this.opts.prFacts(c.ref, !asked).catch(() => undefined)
-      if (f) prFacts[c.ref] = f
+      const fresh = !asked || !checksGreen(this.facts.get(c.ref))
+      const f = await this.opts.prFacts(c.ref, fresh).catch(() => undefined)
+      if (f) {
+        prFacts[c.ref] = f
+        this.facts.set(c.ref, f)
+      }
     }
+    for (const ref of [...this.facts.keys()]) if (!merging.has(ref)) this.facts.delete(ref)
     const want = desiredAsks(snap, prFacts)
     const keys = new Set(want.map((s) => s.key))
-    // las que ya no hacen falta (la card avanzó por otro lado) se retiran; las de seguimiento
-    // siguen mientras su card espere
+    // las que ya no hacen falta (la card avanzó por otro lado, o el CI de su PR volvió a correr) se
+    // retiran; las de seguimiento siguen mientras su card espere
     for (const [key, o] of [...this.open]) {
-      if (keys.has(key.replace(FOLLOW, ''))) continue
+      const base = key.replace(FOLLOW, '')
+      if (keys.has(base)) continue
       if (!o.handled) {
         await this.link.unask(o.id).catch(() => {})
         this.opts.log(`retirada ${o.spec.kind} de ${o.spec.ref}`)
+        // una key nueva cada vez: la misma que se retiró, pulse-termd la devolvería retirada
+        if (o.spec.kind === 'merge')
+          this.rearm.set(base, Math.max(Date.now(), (this.rearm.get(base) ?? 0) + 1))
       }
       this.open.delete(key)
     }
-    for (const spec of want)
+    for (const raw of want) {
+      const spec = this.rearmed(raw)
       if (!this.open.has(spec.key) && !this.done.has(spec.key)) await this.ask(spec)
+    }
     await this.retryAsks(keys, snap, now)
     this.save()
+  }
+
+  /** La pregunta con la key con que vuelve, si se retiró antes con su card esperando todavía. */
+  private rearmed(spec: AskSpec): AskSpec {
+    const at = this.rearm.get(spec.key)
+    return at === undefined ? spec : { ...spec, key: `${spec.key}:again-${at}` }
   }
 
   /** Las que esperan al runner: se olvidan si la card ya no espera esa decisión, vuelven cuando toca. */
@@ -318,6 +348,8 @@ export class PulseSync {
       for (const [k, at] of Object.entries((raw?.done ?? {}) as Record<string, number>))
         if (typeof at === 'number' && at > cut) this.done.set(k, at)
       this.retry = retriesOf(raw?.retry)
+      for (const [k, at] of Object.entries((raw?.rearm ?? {}) as Record<string, number>))
+        if (typeof at === 'number' && at > cut) this.rearm.set(k, at)
     } catch {}
   }
 
@@ -329,6 +361,7 @@ export class PulseSync {
         open: Object.fromEntries(this.open),
         done: Object.fromEntries(this.done),
         retry: Object.fromEntries(this.retry),
+        rearm: Object.fromEntries(this.rearm),
       }
       writeFileSync(`${p}.tmp`, JSON.stringify(body), { mode: 0o600 })
       renameSync(`${p}.tmp`, p)

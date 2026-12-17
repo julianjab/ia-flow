@@ -104,6 +104,35 @@ export async function publishBranch(
   return { status: 'pushed', commits: subjects.length }
 }
 
+/**
+ * Commitea lo que quedó sin commitear en el worktree (`git add -A`, respeta el `.gitignore`) con
+ * `message`, para que `publishBranch` lo publique: el trabajo a medias de un agente al que
+ * interrumpieron (`publish_branch` con `wip`). Sólo sobre `branch` y nunca en una protegida; con
+ * el árbol limpio no hace nada. `--no-verify`: un WIP no tiene por qué pasar los hooks del repo.
+ * Devuelve si commiteó.
+ */
+export async function commitWip(
+  shell: ShellRunner,
+  worktreePath: string,
+  branch: string,
+  message: string,
+): Promise<boolean> {
+  if (PROTECTED_BRANCHES.has(branch)) return false
+  const head = await shell.run(['git', 'symbolic-ref', '--quiet', '--short', 'HEAD'], worktreePath)
+  if (head.exitCode !== 0 || head.stdout.trim() !== branch) return false
+  const status = await shell.run(['git', 'status', '--porcelain'], worktreePath)
+  if (status.exitCode !== 0) throw new Error(`git status: ${status.stderr.trim()}`)
+  if (!status.stdout.trim()) return false
+  for (const args of [
+    ['add', '-A'],
+    ['commit', '--quiet', '--no-verify', '-m', message],
+  ]) {
+    const r = await shell.run(['git', ...args], worktreePath)
+    if (r.exitCode !== 0) throw new Error(`git ${args[0]}: ${(r.stderr || r.stdout).trim()}`)
+  }
+  return true
+}
+
 /** Una línea para el log y la traza. */
 export function describePublish(branch: string, result: PublishResult): string {
   switch (result.status) {

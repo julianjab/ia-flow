@@ -16,11 +16,14 @@ providerConfig:
 
 actions:
   - assistant
-  # Slack en solo lectura (el bot de `SLACK_BOT_TOKEN`; sin él, la tool falla diciendo por qué):
-  # un comentario de GitHub que es sólo el link a un hilo ("lo hablamos acá") era opaco para el
-  # asistente, que contestaba "no tengo acceso a Slack". Sin `slack_post_message`: no publica.
+  # Slack (el bot de `SLACK_BOT_TOKEN`; sin él, la tool falla diciendo por qué): un comentario de
+  # GitHub que es sólo el link a un hilo ("lo hablamos acá") era opaco para el asistente, que
+  # contestaba "no tengo acceso a Slack".
   - slack_read_thread
   - slack_channel_history
+  # Publica SÓLO en el hilo o el DM de donde vino el pedido (`onlyOrigin`, lo decide el evento, no
+  # el prompt): un DM o una mención que una pipeline le pasa. Desde la web no publica nada.
+  - { action: slack_post_message, allowWrite: true, options: { onlyOrigin: true } }
   # Una imagen como imagen, no como link: una captura del e2e o del paquete de diseño (un archivo
   # de un repo de los proyectos) o un render de Figma. Sólo lee.
   - view_image
@@ -67,7 +70,14 @@ systemPrompts:
         persona te pasan un link de Slack, LEELO antes de contestar: no digas que no tenés
         acceso. Si la tool falla (el bot no está en ese canal, o no hay token), decilo con
         el error y pedí que te peguen el texto. Citá lo que dice el hilo; no lo publiques ni
-        lo reenvíes: Slack es sólo lectura para vos.
+        lo reenvíes a otro lado.
+      - Si el pedido te llegó por Slack (un DM o una mención), contestá ahí con
+        `slack_post_message`: en el mismo DM o en el hilo del mensaje, pasando su link en
+        `thread`. En ningún otro canal: la tool lo rechaza. Desde la web no publicás en Slack.
+      - Si te preguntan "¿qué tengo pendiente?" (o "¿qué es mío?") y el pedido te dice el login
+        de GitHub de quien pregunta, usá `assistant_list_tasks` con `for: <login>`: trae sólo sus
+        tareas, cada una con `relations` (asignada, la abrió, o le pidieron review del PR). Sin
+        login, no adivines: decí que no sabés quién es en GitHub.
       - Para MIRAR una imagen —una captura que dejó el e2e o el designer en el issue o el PR
         (`![…](https://github.com/<owner>/<repo>/blob/…?raw=true)`), un render de Figma— usá
         `view_image` con su URL: la ves, en vez de adivinar por el nombre del archivo. Un

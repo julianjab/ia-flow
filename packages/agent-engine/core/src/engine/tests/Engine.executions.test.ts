@@ -410,3 +410,58 @@ describe('scopeExecutionKey', () => {
     expect(scopeExecutionKey(createEvent('z', {}))).toBeUndefined()
   })
 })
+
+describe('Engine — ifInjected: una pipeline sin agentes frente a lo que ya se inyectó', () => {
+  /** Un intérprete (sin agentes) que pide el trabajo a un consumidor, anotando lo que emite. */
+  function interpreter(ifInjected?: 'run' | 'skip') {
+    const emitted: string[] = []
+    return {
+      emitted,
+      pipeline: new Pipeline({
+        id: 'reviews',
+        on: ['issue_comment'],
+        ...(ifInjected ? { ifInjected } : {}),
+        do: [new FunctionAction({ id: 'ask', fn: () => emitted.push('change.requested') })],
+      }),
+    }
+  }
+
+  it('skip: si el agente que corre ya lo leyó, el intérprete no corre', async () => {
+    const implementer = heldImplementer()
+    const reviews = interpreter('skip')
+    const { engine } = engineWith([rule('build', 'build', implementer.agent), reviews.pipeline])
+
+    const build = engine.dispatch(event('build'))
+    await implementer.running
+    const outcome = await engine.dispatch(event('issue_comment', { body: 'cambiá esto' }))
+    implementer.release()
+    await build
+
+    expect(outcome).toBe('injected')
+    expect(reviews.emitted).toEqual([])
+    expect(implementer.inbox).toEqual([['issue_comment: cambiá esto']])
+  })
+
+  it('skip: si nadie lo inyecta (task libre), corre como siempre', async () => {
+    const reviews = interpreter('skip')
+    const { engine } = engineWith([reviews.pipeline])
+
+    await engine.dispatch(event('issue_comment', { body: 'cambiá esto' }))
+
+    expect(reviews.emitted).toEqual(['change.requested'])
+  })
+
+  it('run (default): corre aunque se haya inyectado, como siempre', async () => {
+    const implementer = heldImplementer()
+    const reviews = interpreter()
+    const { engine } = engineWith([rule('build', 'build', implementer.agent), reviews.pipeline])
+
+    const build = engine.dispatch(event('build'))
+    await implementer.running
+    await engine.dispatch(event('issue_comment', { body: 'cambiá esto' }))
+    implementer.release()
+    await build
+
+    expect(reviews.emitted).toEqual(['change.requested'])
+  })
+})

@@ -29,12 +29,21 @@ describe('the runner capabilities', () => {
     })
   })
 
-  it('the assistant reads Slack but cannot post to it', () => {
+  it('the assistant reads Slack and posts only where the request came from', () => {
     const [assistant] = builtinCapabilityAgents()
     const actions = (assistant?.actions ?? []) as Array<string | { action: string }>
     const ids = actions.map((entry) => (typeof entry === 'string' ? entry : entry.action))
     expect(ids).toContain('slack_read_thread')
     expect(ids).toContain('slack_channel_history')
-    expect(ids).not.toContain('slack_post_message')
+    // Sin `onlyOrigin` podría publicar en cualquier canal: el tope no puede faltar.
+    expect(
+      actions.filter((entry) => typeof entry !== 'string' && entry.action === 'slack_post_message'),
+    ).toEqual([
+      expect.objectContaining({
+        action: 'slack_post_message',
+        options: expect.objectContaining({ onlyOrigin: true }),
+      }),
+    ])
+    expect(actions).not.toContain('slack_post_message')
   })
 })

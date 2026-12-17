@@ -131,6 +131,27 @@ function awaitingHuman(card: BoardCard, { labels, statuses }: ClassifyOptions['s
   if (card.status === statuses.review) {
     const pr = card.pr ? ` · PR #${card.pr.number}` : ' · sin PR abierto'
     if (card.labels.includes(labels.reviewed)) {
+      const rerun = card.pr && card.itemId ? (['rerun_review'] as const) : []
+      // `reviewed` no dice nada del CI: el gate lo pone sin mirarlo, y un push posterior lo
+      // reinicia. Mergear espera a que el head esté en verde.
+      if (card.pr && card.ci === 'pending') {
+        return {
+          group: 'run',
+          kind: 'ci',
+          why: `Esperando el CI${pr}`,
+          since: card.updatedAt,
+          actions: [...rerun],
+        } satisfies Classification
+      }
+      if (card.pr && card.ci === 'failure') {
+        return {
+          group: 'need',
+          kind: 'review',
+          why: `CI en rojo${pr}: no se puede mergear`,
+          since: card.updatedAt,
+          actions: [...rerun],
+        } satisfies Classification
+      }
       return {
         group: 'need',
         kind: 'merge',

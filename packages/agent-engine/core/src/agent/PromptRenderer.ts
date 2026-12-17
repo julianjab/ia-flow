@@ -1,5 +1,5 @@
 import type { PipelineExecutionContext } from '../pipeline/Runnable.js'
-import type { AgentVariableValue, SystemPromptRef } from './AgentDefinition.js'
+import type { AgentVariableValue, KeyedBriefs, SystemPromptRef } from './AgentDefinition.js'
 
 /** De dónde salen los system prompts referenciados por `id` (ej. un catálogo en una base o en
  *  archivos). Sin catálogo, una referencia sin `text` inline se descarta. */
@@ -69,4 +69,17 @@ function renderedVariables(variables: Record<string, AgentVariableValue>): Recor
     rendered[key] = typeof value === 'string' ? value : (value.full ?? value.value)
   }
   return rendered
+}
+
+/** `prompt` con el brief que le toca por el valor de `briefs.key` en `payload` (ver `KeyedBriefs`). */
+export function withKeyedBrief(
+  prompt: string,
+  briefs: KeyedBriefs | undefined,
+  payload: unknown,
+): string {
+  if (!briefs) return prompt
+  const value = getPath(payload, briefs.key)
+  const key = typeof value === 'string' || typeof value === 'number' ? String(value) : undefined
+  const brief = (key !== undefined ? briefs.texts[key] : undefined) ?? briefs.texts.default
+  return brief ? `${brief.trim()}\n\n${prompt}` : prompt
 }

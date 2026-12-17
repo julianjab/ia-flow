@@ -90,6 +90,57 @@ describe('toBoardCard', () => {
     expect(card?.pr).toEqual({ number: 9, url: 'stacked-url' })
   })
 
+  it('reads who the card is for: assignees, author and the reviewers its PR asked for', () => {
+    const card = toBoardCard(
+      item({
+        author: { login: 'ana' },
+        assignees: { nodes: [{ login: 'beto' }] },
+        closedByPullRequestsReferences: {
+          nodes: [
+            {
+              number: 4,
+              state: 'OPEN',
+              url: 'pr-url',
+              repository: { name: 'subs', owner: { login: 'acme' } },
+              reviewRequests: { nodes: [{ requestedReviewer: { login: 'cami' } }] },
+            },
+          ],
+        },
+      }),
+      { projectId: 'p', board: { owner: 'acme', number: 119 } },
+    )
+    expect(card).toMatchObject({ assignees: ['beto'], author: 'ana', reviewRequests: ['cami'] })
+  })
+
+  it('reads the CI of the head of the PR from its statusCheckRollup', () => {
+    const spec = { projectId: 'p', board: { owner: 'acme', number: 119 } }
+    const withRollup = (state: string | null) =>
+      toBoardCard(
+        item({
+          closedByPullRequestsReferences: {
+            nodes: [
+              {
+                number: 4,
+                state: 'OPEN',
+                repository: { name: 'subs', owner: { login: 'acme' } },
+                commits: {
+                  nodes: [{ commit: { statusCheckRollup: state === null ? null : { state } } }],
+                },
+              },
+            ],
+          },
+        }),
+        spec,
+      )?.ci
+    expect(withRollup('SUCCESS')).toBe('success')
+    expect(withRollup('PENDING')).toBe('pending')
+    expect(withRollup('EXPECTED')).toBe('pending')
+    expect(withRollup('FAILURE')).toBe('failure')
+    expect(withRollup('ERROR')).toBe('failure')
+    // Sin checks ni statuses no hay nada que esperar.
+    expect(withRollup(null)).toBeUndefined()
+  })
+
   it('skips closed issues and archived items', () => {
     const spec = { projectId: 'p', board: { owner: 'acme', number: 119 } }
     expect(toBoardCard(item({ state: 'CLOSED' }), spec)).toBeUndefined()

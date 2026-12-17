@@ -12,6 +12,7 @@ import type {
 import { createLogger } from '@ia-flow/telemetry'
 import type { Catalogs } from './Catalogs.js'
 import { SourceBuilder, type SourceDocs } from './SourceBuilder.js'
+import type { UnknownTrigger } from './triggers.js'
 
 export interface DefinitionSource {
   /** Cambia cuando cambió algo de lo que `read()` devuelve (una fecha, un hash, una versión). */
@@ -33,6 +34,7 @@ export class DefinitionPipelineSource implements PipelineSource {
   private current: StaticPipelineSource
   private loadedVersion: string
   private currentDeprecations: string[] = []
+  private currentUnknownTriggers: UnknownTrigger[] = []
 
   constructor(
     private readonly datasource: DefinitionSource,
@@ -65,10 +67,17 @@ export class DefinitionPipelineSource implements PipelineSource {
     return this.currentDeprecations
   }
 
+  /** Los `on` de la versión cargada que nadie conocido publica (`unknownTriggers`). */
+  get unknownTriggers(): UnknownTrigger[] {
+    this.refresh()
+    return this.currentUnknownTriggers
+  }
+
   private build(): StaticPipelineSource {
     const builder = new SourceBuilder(this.catalogs)
     const built = builder.build(this.datasource.read())
     this.currentDeprecations = [...builder.deprecations]
+    this.currentUnknownTriggers = builder.unknownTriggers
     return built
   }
 

@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
-import { resolveConditionRefs } from '@ia-flow/agent-engine-definitions'
+import {
+  EventCatalog,
+  resolveConditionRefs,
+  SourceBuilder,
+} from '@ia-flow/agent-engine-definitions'
 import {
   loadRunnerConfig,
   ProjectFileSchema,
@@ -450,5 +454,79 @@ describe('project.yaml conditions', () => {
     expect(() => loadRunnerConfig(config('      when:\n        - { ref: epic }\n'))).toThrow(
       /inválido/,
     )
+  })
+})
+
+describe('project.yaml policies', () => {
+  it('sus pipelines nombran en policy las políticas con nombre del proyecto', () => {
+    const dir = config('      policies: ./policies\n      pipelines: ./pipelines\n')
+    mkdirSync(join(dir, 'policies'))
+    mkdirSync(join(dir, 'pipelines'))
+    writeFileSync(
+      join(dir, 'policies', 'lanes.yaml'),
+      'policies:\n  lane: { ifRunning: interrupt, ifQueued: replace, maxRuns: { max: 3 } }\n',
+    )
+    writeFileSync(
+      join(dir, 'pipelines', 'p.yaml'),
+      'id: p\non: [x]\npolicy: lane\ndo: [ { function: noop } ]\n',
+    )
+    const project = loadRunnerConfig(dir).projects[0]
+    const source = new YamlDefinitionSource({ id: 'p', ...project?.source })
+
+    expect(source.read().policies?.map(({ doc }) => Object.keys(doc.policies))).toEqual([['lane']])
+    const [pipeline] = new SourceBuilder({ functions: { noop: () => undefined } })
+      .build(source.read())
+      .list()
+    expect(pipeline?.ifRunning).toBe('interrupt')
+    expect(pipeline?.maxRuns?.max).toBe(3)
+  })
+
+  it('una policy que no está en el proyecto no carga, diciendo cuáles hay', () => {
+    const dir = config('      policies: ./policies\n      pipelines: ./pipelines\n')
+    mkdirSync(join(dir, 'policies'))
+    mkdirSync(join(dir, 'pipelines'))
+    writeFileSync(join(dir, 'policies', 'lanes.yaml'), 'policies:\n  lane: { ifRunning: wait }\n')
+    writeFileSync(
+      join(dir, 'pipelines', 'p.yaml'),
+      'id: p\non: [x]\npolicy: other\ndo: [ { function: noop } ]\n',
+    )
+    const project = loadRunnerConfig(dir).projects[0]
+    const docs = new YamlDefinitionSource({ id: 'p', ...project?.source }).read()
+
+    expect(() => new SourceBuilder({ functions: { noop: () => undefined } }).build(docs)).toThrow(
+      /policy "other" no está .* hay: lane/,
+    )
+  })
+})
+
+describe('project.yaml events', () => {
+  it('un evento propio valida el when de quien lo escucha y no avisa como "nadie lo publica"', () => {
+    const dir = config('      events: ./events\n      pipelines: ./pipelines\n')
+    mkdirSync(join(dir, 'events'))
+    mkdirSync(join(dir, 'pipelines'))
+    writeFileSync(
+      join(dir, 'events', 'work.yaml'),
+      'id: work.requested\nfields:\n  reason: string\n',
+    )
+    const pipeline = (field: string) =>
+      writeFileSync(
+        join(dir, 'pipelines', 'p.yaml'),
+        `id: p\non: [work.requested]\nwhen: [ { field: ${field}, op: eq, value: x } ]\ndo: [ { function: noop } ]\n`,
+      )
+    const build = () => {
+      const project = loadRunnerConfig(dir).projects[0]
+      const source = new YamlDefinitionSource({ id: 'p', ...project?.source })
+      const builder = new SourceBuilder({
+        functions: { noop: () => undefined },
+        events: new EventCatalog([]),
+      })
+      builder.build(source.read())
+      return builder
+    }
+
+    pipeline('reason')
+    expect(build().unknownTriggers).toEqual([])
+    pipeline('reasn')
+    expect(build).toThrow(/reasn/)
   })
 })

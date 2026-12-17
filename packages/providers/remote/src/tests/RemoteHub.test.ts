@@ -308,6 +308,30 @@ describe('una corrida', () => {
     expect(endings).toEqual([undefined, 'failed'])
   })
 
+  it('RunnerLink.yielded: sólo si cerró cediendo el turno (`yield_turn`), no con otra falla', async () => {
+    const { hub, registry } = makeHub()
+    const yielded: boolean[] = []
+    started(
+      makeHost(hub, async (task) => {
+        const runner = link(hub, task)
+        const [yieldTurn, fail] = runner.tools()
+        yielded.push(runner.yielded)
+        await (task.agentId === 'cede' ? yieldTurn : fail)?.handler({})
+        yielded.push(runner.yielded)
+        return output()
+      }),
+    )
+    await until(() => registry.resolve('remote:laptop') !== undefined)
+    const tools = [
+      tool('yield_turn', () => 'ok', { terminal: true, failure: true }),
+      tool('fail_turn', () => 'ok', { terminal: true, failure: true }),
+    ]
+    const host = registry.resolve('remote:laptop') as Provider
+    await host.run(runContext({ agentId: 'cede', tools }))
+    await host.run(runContext({ agentId: 'falla', tools }))
+    expect(yielded).toEqual([false, true, false, false])
+  })
+
   it('los MCP externos viajan con su token; si el servidor lo rechaza, el host pide uno nuevo al runner', async () => {
     const { hub, registry } = makeHub()
     const forced: boolean[] = []
