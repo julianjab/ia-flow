@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test'
+import { mkdtempSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   type PipelineExecutionContext,
   type Provider,
@@ -10,7 +13,7 @@ import {
 import { CLOSED_BY_RUNNER, HostClient, type HostTask, RemoteHub } from '@ia-flow/provider-remote'
 import type { WorkspaceSession } from '@ia-flow/workspace'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
-import { hostSettings, providerTaskRunner, scrubHostSecrets } from './providerHost.js'
+import { hostSettings, mountHost, providerTaskRunner, scrubHostSecrets } from './providerHost.js'
 import { nodeHandler } from './remoteHosts.js'
 
 const cfgOf = (host: RunnerConfig['host'], providers: RunnerConfig['providers'] = {}) =>
@@ -433,6 +436,28 @@ describe('providerTaskRunner', () => {
 })
 
 describe('the runner hosts API over the webhook server (node http)', () => {
+  it('mountHost takes the host credentials out of the real process env', async () => {
+    const saved = { ...process.env }
+    Object.assign(process.env, {
+      IA_FLOW_HOST_TOKEN: 'secreto-real',
+      IA_FLOW_HOST_NAME: 'laptop',
+      IA_FLOW_HOST_RUNNER_URL: 'http://127.0.0.1:1',
+      IA_FLOW_GITHUB_AUTH_MODE: 'static',
+      GITHUB_TOKEN: 'gh-de-lectura',
+    })
+    const root = mkdtempSync(join(tmpdir(), 'host-scrub-'))
+    try {
+      const mounted = await mountHost(cfgOf({}, CLI), { workspaceDir: root, log: () => {} })
+      expect(mounted.settings).toMatchObject({ name: 'laptop', token: 'secreto-real' })
+      expect(Object.keys(process.env).filter((name) => name.startsWith('IA_FLOW_HOST_'))).toEqual(
+        [],
+      )
+    } finally {
+      for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name]
+      Object.assign(process.env, saved)
+    }
+  })
+
   it('the host credentials leave the process env once read, and the host keeps reconnecting without them', async () => {
     // Como el ambiente del contenedor de un pod: el token compartido de hosts y su nombre.
     const env: NodeJS.ProcessEnv = {

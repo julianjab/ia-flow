@@ -229,6 +229,7 @@ describe('mcpHost', () => {
       expect(seen.MEMORY_FILE_PATH).toBe('/m.json')
       expect(seen.PATH).toBe(process.env.PATH)
     } finally {
+      delete process.env.TEST_MCP_TOKEN
       delete process.env.IA_FLOW_HOST_TOKEN
       delete process.env.IA_FLOW_HOST_GITHUB_TOKEN
     }

@@ -151,6 +151,21 @@ describe('el ambiente del proceso claude y de sus hijos', () => {
       for (const value of Object.values(SECRETS)) expect(global).not.toContain(value)
     })
 
+    it('con un shell de login que no entiende unset (fish, nushell), igual salen', async () => {
+      // Un "shell" que saltea el `unset …;` del principio y corre el resto: así fallaría fish.
+      const fake = join(dir, 'noposix-shell')
+      writeFileSync(
+        fake,
+        `#!/bin/sh\n[ "$1" = "-lc" ] || exit 1\nexec /bin/sh -c "$(printf '%s' "$2" | sed 's/^unset [^;]*; //')"\n`,
+      )
+      chmodSync(fake, 0o755)
+      process.env.SHELL = fake
+      tmux(['new-session', '-d', '-s', 'otro'], { ...process.env })
+      const { own, child } = await launchAndWait()
+      expectClean(own)
+      expectClean(child)
+    })
+
     it('un servidor que ya estaba (arrancado con las credenciales): el unset las saca antes del CLI', async () => {
       // Lo arranca "otro" proceso con su ambiente entero: el global del servidor las tiene.
       tmux(['new-session', '-d', '-s', 'otro'], { ...process.env })

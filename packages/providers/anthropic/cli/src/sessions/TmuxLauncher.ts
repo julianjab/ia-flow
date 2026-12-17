@@ -75,11 +75,28 @@ export class TmuxLauncher implements Launcher {
   async launch(spec: LaunchSpec): Promise<CliSession> {
     const name = await this.freeName(sessionName(spec.label))
     const claude = [spec.bin, ...spec.argv].map(shellQuote).join(' ')
+    // El `unset` va dos veces. Primero en `/bin/sh` (POSIX): en fish o nushell no existe, y `claude`
+    // arrancaría con lo que tenga el servidor tmux. Después en el shell de login de la persona
+    // (`$0`), que hereda el ambiente ya limpio pero relee su perfil (`~/.zshenv`…): en uno POSIX
+    // vuelve a sacar lo que ese perfil exporte; en uno que no lo sea falla y sigue, y queda lo del
+    // perfil (ver el README: no exportar credenciales ahí).
     const command = `${UNSET_CLI_SECRETS}; ${claude} "$(cat ${shellQuote(spec.promptFile)})"`
     const shell = process.env.SHELL || '/bin/zsh'
     await run(
       'tmux',
-      ['new-session', '-d', '-s', name, '-c', spec.cwd, shell, '-lc', command],
+      [
+        'new-session',
+        '-d',
+        '-s',
+        name,
+        '-c',
+        spec.cwd,
+        '/bin/sh',
+        '-c',
+        `${UNSET_CLI_SECRETS}; exec "$0" -lc "$1"`,
+        shell,
+        command,
+      ],
       cliEnv(),
     )
     if (spec.surface) await surfaceInIterm(name)
