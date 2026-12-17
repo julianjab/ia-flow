@@ -283,10 +283,11 @@ export class ProviderSelector {
   ): Promise<Omit<SelectedProvider, 'skipped'>> {
     const provider = this.resolve(candidate)
     for (;;) {
-      const release = (await ctx.limits?.acquire(this.slots(provider))) ?? (() => {})
+      const lease = (await ctx.limits?.acquire(this.slots(provider))) ?? NO_LEASE
       const admission = await this.admission(provider, ctx)
-      if (admission.accept) return { candidate, provider, release }
-      release()
+      if (admission.accept) return { candidate, provider, release: lease }
+      // Como en `tryEach`: tomado sólo para preguntar, devolverlo no despierta a nadie.
+      lease.withdraw()
       this.log.info(
         `${this.agentId}: ${provider.id} no lo toma ahora (${admission.reason}) — reintenta en ${admission.retryAfterMs} ms`,
       )

@@ -22,7 +22,7 @@ export class ConcurrencyLimits {
   private waiting: Array<() => void> = []
 
   /** Espera lugar en todos los `slots` que limitan; devuelve con qué soltarlos. */
-  async acquire(slots: Slot[]): Promise<() => void> {
+  async acquire(slots: Slot[]): Promise<Lease> {
     const held: Semaphore[] = []
     for (const { key, max } of limited(slots)) {
       const semaphore = this.semaphore(key, max)
