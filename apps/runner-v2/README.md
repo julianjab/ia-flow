@@ -830,7 +830,9 @@ host:
 - **El nombre queda amarrado al login.** Con su identidad, alice sólo puede suscribirse como
   `<namePrefix>alice`. El login se compara en minúsculas, como lo trata GitHub. `namePrefix` es
   obligatorio y no vacío: los hosts de personas viven en un espacio de nombres aparte, así que el
-  login `ci` nunca puede tomar el host `ci` del token compartido, ni siquiera si ese pod se cayó. Un nombre ya
+  login `ci` nunca puede tomar el host `ci` del token compartido, ni siquiera si ese pod se cayó.
+  Al revés tampoco: con `hosts.github`, el token compartido no puede suscribir un nombre que empiece
+  con el prefijo (`dev-pod` lo pisaría el login `pod`). Un nombre ya
   suscrito por otro dueño (otra persona, o un host del token compartido) responde `409`: nadie
   toma las tareas de otro host. El token compartido sigue funcionando igual, y sin `hosts.github`
   nada cambia.
@@ -851,7 +853,7 @@ host:
   no con este token.
 - **Telemetría.** Una persona sólo exporta si tiene un host suscrito, con un tope de 120 exports
   por minuto. Cada export queda anotado con su dueño (`ia.host.owner`, que pisa lo que traiga el
-  host).
+  host). Los hosts del token compartido exportan como siempre: sin tope y sin anotación.
 - **Ningún secreto de MCP llega al host.** A un host con identidad, la tarea le lleva los MCP del
   agente sólo por id (`{ type: http, proxied: true }`), sin token ni URL. El host les habla por el
   proxy de la corrida (`/v1/runs/<run>/mcp/<id>`, en `endpoints.mcp`), y el runner reenvía con su
