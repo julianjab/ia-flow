@@ -220,11 +220,12 @@ export type {
   PipelineExecutionContext,
   Resumable,
   RunnableProps,
+  StepError,
   StepKind,
   StepOutcome,
   StepResume,
 } from './pipeline/Runnable.js'
-export { INTERRUPTION_STEP, Runnable, withMembers } from './pipeline/Runnable.js'
+export { ERROR_STEP, INTERRUPTION_STEP, Runnable, withMembers } from './pipeline/Runnable.js'
 export { isTransient, MAX_TRANSIENT_RETRIES } from './pipeline/transient.js'
 export type {
   ErrorRoute,

@@ -136,6 +136,12 @@ es la forma vieja: sigue cargando, con un aviso de deprecación.
 `ifRunning: 'interrupt'` llegó mientras trabajaba): sus pasos leen `steps.interruption` (por qué
 y en qué quedó), típicamente para dejar un comentario.
 
+Un `onError` (del paso, de la pipeline o del proyecto) lee qué falló en `steps.error`
+(`StepError`): `step` (el id del paso, o del agente), `kind` (`agent`, `action`, `group`,
+`choice`), `message` (con los secretos tapados: termina en un comentario) y `pipeline`. Vale
+igual si falló un agente o una acción; ej. `{{steps.error.step}}: {{steps.error.message}}`.
+`error` es un id de paso reservado.
+
 Todo el cableado se valida al construir la `Pipeline`: salidas sin destino, overrides de
 salidas o agentes que no existen, ciclos entre agentes. `pipeline.routesOf(agentId)` muestra
 las rutas efectivas con el origen de cada una.

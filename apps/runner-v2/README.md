@@ -61,7 +61,7 @@ sources:                            # QUÉ corre: la composición del runner
 board: https://github.com/orgs/acme/projects/119
 branchPrefix: ia-flow-local/
 systemPrompts: [ … ]                # los defaults de su fuente (antes source.yaml)
-onError: { … }
+onError: { … }                      # qué corre si un paso falla: lee qué y por qué en {{steps.error.*}}
 onInterrupt: { … }                  # qué queda si una regla corta a un agente (el comentario)
 agents: ./agents
 pipelines: ./pipelines

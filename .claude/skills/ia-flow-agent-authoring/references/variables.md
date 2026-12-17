@@ -43,7 +43,7 @@ trae.
 | Path | Qué |
 | --- | --- |
 | `input.*` | lo que otro agente le pasó por una ruta (`input` del agente) |
-| `steps.<id>.*` | output de pasos anteriores de la pipeline; `steps.interruption.*` en un `onInterrupt`; el evento que despertó una pausa en `steps.<pausa>` |
+| `steps.<id>.*` | output de pasos anteriores de la pipeline; `steps.interruption.*` en un `onInterrupt`; `steps.error.*` (`step`, `kind`, `message`, `pipeline`) en un `onError`; el evento que despertó una pausa en `steps.<pausa>` |
 | `variables.*` | `variables` del agente |
 
 ## Cómo verificar una variable

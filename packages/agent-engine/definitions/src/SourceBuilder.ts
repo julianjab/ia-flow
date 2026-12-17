@@ -6,6 +6,7 @@ import {
   type ConditionRow,
   DONE_EXIT,
   END,
+  ERROR_STEP,
   type ErrorRoute,
   type EventFilterProps,
   type ExitDefaults,
@@ -637,7 +638,14 @@ export class SourceBuilder {
       )
       this.checkFields(context.on, paths, `${where}: when`)
     }
-    return this.steps.create(raw, context)
+    const step = this.steps.create(raw, context)
+    // `steps.error` es lo que ve un `onError` (`StepError`): un paso con ese id lo pisaría.
+    if (step.id === ERROR_STEP) {
+      throw new Error(
+        `${where}: "${ERROR_STEP}" es un id reservado (el onError lee steps.${ERROR_STEP}): usá otro`,
+      )
+    }
+    return step
   }
 
   /** Las condiciones de un `when`, con sus campos validados contra los eventos de `on`. */

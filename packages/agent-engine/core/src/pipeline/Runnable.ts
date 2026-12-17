@@ -140,6 +140,19 @@ export interface InterruptionReport extends Interruption {
  *  llamarse así. */
 export const INTERRUPTION_STEP = 'interruption'
 
+/** Lo que queda en `ctx.steps.error` para el `onError` (del paso, de la pipeline o del proyecto):
+ *  qué paso falló, de qué tipo, con qué mensaje (con los secretos tapados: termina en un
+ *  comentario) y en qué pipeline. */
+export interface StepError {
+  step: string
+  kind: StepKind
+  message: string
+  pipeline: string
+}
+
+/** La clave de `ctx.steps` donde queda el `StepError`: reservada, un paso no puede llamarse así. */
+export const ERROR_STEP = 'error'
+
 /** Lo que un paso ve de su ejecución (`engine/Execution.ts`): un agente marca cuándo está en su
  *  loop con el modelo (el paso activo, al que se le ofrece lo que llega) y le pasa el inbox a su
  *  provider; un `EmitAction` marca sus eventos con el `id` para que no esperen a la corrida que

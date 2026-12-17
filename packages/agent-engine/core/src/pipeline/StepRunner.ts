@@ -1,4 +1,4 @@
-import { createLogger, traced } from '@ia-flow/telemetry'
+import { createLogger, redactSecrets, traced } from '@ia-flow/telemetry'
 import type { AgentRunResult } from '../agent/Agent.js'
 import {
   type ErrorRoute,
@@ -16,10 +16,12 @@ import type { GroupResult, MemberVerdict, ParallelGroup } from './ParallelGroup.
 import type { StepRun, StepVia } from './Pipeline.js'
 import type { PipelineGraph } from './PipelineGraph.js'
 import {
+  ERROR_STEP,
   INTERRUPTION_STEP,
   type InterruptionReport,
   type PipelineExecutionContext,
   type Runnable,
+  type StepError,
 } from './Runnable.js'
 import { stepTrace } from './tracing.js'
 import { isTransient, markDeferred, retriesLeft } from './transient.js'
@@ -196,6 +198,13 @@ export class StepRunner {
       return { error, handledBy: 'continueOnError' }
     }
     if (step.id) ctx.steps[step.id] = { error: error.message }
+    // Para el `onError` que lo atiende (también el del proyecto, que corre anidado con este ctx).
+    ctx.steps[ERROR_STEP] = {
+      step: step.id ?? '',
+      kind: step.kind,
+      message: redactSecrets(error.message),
+      pipeline: this.pipelineId,
+    } satisfies StepError
     await this.events.failed(step, error, 'onError', handling.origin, ctx)
     // El `onError` del proyecto ya corrió: su flujo implícito, anidado en ese despacho.
     if (this.delegated(step, handling.origin, ctx)) return { error, handledBy: 'onError' }

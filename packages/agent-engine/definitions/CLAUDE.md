@@ -50,6 +50,10 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   corre si interrumpen al agente (`ifRunning: interrupt` de la regla que llega) va en cualquier
   nivel de defaults (`source.yaml`, agente, pipeline, `routes.<agentId>`) como `{ to }`; ej. un
   comentario con `{{steps.interruption.reason}}` y `{{steps.interruption.progress}}`.
+- **Un `onError` lee qué falló en `steps.error`**: `{{steps.error.step}}`, `.kind` (`agent`,
+  `action`, `group`, `choice`), `.message` (sin secretos) y `.pipeline`, falle un agente o una
+  acción, en el `onError` del paso, de la pipeline o del proyecto. Un paso con `id: error` no
+  carga: el id está reservado.
 - **Una acción que depende de dónde se usa es un `ActionProvider`** en `catalogs.actions`: una
   función que recibe `{ sourceId, agentId?, options }` (las `options` de la entrada del YAML) y
   arma la acción — un board por fuente, un comentario con el nombre del agente, una shell con
