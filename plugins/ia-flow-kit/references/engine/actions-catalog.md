@@ -50,6 +50,8 @@ confirmá en el archivo antes de nombrar uno. Las actions propias de un deploy v
 | `slack_channel_history` | `packages/slack/tools/src/actions/SlackChannelHistoryAction.ts` |
 | `slack_post_message` | `apps/runner-v2/src/actions/builtin/slack.ts` |
 | `slack_post_message` | `packages/slack/tools/src/actions/SlackPostMessageAction.ts` |
+| `slack_publish_home` | `apps/runner-v2/src/actions/builtin/slack.ts` |
+| `slack_publish_home` | `packages/slack/tools/src/actions/SlackPublishHomeAction.ts` |
 | `slack_read_thread` | `apps/runner-v2/src/actions/builtin/slack.ts` |
 | `slack_read_thread` | `packages/slack/tools/src/actions/SlackReadThreadAction.ts` |
 | `stop_agent` | `apps/runner-v2/src/actions/builtin/tasks.ts` |

@@ -6,6 +6,7 @@
 import { GithubTaskReader } from '@ia-flow/github-tools'
 import type { Board } from '../../board/Board.js'
 import { ResolveTaskAction } from '../../intake/ResolveTaskAction.js'
+import { readThreadRoot } from '../../intake/slackRoot.js'
 import { type ActionContext, defineAction } from '../defineAction.js'
 import { repoPrompts, repoRefs, reposText } from './project.js'
 
@@ -58,15 +59,13 @@ export default defineAction({
       {
         users: ctx.services.slackUsers,
         threads: {
-          rootOf: async (channel, threadTs) => {
-            const [root] = await ctx.services.slack.replies({ channel, ts: threadTs })
-            if (!root) return undefined
-            const botId = await ctx.services.slack.botUserId().catch(() => undefined)
-            return {
-              text: root.text ?? '',
-              fromBot: root.bot_id !== undefined || (botId !== undefined && root.user === botId),
-            }
-          },
+          rootOf: async (channel, threadTs) =>
+            readThreadRoot(
+              ctx.services.slack,
+              await ctx.services.slack.botUserId().catch(() => undefined),
+              channel,
+              threadTs,
+            ),
           permalink: (channel, ts) => ctx.services.slack.permalink(channel, ts),
           userName: (userId) => ctx.services.slack.userName(userId),
         },

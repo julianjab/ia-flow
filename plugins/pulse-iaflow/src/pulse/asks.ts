@@ -75,6 +75,13 @@ export function agentOptions(said: string | undefined): string[] {
   return out.slice(0, 7)
 }
 
+/** Si los checks del PR dejan mergear: sin checks (o sin saberlo), sí; con alguno pendiente o en
+ *  rojo, no. El runner ya no ofrece el merge con el CI a medias, pero su lectura del board puede
+ *  ir un minuto atrás de la de `gh`, y un push reinicia el CI con `reviewed` puesto. */
+export function checksGreen(f: PrFacts | undefined): boolean {
+  return !f?.checks || f.checks.passed >= f.checks.total
+}
+
 function prSummary(f: PrFacts | undefined): string {
   if (!f) return ''
   const parts: string[] = []
@@ -123,6 +130,8 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
       const facts = prFacts[c.ref]
       // el PR ya se mergeó o se cerró (el runner todavía no se enteró): no hay nada que preguntar (T661)
       if (facts?.state && facts.state !== 'OPEN') continue
+      // con checks pendientes o en rojo no se pregunta: vuelve cuando terminen en verde
+      if (!checksGreen(facts)) continue
       const lines = [
         prSummary(facts),
         c.why ?? '',

@@ -1,12 +1,16 @@
 /**
- * Slack: leer un hilo o un canal y publicar (`@ia-flow/slack-tools`), y pedir review del PR de la
+ * Slack: leer un hilo o un canal, publicar y armar la pestaña Home de una persona
+ * (`@ia-flow/slack-tools`), y pedir review del PR de la
  * task (`request_slack_review`). Todas usan el bot token de `SLACK_BOT_TOKEN`; sin él, fallan al
  * llamarlas diciendo por qué.
  */
 
+import type { DomainEvent } from '@ia-flow/agent-engine'
 import {
   SlackChannelHistoryAction,
+  type SlackOrigin,
   SlackPostMessageAction,
+  SlackPublishHomeAction,
   SlackReadThreadAction,
 } from '@ia-flow/slack-tools'
 import { defineAction, SlackReviewSchema } from '../defineAction.js'
@@ -22,9 +26,21 @@ export default [
     id: 'slack_channel_history',
     create: (ctx) => new SlackChannelHistoryAction(ctx.services.slack),
   }),
+  // `onlyOrigin: true`: sólo contesta en el hilo o el DM de donde vino el pedido (el evento), nunca
+  // en otro canal. El asistente la recibe así (`capabilities/assistant.yaml`).
   defineAction({
     id: 'slack_post_message',
-    create: (ctx) => new SlackPostMessageAction(ctx.services.slack),
+    create: (ctx) =>
+      new SlackPostMessageAction(
+        ctx.services.slack,
+        ctx.options.onlyOrigin === true ? { origin: (run) => slackOriginOf(run.event) } : {},
+      ),
+  }),
+  // La pestaña Home de una persona (`views.publish`): el `slack.home_opened` trae a quién; qué
+  // mostrar lo arma la config (`with: { user: '{{user}}', blocks: '{{steps.<render>.blocks}}' }`).
+  defineAction({
+    id: 'slack_publish_home',
+    create: (ctx) => new SlackPublishHomeAction(ctx.services.slack),
   }),
   defineAction({
     id: 'request_slack_review',
@@ -46,3 +62,26 @@ export default [
     },
   }),
 ]
+
+const str = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined
+
+/**
+ * De dónde vino un evento en Slack: un `slack.*` crudo (un DM, una mención) o un comentario que
+ * llegó por un hilo (`slack.channel` del `issue_comment`). `undefined` si no vino de Slack.
+ */
+export function slackOriginOf(event: DomainEvent): SlackOrigin | undefined {
+  const payload = (event.payload ?? {}) as Record<string, unknown>
+  if (event.type.startsWith('slack.')) {
+    const channel = str(payload.channel)
+    const threadTs = str(payload.threadTs) ?? str(payload.ts)
+    return channel
+      ? { channel, ...(threadTs ? { threadTs } : {}), isDm: payload.isDm === true }
+      : undefined
+  }
+  const slack = payload.slack as Record<string, unknown> | undefined
+  const channel = str(slack?.channel)
+  if (!channel) return undefined
+  const threadTs = str(slack?.threadTs) ?? str(slack?.ts)
+  return { channel, ...(threadTs ? { threadTs } : {}) }
+}

@@ -43,7 +43,8 @@ export const FlowBlockSchema = z
     id: z.string().min(1),
     name: z.string().optional(),
     on: z.array(z.string()),
-    do: z.array(Doc),
+    /** Vacío o ausente: una reacción que sólo interrumpe (`ifRunning: interrupt`). */
+    do: z.array(Doc).default([]),
     outcomes: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough()
@@ -76,7 +77,10 @@ export const PolicyBlockSchema = z
     id: z.string().min(1),
     description: z.string().optional(),
     ifRunning: z.string().optional(),
-    maxRuns: z.record(z.string(), z.unknown()).optional(),
+    /** Un tope, o una lista de topes (uno por razón). */
+    maxRuns: z
+      .union([z.record(z.string(), z.unknown()), z.array(z.record(z.string(), z.unknown()))])
+      .optional(),
   })
   .passthrough()
 

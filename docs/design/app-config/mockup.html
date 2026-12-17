@@ -1,0 +1,1360 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App de configuración de ia-flow · mockup aprobado</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+/* App de configuración de ia-flow · tokens de jabsolutions (oscuro) */
+body{margin:0;background:#0e1014}
+a{color:#c6ff3d}a:hover{color:#dcff8a}
+.pg{--bg:#0e1014;--surface:#171a20;--surface-2:#1f232b;--line:#2a2f39;--line-strong:#5b6270;--ink:#e7e9ee;--ink-2:#c9cdd6;--muted:#8b93a3;--accent:#c6ff3d;--on-accent:#0b0b0f;--accent-soft:#c6ff3d24;--ok:#3ccf7a;--ok-soft:#3ccf7a29;--warn:#f5a623;--warn-soft:#f5a6232e;--bad:#ff5d5d;--bad-text:#ff8a8a;--bad-soft:#ff5d5d1f;--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+font-family:"Montserrat","Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:15px;line-height:22px;padding:40px 48px 56px;display:flex;flex-direction:column;gap:24px;box-sizing:border-box;max-width:1440px}
+.pg *{box-sizing:border-box}
+.pg h1{font-size:28px;line-height:34px;font-weight:700;letter-spacing:-.01em;margin:0;text-wrap:balance}
+.pg h2{font-size:20px;line-height:26px;font-weight:700;margin:0}
+.pg h3{font-size:16px;line-height:22px;font-weight:600;margin:0}
+.pg p{margin:0}
+.head{display:flex;flex-direction:column;gap:8px}
+.label{font-family:var(--mono);font-size:12px;line-height:16px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.lead{color:var(--ink-2);max-width:860px}
+.small{font-size:13px;line-height:18px;color:var(--muted)}
+.ink2{color:var(--ink-2)}
+.mono{font-family:var(--mono);font-size:12px}
+.row{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+.line{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.spread{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+
+/* la app */
+.app{flex:999 1 780px;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.app__bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 20px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.app__brand{font-weight:700;color:var(--ink);display:inline-flex;align-items:center;gap:8px}
+.app__logo{width:22px;height:22px;border-radius:6px;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center}
+.crumb b{color:var(--ink);font-weight:600}
+.app__main{display:flex;flex-wrap:wrap;min-height:0}
+.nav{flex:1 1 200px;max-width:220px;border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.nav a,.nav span{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;color:var(--ink-2);text-decoration:none}
+.nav .on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.nav .k{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:12px 10px 4px}
+.app__body{flex:999 1 520px;min-width:0;padding:24px;display:flex;flex-direction:column;gap:16px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-weight:600;font-size:14px;border:0;text-decoration:none;white-space:nowrap}
+.btn--2{background:transparent;color:var(--ink);border:1px solid var(--line-strong)}
+.btn--ghost{background:transparent;color:var(--ink-2);border:0;padding:0 8px}
+.btn--sm{height:32px;padding:0 12px;font-size:13px}
+.field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.input{height:40px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);padding:0 12px;display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px;min-width:0}
+.ta{border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);padding:10px 12px;font-size:14px;line-height:21px;color:var(--ink-2);display:flex;flex-direction:column;gap:6px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card--sunk{background:var(--bg)}
+.list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.li{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);min-width:0}
+.li:first-child{border-top:0}
+.li__main{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.seg{display:inline-flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px}
+.seg span{padding:6px 12px;border-radius:8px;font-size:13px;color:var(--ink-2)}
+.seg .on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--line-strong)}
+.sw{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.sw__t{width:36px;height:22px;border-radius:999px;background:var(--accent);position:relative;flex:none}
+.sw__t::after{content:"";position:absolute;top:3px;left:17px;width:16px;height:16px;border-radius:50%;background:var(--on-accent)}
+.sw--off .sw__t{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.sw--off .sw__t::after{left:3px;background:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.dot--warn{background:var(--warn)}.dot--off{background:var(--line-strong)}.dot--bad{background:var(--bad)}
+
+/* chips */
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;flex:none}
+.c-ok{background:var(--ok-soft);color:var(--ok)}.c-warn{background:var(--warn-soft);color:var(--warn)}.c-acc{background:var(--accent-soft);color:var(--accent)}.c-neu{background:var(--surface-2);color:var(--muted)}.c-bad{background:var(--bad-soft);color:var(--bad-text)}
+
+/* bloques (forma A de T80: una forma por clase) */
+.sec-k{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-top:4px}
+.b-ev{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--accent);border-radius:10px 10px 10px 4px;padding:8px 12px;font-weight:600;font-size:14px;align-self:flex-start}
+.b-ev small{font-weight:400;color:var(--muted);font-size:12px}
+.b-if{display:inline-flex;align-items:center;gap:6px;background:var(--surface-2);color:var(--ink);padding:5px 18px;clip-path:polygon(12px 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,12px 100%,0 50%);font-weight:500;font-size:14px}
+.b-if--ref{background:var(--accent-soft)}
+.b-if--ia{background:transparent;box-shadow:none;outline:1px dashed var(--accent);clip-path:none;border-radius:999px}
+.grp{display:flex;flex-direction:column;gap:8px;border-left:2px solid var(--line-strong);padding:4px 0 4px 12px}
+.grp__k{font-size:12px;font-weight:700;color:var(--ink-2)}
+.b-do{position:relative;display:flex;flex-direction:column;gap:10px;background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;padding:14px;margin-top:6px;min-width:0}
+.b-do::before{content:"";position:absolute;top:-7px;left:18px;width:26px;height:7px;background:var(--surface);border:1px solid var(--line-strong);border-bottom:0;border-radius:6px 6px 0 0}
+.b-do__t{font-weight:700;font-size:15px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.b-do--person{border-color:var(--warn)}
+.b-do--person::before{border-color:var(--warn)}
+.pill{display:inline-flex;align-items:center;background:var(--accent-soft);color:var(--ink);border-radius:999px;padding:2px 9px;font-weight:600;font-size:13px}
+.pill--lit{background:var(--surface);border:1px solid var(--line-strong);font-weight:500}
+.hole{display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--line-strong);border-radius:10px;padding:6px 12px;color:var(--muted);font-size:13px;font-weight:600}
+.exit{display:flex;flex-direction:column;gap:6px;background:var(--surface-2);border-radius:10px;padding:10px 12px;min-width:0}
+.exit__then{font-size:13px;color:var(--ink-2);padding-left:12px;border-left:2px solid var(--line-strong)}
+.person{background:var(--warn-soft);border-radius:6px;padding:1px 7px;font-weight:600;font-size:13px;color:var(--ink)}
+.mine{border-left:3px solid var(--accent);padding-left:8px}
+.prob{display:flex;gap:8px;align-items:flex-start;background:var(--bad-soft);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--bad-text)}
+.note{display:flex;gap:8px;align-items:flex-start;background:var(--warn-soft);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--ink)}
+.okbox{display:flex;gap:8px;align-items:flex-start;background:var(--ok-soft);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--ink)}
+
+/* columna derecha: por dentro, motor, decisión, aprobación */
+.side{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.code{background:var(--surface-2);border-radius:10px;padding:14px;font-family:var(--mono);font-size:12px;line-height:19px;white-space:pre;overflow-x:auto;color:var(--ink-2);margin:0}
+.hl{color:var(--accent)}.dim{color:var(--muted)}
+.eng{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none;font-size:13px;line-height:19px;color:var(--ink-2)}
+.eng li{display:flex;gap:8px;align-items:flex-start}
+.dec{border-color:var(--accent)}
+.ap{display:flex;flex-direction:column;gap:10px;background:var(--accent-soft);border:1px solid var(--accent);border-radius:14px;padding:16px}
+.ap a{font-weight:600}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th,.tbl td{text-align:left;padding:8px 10px;border-top:1px solid var(--line);vertical-align:top}
+.tbl th{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:500;border-top:0}
+.scroll{overflow-x:auto}
+.diff{font-family:var(--mono);font-size:12px;line-height:19px;white-space:pre;overflow-x:auto;background:var(--surface-2);border-radius:10px;padding:12px;margin:0;color:var(--ink-2)}
+.add{color:var(--ok)}.del{color:var(--bad-text)}
+
+/* controles directos (P2322): cada parte del bloque es un control; la ayuda va en ⓘ */
+.ctls{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end}
+.ctl{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ctl__k{font-size:11px;line-height:14px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;display:inline-flex;align-items:center;gap:4px}
+.sel{height:34px;display:inline-flex;align-items:center;gap:8px;padding:0 10px 0 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);color:var(--ink);font-size:14px;font-weight:500;white-space:nowrap}
+.sel::after{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-2px) rotate(45deg);margin-left:4px}
+.sel--ref{background:var(--accent-soft);border-color:var(--accent)}
+.txt{height:34px;display:inline-flex;align-items:center;padding:0 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);color:var(--ink);font-size:14px;min-width:120px}
+.chips{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:34px}
+.vchip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 10px;border-radius:999px;background:var(--accent-soft);color:var(--ink);font-size:13px;font-weight:600}
+.vchip::after{content:"×";color:var(--muted);font-weight:500;padding:0 4px}
+.vchip--add{background:transparent;border:1px dashed var(--line-strong);color:var(--muted);padding:0 10px}
+.vchip--add::after{content:none}
+.stepper{display:inline-flex;align-items:center;height:34px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);overflow:hidden}
+.stepper span{width:32px;text-align:center;color:var(--muted);font-weight:700}
+.stepper b{min-width:32px;text-align:center;font-size:15px;border-left:1px solid var(--line);border-right:1px solid var(--line);line-height:34px}
+.tip{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--line-strong);color:var(--muted);font-size:10px;font-weight:700;font-style:normal;text-transform:none;letter-spacing:0;cursor:help}
+.blk{background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0;position:relative}
+.blk__h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.blk__k{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);display:inline-flex;gap:6px;align-items:center}
+.blk--ev{border-color:var(--accent);border-radius:10px 10px 10px 4px}
+.blk--do::before{content:"";position:absolute;top:-7px;left:18px;width:26px;height:7px;background:var(--surface);border:1px solid var(--line-strong);border-bottom:0;border-radius:6px 6px 0 0}
+.blk--person{border-color:var(--warn)}
+.blk--person::before{border-color:var(--warn)}
+.blk--grp{background:var(--bg)}
+.blk .blk{margin-left:0}
+.crow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 8px 6px 14px;background:var(--surface-2);clip-path:polygon(10px 0,100% 0,100% 100%,10px 100%,0 50%);border-radius:0 10px 10px 0}
+.crow .sel,.crow .txt{background:var(--surface)}
+.x{color:var(--muted);font-weight:600;padding:0 6px}
+.outs{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:8px 12px;align-items:center}
+.arrow{color:var(--muted);font-weight:700}
+.tog{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.tog i{width:32px;height:20px;border-radius:999px;background:var(--accent);position:relative;flex:none;font-style:normal}
+.tog i::after{content:"";position:absolute;top:3px;left:15px;width:14px;height:14px;border-radius:50%;background:var(--on-accent)}
+.tog--off i{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.tog--off i::after{left:3px;background:var(--muted)}
+
+/* ── reglas propias de cada pantalla ── */
+/* Repos.dc.html */
+.ico{width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--surface-2);color:var(--ink-2)}
+.ico svg{width:16px;height:16px}
+.tree{padding-left:40px;display:flex;flex-direction:column;gap:6px}
+/* Cuando.dc.html */
+.menu{background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;box-shadow:0 4px 16px #00000066;padding:8px;display:flex;flex-direction:column;gap:2px;max-width:420px}
+.menu__g{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 10px;border-radius:8px;font-size:14px}
+.opt.on{background:var(--accent-soft)}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 12px;align-items:center;font-size:13px}
+/* Haz.dc.html */
+.pal{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+.pal__i{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:14px;font-weight:600}
+/* Probar.dc.html */
+.tab{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:10px;font-size:14px;font-weight:600;color:var(--ink-2);background:var(--surface-2);cursor:pointer}
+.tab.on{background:var(--accent);color:var(--on-accent)}
+.smp{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;min-width:0;flex:1 1 220px}
+.smp.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.step{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.step:first-child{border-top:0}
+.mk{width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}
+.mk-ok{background:var(--ok-soft);color:var(--ok)}.mk-no{background:var(--bad-soft);color:var(--bad-text)}.mk-do{background:var(--accent-soft);color:var(--accent)}.mk-ia{background:var(--surface-2);color:var(--muted)}
+/* Fabrica.dc.html */
+.fab{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:16px}
+.fab__i{display:flex;flex-direction:column;gap:10px;min-width:0}
+/* ── marco del mockup ── */
+.toc{position:sticky;top:0;z-index:5;background:#0e1014ee;border-bottom:1px solid #2a2f39;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 14px;font:500 13px/18px Montserrat,Arial,sans-serif}
+.toc b{color:#e7e9ee} .toc a{color:#c9cdd6;text-decoration:none} .toc a:hover{color:#c6ff3d}
+.scr{border-bottom:1px solid #2a2f39;scroll-margin-top:56px}
+.scr .pg{margin:0 auto}
+</style>
+</head>
+<body>
+<nav class="toc"><b>App de configuración · T183 aprobado en T184</b><a href="#main">0 · Entrar y elegir runner</a><a href="#repos">1 · Ámbito: proyectos y repos</a><a href="#paso">3 · Un paso: el agente y sus salidas</a><a href="#cuando">4a · Regla: Cuándo</a><a href="#solosi">4b · Regla: Sólo si</a><a href="#haz">4c · Regla: Haz</a><a href="#topes">5 · Topes (política)</a><a href="#probar">6 · Probar: qué pasaría</a><a href="#guardar">7 · Guardar y ver por dentro</a><a href="#fallas">8 · Si algo sale mal</a><a href="#propio">9 · Bloque propio y compuesto</a><a href="#fabrica">10 · Bloques de fábrica</a></nav>
+<section id="main" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 0 · Entrar</span>
+    <h1>Entras con GitHub, eliges la organización y ves en qué runner corre</h1>
+    <p class="lead">La App muestra las organizaciones donde está instalada. Sólo puedes editar las que administras; las demás se abren para leer. Cada organización corre en el runner compartido de ia-flow, salvo que apunte al suyo. Ese cambio lo hace quien administra, desde la misma pantalla.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">Organizaciones</span><span style="margin-left: auto" class="line"><span class="small">marta-r</span><span class="btn btn--ghost btn--sm">Salir</span></span></div>
+      <div class="app__body">
+        <div class="grid2">
+          <div class="card card--sunk">
+            <span class="label">Antes de entrar</span>
+            <h2>Configura cómo trabajan tus agentes</h2>
+            <p class="small ink2">Entras con tu cuenta de GitHub. No guardamos tu contraseña; GitHub nos dice en qué organizaciones está instalada la App.</p>
+            <span class="btn" style="align-self: flex-start">Entrar con GitHub</span>
+          </div>
+          <div class="card card--sunk">
+            <span class="label">Si no ves tu organización</span>
+            <p class="small ink2">Hay que instalar la App de ia-flow en ella. Puede hacerlo quien administra la organización en GitHub.</p>
+            <span class="btn btn--2" style="align-self: flex-start">Instalar en otra organización</span>
+          </div>
+        </div>
+
+        <span class="sec-k">Tus organizaciones</span>
+        <div class="list">
+          <div class="li">
+            <span class="app__logo" style="background: var(--surface-2); color: var(--ink)">a</span>
+            <div class="li__main"><h3>acme</h3><span class="small">4 repos con el flujo prendido · runner compartido</span></div>
+            <span class="chip c-acc">Administras</span>
+            <span class="btn btn--sm">Abrir</span>
+          </div>
+          <div class="li">
+            <span class="app__logo" style="background: var(--surface-2); color: var(--ink)">l</span>
+            <div class="li__main"><h3>acme-labs</h3><span class="small">1 repo · runner propio de la organización</span></div>
+            <span class="chip c-neu">Sólo lectura</span>
+            <span class="btn btn--2 btn--sm">Ver</span>
+          </div>
+        </div>
+
+        <span class="sec-k">Dónde corre acme</span>
+        <div class="card">
+          <div class="spread">
+            <div class="stack" style="gap: 2px"><h3>Runner compartido de ia-flow</h3><span class="small">Lo pone ia-flow para todas las organizaciones. No tienes que instalar nada.</span></div>
+            <span class="line small"><span class="dot"></span>Conectado · versión 2.47</span>
+          </div>
+          <div class="seg"><span class="on">Compartido (por defecto)</span><span>El de mi organización</span></div>
+          <div class="stack" style="gap: 8px; opacity: .55">
+            <div class="field">Dirección de tu runner<div class="input mono">https://runner.acme.dev</div></div>
+            <div class="line"><span class="btn btn--2 btn--sm">Probar conexión</span><span class="small">La App revisa que responda y que tenga la llave de esta organización antes de cambiar.</span></div>
+          </div>
+          <div class="note">Al cambiar de runner, la configuración se va con la organización: las reglas, agentes y topes se copian al runner nuevo. Lo que estaba corriendo termina en el runner anterior.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code"><span class="dim"># lo que pide la App</span>
+GET  /api/app/installations
+<span class="dim">→</span> [{ id: 4182, account: <span class="hl">acme</span>,
+     can_admin: <span class="hl">true</span>,
+     runner: { kind: <span class="hl">shared</span> } },
+   { id: 5310, account: acme-labs,
+     can_admin: false,
+     runner: { kind: <span class="hl">org</span>,
+       url: https://runner.acme.dev } }]
+
+<span class="dim"># cambiar de runner (sólo can_admin)</span>
+PUT  /api/app/installations/4182/runner
+     { kind: org, url: … }</pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span>Login con GitHub, instalaciones y <span class="mono">can_admin</span> (armazón F0 del plan).</li>
+          <li><span class="chip c-warn">Falta</span>Guardar en qué runner corre cada organización y mover su config al cambiar. El plan supone un runner por instalación elegido a mano con <span class="mono">?runner=</span>.</li>
+          <li><span class="chip c-neu">Por confirmar</span>Cómo prueba la App que el runner propio tiene la llave de la organización.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">Runner «híbrido», como decidió Julián: el compartido por defecto y la organización puede apuntar al suyo. Quien sólo lee ve el runner pero no lo cambia.</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="repos" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 1 · Ámbito (T187)</span>
+    <h1>Un flujo por repo, y siempre se ve cuál corre</h1>
+    <p class="lead">Un repo dentro de un proyecto sigue al proyecto: mismo flujo, nada que configurar. «Separar» le da flujo propio, como copia del flujo del proyecto; desde ahí es suyo y el del proyecto deja de correr en él. «Volver al proyecto» lo deshace. Sin mezclas.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb"><b>acme</b> › Ámbitos</span><span class="line small" style="margin-left: auto"><span class="dot"></span>Runner compartido</span></div>
+      <div class="app__main">
+        <div class="nav">
+          <span class="on">Ámbitos</span>
+          <span>Reglas</span>
+          <span>Agentes</span>
+          <span class="k">Bloques</span>
+          <span>Condiciones</span>
+          <span>Topes</span>
+          <span>Eventos</span>
+          <span class="k">Organización</span>
+          <span>Runner</span>
+        </div>
+        <div class="app__body">
+          <div class="spread">
+            <span class="seg"><span class="on">Todos</span><span>Proyectos</span><span>Repos</span></span>
+            <span class="line"><span class="txt" style="min-width: 200px">Buscar</span><span class="btn btn--sm">+ Flujo</span></span>
+          </div>
+
+          <div class="list">
+            <div class="li">
+              <span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M5.5 2.5v11M10.5 2.5v11"></path></svg></span>
+              <div class="li__main"><h3>Desarrollo web</h3><span class="small">Proyecto · 3 repos</span></div>
+              <span class="chip c-acc">Desarrollo</span>
+              <span class="sw"><span class="sw__t"></span>Prendido</span>
+              <span class="btn btn--2 btn--sm">Abrir</span>
+            </div>
+            <div class="tree">
+              <div class="li" style="border: 1px solid var(--line); border-radius: 10px">
+                <span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 2.5h8.5a1 1 0 0 1 1 1V13H4a1 1 0 0 1-1-1z"></path><path d="M3 11.5h9.5"></path></svg></span>
+                <div class="li__main"><h3 class="mono" style="font-size: 14px">tienda-web</h3></div>
+                <span class="chip c-acc">Propio</span>
+                <span class="btn btn--ghost btn--sm">Volver al proyecto</span>
+                <span class="btn btn--2 btn--sm">Abrir</span>
+              </div>
+              <div class="li" style="border: 1px solid var(--line); border-radius: 10px">
+                <span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 2.5h8.5a1 1 0 0 1 1 1V13H4a1 1 0 0 1-1-1z"></path><path d="M3 11.5h9.5"></path></svg></span>
+                <div class="li__main"><h3 class="mono" style="font-size: 14px">app-movil</h3></div>
+                <span class="chip c-neu">Sigue a Desarrollo web</span>
+                <span class="btn btn--ghost btn--sm">Separar</span>
+                <span class="btn btn--2 btn--sm">Abrir</span>
+              </div>
+            </div>
+            <div class="li">
+              <span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 2.5h8.5a1 1 0 0 1 1 1V13H4a1 1 0 0 1-1-1z"></path><path d="M3 11.5h9.5"></path></svg></span>
+              <div class="li__main"><h3 class="mono" style="font-size: 14px">pagos-api</h3><span class="small">Repo · sin proyecto</span></div>
+              <span class="chip c-acc">Propio</span>
+              <span class="sw"><span class="sw__t"></span>Prendido</span>
+              <span class="btn btn--2 btn--sm">Abrir</span>
+            </div>
+            <div class="li">
+              <span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M5.5 2.5v11M10.5 2.5v11"></path></svg></span>
+              <div class="li__main"><h3>Soporte</h3><span class="small">Proyecto · 1 repo</span></div>
+              <span class="sw sw--off"><span class="sw__t"></span>Apagado</span>
+              <span class="btn btn--sm">Prender</span>
+            </div>
+          </div>
+
+          <div class="blk" style="border-color: var(--accent)">
+            <div class="blk__h"><span class="blk__k">Prender flujo</span><span class="x">×</span></div>
+            <div class="ctls">
+              <div class="ctl"><span class="ctl__k">Ámbito</span><span class="seg"><span class="on">Proyecto</span><span>Repo</span></span></div>
+              <div class="ctl"><span class="ctl__k">Cuál</span><span class="sel">Soporte</span></div>
+              <div class="ctl"><span class="ctl__k">Plantilla</span><span class="sel">Desarrollo</span></div>
+              <div class="ctl"><span class="ctl__k">Repos</span><span class="chips"><span class="vchip">soporte-bot</span></span></div>
+            </div>
+            <div class="line"><span class="btn btn--sm">Prender</span><i class="tip" title="No corre nada hasta que una tarea se mueva en el tablero.">i</i></div>
+          </div>
+
+          <div class="blk" style="border-color: var(--accent)">
+            <div class="blk__h"><span class="blk__k">Separar app-movil</span><span class="x">×</span></div>
+            <div class="ctls">
+              <div class="ctl"><span class="ctl__k">Corre hoy</span><span class="chip c-neu">Sigue a Desarrollo web</span></div>
+              <div class="ctl"><span class="ctl__k">Arranca con</span><span class="chip c-acc">Copia de Desarrollo web</span></div>
+              <div class="ctl"><span class="ctl__k">Después</span><span class="chip c-acc">Propio</span></div>
+            </div>
+            <div class="line"><span class="btn btn--sm">Separar</span><i class="tip" title="El flujo del proyecto deja de correr en app-movil. «Volver al proyecto» lo deshace y descarta los cambios propios.">i</i></div>
+          </div>
+
+          <span class="sec-k">Encabezado de una regla</span>
+          <div class="blk">
+            <div class="ctls">
+              <div class="ctl" style="flex: 1 1 220px"><span class="ctl__k">Nombre</span><span class="txt">Al llegar: revisar</span></div>
+              <div class="ctl"><span class="ctl__k">Corre en</span><span class="line"><span class="sel">tienda-web</span><span class="chip c-acc">Propio</span></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel dec">
+        <span class="label">Decidido por Julián · t187-ambito</span>
+        <h3>Un flujo por repo; siempre se ve cuál corre</h3>
+        <ul class="eng">
+          <li><span class="chip c-acc">Por defecto</span>El repo sigue a su proyecto.</li>
+          <li><span class="chip c-acc">Separar</span>Copia el flujo del proyecto; desde ahí es propio y el del proyecto no corre en él.</li>
+          <li><span class="chip c-acc">Volver</span>«Volver al proyecto» lo deshace.</li>
+          <li><span class="chip c-neu">Sin</span>Mezclas ni «Pisa a».</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code"><span class="dim"># proyecto: una fuente con scope</span>
+source: app-4182/proj-desarrollo-web
+scope: { projectId: <span class="hl">PVT_kw…</span> }
+
+<span class="dim"># repo separado: su propia fuente,</span>
+<span class="dim"># copia de la del proyecto</span>
+source: app-4182/repo-tienda-web
+scope: { repo: <span class="hl">acme/tienda-web</span> }
+copiedFrom: proj-desarrollo-web@<span class="hl">12</span>
+<span class="dim"># la del proyecto excluye ese repo</span></pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span>Fuente por proyecto con <span class="mono">scope.projectId</span>.</li>
+          <li><span class="chip c-warn">Falta</span><span class="mono">scope.repo</span> en el evento, y que la fuente del proyecto excluya los repos separados.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">t90-herencia A: el proyecto sigue a su plantilla. Un repo separado es una copia: ya no sigue ni al proyecto ni a la plantilla.</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="paso" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 3 · Paso</span>
+    <h1>Un paso: el agente con sus controles y una fila por salida</h1>
+    <p class="lead">Instrucciones del paso y notas del repo son los únicos textos (son valores). El rol queda cerrado. Cada salida: toggle para ofrecerla en este paso, su nombre y la cadena de pasos que sigue. Lo que lee el agente va en ⓘ.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">tienda-web › Construir › <b>Al llegar: implementar</b></span><span class="chip c-acc" style="margin-left: auto">1 cambio propio</span></div>
+      <div class="app__body">
+        <div class="blk blk--do">
+          <div class="blk__h"><span class="blk__k">Agente</span><span class="chip c-neu">Rol cerrado <i class="tip" title="El rol viene de la plantilla. Se abre para leerlo." style="margin-left: 4px">i</i></span></div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Agente</span><span class="sel">implementador</span></div>
+            <div class="ctl"><span class="ctl__k">Modelo</span><span class="sel">claude</span></div>
+            <div class="ctl"><span class="ctl__k">Tiempo</span><span class="line"><span class="stepper"><span>−</span><b>60</b><span>+</span></span><span class="small">min</span></span></div>
+          </div>
+          <div class="ctl mine"><span class="ctl__k">Instrucciones del paso <i class="tip" title="Sólo valen aquí. Cambiado en tienda-web.">i</i></span>
+            <div class="ta"><span style="color: var(--ink)">Corre <span class="mono">bun test</span> y <span class="mono">bun run check</span> antes del PR. Si tocas la API, actualiza <span class="mono">docs/api.md</span>.</span></div>
+            <span class="btn btn--ghost btn--sm" style="align-self: flex-start">Volver a fábrica</span>
+          </div>
+          <div class="ctl"><span class="ctl__k">Notas del repo <i class="tip" title="Las leen todos los agentes de tienda-web.">i</i></span>
+            <div class="ta"><span>Monorepo con Bun. Web en <span class="mono">apps/web</span>; no tocar <span class="mono">legacy/</span>.</span></div>
+          </div>
+        </div>
+
+        <div class="blk">
+          <div class="blk__h"><span class="blk__k">Salidas <i class="tip" title="Al terminar, el agente elige una. Cada fila dice qué pasa en este repo.">i</i></span><span class="btn btn--ghost btn--sm">+ Salida</span></div>
+          <div class="outs">
+            <span class="line"><span class="tog"><i></i></span><span class="sel">listo</span><i class="tip" title="Para el agente: implementaste, validaste y subiste el cambio. Trae: resumen.">i</i></span>
+            <span class="line"><span class="arrow">→</span><span class="sel">Abrir PR</span><span class="arrow">→</span><span class="sel">Esperar CI</span><span class="stepper"><span>−</span><b>40</b><span>+</span></span><span class="small">min</span><span class="arrow">→</span><span class="sel">Mover a</span><span class="sel">Revisar</span></span>
+            <span class="line"><span class="tog"><i></i></span><span class="sel">repo roto</span><i class="tip" title="Para el agente: la rama base no pasa sus tests. Trae: issue del arreglo.">i</i></span>
+            <span class="line"><span class="arrow">→</span><span class="sel">Comentar</span><span class="vchip" style="padding-right: 10px">@owner</span></span>
+            <span class="line"><span class="tog tog--off"><i></i></span><span class="sel" style="opacity: .6">respondí</span><i class="tip" title="Opcional: sólo se ofrece en los pasos que la prenden (aquí, apagada).">i</i></span>
+            <span class="chip c-neu" style="justify-self: start">Apagada en este paso</span>
+            <span class="line"><span class="sel" style="opacity: .7">falla · interrumpido</span><i class="tip" title="Las decide el motor, no el agente.">i</i></span>
+            <span class="line"><span class="arrow">→</span><a class="chip c-neu" href="#fallas" style="text-decoration: none">Si algo sale mal</a></span>
+          </div>
+        </div>
+        <div class="card card--sunk">
+          <span class="ctl__k">«+ Salida» abre</span>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Nombre</span><span class="txt">necesita diseño</span></div>
+            <div class="ctl" style="flex: 1 1 280px"><span class="ctl__k">Para el agente <i class="tip" title="El agente lee esto para elegir la salida. Es obligatorio.">i</i></span><span class="txt">Falta un diseño aprobado</span></div>
+            <div class="ctl"><span class="ctl__k">Trae</span><span class="chips"><span class="vchip">link</span><span class="vchip vchip--add">+</span></span></div>
+            <div class="ctl"><span class="ctl__k">Opcional</span><span class="tog tog--off"><i></i></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code"><span class="dim"># agents/implementer.yaml (plantilla)</span>
+id: implementer
+prompt: "Eres un desarrollador senior…"
+exits:
+  done:
+    description: Implementaste, validaste…
+    input: { summary: { type: string } }
+  repo_broken:
+    description: La rama base no pasa…
+    input: { issue: { type: string } }
+  replied:
+    description: Contestaste sin cambiar…
+    optional: <span class="hl">true</span>
+
+<span class="dim"># pipelines/build-arrival.yaml</span>
+do:
+  - agent: implementer
+    brief: <span class="hl">"Corre bun test…"</span>
+    exits: { done: {}, repo_broken: {} }
+outcomes:
+  implementer.done: [ … ]
+  implementer.repo_broken: [ … ]</pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span>Salidas con <span class="mono">description</span> e <span class="mono">input</span>; <span class="mono">failed</span>/<span class="mono">interrupted</span> reservadas; <span class="mono">outcomes</span> por flujo.</li>
+          <li><span class="chip c-ok">Cubre</span>Instrucciones del paso como <span class="mono">brief</span>.</li>
+          <li><span class="chip c-warn">PR</span>Qué salidas ofrece cada paso y <span class="mono">optional</span>: #443.</li>
+          <li><span class="chip c-warn">Falta</span>Notas del repo como bloque propio (hoy son prompts del repo, sin pantalla).</li>
+          <li><span class="chip c-neu">Ojo</span>Una salida nueva cambia el agente en todo el repo; si ningún flujo la reclama y no tiene <span class="mono">default</span>, no guarda.</li>
+        </ul>
+      </div>
+      <div class="panel dec">
+        <span class="label" style="color: var(--accent)">Decidido por Julián: A · t185-brief</span>
+        <h3>Instrucciones del paso</h3>
+        <div class="card card--sunk" style="border-color: var(--accent); gap: 6px"><div class="spread"><b>A</b><span class="chip c-acc">Decidida</span></div><span class="small ink2">Cuadro de texto; los datos se insertan como chips.</span></div>
+        <div class="card card--sunk" style="gap: 6px"><b>B</b><span class="small ink2">Cerrado; se edita en un panel aparte.</span></div>
+      </div>
+      <div class="panel dec">
+        <span class="label" style="color: var(--accent)">Decidido por Julián: A · t185-salidas</span>
+        <h3>Descripción de cada salida</h3>
+        <div class="card card--sunk" style="border-color: var(--accent); gap: 6px"><div class="spread"><b>A</b><span class="chip c-acc">Decidida</span></div><span class="small ink2">Fuera del bloque: en ⓘ y al crear la salida.</span></div>
+        <div class="card card--sunk" style="gap: 6px"><b>B</b><span class="small ink2">Visible bajo cada salida.</span></div>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">t90-instrucciones en A (paso y notas; rol cerrado), t86-salidas en A (salida con nombre) y T80 llenar A (tocar el hueco y elegir).</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="cuando" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 4a · Regla nueva · Cuándo</span>
+    <h1>La regla es una página con tres bloques; el primero elige el aviso</h1>
+    <p class="lead">Un combo con los avisos del catálogo del runner, en grupos. «+ Aviso» suma otro. Lo que trae el aviso se ve como datos con el valor del último real.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">tienda-web › Reglas › <b>Nueva regla</b></span><span class="line" style="margin-left: auto"><span class="btn btn--2 btn--sm">Probar</span><span class="btn btn--sm">Guardar y activar</span></span></div>
+      <div class="app__body">
+        <div class="ctls"><div class="ctl" style="flex: 1 1 360px"><span class="ctl__k">Nombre</span><span class="txt">Revisar con /revisar</span></div></div>
+
+        <div class="blk blk--ev">
+          <div class="blk__h"><span class="blk__k">Cuándo</span><span class="btn btn--ghost btn--sm">+ Aviso</span></div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Aviso</span><span class="sel" style="border-color: var(--accent)">Comentario en tarea</span></div>
+            <div class="ctl"><span class="ctl__k">Corre en</span><span class="line"><span class="sel">tienda-web</span><span class="chip c-acc">Propio</span></span></div>
+          </div>
+          <div class="menu">
+            <div class="txt" style="height: 32px">coment</div>
+            <span class="menu__g">Tarea</span>
+            <div class="opt on"><span>Comentario en tarea</span><i class="tip" title="Último: marta-r en #142, hace 3 min">i</i></div>
+            <div class="opt"><span>Cambio de columna</span><i class="tip" title="Trae: de, a, quién">i</i></div>
+            <div class="opt"><span>Etiqueta puesta</span><i class="tip" title="Trae: etiqueta">i</i></div>
+            <span class="menu__g">PR</span>
+            <div class="opt"><span>Comentario en revisión</span><i class="tip" title="Trae: quién, texto">i</i></div>
+            <span class="menu__g">Agentes</span>
+            <div class="opt"><span>revisor · aprobado</span><i class="tip" title="Trae: resumen">i</i></div>
+            <span class="menu__g">Propios</span>
+            <div class="opt"><span>Pago rechazado</span><span class="chip c-neu">Webhook</span></div>
+          </div>
+        </div>
+
+        <div class="card card--sunk">
+          <div class="spread"><span class="ctl__k">Datos del aviso <i class="tip" title="Se usan en Sólo si y en Haz. Valores del último aviso real.">i</i></span><span class="sel">#142 · hace 3 min</span></div>
+          <div class="kv">
+            <span class="vchip" style="padding-right: 10px">Autor</span><span class="mono">marta-r</span>
+            <span class="vchip" style="padding-right: 10px">Texto</span><span class="mono">/revisar el total no suma el envío</span>
+            <span class="vchip" style="padding-right: 10px">Es bot</span><span class="mono">no</span>
+            <span class="vchip" style="padding-right: 10px">Columna</span><span class="mono">Construir</span>
+          </div>
+        </div>
+
+        <div class="blk blk--grp"><div class="blk__h"><span class="blk__k">Sólo si</span><span class="btn btn--2 btn--sm">+ Condición</span></div></div>
+        <div class="blk blk--do"><div class="blk__h"><span class="blk__k">Haz</span><span class="btn btn--2 btn--sm">+ Paso</span></div></div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code">id: revisar-con-comando
+name: Revisar con /revisar
+on: [ <span class="hl">issue_comment</span> ]
+<span class="dim"># «+ Aviso» suma otro al on</span></pre>
+        <pre class="code">GET …/events/types
+<span class="dim">→ issue_comment: { author, body,</span>
+<span class="dim">    author_is_bot, item.status, … }</span>
+GET …/events/types/issue_comment/samples</pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span><span class="mono">on</span> con uno o varios avisos; el catálogo valida cada campo.</li>
+          <li><span class="chip c-ok">Cubre</span>Avisos de agentes (<span class="mono">agent.&lt;id&gt;.&lt;salida&gt;</span>) y propios (<span class="mono">events/</span>).</li>
+          <li><span class="chip c-warn">Falta</span>Nombres cortos de avisos y datos (<span class="mono">label</span>): en el PRD, no en el schema. Los pone la App.</li>
+          <li><span class="chip c-warn">Falta</span>Muestras por instalación (F2).</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">t86-nombre A («Reglas»), t86-armar A (una página con tres bloques), T80 forma A (aviso con borde lima). P2322: controles directos.</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="solosi" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 4b · Regla · Sólo si</span>
+    <h1>Cada condición es una fila de controles: campo, comparación y valores</h1>
+    <p class="lead">Los grupos son un encabezado con «Todas / Alguna» y un interruptor «No». Las condiciones guardadas se eligen en un combo con fondo lima. La ayuda va en ⓘ.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">tienda-web › Reglas › <b>Revisar pedidos con /revisar</b></span><span class="line" style="margin-left: auto"><span class="btn btn--2 btn--sm">Probar</span><span class="btn btn--sm">Guardar y activar</span></span></div>
+      <div class="app__body">
+        <div class="blk blk--ev">
+          <div class="blk__h"><span class="blk__k">Cuándo</span></div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Aviso</span><span class="sel">Comentario en tarea</span></div>
+            <div class="ctl"><span class="ctl__k">Corre en</span><span class="line"><span class="sel">tienda-web</span><span class="chip c-acc">Propio</span></span></div>
+          </div>
+        </div>
+
+        <div class="blk blk--grp">
+          <div class="blk__h">
+            <span class="blk__k">Sólo si <i class="tip" title="Las condiciones se revisan antes de hacer nada. Si una no se cumple, la regla no corre.">i</i></span>
+            <span class="line"><span class="seg"><span class="on">Todas</span><span>Alguna</span></span><span class="tog tog--off"><i></i>No</span></span>
+          </div>
+
+          <div class="crow">
+            <span class="sel sel--ref">No es eco</span>
+            <i class="tip" title="Puesta sola. Evita que la regla corra con lo que escribe el propio runner. Al quitarla, la App avisa.">i</i>
+            <span class="x">×</span>
+          </div>
+          <div class="crow">
+            <span class="sel">Texto</span><span class="sel">empieza con</span>
+            <span class="chips"><span class="vchip">/revisar</span><span class="vchip vchip--add">+</span></span>
+            <span class="x">×</span>
+          </div>
+
+          <div class="blk">
+            <div class="blk__h">
+              <span class="blk__k">Grupo</span>
+              <span class="line"><span class="seg"><span>Todas</span><span class="on">Alguna</span></span><span class="tog tog--off"><i></i>No</span><span class="x">×</span></span>
+            </div>
+            <div class="crow"><span class="sel">Columna</span><span class="sel">es</span><span class="chips"><span class="vchip">Construir</span><span class="vchip">Revisar</span><span class="vchip vchip--add">+</span></span></div>
+          </div>
+
+          <div class="crow">
+            <span class="tog"><i></i>No</span>
+            <span class="sel sel--ref">Tarea bloqueada</span>
+            <span class="x">×</span>
+          </div>
+
+          <div class="line"><span class="btn btn--2 btn--sm">+ Condición</span><span class="btn btn--2 btn--sm">+ Grupo</span><span class="btn btn--2 btn--sm">+ Guardada</span></div>
+        </div>
+
+        <div class="blk">
+          <div class="blk__h"><span class="blk__k">IA decide <i class="tip" title="Se le pregunta a la IA después de las demás condiciones. Si no decide, la regla no corre.">i</i></span><span class="tog"><i></i>Sí</span></div>
+          <div class="ctls"><div class="ctl" style="flex: 1 1 320px"><span class="ctl__k">Pregunta</span><span class="txt">¿Pide revisar el pedido?</span></div></div>
+        </div>
+
+        <div class="card card--sunk">
+          <span class="ctl__k">Combo «+ Guardada» abierto</span>
+          <div class="list">
+            <div class="li"><span class="sel sel--ref">Es humano</span><span class="chip c-neu">6 reglas</span><i class="tip" title="quien comenta no termina en [bot]">i</i></div>
+            <div class="li"><span class="sel sel--ref">Repo de frontend</span><span class="chip c-neu">4 reglas</span><i class="tip" title="tienda-web o app-movil">i</i></div>
+            <div class="li" style="opacity: .5"><span class="sel sel--ref">CI verde</span><span class="chip c-neu">No encaja</span><i class="tip" title="Vale sólo para el aviso «terminó el CI»">i</i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code">on: [ issue_comment ]
+when:
+  - { ref: <span class="hl">not-echo</span> }
+  - { field: body, op: matches, value: "^/revisar" }
+  - any:
+      - { field: item.status, op: in, value: [Build, Review] }
+  - not: { ref: <span class="hl">blocked</span> }
+whenText: "¿Pide revisar el pedido?"</pre>
+        <p class="small">Una fila = una hoja <span class="mono">field / op / value</span>. Varios valores en «es» = <span class="mono">in</span>.</p>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span>Los 13 operadores y filas planas.</li>
+          <li><span class="chip c-warn">PR</span>Grupos, «No» y guardadas (<span class="mono">all/any/not/ref</span>): #445.</li>
+          <li><span class="chip c-ok">Cubre</span>«IA decide» = <span class="mono">whenText</span>, al lado del <span class="mono">when</span>: va en su propio bloque.</li>
+          <li><span class="chip c-warn">Falta</span>«No es eco» guardada: necesita el actor del runner (F4).</li>
+        </ul>
+      </div>
+      <div class="panel dec">
+        <span class="label" style="color: var(--accent)">Decidido por Julián: A · t185-ia</span>
+        <h3>Pregunta de «IA decide»</h3>
+        <div class="card card--sunk" style="border-color: var(--accent); gap: 6px"><div class="spread"><b>A</b><span class="chip c-acc">Decidida</span></div><span class="small ink2">Un campo de una línea con «¿…?».</span></div>
+        <div class="card card--sunk" style="gap: 6px"><b>B</b><span class="small ink2">Elegir de preguntas guardadas, sin escribir.</span></div>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">t86-eco A (puesta sola, visible). P2322: controles directos, ayuda sólo en ⓘ. «Comparación» en combo con nombres cortos: es, no es, contiene, empieza con, existe, mayor que…</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="haz" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 4c · Regla · Haz</span>
+    <h1>Haz es una pila de pasos; el paso de agente abre una fila por cada salida</h1>
+    <p class="lead">Cada paso es un bloque con su tipo arriba y sus controles. Las salidas del agente son filas: chip de salida → pasos. Una salida sin pasos muestra el chip «Por defecto» y su ⓘ dice qué hace.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">tienda-web › Reglas › <b>Revisar pedidos con /revisar</b></span><span class="line" style="margin-left: auto"><span class="btn btn--2 btn--sm">Probar</span><span class="btn btn--sm">Guardar y activar</span></span></div>
+      <div class="app__body">
+        <span class="sec-k">Haz</span>
+
+        <div class="blk blk--do">
+          <div class="blk__h"><span class="blk__k">1 · Acción</span><span class="x">×</span></div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Qué</span><span class="sel">Comentar</span></div>
+            <div class="ctl"><span class="ctl__k">Dónde</span><span class="sel">La tarea</span></div>
+            <div class="ctl" style="flex: 1 1 320px"><span class="ctl__k">Texto</span><span class="txt">Hola <span class="vchip" style="margin: 0 4px">Autor</span> ya lo revisamos</span></div>
+          </div>
+        </div>
+
+        <div class="blk blk--do">
+          <div class="blk__h"><span class="blk__k">2 · Agente</span><span class="x">×</span></div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Agente</span><span class="sel">revisor</span></div>
+            <div class="ctl"><span class="ctl__k">Salidas</span><span class="chips"><span class="vchip">aprobado</span><span class="vchip">devolver</span><span class="vchip">duda</span></span></div>
+          </div>
+          <div class="ctl"><span class="ctl__k">Instrucciones <i class="tip" title="Sólo para este paso. Toca un dato para insertarlo.">i</i></span>
+            <div class="ta"><span>Revisa sólo lo que pide <span class="vchip">Texto</span></span></div>
+          </div>
+
+          <div class="outs">
+            <span class="sel">aprobado</span>
+            <span class="line"><span class="arrow">→</span><span class="sel">Etiquetar</span><span class="chips"><span class="vchip">revisado</span></span><span class="arrow">→</span><span class="sel">Pedir review</span><span class="btn btn--ghost btn--sm">+</span></span>
+            <span class="sel">devolver</span>
+            <span class="line"><span class="arrow">→</span><span class="sel">Mover a</span><span class="sel">Construir</span><span class="btn btn--ghost btn--sm">+</span></span>
+            <span class="sel">duda</span>
+            <span class="line"><span class="arrow">→</span><span class="chip c-neu">Por defecto</span><i class="tip" title="Lo de siempre del revisor: comenta la duda y menciona al owner del issue; la decisión se toma en GitHub.">i</i><span class="btn btn--ghost btn--sm">Cambiar</span></span>
+            <span class="sel" style="opacity: .7">falla</span>
+            <span class="line"><span class="arrow">→</span><a class="chip c-neu" href="#fallas" style="text-decoration: none">Si algo sale mal</a></span>
+          </div>
+        </div>
+
+        <span class="btn btn--2 btn--sm" style="align-self: flex-start">+ Paso</span>
+
+        <div class="card card--sunk">
+          <span class="ctl__k">Menú «+ Paso»</span>
+          <div class="pal">
+            <div class="pal__i">Agente<i class="tip" title="Corre un agente; al terminar elige una salida.">i</i></div>
+            <div class="pal__i">Acción<i class="tip" title="Comentar, mover, etiquetar, abrir PR…">i</i></div>
+            <div class="pal__i">Avisar<i class="tip" title="Lanza un aviso propio que otra regla escucha.">i</i></div>
+            <div class="pal__i">Esperar<i class="tip" title="Hasta que llegue un aviso, con plazo.">i</i></div>
+            <div class="pal__i">A la vez<i class="tip" title="Varios agentes; pasa si todos o alguno aprueban.">i</i></div>
+            <div class="pal__i">Elige uno<i class="tip" title="Corre el primer camino cuya condición se cumple.">i</i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code">do:
+  - action: comment
+    with: { body: "Hola {{author}} …" }
+  - agent: reviewer
+    brief: "Revisa sólo… {{body}}"
+    exits: { approved: {}, back_to_build: {}, doubt: {} }
+outcomes:
+  reviewer.approved:
+    - { action: update_issue, with: { labels: [ <span class="hl">revisado</span> ] } }
+    - { action: request_pr_reviewers }
+  reviewer.back_to_build:
+    - { action: update_issue, with: { status: <span class="hl">Build</span> } }
+<span class="dim"># doubt sin reclamar → su default</span></pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span><span class="mono">agent</span>, <span class="mono">action</span>, <span class="mono">emit</span>, <span class="mono">pause</span>, <span class="mono">parallel</span> y <span class="mono">outcomes</span> con <span class="mono">end</span>.</li>
+          <li><span class="chip c-warn">PR</span>«Salidas» del paso (#443), «Elige uno» (#444), «A la vez» con salidas (#436).</li>
+          <li><span class="chip c-warn">Falta</span><span class="mono">comment</span> libre fuera de un agente (F4).</li>
+          <li><span class="chip c-neu">Límite</span>En «Por defecto» sólo van acciones; encadenar agentes va en la regla.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">t86-salidas A, T80 llenar A. P2322: el texto libre (instrucciones, comentario) es un valor, no una frase del bloque; los datos se insertan como chips.</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="topes" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 5 · Topes</span>
+    <h1>Los topes son dos bloques de controles: cuántas veces y qué pasa si ya corre</h1>
+    <p class="lead">Arriba se elige un juego de topes guardado. Lo que se cambia aquí lleva raya lima y pisa sólo ese control.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">tienda-web › Revisar › <b>Al llegar: revisar</b></span><span class="line" style="margin-left: auto"><span class="btn btn--2 btn--sm">Probar</span><span class="btn btn--sm">Guardar y activar</span></span></div>
+      <div class="app__body">
+        <div class="ctls">
+          <div class="ctl"><span class="ctl__k">Topes guardados <i class="tip" title="Un juego de topes con nombre que usan varias reglas.">i</i></span><span class="sel sel--ref">Cortar si se mueve</span></div>
+          <span class="btn btn--ghost btn--sm">Guardar como…</span>
+        </div>
+
+        <div class="blk">
+          <div class="blk__h"><span class="blk__k">Máximo de corridas</span><span class="tog"><i></i>Sí</span></div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Veces</span><span class="stepper"><span>−</span><b>3</b><span>+</span></span></div>
+            <div class="ctl"><span class="ctl__k">Por</span><span class="sel">Tarea</span></div>
+            <div class="ctl"><span class="ctl__k">Cuenta <i class="tip" title="Qué aviso suma una vuelta.">i</i></span><span class="line"><span class="sel">Cambio de columna</span><span class="chips"><span class="vchip">a Construir</span></span></span></div>
+          </div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Reinicia</span><span class="line"><span class="sel">Comentario</span><span class="sel sel--ref">Es humano</span></span></div>
+            <div class="ctl"><span class="ctl__k">Ventana</span><span class="line"><span class="tog tog--off"><i></i></span><span class="txt" style="min-width: 70px; opacity: .5">24 h</span></span></div>
+            <div class="ctl"><span class="ctl__k">Comparte cuenta <i class="tip" title="Las reglas con el mismo contador suman juntas. «CI en rojo» también la usa.">i</i></span><span class="sel">vuelta de revisión</span></div>
+          </div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Al agotar</span><span class="line"><span class="sel">Comentar</span><span class="vchip" style="padding-right: 10px">@owner</span></span></div>
+          </div>
+        </div>
+
+        <div class="blk">
+          <div class="blk__h"><span class="blk__k">Si ya corre</span><span class="chip c-neu">Guardado</span></div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Misma tarea</span><span class="seg"><span>Espera</span><span>Salta</span><span class="on">Corta</span></span></div>
+            <div class="ctl"><span class="ctl__k">Corta con</span><span class="chips"><span class="vchip">Cambio de columna</span><span class="vchip vchip--add">+</span></span></div>
+          </div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">En cola</span><span class="seg"><span class="on">Reemplaza</span><span>Mantiene</span></span></div>
+            <div class="ctl"><span class="ctl__k">En espera</span><span class="seg"><span class="on">Reemplaza</span><span>Espera</span></span></div>
+            <div class="ctl mine"><span class="ctl__k">Exclusiva <i class="tip" title="Si corre, las demás reglas de este aviso no corren.">i</i></span><span class="tog"><i></i>Sí</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code"><span class="dim"># source.yaml</span>
+policies:
+  interrupt-on-move:
+    description: Cortar si se mueve
+    ifRunning: interrupt
+    interruptOn: [ { on: [ issue.status_changed ] } ]
+
+<span class="dim"># pipelines/review.yaml</span>
+policy: interrupt-on-move
+exclusive: <span class="hl">true</span>      <span class="dim"># pisa a la política</span>
+maxRuns:
+  max: 3
+  counter: review-loop
+  counts:  [ { on: [ issue.status_changed ],
+               when: [ { field: to, op: eq, value: Build } ] } ]
+  resetOn: [ { on: [ issue_comment ], when: [ { ref: human } ] } ]
+<span class="dim"># «Al agotar» → regla en pipeline.review.exhausted</span></pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span><span class="mono">maxRuns</span> (counter, counts, resetOn, window), <span class="mono">ifRunning</span>, <span class="mono">interruptOn</span>, <span class="mono">ifQueued</span>, <span class="mono">ifPaused</span>, <span class="mono">exclusive</span>.</li>
+          <li><span class="chip c-warn">PR</span>Topes guardados (<span class="mono">policies</span>) y pisar campo por campo: #444.</li>
+          <li><span class="chip c-warn">Falta</span>«Por» distinto de tarea (por repo, por hora, de costo): no hay schema (F7).</li>
+          <li><span class="chip c-neu">Límite</span>«Al agotar» con un agente no va en <span class="mono">onExhausted</span>: la App lo guarda como regla sobre <span class="mono">exhausted</span>.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">P2322 reemplaza la A de t86-topes (frases con huecos): ahora son controles. «Por» sólo ofrece Tarea hasta que el motor tenga más.</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="probar" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 6 · Probar</span>
+    <h1>Antes de guardar, ves qué pasaría con un aviso real</h1>
+    <p class="lead">«Probar» no corre nada. Con un aviso de muestra, lista en orden qué condiciones pasan y qué pasos haría la regla. Toca las muestras.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">tienda-web › Reglas › <b>Revisar pedidos con /revisar</b> › Probar</span><span class="btn btn--sm" style="margin-left: auto">Guardar y activar</span></div>
+      <div class="app__body">
+        <div class="line">
+          <span class="tab on">Con un aviso</span>
+        </div>
+
+        <div class="stack" style="gap: 16px">
+            <span class="sec-k">Elige una muestra · últimos comentarios de tienda-web</span>
+            <div class="line" style="align-items: stretch" id="smps"></div>
+            <div class="card">
+              <div class="spread"><h3 id="verdict"></h3><span class="chip" id="vtag"></span></div>
+              <div id="steps"></div>
+            </div>
+          </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code">POST …/installations/4182/dry-run
+{ draft: { pipelines/revisar…yaml },
+  event: { sample: "issue_comment#9f3" } }
+<span class="dim">→ { matched: [revisar-con-comando],</span>
+<span class="dim">    rejected: [{ id: …, failed: "ref:not-echo" }],</span>
+<span class="dim">    steps: [comment, agent:reviewer] }</span></pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span><span class="mono">Engine.explain</span> (qué flujos y por qué no).</li>
+          <li><span class="chip c-warn">Falta</span>Explicar contra un borrador sin guardarlo, por instalación (F4 y F6).</li>
+          <li><span class="chip c-neu">Límite</span>En la prueba no se le pregunta a la IA: el juicio de la IA queda como «se decide al correr».</li>
+          <li><span class="chip c-neu">Límite</span>Los pasos se listan, no se corren: no se sabe qué salida elegiría el agente, se muestran todas.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">t86-prueba en A: lista en orden de lo que pasaría, aparte de los bloques. P2341: sin la repetición de la semana pasada; la App no muestra las tarjetas ni las corridas del runner.</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="guardar" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 7 · Guardar, abrir y ver por dentro</span>
+    <h1>Al guardar ves qué cambia, qué falta; después la regla vive en la lista</h1>
+    <p class="lead">«Guardar y activar» primero revisa la regla contra todo el repo. Si algo no encaja, lo dice en el campo, no en un error general. Si encaja, muestra el cambio en llano (y en YAML para quien quiera). Al guardar, la regla corre desde el siguiente aviso, sin reiniciar nada.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">tienda-web › Revisar › <b>Al llegar: revisar</b></span><span class="chip c-warn" style="margin-left: auto">Sin guardar</span></div>
+      <div class="app__body">
+        <div class="card" style="border-color: var(--accent)">
+          <div class="spread"><h2>Guardar «Al llegar: revisar»</h2><span class="seg"><span class="on">En llano</span><span>YAML</span></span></div>
+          <div class="list">
+            <div class="li"><span class="chip c-ok">+</span><div class="li__main"><span>Si el revisor dice «aprobado», pone la etiqueta <span class="pill pill--lit">revisado</span></span></div></div>
+            <div class="li"><span class="chip c-bad">−</span><div class="li__main"><span>Ya no corre el agente e2e a la vez que el revisor</span></div></div>
+            <div class="li"><span class="chip c-acc">~</span><div class="li__main"><span>Tope: de 2 a <b>3</b> vueltas</span></div></div>
+          </div>
+          <div class="prob"><span>✗</span><span>«devolver» lleva a la columna <b>Construcción</b>, que no existe en el tablero de tienda-web. <a href="#haz">Ir al paso</a></span></div>
+          <div class="line"><span class="btn" style="opacity: .5">Guardar y activar</span><span class="btn btn--2">Guardar sin activar</span><span class="small">Hay 1 problema: arréglalo para activar.</span></div>
+        </div>
+
+        <div class="card card--sunk">
+          <div class="spread"><h3>Si alguien guardó antes que tú</h3><span class="chip c-warn">Conflicto</span></div>
+          <p class="small ink2">ana-g guardó esta regla hace 2 min. Tus cambios no se pierden: ves los dos lados y eliges, o abres su versión y repites lo tuyo.</p>
+          <div class="line"><span class="btn btn--2 btn--sm">Ver los dos</span><span class="btn btn--ghost btn--sm">Abrir la de ana-g</span></div>
+        </div>
+
+        <span class="sec-k">Reglas de tienda-web</span>
+        <div class="list">
+          <div class="li"><div class="li__main"><h3>Revisar pedidos con /revisar</h3><span class="small">Alguien comenta</span></div><span class="sw"><span class="sw__t"></span>Activa</span></div>
+          <div class="li"><div class="li__main"><h3>Al llegar: revisar</h3><span class="small">Revisar · 1 cambio propio</span></div><span class="chip c-warn">Borrador</span></div>
+          <div class="li"><div class="li__main"><h3>Avisar a soporte si se cae el pago</h3><span class="small">Pago rechazado · reordenada en grupos al abrirla</span></div><span class="chip c-neu">Revisar el orden</span></div>
+          <div class="li" style="opacity: .75"><div class="li__main"><h3>Etiquetar lo urgente</h3><span class="small">Viene del repo de config · sólo para leer</span></div><span class="chip c-neu">Del repo de config</span><span class="btn btn--ghost btn--sm">Ver por dentro</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro · YAML del cambio</span>
+        <pre class="diff">  outcomes:
+    reviewer.approved:
+<span class="add">+     - { action: update_issue,</span>
+<span class="add">+         with: { labels: [revisado] } }</span>
+       - { action: request_pr_reviewers }
+  do:
+<span class="del">-   - parallel: [ reviewer, e2e-qa ]</span>
+<span class="add">+   - agent: reviewer</span>
+  maxRuns:
+<span class="del">-   max: 2</span>
+<span class="add">+   max: 3</span></pre>
+        <pre class="code">PUT …/4182/flows/review
+{ doc, ifRev: <span class="hl">17</span> }
+<span class="dim">→ 422 [{ ref: flows/review,</span>
+<span class="dim">    path: outcomes.reviewer.back_to_build.0.with.status,</span>
+<span class="dim">    message: "columna desconocida" }]</span>
+<span class="dim">→ 409 si el rev ya no es 17</span>
+GET …/4182/export  <span class="dim">→ el YAML de todo</span></pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span>Validar la fuente entera al cargar (<span class="mono">SourceBuilder</span>) y recargar en caliente al cambiar la versión.</li>
+          <li><span class="chip c-warn">Falta</span>Guardar con <span class="mono">ifRev</span>, problemas ubicados por campo y <span class="mono">export</span> (F3/F4).</li>
+          <li><span class="chip c-warn">Falta</span>Validar que una columna exista: el tablero no es dato de la fuente.</li>
+          <li><span class="chip c-neu">Límite</span>Sin versiones: no hay «volver a la de ayer».</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">t86-guardar A («Guardar y activar» y «sin activar»), t86-abrir A (reordenar en grupos y avisar) y t86-yaml A (las del repo de config, sólo para leer y marcadas).</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="fallas" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 8 · Fallas</span>
+    <h1>Una página por repo para lo que sale mal; lo que pide una persona se decide en GitHub</h1>
+    <p class="lead">Tres filas fijas: falla, interrumpido y tope agotado, cada una con su cadena de pasos. Cuando hace falta una persona, el paso «Comentar» la menciona en el issue: «Menciona» es un control del bloque. La regla termina ahí; lo que la persona haga en GitHub llega como un aviso nuevo.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">tienda-web › <b>Si algo sale mal</b></span><span class="btn btn--sm" style="margin-left: auto">Guardar y activar</span></div>
+      <div class="app__body">
+        <div class="blk">
+          <div class="blk__h"><span class="blk__k">Cuando</span><span class="sel">Cualquier agente</span></div>
+          <div class="outs">
+            <span class="line"><span class="sel" style="border-color: var(--bad)">Falla</span><i class="tip" title="El agente no pudo terminar: error del modelo, de una herramienta o se acabó el tiempo.">i</i></span>
+            <span class="line"><span class="arrow">→</span><span class="sel">Reintentar</span><span class="stepper"><span>−</span><b>1</b><span>+</span></span><span class="arrow">→</span><span class="sel">Comentar</span><span class="vchip" style="padding-right: 10px">@owner</span></span>
+            <span class="line"><span class="sel">Interrumpido</span><i class="tip" title="Lo cortó un tope (p. ej. la tarea se movió) o una persona.">i</i></span>
+            <span class="line"><span class="arrow">→</span><span class="chip c-neu">Terminar</span></span>
+            <span class="line"><span class="sel">Tope agotado</span><span class="sel" style="height: 28px">vuelta de revisión</span></span>
+            <span class="line"><span class="arrow">→</span><span class="sel">Comentar</span><span class="vchip" style="padding-right: 10px">@owner</span></span>
+          </div>
+          <span class="btn btn--ghost btn--sm" style="align-self: flex-start">+ Excepción para un agente</span>
+        </div>
+
+        <div class="blk blk--do blk--person">
+          <div class="blk__h"><span class="blk__k">Comentar <i class="tip" title="La regla termina al comentar. Puede contestar cualquier persona con permiso de escritura en el repo, no sólo el owner. Su respuesta en GitHub (comentar, aprobar el PR, mover la tarea) llega como un aviso nuevo y la toma otra regla.">i</i></span><span class="x">×</span></div>
+          <div class="ctls">
+            <div class="ctl"><span class="ctl__k">Dónde</span><span class="seg"><span class="on">Issue</span><span>PR</span></span></div>
+            <div class="ctl"><span class="ctl__k">Menciona <i class="tip" title="Owner del issue: el primer asignado; si no hay, quien lo abrió. Decidido por Julián.">i</i></span><span class="sel" style="border-color: var(--warn)">Owner del issue</span></div>
+            <div class="ctl"><span class="ctl__k">Mensaje</span><span class="sel">Pide decisión</span><i class="tip" title="Plantilla: qué pasó, el enlace a la corrida y qué puede contestar (/aprobar, /cambios).">i</i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code"><span class="dim"># pipelines/fallas.yaml</span>
+id: on-failed
+on: [ <span class="hl">agent.*.failed</span> ]   <span class="dim"># ver «Falta»</span>
+do:
+  - action: post_notice
+    with:
+      target: issue
+      mention: <span class="hl">issue.owner</span>
+      template: pide-decision
+
+<span class="dim"># la respuesta es otra regla</span>
+id: owner-aprueba
+on: [ issue_comment ]
+when:
+  - { field: body, op: matches, value: "^/aprobar" }
+  - { field: <span class="hl">author_permission</span>, op: in,
+      value: [write, maintain, admin] }  <span class="dim"># ver «Falta»</span></pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-ok">Cubre</span>Avisos <span class="mono">agent.&lt;id&gt;.failed</span>, <span class="mono">interrupted</span> y <span class="mono">pipeline.&lt;id&gt;.exhausted</span>.</li>
+          <li><span class="chip c-ok">Cubre</span>Comentar en el issue (<span class="mono">post_notice</span>) y una regla aparte para la respuesta.</li>
+          <li><span class="chip c-acc">Decidido</span>Owner = primer asignado; si no hay, el autor. Contesta cualquiera con permiso de escritura.</li>
+          <li><span class="chip c-warn">Falta</span>Que el paso resuelva <span class="mono">issue.owner</span> al comentar, y el permiso de quien contesta como dato del aviso.</li>
+          <li><span class="chip c-warn">Falta</span>«Cualquier agente»: no hay comodín en <span class="mono">on</span>; la App escribe un aviso por agente.</li>
+          <li><span class="chip c-warn">Falta</span>«Reintentar N» como paso; hoy sólo los reintentos transitorios del runner.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">P2341: la App sólo configura el flujo. Sin «Esperar persona» ni lista de lo que espera: la decisión se toma en GitHub y el paso menciona al owner del issue (primer asignado; si no hay, el autor) y puede contestar cualquiera con permiso de escritura. Reemplaza a t90-humano A.</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="propio" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 9 · Bloques propios</span>
+    <h1>Lo que se repite se guarda con nombre y se usa cerrado</h1>
+    <p class="lead">«Guardar como…» en una condición, un grupo o unos topes los pasa a la biblioteca de la organización. Al usarlos se ven cerrados: nombre, «Ver por dentro» y, si les falta un valor, el chip «Le falta». Los pasos compuestos no tienen modelo en v3: abajo van las dos salidas posibles.</p>
+  </div>
+
+  <div class="row">
+    <div class="app">
+      <div class="app__bar"><span class="app__brand"><span class="app__logo">i</span>ia-flow</span><span class="crumb">acme › <b>Bloques</b></span><span class="seg" style="margin-left: auto"><span class="on">Condiciones</span><span>Topes</span><span>Pasos</span></span></div>
+      <div class="app__body">
+        <div class="blk" style="border-color: var(--accent)">
+          <div class="blk__h"><span class="blk__k">Guardar como condición</span><span class="x">×</span></div>
+          <div class="ctls">
+            <div class="ctl" style="flex: 1 1 240px"><span class="ctl__k">Nombre</span><span class="txt">Pide revisión</span></div>
+            <div class="ctl"><span class="ctl__k">Vale para <i class="tip" title="Los avisos que traen los datos que usa. Las reglas con otros avisos no la ofrecen.">i</i></span><span class="chips"><span class="vchip">Comentario en tarea</span></span></div>
+            <div class="ctl"><span class="ctl__k">Dónde</span><span class="seg"><span class="on">Toda acme</span><span>tienda-web</span></span></div>
+          </div>
+          <div class="crow"><span class="sel">Texto</span><span class="sel">empieza con</span><span class="chips"><span class="vchip">/revisar</span></span></div>
+          <div class="line"><span class="btn btn--sm">Guardar</span><span class="btn btn--ghost btn--sm">Cancelar</span></div>
+        </div>
+
+        <span class="sec-k">Usada en una regla</span>
+        <div class="blk blk--grp">
+          <div class="blk__h"><span class="blk__k">Sólo si</span><span class="seg"><span class="on">Todas</span><span>Alguna</span></span></div>
+          <div class="crow"><span class="sel sel--ref">Pide revisión</span><span class="btn btn--ghost btn--sm">Ver por dentro</span><span class="x">×</span></div>
+          <div class="crow"><span class="sel sel--ref">Columna activa</span><span class="chip c-warn">Le falta: columnas</span><span class="chips"><span class="vchip vchip--add">+ columna</span></span></div>
+        </div>
+
+        <span class="sec-k">Biblioteca de acme</span>
+        <div class="list">
+          <div class="li"><span class="sel sel--ref">Es humano</span><div class="li__main"></div><span class="chip c-neu">6 reglas</span><span class="btn btn--2 btn--sm">Abrir</span></div>
+          <div class="li"><span class="sel sel--ref">Repo de frontend</span><div class="li__main"></div><span class="chip c-neu">4 reglas</span><span class="btn btn--2 btn--sm">Abrir</span></div>
+          <div class="li"><span class="sel sel--ref">Cortar si se mueve</span><div class="li__main"></div><span class="chip c-acc">Topes</span><span class="chip c-neu">5 reglas</span><span class="btn btn--2 btn--sm">Abrir</span></div>
+          <div class="li"><span class="sel sel--ref">No es eco</span><div class="li__main"></div><span class="chip c-neu">De fábrica</span></div>
+        </div>
+
+        <span class="sec-k">Pasos compuestos · sin modelo en v3</span>
+        <div class="grid2">
+          <div class="card card--sunk" style="border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent)">
+            <div class="spread"><h3>A · Pasos guardados</h3><span class="chip c-acc">Decidida · T184</span></div>
+            <div class="blk blk--do"><div class="blk__h"><span class="blk__k">Pasos</span><span class="sel sel--ref">Pedir decisión</span></div><div class="line"><span class="sel">Comentar</span><span class="vchip" style="padding-right: 10px">@owner</span></div></div>
+            <span class="small ink2">Se insertan como copia, editable. Funciona hoy; un cambio en el original no llega a las reglas.</span>
+          </div>
+          <div class="card card--sunk" style="opacity: .6">
+            <div class="spread"><h3>B · Regla que se llama</h3><span class="chip c-warn">Motor</span></div>
+            <div class="blk blk--do"><div class="blk__h"><span class="blk__k">Correr regla</span><span class="sel">Pedir decisión</span></div></div>
+            <span class="small ink2">Un paso que corre otra regla y sigue con su salida. Cambia en todas a la vez; el motor no lo tiene.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <span class="label">Ver por dentro</span>
+        <pre class="code"><span class="dim"># conditions/acme.yaml</span>
+conditions:
+  asks-review:
+    description: Pide revisión
+    on: [ issue_comment ]
+    field: body
+    op: matches
+    value: "^/revisar"
+
+<span class="dim"># en la regla</span>
+when: [ { ref: <span class="hl">asks-review</span> } ]
+
+<span class="dim"># A · pasos guardados: la App los guarda</span>
+<span class="dim"># aparte y los copia en el do</span></pre>
+      </div>
+      <div class="panel">
+        <span class="label">El motor de hoy</span>
+        <ul class="eng">
+          <li><span class="chip c-warn">PR</span>Condiciones con nombre y su <span class="mono">on</span> (#445); topes con nombre (#444).</li>
+          <li><span class="chip c-warn">Falta</span>«Le falta»: una condición guardada no tiene huecos (parámetros). Hasta entonces, sólo se guardan completas.</li>
+          <li><span class="chip c-warn">Falta</span>Pasos compuestos: ni bloque ni regla como subrutina. A vive sólo en la App.</li>
+          <li><span class="chip c-neu">Límite</span>Guardadas por organización; por repo, con el <span class="mono">scope</span> de la fuente.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <span class="label">Supuestos</span>
+        <p class="small ink2">T80 propio A («Guardar como…») y compuesto A (cerrado, «Le falta», «Ver por dentro»). Pasos compuestos: Julián decidió A en T184 («Aprobado, compuesto A»).</p>
+      </div>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<section id="fabrica" class="scr">
+<div class="pg">
+  <div class="head">
+    <span class="label">Pantalla 10 · Bloques de fábrica (T81)</span>
+    <h1>Cinco bloques que trae la App para lo que la organización necesita</h1>
+    <p class="lead">Salen de T81: Con tope, Esperar a…, Elige uno, Revisar en grupo y Hijos. Cada uno es un paso de Haz con sus controles. Debajo de cada uno, qué escribe en el motor y si ya existe.</p>
+  </div>
+
+  <div class="fab">
+    <div class="fab__i">
+      <div class="blk blk--do">
+        <div class="blk__h"><span class="blk__k">Con tope</span><i class="tip" title="Envuelve los pasos de dentro: corren hasta N veces por tarea.">i</i></div>
+        <div class="ctls">
+          <div class="ctl"><span class="ctl__k">Veces</span><span class="stepper"><span>−</span><b>2</b><span>+</span></span></div>
+          <div class="ctl"><span class="ctl__k">Por</span><span class="sel">Tarea</span></div>
+          <div class="ctl"><span class="ctl__k">Al agotar</span><span class="sel">Comentar</span><span class="vchip" style="padding-right: 10px">@owner</span></div>
+        </div>
+        <div class="blk blk--do"><div class="blk__h"><span class="blk__k">Agente</span><span class="sel">implementador</span></div></div>
+      </div>
+      <div class="line"><span class="chip c-ok">Cubre</span><span class="mono small">maxRuns</span><span class="small">de la regla; un tope por regla, no por paso.</span></div>
+    </div>
+
+    <div class="fab__i">
+      <div class="blk blk--do">
+        <div class="blk__h"><span class="blk__k">Esperar a…</span><i class="tip" title="Detiene la regla hasta que llega un aviso o vence el plazo.">i</i></div>
+        <div class="ctls">
+          <div class="ctl"><span class="ctl__k">Aviso</span><span class="sel">CI terminó</span></div>
+          <div class="ctl"><span class="ctl__k">Si</span><span class="chips"><span class="vchip">verde</span></span></div>
+          <div class="ctl"><span class="ctl__k">Plazo</span><span class="line"><span class="stepper"><span>−</span><b>40</b><span>+</span></span><span class="small">min</span></span></div>
+        </div>
+        <div class="outs">
+          <span class="vchip" style="padding-right: 10px; justify-self: start">llega</span><span class="line"><span class="arrow">→</span><span class="sel">Mover a</span><span class="sel">Revisar</span></span>
+          <span class="vchip" style="padding-right: 10px; justify-self: start">vence</span><span class="line"><span class="arrow">→</span><span class="sel">Mover a</span><span class="sel">Revisar</span></span>
+        </div>
+      </div>
+      <div class="line"><span class="chip c-ok">Cubre</span><span class="mono small">pause</span><span class="small">con ramas y timeout; va último en su lista.</span></div>
+    </div>
+
+    <div class="fab__i">
+      <div class="blk blk--do">
+        <div class="blk__h"><span class="blk__k">Elige uno</span><i class="tip" title="Corre el primer camino cuya condición se cumple.">i</i></div>
+        <div class="outs">
+          <span class="line"><span class="sel">Columna</span><span class="chips"><span class="vchip">Refinar</span></span></span><span class="line"><span class="arrow">→</span><span class="sel">refinador</span></span>
+          <span class="line"><span class="sel">Columna</span><span class="chips"><span class="vchip">Construir</span></span></span><span class="line"><span class="arrow">→</span><span class="sel">implementador</span></span>
+          <span class="line"><span class="sel">Columna</span><span class="chips"><span class="vchip">Revisar</span></span></span><span class="line"><span class="arrow">→</span><span class="sel">revisor</span></span>
+          <span class="chip c-neu" style="justify-self: start">Si no</span><span class="line"><span class="arrow">→</span><span class="chip c-neu">Terminar</span></span>
+        </div>
+        <span class="btn btn--ghost btn--sm" style="align-self: flex-start">+ Camino</span>
+      </div>
+      <div class="line"><span class="chip c-warn">PR</span><span class="mono small">choose</span><span class="small">(#444).</span></div>
+    </div>
+
+    <div class="fab__i">
+      <div class="blk blk--do">
+        <div class="blk__h"><span class="blk__k">Revisar en grupo</span><i class="tip" title="Varios agentes a la vez. Los que sólo opinan reportan pero no votan.">i</i></div>
+        <div class="outs">
+          <span class="sel">revisor</span><span class="seg"><span class="on">Vota</span><span>Opina</span></span>
+          <span class="sel">e2e</span><span class="seg"><span>Vota</span><span class="on">Opina</span></span>
+          <span class="sel">seguridad</span><span class="seg"><span class="on">Vota</span><span>Opina</span></span>
+        </div>
+        <div class="ctls"><div class="ctl"><span class="ctl__k">Pasa si</span><span class="seg"><span class="on">Todos</span><span>Alguno</span></span></div></div>
+        <div class="outs">
+          <span class="vchip" style="padding-right: 10px; justify-self: start">pasa</span><span class="line"><span class="arrow">→</span><span class="sel" style="border-color: var(--warn)">Pedir review</span></span>
+          <span class="vchip" style="padding-right: 10px; justify-self: start">no pasa</span><span class="line"><span class="arrow">→</span><span class="sel">Mover a</span><span class="sel">Construir</span></span>
+        </div>
+      </div>
+      <div class="line"><span class="chip c-ok">Cubre</span><span class="mono small">parallel</span><span class="small">con until y advisory;</span><span class="chip c-warn">PR</span><span class="small">salidas pasa / no pasa (#436).</span></div>
+    </div>
+
+    <div class="fab__i">
+      <div class="blk blk--do">
+        <div class="blk__h"><span class="blk__k">Hijos</span><i class="tip" title="Para épicas: espera a sus tareas hijas.">i</i></div>
+        <div class="ctls">
+          <div class="ctl"><span class="ctl__k">Cuántos</span><span class="seg"><span class="on">Todos</span><span>Alguno</span></span></div>
+          <div class="ctl"><span class="ctl__k">Estado</span><span class="sel">Cerrado</span></div>
+        </div>
+        <div class="outs">
+          <span class="vchip" style="padding-right: 10px; justify-self: start">listo</span><span class="line"><span class="arrow">→</span><span class="sel">Mover a</span><span class="sel">Revisar</span></span>
+        </div>
+      </div>
+      <div class="line"><span class="chip c-warn">Falta</span><span class="small">Hay aviso <span class="mono">issue.child_closed</span>; «todos / alguno» es una derivación del PRD §6.5 que no existe.</span></div>
+    </div>
+
+    <div class="panel">
+      <span class="label">Ver por dentro · Revisar en grupo</span>
+      <pre class="code">- parallel:
+    - { agent: reviewer }
+    - { agent: e2e }
+    - { agent: security }
+  id: gate
+  until: { all: [ approved ] }
+  advisory: [ e2e ]
+  exits: { passed: {}, failed: {} }
+outcomes:
+  gate.passed: [ { action: request_pr_reviewers } ]
+  gate.failed: [ { action: update_issue,
+                   with: { status: Build } } ]</pre>
+      <p class="small ink2">Supuesto: T80 forma A. «Con tope» en un paso se guarda como tope de la regla; si la regla ya tiene uno, la App lo avisa.</p>
+      <div class="ap"><span class="label" style="color: var(--accent)">Aprobada</span><p class="small ink2">Julián, T184 (2026-12-15).</p></div>
+    </div>
+  </div>
+</div>
+</section>
+<script>
+(function () {
+  var S = [
+      { who: 'marta-r · #142', text: '/revisar el total no suma el envío', where: 'en Construir · hace 3 min',
+        verdict: 'Corre la regla', chip: 'c-ok', tag: 'Corre',
+        steps: [
+          ['ok', '✓', 'No es eco', 'lo escribió una persona'],
+          ['ok', '✓', 'texto empieza con /revisar', '«/revisar el total…»'],
+          ['ok', '✓', 'columna es Construir o Revisar', 'está en Construir'],
+          ['ok', '✓', 'no: tarea bloqueada', 'no tiene la etiqueta bloqueada'],
+          ['ia', 'IA', '¿El comentario pide revisar el pedido?', 'se decide al correr; la prueba no le pregunta a la IA'],
+          ['do', '1', 'Comentaría en #142', '«Hola marta-r, el revisor ya está mirando el pedido.»'],
+          ['do', '2', 'Le pediría al revisor', 'aprobado → etiqueta revisado y review · devolver → a Construir · duda → lo de siempre']
+        ] },
+      { who: 'ia-flow[bot] · #142', text: '/revisar quedó en cola', where: 'en Construir · hace 2 min',
+        verdict: 'No corre: lo escribió el runner', chip: 'c-neu', tag: 'No corre',
+        steps: [
+          ['no', '✗', 'No es eco', 'el comentario lo dejó el propio runner; sin esta condición, la regla se dispararía a sí misma'],
+          ['ia', '–', 'Lo demás no se revisa', 'basta una condición que no se cumple']
+        ] },
+      { who: 'luis-p · #133', text: '/revisar cuando se pueda', where: 'en Refinar · ayer',
+        verdict: 'No corre: la tarea está en Refinar', chip: 'c-neu', tag: 'No corre',
+        steps: [
+          ['ok', '✓', 'No es eco', 'lo escribió una persona'],
+          ['ok', '✓', 'texto empieza con /revisar', '«/revisar cuando…»'],
+          ['no', '✗', 'columna es Construir o Revisar', 'está en Refinar'],
+          ['ia', '–', 'No es un error', 'la regla está bien; este aviso no le toca']
+        ] }
+    ];
+  var cur = 0;
+  function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
+  function draw() {
+    var box = document.getElementById('smps'); if (!box) return;
+    box.textContent = '';
+    S.forEach(function (x, i) {
+      var d = el('div', 'smp' + (i === cur ? ' on' : ''));
+      var b = el('b', null, x.who); b.style.fontSize = '14px';
+      d.appendChild(b); d.appendChild(el('span', 'small mono', x.text)); d.appendChild(el('span', 'small', x.where));
+      d.addEventListener('click', function () { cur = i; draw(); });
+      box.appendChild(d);
+    });
+    var c = S[cur];
+    document.getElementById('verdict').textContent = c.verdict;
+    var t = document.getElementById('vtag'); t.className = 'chip ' + c.chip; t.textContent = c.tag;
+    var st = document.getElementById('steps'); st.textContent = '';
+    c.steps.forEach(function (r) {
+      var row = el('div', 'step');
+      row.appendChild(el('span', 'mk mk-' + r[0], r[1]));
+      var k = el('div', 'stack'); k.style.gap = '2px';
+      k.appendChild(el('span', null, r[2])); k.appendChild(el('span', 'small', r[3]));
+      row.appendChild(k); st.appendChild(row);
+    });
+  }
+  draw();
+})();
+</script>
+</body>
+</html>

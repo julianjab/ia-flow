@@ -232,7 +232,7 @@ export function providerTaskRunner(opts: {
       // Cómo cerró el modelo, si llamó una tool terminal; cortada por el runner, no cerró.
       const ending = signal.reason === CLOSED_BY_RUNNER ? undefined : link.ending
       // Antes de devolverle el resultado al runner, que con él corre `ensure_pull_request`.
-      await publishOnEnd(opts.session, ctx, ending, opts.log)
+      await publishOnEnd(opts.session, ctx, ending, opts.log, link.yielded)
       await opts.worktrees?.end(cwd, ending)
     }
   }
@@ -244,20 +244,29 @@ export function providerTaskRunner(opts: {
  * el `publish_branch` de la ruta, que corre en el runner, no lo alcanza. Sólo la corrida de la
  * task —un carril (un reviewer en paralelo) no escribe la branch— y sólo si cerró (`done` o
  * `failed`): una pausa sigue trabajando, y una cortada por el runner no terminó.
+ *
+ * Si cedió porque lo interrumpieron (`yielded`), antes commitea lo que dejó sin commitear como
+ * trabajo a medias (`commitWip`): lo que llevaba no se pierde aunque no lo haya publicado él.
  */
 const PUBLISH_TIMEOUT_MS = 60_000
+/** En el host no se sabe el motivo de la interrupción: el commit sólo dice que fue una. */
+const YIELD_WIP_MESSAGE = 'wip: interrumpido, cedió su turno'
 
 async function publishOnEnd(
   session: WorkspaceSession,
   ctx: PipelineExecutionContext,
   ending: RunEnding | undefined,
   log: (line: string) => void,
+  yielded = false,
 ): Promise<void> {
   if (ctx.lane || (ending !== 'done' && ending !== 'failed')) return
   try {
     const pending = session.prepared(ctx)
     if (!pending) return
     const { path, branch } = await pending
+    if (yielded && (await session.manager.commitWip(path, branch, YIELD_WIP_MESSAGE))) {
+      log(`${branch}: commiteé lo que quedó sin commitear ("${YIELD_WIP_MESSAGE}")`)
+    }
     // Un push colgado no retiene el cierre: el resultado de la corrida le hace falta al runner.
     let stop = () => {}
     const result = await Promise.race([

@@ -78,6 +78,9 @@ export interface Catalogs {
    *  del evento de la app que lo originó (`INHERITED_PAYLOAD_KEYS` de `deriveEvent`), con sus
    *  tipos: con ellos, un `when` sobre `item.labels` en un flujo de una salida carga. */
   inheritedFields?: readonly EventFieldSchema[]
+  /** Los tipos que la app publica sin declararlos en `events` (un webhook crudo, `github.*`): un
+   *  `on` que pasa esto no avisa como "nadie lo publica" (`unknownTriggers`). */
+  publishedOutside?: (type: string) => boolean
   /** Qué hacer con un campo que el catálogo no conoce. Default: `error`. */
   unknownWhenField?: 'error' | 'warn'
 }
