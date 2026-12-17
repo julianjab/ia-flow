@@ -46,16 +46,6 @@ export default [
       ),
   }),
   defineAction({
-    id: 'rerun_stage',
-    create: (ctx) =>
-      new TaskDeskAction(
-        'rerun_stage',
-        'Vuelve a correr la columna en la que está la card, como si hubiera llegado ahora: el intake lee la card y el PR frescos (p. ej. el CI de ahora, no el del evento que despertó la corrida).',
-        (desk, ref, by) => desk.rerunStage(ref, by),
-        ctx.services.tasks,
-      ),
-  }),
-  defineAction({
     id: 'stop_agent',
     create: (ctx) =>
       new TaskDeskAction(

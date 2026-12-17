@@ -1,12 +1,11 @@
 # Build · recién llegado: el refiner dejó el PRD (Refine → Build, sin aprobación humana) → el
-# implementer desde cero. Una card que vuelve de Tests o de CI no es una llegada: la toma `build-reentry`.
+# implementer desde cero.
 id: build-arrival
 name: Build · recién llegado → el implementer construye el PRD
 on: [ issue.status_changed ]
 when:
   - { field: to, op: eq, value: Build }
   - { field: from, op: neq, value: Tests }
-  - { field: from, op: neq, value: CI }
   - { field: item.blocked, op: neq, value: true }
 scope:
   projectId: desarrollo

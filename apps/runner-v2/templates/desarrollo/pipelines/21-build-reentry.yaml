@@ -6,10 +6,8 @@ on: [ issue.status_changed, issue.unblocked ]
 when:
   - { field: item.status, op: eq, value: Build }
   - { field: item.blocked, op: neq, value: true }
-  - any:
-      - { field: eventType, op: eq, value: issue.unblocked }
-      - { field: from, op: eq, value: Tests }
-      - { field: from, op: eq, value: CI }
+  - { field: eventType, op: eq, value: issue.unblocked }
+  - { field: from, op: eq, value: Tests, logic: or }
 scope:
   projectId: desarrollo
 position: 20

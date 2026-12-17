@@ -109,13 +109,6 @@ exits:
       # verde (con este mismo cambio de columna, si ya terminó); en rojo la toma `ci-red`.
       - action: update_issue
         with: { status: CI }
-      # Si la card ya estaba en CI (volvió por `ci-red` y no hubo push nuevo), el cambio de
-      # columna de arriba no es un cambio: sin esto no llega ningún evento y la card se queda. Se
-      # vuelve a correr CI con el CI de ahora (`task.ci` del evento es el de cuando arrancó la
-      # corrida): `ci-done` la pasa a Tests si ya está en verde; en rojo no pasa nada.
-      - action: rerun_stage
-        when:
-          - { field: item.status, op: eq, value: CI }
   replied:
     description: Atendiste un review o un comentario SÓLO con respuestas (contestaste cada hilo) y no commiteaste nada nuevo.
     default:
