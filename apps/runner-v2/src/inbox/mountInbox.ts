@@ -81,9 +81,6 @@ function capacityOf(
 /** Cuántos eventos de la task se miran para saber a qué etapa volver. */
 const RESUME_EVENTS = 50
 
-/** Cada cuánto se borra lo viejo de la base de actividad. */
-const PRUNE_EVERY_MS = 3_600_000
-
 /** Lo de la App que depende de qué runner es este: su URL, la instalación que atiende si es un
  *  runner propio, y los runners propios registrados si es el compartido. */
 function appRunnerOptions(
@@ -414,10 +411,6 @@ export function mountInbox(
     log: options.log,
   })
 
-  store.prune()
-  const pruning = setInterval(() => store.prune(), PRUNE_EVERY_MS)
-  pruning.unref()
-
   return {
     api,
     delivered: (delivery) => {
@@ -426,7 +419,6 @@ export function mountInbox(
       if (repo) repoIssues.invalidate(repo)
     },
     close: () => {
-      clearInterval(pruning)
       for (const stop of unsubscribe) stop()
       hub.close()
     },

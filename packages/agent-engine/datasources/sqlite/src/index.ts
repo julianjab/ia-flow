@@ -5,11 +5,12 @@ export type {
   ExecutionUsageTotals,
   LoggedEvent,
   ModelUsageTotals,
+  PruneCutoff,
   PruneResult,
   StoredEvent,
   StoredTraceRecord,
 } from './SqliteActivityReader.js'
-export { SqliteActivityReader } from './SqliteActivityReader.js'
+export { PRUNE_BATCH, SqliteActivityReader } from './SqliteActivityReader.js'
 export type { SqliteDatabase, SqliteStatement } from './SqliteDatabase.js'
 export type {
   DefinitionDocs,
