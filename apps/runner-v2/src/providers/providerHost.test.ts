@@ -10,7 +10,7 @@ import {
 import { CLOSED_BY_RUNNER, HostClient, type HostTask, RemoteHub } from '@ia-flow/provider-remote'
 import type { WorkspaceSession } from '@ia-flow/workspace'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
-import { hostSettings, providerTaskRunner } from './providerHost.js'
+import { hostSettings, providerTaskRunner, scrubHostSecrets } from './providerHost.js'
 import { nodeHandler } from './remoteHosts.js'
 
 const cfgOf = (host: RunnerConfig['host'], providers: RunnerConfig['providers'] = {}) =>
@@ -433,6 +433,66 @@ describe('providerTaskRunner', () => {
 })
 
 describe('the runner hosts API over the webhook server (node http)', () => {
+  it('the host credentials leave the process env once read, and the host keeps reconnecting without them', async () => {
+    // Como el ambiente del contenedor de un pod: el token compartido de hosts y su nombre.
+    const env: NodeJS.ProcessEnv = {
+      IA_FLOW_HOST_TOKEN: 'secreto',
+      IA_FLOW_HOST_NAME: 'pod',
+      IA_FLOW_HOST_RUNNER_URL: 'http://127.0.0.1:1',
+      PATH: '/usr/bin',
+    }
+    const settings = hostSettings(cfgOf({}, CLI), env)
+    scrubHostSecrets(env)
+    expect(Object.keys(env).filter((name) => name.startsWith('IA_FLOW_HOST_'))).toEqual([])
+    expect(env.PATH).toBe('/usr/bin')
+    expect(settings).toMatchObject({ name: 'pod', token: 'secreto' })
+
+    // El runner se reinicia (un hub nuevo detrás del mismo puerto): el host se vuelve a suscribir
+    // con su copia del token, sin releer el ambiente.
+    const registry = new ProviderRegistry()
+    let hub = new RemoteHub({ registry, token: 'secreto', longPollMs: 20, sweepIntervalMs: 0 })
+    const server = createServer((req, res) => {
+      void nodeHandler((r) => hub.fetch(r))
+        .handle(req, res)
+        .then((handled) => {
+          if (!handled) res.writeHead(404).end()
+        })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    const { port } = server.address() as AddressInfo
+    const client = new HostClient({
+      runnerUrl: `http://127.0.0.1:${port}`,
+      token: settings.token,
+      name: settings.name,
+      maxConcurrent: 1,
+      accepts: [],
+      run: async () => ({ status: 'output', output: { outcome: 'success' } }),
+      retryMs: 10,
+    })
+    client.start()
+    try {
+      for (let i = 0; i < 100 && !registry.resolve('remote:pod'); i++) await Bun.sleep(10)
+      expect(registry.resolve('remote:pod')).toBeDefined()
+      hub.close()
+      const next = new ProviderRegistry()
+      hub = new RemoteHub({ registry: next, token: 'secreto', longPollMs: 20, sweepIntervalMs: 0 })
+      for (let i = 0; i < 200 && !next.resolve('remote:pod'); i++) await Bun.sleep(10)
+      expect(next.resolve('remote:pod')).toBeDefined()
+    } finally {
+      await client.stop()
+      hub.close()
+      server.close()
+    }
+    // Un pod que reinicia el proceso vuelve a leerlas del ambiente del contenedor.
+    expect(
+      hostSettings(cfgOf({}, CLI), {
+        ...ENV,
+        IA_FLOW_HOST_NAME: 'pod',
+        IA_FLOW_HOST_RUNNER_URL: 'http://r',
+      }),
+    ).toMatchObject({ token: 'secreto' })
+  })
+
   it('a host subscribes over HTTP and shows up as remote:<name>', async () => {
     const registry = new ProviderRegistry()
     const hub = new RemoteHub({ registry, token: 'secreto', longPollMs: 20, sweepIntervalMs: 0 })

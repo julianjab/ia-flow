@@ -174,9 +174,9 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
  *  (va sólo por `gitCredential`, y `GH_TOKEN` la arma ese camino para los `gh` de lectura), y lo
  *  que cambia qué código corre o cómo se comporta git: `GIT_*` reconfigura git (`GIT_CONFIG_*`
  *  le mete cualquier `-c`, `GIT_SSH_COMMAND` corre un comando), `LD_*`/`DYLD_*` precargan
- *  librerías. */
+ *  librerías, y `IA_FLOW_HOST_*` son las credenciales de un host remoto. */
 const RESERVED_ENV = new Set<string>([...DEFAULT_SAFE_ENV_KEYS, 'GH_TOKEN', 'GITHUB_TOKEN'])
-const RESERVED_ENV_PREFIXES = ['GIT_', 'LD_', 'DYLD_']
+const RESERVED_ENV_PREFIXES = ['GIT_', 'LD_', 'DYLD_', 'IA_FLOW_HOST_']
 
 /** Por qué `name` no puede ir en `passEnv`, o `undefined` si puede. */
 export function passEnvRisk(name: string): string | undefined {

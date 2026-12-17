@@ -6,6 +6,7 @@ import {
   type Launcher,
   type LaunchSpec,
   type SessionExit,
+  UNSET_CLI_SECRETS,
 } from './CliSession.js'
 import { acceptTrustDialog } from './trustDialog.js'
 
@@ -74,7 +75,7 @@ export class TmuxLauncher implements Launcher {
   async launch(spec: LaunchSpec): Promise<CliSession> {
     const name = await this.freeName(sessionName(spec.label))
     const claude = [spec.bin, ...spec.argv].map(shellQuote).join(' ')
-    const command = `unset ANTHROPIC_API_KEY; ${claude} "$(cat ${shellQuote(spec.promptFile)})"`
+    const command = `${UNSET_CLI_SECRETS}; ${claude} "$(cat ${shellQuote(spec.promptFile)})"`
     const shell = process.env.SHELL || '/bin/zsh'
     await run(
       'tmux',

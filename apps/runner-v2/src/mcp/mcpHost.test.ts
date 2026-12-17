@@ -207,4 +207,30 @@ describe('mcpHost', () => {
     expect(seen.MEMORY_FILE_PATH).toBe('/state/memory.json')
     expect(seen.COPY).toBe('secreto')
   })
+
+  it('does not pass the hosts credentials (IA_FLOW_HOST_*) to the process', async () => {
+    process.env.TEST_MCP_TOKEN = 'secreto'
+    process.env.IA_FLOW_HOST_TOKEN = 'host-token-secreto'
+    process.env.IA_FLOW_HOST_GITHUB_TOKEN = 'gho-secreto'
+    let seen: Record<string, string | undefined> = {}
+    try {
+      host = await startMcpHost(
+        { memory: entry('http://127.0.0.1:1/mcp', { env: { MEMORY_FILE_PATH: '/m.json' } }) },
+        {
+          log: () => {},
+          spawn: (_command, env) => {
+            seen = env
+            return { exited: new Promise(() => {}), kill: () => {} }
+          },
+        },
+      )
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      expect(Object.keys(seen).filter((name) => name.startsWith('IA_FLOW_HOST_'))).toEqual([])
+      expect(seen.MEMORY_FILE_PATH).toBe('/m.json')
+      expect(seen.PATH).toBe(process.env.PATH)
+    } finally {
+      delete process.env.IA_FLOW_HOST_TOKEN
+      delete process.env.IA_FLOW_HOST_GITHUB_TOKEN
+    }
+  })
 })
