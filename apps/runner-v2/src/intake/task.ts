@@ -70,7 +70,8 @@ export interface TaskInput {
   threads?: RawThread[]
   reviews?: RawReview[]
   checks?: Array<{ status: string; conclusion: string | null }>
-  statuses?: Array<{ state: string }>
+  statuses?: Array<{ state: string; context?: string }>
+  requiredChecks?: string[]
   workflowRuns?: Array<{ status: string }>
   projectId: string
   /** Con `stacking` en el proyecto y su label en la task: qué blockers la siguen frenando y sobre
@@ -163,6 +164,10 @@ export function taskPayload(input: TaskInput) {
             input.checks ?? [],
             (input.statuses ?? []).map((s) => s.state),
             input.workflowRuns ?? [],
+            {
+              contexts: input.requiredChecks ?? [],
+              statusContexts: (input.statuses ?? []).flatMap((s) => (s.context ? [s.context] : [])),
+            },
           )
         : '',
       ...(input.openPr ? { pr: input.openPr } : {}),

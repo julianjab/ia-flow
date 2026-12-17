@@ -42,10 +42,20 @@ export interface RawTaskContext {
   threads?: RawThread[]
   reviews?: RawReview[]
   checks?: Array<{ id?: number; name?: string; status: string; conclusion: string | null }>
-  statuses?: Array<{ state: string }>
+  statuses?: Array<{ state: string; context?: string }>
+  /** Los checks que la protección de la rama base exige (`[]` sin protección o sin permiso). */
+  requiredChecks?: string[]
   /** Los workflow runs de Actions del commit: uno en cola todavía no tiene check-runs. */
   workflowRuns?: Array<{ status: string }>
 }
+
+/** Los checks requeridos de una rama, por cliente y rama: cambian cuando alguien edita la
+ *  protección, no con cada evento; 10 minutos de cache ahorran el GET extra en casi todos. */
+const REQUIRED_CHECKS_TTL_MS = 10 * 60_000
+const requiredChecksCache = new WeakMap<
+  object,
+  Map<string, { at: number; contexts: Promise<string[]> }>
+>()
 
 type ItemIssue = Awaited<ReturnType<GithubTaskReader['readItem']>>
 
@@ -400,7 +410,7 @@ export class GithubTaskReader {
       this.openPr(task),
     ])
     if (!pr) return { issue, blockers, issueComments }
-    const [prComments, threads, reviews, checks, status, runs] = await Promise.all([
+    const [prComments, threads, reviews, checks, status, runs, requiredChecks] = await Promise.all([
       this.client.requestJson<RawComment[]>(`${base}/issues/${pr.number}/comments?per_page=100`),
       this.client.graphql<{
         repository?: { pullRequest?: { reviewThreads?: { nodes?: RawThread[] } } | null } | null
@@ -419,6 +429,7 @@ export class GithubTaskReader {
           `${base}/actions/runs?head_sha=${pr.headSha}&per_page=100`,
         )
         .catch(() => ({ workflow_runs: [] })),
+      this.requiredChecks(task.owner, task.repo, pr.baseRef),
     ])
     return {
       issue,
@@ -431,7 +442,32 @@ export class GithubTaskReader {
       checks: checks.check_runs,
       statuses: status.statuses,
       workflowRuns: runs.workflow_runs,
+      requiredChecks,
     }
+  }
+
+  /** Los contextos que la protección de `branch` exige para mergear. Best-effort: sin protección,
+   *  sin permiso de admin o ante un error devuelve `[]` (el rollup queda como antes). Cacheado. */
+  private requiredChecks(owner: string, repo: string, branch: string): Promise<string[]> {
+    if (!branch) return Promise.resolve([])
+    let byBranch = requiredChecksCache.get(this.client)
+    if (!byBranch) requiredChecksCache.set(this.client, (byBranch = new Map()))
+    const key = `${owner}/${repo}@${branch}`
+    const hit = byBranch.get(key)
+    if (hit && Date.now() - hit.at < REQUIRED_CHECKS_TTL_MS) return hit.contexts
+    const contexts = this.client
+      .requestJson<{ contexts?: string[]; checks?: Array<{ context: string }> }>(
+        `/repos/${owner}/${repo}/branches/${encodeURIComponent(branch)}/protection/required_status_checks`,
+      )
+      .then((required) => [
+        ...new Set([
+          ...(required.contexts ?? []),
+          ...(required.checks ?? []).map((c) => c.context),
+        ]),
+      ])
+      .catch(() => [])
+    byBranch.set(key, { at: Date.now(), contexts })
+    return contexts
   }
 
   /** El PR abierto de la task (el de `pr`, o el que GitHub vincula al issue), si hay uno. */
