@@ -2,6 +2,7 @@ import { GithubClient } from '@ia-flow/github-api'
 import { GithubTokenAuth } from '@ia-flow/github-auth'
 import { describe, expect, it, vi } from 'vitest'
 import { GithubTaskReader, type GithubTaskReaderOptions } from '../GithubTaskReader.js'
+import { REVIEW_THREADS } from '../queries.js'
 import { stackBlockers } from '../stack.js'
 
 /** El repo de la task, como lo devuelve GitHub (mayúsculas incluidas). */
@@ -415,6 +416,45 @@ describe('GithubTaskReader.context · checks requeridos por la protección de la
     expect(urls.filter((url) => url.includes('/protection/'))).toEqual([
       'https://api.github.com/repos/o/r/branches/trunk/protection/required_status_checks',
     ])
+  })
+
+  it('los hilos del PR: el total que dice GitHub y el tipo de cuenta de cada autor', async () => {
+    const node = {
+      id: 'T1',
+      isResolved: false,
+      path: 'a.ts',
+      line: 1,
+      comments: {
+        nodes: [
+          {
+            body: 'b',
+            createdAt: '2026-12-01T00:00:00Z',
+            author: { login: 'ci-app', type: 'Bot' },
+            pullRequestReview: { databaseId: 501 },
+          },
+        ],
+      },
+    }
+    const threads = {
+      data: { repository: { pullRequest: { reviewThreads: { totalCount: 42, nodes: [node] } } } },
+    }
+    const base = route(() => ({}))
+    const { reader } = restReader((url) => (url.endsWith('/graphql') ? threads : base(url)))
+    const context = await reader.context(task)
+    expect(context.threadsTotal).toBe(42)
+    expect(context.threads?.[0]?.comments?.nodes?.[0]).toMatchObject({
+      author: { login: 'ci-app', type: 'Bot' },
+      pullRequestReview: { databaseId: 501 },
+    })
+    // Lo que el query pide para eso: el total, el tipo de cuenta y el review de cada comentario.
+    for (const part of ['totalCount', 'type: __typename', 'pullRequestReview { databaseId }']) {
+      expect(REVIEW_THREADS).toContain(part)
+    }
+  })
+
+  it('sin totalCount, threadsTotal no viaja', async () => {
+    const { reader } = restReader(route(() => ({})))
+    expect(await reader.context(task)).not.toHaveProperty('threadsTotal')
   })
 
   it('sin protección o sin permiso es [] y no rompe la lectura', async () => {

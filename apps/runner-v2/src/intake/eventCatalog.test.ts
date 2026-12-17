@@ -48,6 +48,9 @@ const full: Partial<TaskInput> = {
   stack: { pending: [], base: { branch: 'feat/a', pr: 8, issue: 'acme/api#4' } },
   blockersRefined: true,
   lastRunAt: '2026-01-01T00:00:00Z',
+  // Los hilos del PR abierto: un review suma sus hechos (`review.threads`, `threads`).
+  threads: [],
+  threadsTotal: 0,
   // `task.owner`: el primer assignee que es una persona.
   issue: { ...base.issue, assignees: [{ login: 'owner', type: 'User' }] },
 }

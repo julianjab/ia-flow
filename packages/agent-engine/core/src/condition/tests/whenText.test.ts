@@ -6,7 +6,7 @@ import { createEvent } from '../../events/DomainEvent.js'
 import { EventBus } from '../../events/EventBus.js'
 import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
 import { Pipeline } from '../../pipeline/Pipeline.js'
-import { CapabilityTextClassifier } from '../CapabilityTextClassifier.js'
+import { CapabilityTextClassifier, eventJson, pickFields } from '../CapabilityTextClassifier.js'
 import { Condition } from '../Condition.js'
 import type { TextClassifier, TextVerdict } from '../TextClassifier.js'
 
@@ -245,7 +245,7 @@ describe('CapabilityTextClassifier', () => {
       task: { description: 'd'.repeat(30_000), comments: 'c'.repeat(30_000), title: 'T' },
       review: { body: `${'b'.repeat(4_500)}FIN`, state: 'commented' },
     }
-    const classify = (options?: { expendable: string[] }) =>
+    const classify = (options?: { expendable: string[][] }) =>
       new CapabilityTextClassifier(
         new Capabilities({ whenText: new FunctionAction({ fn }) }, bus),
         options,
@@ -254,7 +254,7 @@ describe('CapabilityTextClassifier', () => {
     // Without expendable fields, every text goes down evenly and the body loses its end.
     await classify()
     expect(event).not.toContain('FIN')
-    await classify({ expendable: ['task.description', 'task.comments'] })
+    await classify({ expendable: [['task.description', 'task.comments']] })
     expect(event.length).toBeLessThan(13_000)
     expect(event).toContain(`${'b'.repeat(4_500)}FIN`)
     expect(JSON.parse(event).task.title).toBe('T')
@@ -274,14 +274,50 @@ describe('CapabilityTextClassifier', () => {
         },
         bus,
       ),
-      { expendable: ['task'] },
+      { expendable: [['task']] },
     )
     await classifier.classify({
       whenText: { text: 'x' },
       subject: { task: { description: 'd'.repeat(5_000) }, body: 'a'.repeat(30_000) },
     })
     expect(event.length).toBeLessThan(13_000)
-    expect(JSON.parse(event).task.description).toBe('…(recortado)')
+    expect(JSON.parse(event).task).toBe('…(recortado)')
+  })
+
+  it('a repeated long text counts once: the copy points to the first path', () => {
+    const body = 'b'.repeat(5_000)
+    const json = eventJson({ body, review: { body }, pad: 'p'.repeat(5_000) })
+    expect(JSON.parse(json)).toEqual({
+      body,
+      review: { body: '(igual que body)' },
+      pad: 'p'.repeat(5_000),
+    })
+  })
+
+  it('expendable levels: the first is emptied before the second, both before the rest', () => {
+    const body = `${'b'.repeat(2_000)}FIN`
+    const subject = {
+      task: { description: 'd'.repeat(30_000) },
+      threads: {
+        list: Array.from({ length: 20 }, (_, i) => ({ id: i, body: `${i}`.padEnd(1_000, 't') })),
+      },
+      review: { body, state: 'commented' },
+    }
+    const seen = JSON.parse(eventJson(subject, [['task.description'], ['threads.list']]))
+    expect(seen.review).toEqual({ body, state: 'commented' })
+    expect(seen.task.description).toBe('…(recortado)')
+    // A single level is not enough: the even cap would cut the body.
+    expect(JSON.parse(eventJson(subject, [['task.description']])).review.body).not.toBe(body)
+  })
+
+  it('pickFields follows paths into lists and builds lists for them', () => {
+    const subject = { threads: { list: [{ id: 'a', body: 'x', path: 'p' }, { id: 'b' }] } }
+    expect(pickFields(subject, ['threads.list.0.body'])).toEqual({
+      threads: { list: [{ body: 'x' }] },
+    })
+    expect(pickFields(subject, ['threads.list.1.id', 'threads.list.9.id'])).toEqual({
+      threads: { list: [undefined, { id: 'b' }] },
+    })
   })
 
   it('with fields, the classifier sees only those fields, with their structure', async () => {
