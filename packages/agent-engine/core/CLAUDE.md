@@ -561,9 +561,10 @@ Reglas que no son obvias al leer el código:
   y si nadie lo define, el del proyecto, como `onError`) con `steps.interruption` (`InterruptionReport`: `by`, `event`,
   `reason`, `agent`, `progress`), y la ejecución cierra `superseded` (`interrupted by <regla>`).
   (Lo mismo para un fallo: antes de su `onError`, `StepRunner.fail` deja en `steps.error` un
-  `StepError` —`step`, `kind`, `message` con `redactSecrets`, `pipeline`—; el flujo implícito
-  del proyecto lo ve anidado en el ctx de la corrida y, re-despachado, lo arma con el payload de
-  `agent.<id>.failed`.)
+  `StepError` —`step`, `kind`, `message` con `redactSecrets`, `pipeline`— y lo borra al
+  terminar ese `onError` (ni lo que sigue ni un checkpoint lo ven; al reanudar se descarta); el
+  flujo implícito del proyecto lo ve anidado en el ctx de la corrida y, re-despachado, lo arma con
+  el payload de `agent.<id>.failed`.)
   Si el agente ignora el aviso y elige una salida igual, pasa lo mismo — con su `summary` como
   `progress`. Reglas no obvias:
   - **Sólo un agente EN SU LOOP se interrumpe.** Con una acción corriendo (la ruta que mueve la

@@ -20,7 +20,12 @@ import { ExitEvents } from './ExitEvents.js'
 import { MaxRuns, type MaxRunsProps } from './MaxRuns.js'
 import { PipelineGraph } from './PipelineGraph.js'
 import { PipelineTrigger } from './PipelineTrigger.js'
-import type { InterruptionReport, PipelineExecutionContext, Runnable } from './Runnable.js'
+import {
+  ERROR_STEP,
+  type InterruptionReport,
+  type PipelineExecutionContext,
+  type Runnable,
+} from './Runnable.js'
 import { StepRunner } from './StepRunner.js'
 import { pipelineTrace } from './tracing.js'
 
@@ -289,6 +294,10 @@ export class Pipeline {
     this.supersedes = (props.supersedes ?? []).map((rule) =>
       typeof rule === 'string' ? rule : new EventFilter(rule),
     )
+    // `steps.error` es lo que ve un `onError` (`StepError`): un paso con ese id lo pisaría.
+    if (props.do.some((step) => step.id === ERROR_STEP)) {
+      throw new Error(`Pipeline(${props.id}): "${ERROR_STEP}" es un id de paso reservado`)
+    }
     this.do = props.do
     this.defaults = {
       onError: props.onError,
@@ -467,7 +476,9 @@ export class Pipeline {
   ): Promise<Record<string, unknown>> {
     const runCtx: PipelineExecutionContext = {
       ...ctx,
-      ...(from ? { steps: { ...from.checkpoint.steps, ...ctx.steps }, resumed: true } : {}),
+      ...(from
+        ? { steps: { ...resumedSteps(from.checkpoint.steps), ...ctx.steps }, resumed: true }
+        : {}),
       pipelineId: this.id,
       routesFor: (step) => (step.exitRoutes !== undefined ? this.graph.resolve(step) : undefined),
     }
@@ -547,3 +558,10 @@ function budgetsOf(pipelineId: string, props: PipelineProps['maxRuns']): MaxRuns
 }
 
 export { isAgent } from './isAgent.js'
+
+/** Los `steps` de un checkpoint, sin un `steps.error` que haya quedado: es del `onError` que lo
+ *  atendió, no de la corrida que se reanuda. */
+function resumedSteps(steps: Record<string, unknown>): Record<string, unknown> {
+  const { [ERROR_STEP]: _error, ...rest } = steps
+  return rest
+}

@@ -120,8 +120,9 @@ Reglas (detalle en `packages/agent-engine/core/CLAUDE.md` § "Salidas de un agen
   sus pasos leen `{{steps.interruption.reason}}`, y también `.progress`, `.by`, `.agent`) vienen de `project.yaml` si
   el agente o la pipeline no los pisan.
 - **Qué falló, en el `onError`:** sus pasos leen `{{steps.error.step}}` (el paso o el agente),
-  `{{steps.error.kind}}` (`agent`, `action`, `group`, `choice`), `{{steps.error.message}}` (con los
-  secretos tapados) y `{{steps.error.pipeline}}`, falle un agente o una acción. Así un aviso dice
+  `{{steps.error.kind}}` (`agent`, `action`, `group`), `{{steps.error.message}}` (con los
+  secretos tapados) y `{{steps.error.pipeline}}`, falle un agente o una acción. Sólo existe
+  dentro del `onError`: lo que sigue en el `do` no lo ve. Así un aviso dice
   el motivo: `{ action: post_notice, with: { text: 'Falló {{steps.error.step}}: {{steps.error.message}}' } }`
   (con la acción de aviso que tenga tu config). `error` es un id de paso reservado.
 - **Lo que llevaba un agente interrumpido no se pierde.** El aviso le pide publicarlo antes de

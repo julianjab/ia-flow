@@ -145,7 +145,8 @@ export const INTERRUPTION_STEP = 'interruption'
  *  comentario) y en qué pipeline. */
 export interface StepError {
   step: string
-  kind: StepKind
+  /** Un `choose` no aparece: lo que falla es la alternativa que corrió. */
+  kind: Exclude<StepKind, 'choice'>
   message: string
   pipeline: string
 }
