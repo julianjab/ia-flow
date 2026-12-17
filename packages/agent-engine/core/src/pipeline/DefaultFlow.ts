@@ -1,3 +1,4 @@
+import { redactSecrets } from '@ia-flow/telemetry'
 import { Condition } from '../condition/Condition.js'
 import {
   type ErrorRoute,
@@ -14,7 +15,7 @@ import {
 } from './ExitDelegation.js'
 import { agentEventType, FAILED_EXIT, INTERRUPTED_EXIT } from './ExitEvents.js'
 import { Pipeline } from './Pipeline.js'
-import { type PipelineExecutionContext, Runnable } from './Runnable.js'
+import { ERROR_STEP, type PipelineExecutionContext, Runnable, type StepError } from './Runnable.js'
 
 export interface DefaultFlowStepProps extends ImplicitFlow {
   targets: Runnable[]
@@ -78,8 +79,18 @@ export class ProjectErrorFlowStep extends Runnable {
       )
     }
     const outer = outerRunOf(ctx.event)
-    const message = (ctx.event.payload as { error?: string }).error ?? ''
+    const failed = ctx.event.payload as { error?: string; agent?: string; pipeline?: string }
+    const message = failed.error ?? ''
     const error = outer?.error ?? new Error(message)
+    // Re-despachado, sin la corrida que falló: `steps.error` sale del evento.
+    if (!outer) {
+      ctx.steps[ERROR_STEP] = {
+        step: failed.agent ?? '',
+        kind: 'agent',
+        message: redactSecrets(message),
+        pipeline: failed.pipeline ?? '',
+      } satisfies StepError
+    }
     const report =
       outer?.step && outer.ctx.routesFor ? outer.ctx.routesFor(outer.step)?.report?.target : null
     const as = outer ? { as: outer.ctx } : {}
