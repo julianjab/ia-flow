@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.49.0](https://github.com/julianjab/ia-flow/compare/v2.48.0...v2.49.0) (2026-12-17)
+
+
+### Features
+
+* **assistant:** fijar el login de assistant_list_tasks desde la config (T348) ([#507](https://github.com/julianjab/ia-flow/issues/507)) ([f5da865](https://github.com/julianjab/ia-flow/commit/f5da8656b1509ca06ad97995699862bfa59f70c1))
+
+
+### Bug Fixes
+
+* **pulse-iaflow:** cortar el bucle de anotaciones de pulse-iaflowd (T288) ([#487](https://github.com/julianjab/ia-flow/issues/487)) ([418694f](https://github.com/julianjab/ia-flow/commit/418694f42aaa6f6d770680f60c866596db7000c5))
+
 ## [2.48.0](https://github.com/julianjab/ia-flow/compare/v2.47.0...v2.48.0) (2026-12-16)
 
 

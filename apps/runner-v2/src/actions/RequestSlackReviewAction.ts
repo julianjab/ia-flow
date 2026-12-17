@@ -88,7 +88,7 @@ interface PullRequest {
  */
 export class RequestSlackReviewAction extends Action<typeof Input, string> {
   readonly description =
-    'Pide review del PR de la task en Slack: taguea a los asignados del issue (según `slack.users` de runner.yaml) y a los reviewers del repo, en el canal del repo; o contesta en el hilo del pedido anterior si ya hubo uno. Falla si no hay un PR abierto o si su CI no terminó (CiRunningError: reintentar) o terminó en rojo (salvo `allowFailedCi`); un CI cancelado no lo frena, pero el pedido lo avisa, igual que un head distinto del que revisó el gate (`reviewedSha`).'
+    'Pide review del PR de la task en Slack: taguea a los asignados del issue (según `slack.users` de runner.yaml) y a los reviewers del repo, en el canal del repo; o contesta en el hilo del pedido anterior si ya hubo uno. Falla si no hay un PR abierto o si su CI no terminó (CiRunningError: reintentar) o terminó en rojo o cancelado (salvo `allowFailedCi`, con el que un cancelado pasa y el pedido lo avisa); también avisa un head distinto del que revisó el gate (`reviewedSha`).'
   readonly input = Input
 
   constructor(private readonly options: RequestSlackReviewOptions) {

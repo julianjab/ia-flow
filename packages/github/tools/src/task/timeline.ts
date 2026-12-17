@@ -98,7 +98,7 @@ export const isCancelledCheck = (run: { status: string; conclusion: string | nul
   run.status === 'completed' && run.conclusion === 'cancelled'
 
 /** Checks + statuses del commit → un solo estado, con el criterio de un `statusCheckRollup`:
- *  cualquier rojo gana, después cualquier pendiente, después cualquier cancelado; sin nada,
+ *  cualquier rojo gana, después cualquier pendiente (con los checks que exige la protección de la rama y el head aún no reportó), después cualquier cancelado; sin nada,
  *  vacío. De cada check cuenta sólo su última corrida (`latestCheckRuns`). Un cancelado no es
  *  verde —el commit quedó sin verificar— ni pendiente —nadie lo va a terminar—: es su propio
  *  estado, `cancelled`, y se arregla relanzándolo.
@@ -110,8 +110,17 @@ export function rollupCi(
   checkRuns: Array<{ id?: number; name?: string; status: string; conclusion: string | null }>,
   statuses: string[],
   workflowRuns: Array<{ status: string }> = [],
+  required: { contexts: string[]; statusContexts: string[] } = { contexts: [], statusContexts: [] },
 ): string {
+  // Un check que la protección de la rama exige y el head todavía no reportó (ni como check-run ni
+  // como status) es un pendiente: sin él, el head recién pusheado daba verde con el CI rápido.
+  const seen = new Set([
+    ...checkRuns.map((run) => run.name).filter((name) => name !== undefined),
+    ...required.statusContexts,
+  ])
+  const missing = required.contexts.filter((context) => !seen.has(context))
   const states = [
+    ...missing.map(() => 'pending'),
     ...latestCheckRuns(checkRuns).map((run) =>
       run.status !== 'completed'
         ? 'pending'
