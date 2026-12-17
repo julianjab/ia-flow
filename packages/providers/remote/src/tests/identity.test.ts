@@ -268,19 +268,23 @@ describe('la API de hosts con identidad de GitHub', () => {
     expect((await subscribe(hub, `GitHub ${BOB}`, 'dev-bob')).status).toBe(200)
   })
 
-  it('no puede tomar el nombre de otro host: ni de otra persona ni de uno del token compartido', async () => {
+  it('los nombres con prefijo son de las personas: el token compartido no puede tomarlos', async () => {
     const gh = github()
     const { hub } = identityHub(gh, { token: TOKEN })
-    expect((await subscribe(hub, `Bearer ${TOKEN}`, 'dev-bob')).status).toBe(200)
-    // bob (de verdad) no le puede robar el nombre al host del token compartido…
-    expect((await subscribe(hub, `GitHub ${BOB}`, 'dev-bob')).status).toBe(409)
-    // …ni el token compartido a una persona.
+    // Si el token compartido pudiera suscribir `dev-pod`, el login `pod` lo pisaría cuando se cae.
+    expect((await subscribe(hub, `Bearer ${TOKEN}`, 'dev-pod')).status).toBe(403)
+    expect((await subscribe(hub, `Bearer ${TOKEN}`, 'dev-alice')).status).toBe(403)
+    expect((await subscribe(hub, `Bearer ${TOKEN}`, 'e2e')).status).toBe(200)
     expect((await subscribe(hub, `GitHub ${ALICE}`, 'dev-alice')).status).toBe(200)
-    expect((await subscribe(hub, `Bearer ${TOKEN}`, 'dev-alice')).status).toBe(409)
     expect(hub.list().map((h) => [h.name, h.owner])).toEqual([
-      ['dev-bob', 'token'],
+      ['e2e', 'token'],
       ['dev-alice', 'github:alice'],
     ])
+  })
+
+  it('sin identidad configurada, el token compartido usa cualquier nombre como siempre', async () => {
+    const { hub } = makeHub()
+    expect((await subscribe(hub, `Bearer ${TOKEN}`, 'dev-pod')).status).toBe(200)
   })
 
   it('sin prefijo no arranca: un login no puede caer en el espacio de nombres del token compartido', () => {
@@ -309,6 +313,21 @@ describe('la API de hosts con identidad de GitHub', () => {
     })
     expect(poll.status).toBe(401)
     expect(hub.list()).toHaveLength(1)
+  })
+
+  it('telemetría de los pods (token compartido): como siempre, sin tope ni anotación', async () => {
+    const got: unknown[] = []
+    const { hub } = makeHub({ telemetryPerMinute: 1, onTelemetry: (_s, p) => void got.push(p) })
+    const payload = { resourceSpans: [{ resource: { attributes: [] } }] }
+    for (let i = 0; i < 5; i++) {
+      const res = await wire(hub)(`${RUNNER}/v1/hosts/telemetry/traces`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      expect(res.status).toBe(200)
+    }
+    expect(got).toEqual(Array(5).fill(payload))
   })
 
   it('telemetría: sólo con host suscrito, anotada con el dueño (pisando la del host) y con tope', async () => {
@@ -354,7 +373,7 @@ describe('la API de hosts con identidad de GitHub', () => {
     expect(hub.list()).toHaveLength(1)
   })
 
-  it('carrera: dos suscripciones simultáneas al mismo nombre con dueños distintos, un solo ganador', async () => {
+  it('carrera: suscripciones simultáneas al mismo nombre con dueños distintos, un solo dueño', async () => {
     const gh = github()
     const { hub } = identityHub(gh, { token: TOKEN })
     const results = await Promise.all([
@@ -363,14 +382,8 @@ describe('la API de hosts con identidad de GitHub', () => {
       subscribe(hub, `GitHub ${ALICE}`, 'dev-alice'),
       subscribe(hub, `Bearer ${TOKEN}`, 'dev-alice'),
     ])
-    const owners = new Set(hub.list().map((h) => h.owner))
-    expect(owners.size).toBe(1)
-    const winner = [...owners][0]
-    const statuses = results.map((r) => r.status)
-    const wins = winner === 'token' ? [statuses[1], statuses[3]] : [statuses[0], statuses[2]]
-    const losses = winner === 'token' ? [statuses[0], statuses[2]] : [statuses[1], statuses[3]]
-    expect(wins).toEqual([200, 200])
-    expect(losses).toEqual([409, 409])
+    expect(hub.list().map((h) => h.owner)).toEqual(['github:alice'])
+    expect(results.map((r) => r.status)).toEqual([200, 403, 200, 403])
   })
 
   it('sin identidad configurada, `GitHub <token>` no entra', async () => {

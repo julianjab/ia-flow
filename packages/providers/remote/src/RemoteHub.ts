@@ -315,7 +315,8 @@ export class RemoteHub {
 
   /** Un export OTLP/HTTP de un host. Sólo JSON: el exporter `-http` del SDK lo manda así. Una
    *  persona sólo exporta si tiene un host suscrito, con tope por minuto, y lo que manda queda
-   *  anotado con quién es (`ia.host.owner`, pisando lo que traiga). */
+   *  anotado con quién es (`ia.host.owner`, pisando lo que traiga). Un host del token compartido,
+   *  como siempre. */
   private async onTelemetry(
     signal: string | undefined,
     req: Request,
@@ -330,6 +331,11 @@ export class RemoteHub {
     }
     if (owner !== 'token' && ![...this.hosts.values()].some((host) => host.owner === owner)) {
       return json(403, { error: 'sin host suscrito no hay telemetría' })
+    }
+    // Los pods del token compartido quedan como siempre: sin tope ni anotación.
+    if (owner === 'token') {
+      await handler(signal, await body(req))
+      return json(200, {})
     }
     if (!this.withinTelemetryLimit(owner)) return json(429, { error: 'demasiada telemetría' })
     await handler(signal, annotateOwner(signal, await body(req), owner))
@@ -349,6 +355,17 @@ export class RemoteHub {
 
   private async onSubscribe(req: Request, owner: Owner): Promise<Response> {
     const subscription = parse(SubscribeRequest, await body(req))
+    // El prefijo es de las personas: con identidades activas, el token compartido no puede tomar
+    // un nombre `<prefijo>…` (si no, el login `pod` pisaría al host `dev-pod` cuando se cae).
+    const prefix = this.options.identityNamePrefix
+    if (
+      owner === 'token' &&
+      this.options.identity &&
+      prefix &&
+      subscription.name.startsWith(prefix)
+    ) {
+      return json(403, { error: `los nombres ${prefix}… son de los hosts con identidad de GitHub` })
+    }
     if (owner !== 'token') {
       const expected = `${this.options.identityNamePrefix ?? ''}${owner.slice('github:'.length)}`
       if (subscription.name !== expected) {
