@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.50.0](https://github.com/julianjab/ia-flow/compare/v2.49.0...v2.50.0) (2026-12-17)
+
+
+### Features
+
+* **engine:** hechos del review en el payload y whenText.fields (T48) ([#509](https://github.com/julianjab/ia-flow/issues/509)) ([33cdd7e](https://github.com/julianjab/ia-flow/commit/33cdd7e4740ae6627abf21366ae0ff9df65df007))
+
+
+### Bug Fixes
+
+* **github-tools,runner-v2:** task.ci espera los checks requeridos del head (T243) ([#477](https://github.com/julianjab/ia-flow/issues/477)) ([4a80bf2](https://github.com/julianjab/ia-flow/commit/4a80bf2908d052ecc9f9eb8aa2ba88c009dda8f7))
+
 ## [2.49.0](https://github.com/julianjab/ia-flow/compare/v2.48.0...v2.49.0) (2026-12-17)
 
 
