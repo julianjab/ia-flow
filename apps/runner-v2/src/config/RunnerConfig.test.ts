@@ -558,18 +558,27 @@ describe('runner.yaml hosts.github', () => {
   })
 
   it('needs an org or a team: otherwise any GitHub account would be a host', () => {
-    expect(() => loadRunnerConfig(withHosts('hosts:\n  github: { deny: [mallory] }\n'))).toThrow(
-      /al menos una org o un equipo/,
-    )
+    expect(() =>
+      loadRunnerConfig(withHosts('hosts:\n  github: { deny: [mallory], namePrefix: dev- }\n')),
+    ).toThrow(/al menos una org o un equipo/)
+  })
+
+  it('needs a non-empty namePrefix: people hosts live apart from the shared-token ones', () => {
+    expect(() => loadRunnerConfig(withHosts('hosts:\n  github: { orgs: [acme] }\n'))).toThrow()
+    expect(() =>
+      loadRunnerConfig(withHosts("hosts:\n  github: { orgs: [acme], namePrefix: '' }\n")),
+    ).toThrow()
   })
 
   it('caps the TTL at 5 minutes and rejects a team that is not org/slug', () => {
     expect(() =>
-      loadRunnerConfig(withHosts('hosts:\n  github: { orgs: [acme], ttlSeconds: 3600 }\n')),
+      loadRunnerConfig(
+        withHosts('hosts:\n  github: { orgs: [acme], namePrefix: dev-, ttlSeconds: 3600 }\n'),
+      ),
     ).toThrow()
-    expect(() => loadRunnerConfig(withHosts('hosts:\n  github: { teams: [devs] }\n'))).toThrow(
-      /org\/slug/,
-    )
+    expect(() =>
+      loadRunnerConfig(withHosts('hosts:\n  github: { teams: [devs], namePrefix: dev- }\n')),
+    ).toThrow(/org\/slug/)
   })
 })
 

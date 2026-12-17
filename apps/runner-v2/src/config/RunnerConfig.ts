@@ -243,10 +243,10 @@ export const RunnerFileSchema = z.strictObject({
        *  condiciones, todo. Las evalúa el runner, antes de darle la tarea. */
       accepts: z.array(AcceptRow).optional(),
       /** Cómo se presenta ante el runner. `token` (default): el bearer compartido, en
-       *  IA_FLOW_HOST_TOKEN. `github`: el token de GitHub de quien presta la máquina
-       *  (IA_FLOW_HOST_GITHUB_TOKEN, o GITHUB_TOKEN); el runner lo verifica contra `hosts.github`
-       *  y el host se tiene que llamar como su login (con el prefijo del runner). Scopes mínimos:
-       *  `read:user` y `read:org`. */
+       *  IA_FLOW_HOST_TOKEN. `github`: un token de GitHub de quien presta la máquina, sólo para
+       *  esto (IA_FLOW_HOST_GITHUB_TOKEN, nunca GITHUB_TOKEN): el runner lo verifica contra
+       *  `hosts.github` y el host se tiene que llamar como su login (con el prefijo del runner).
+       *  Scopes: `read:user` y `read:org`, nada más — el runner rechaza uno con más. */
       auth: z.enum(['token', 'github']).optional(),
     })
     .optional(),
@@ -266,11 +266,12 @@ export const RunnerFileSchema = z.strictObject({
           teams: z.array(z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'org/slug')).default([]),
           /** Logins que no entran aunque sean de la org (sin distinguir mayúsculas). */
           deny: z.array(z.string().min(1)).default([]),
-          /** El nombre del host es `<namePrefix><login>` (`dev-` → `remote:dev-alice`). */
+          /** El nombre del host es `<namePrefix><login>` (`dev-` → `remote:dev-alice`). Obligatorio y
+           *  no vacío: separa los hosts de personas de los del token compartido, para que un login
+           *  `ci` no pueda tomar el host `ci` del deploy. */
           namePrefix: z
             .string()
-            .regex(/^([a-z0-9][a-z0-9-]*)?$/, 'minúsculas, dígitos y guiones')
-            .default(''),
+            .regex(/^[a-z0-9][a-z0-9-]*$/, 'minúsculas, dígitos y guiones, no vacío'),
           /** Cuánto vale una verificación. Tope: 300 (5 min). */
           ttlSeconds: z.number().int().positive().max(300).default(300),
           /** Para GitHub Enterprise. Default: `https://api.github.com`. */

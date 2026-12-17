@@ -99,6 +99,7 @@ async function running(setup: Setup = {}) {
   const mcp = upstream(setup.reply)
   const { hub, registry } = makeHub({
     identity,
+    identityNamePrefix: 'dev-',
     mcpFetch: mcp.fetchImpl,
     mcpPolicy: (id) => setup.policy?.[id],
     ...(setup.limits ? { mcpLimits: setup.limits } : {}),
@@ -115,11 +116,11 @@ async function running(setup: Setup = {}) {
       })
       return output()
     },
-    setup.shared ? { name: 'pod' } : { name: 'alice', token: ALICE, authScheme: 'GitHub' },
+    setup.shared ? { name: 'pod' } : { name: 'dev-alice', token: ALICE, authScheme: 'GitHub' },
   )
   hosts.push(host)
   host.start()
-  const name = setup.shared ? 'pod' : 'alice'
+  const name = setup.shared ? 'pod' : 'dev-alice'
   await until(() => registry.resolve(`remote:${name}`) !== undefined)
   const provider = registry.resolve(`remote:${name}`) as Provider
   const submit = tool('submit_done', () => 'ok', { terminal: true })
