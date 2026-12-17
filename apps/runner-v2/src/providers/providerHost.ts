@@ -64,17 +64,16 @@ export function hostSettings(cfg: RunnerConfig, env = process.env): HostSettings
   const name = env.IA_FLOW_HOST_NAME?.trim() || cfg.host.name
   const runner = env.IA_FLOW_HOST_RUNNER_URL?.trim() || cfg.host.runner
   const github = cfg.host.auth === 'github'
-  // Con `auth: github`, el token de GitHub de quien presta la máquina: el runner sólo le pregunta a
-  // GitHub quién es (`read:user`, `read:org`) y no lo reenvía.
-  const token = github
-    ? env.IA_FLOW_HOST_GITHUB_TOKEN?.trim() || env.GITHUB_TOKEN?.trim()
-    : env.IA_FLOW_HOST_TOKEN?.trim()
+  // Con `auth: github`, un token de GitHub sólo para esto: el runner le pregunta a GitHub quién es
+  // (`read:user`, `read:org`) y rechaza uno con más scopes. Nunca GITHUB_TOKEN: el de clonar suele
+  // traer `repo`.
+  const token = github ? env.IA_FLOW_HOST_GITHUB_TOKEN?.trim() : env.IA_FLOW_HOST_TOKEN?.trim()
   const missing = [
     !name && 'host.name (o IA_FLOW_HOST_NAME)',
     !runner && 'host.runner (o IA_FLOW_HOST_RUNNER_URL)',
     !token &&
       (github
-        ? 'IA_FLOW_HOST_GITHUB_TOKEN o GITHUB_TOKEN (tu token de GitHub, con read:user y read:org)'
+        ? 'IA_FLOW_HOST_GITHUB_TOKEN (un token de GitHub con sólo read:user y read:org)'
         : 'IA_FLOW_HOST_TOKEN (el token de hosts del runner)'),
   ].filter(Boolean)
   if (missing.length > 0) throw new Error(`--host necesita ${missing.join(', ')}`)
