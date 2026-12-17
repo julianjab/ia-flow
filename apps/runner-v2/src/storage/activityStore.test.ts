@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createEvent } from '@ia-flow/agent-engine'
 import { loadRunnerConfig } from '../config/RunnerConfig.js'
+import { openStoredEvents } from '../replay/storedEvents.js'
 import { openActivityStore } from './activityStore.js'
 
 const DAY = 86_400_000
@@ -53,5 +54,43 @@ describe('openActivityStore — la poda', () => {
     expect(store.activity.trace('closed')).toHaveLength(1)
     expect(store.activity.recentEvents(10)).toHaveLength(1)
     store.close()
+  })
+
+  it('skippedPayloadDays: los replays siguen viendo los skipped recientes; los viejos quedan sin payload', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-activity-'))
+    writeFileSync(
+      join(dir, 'runner.yaml'),
+      'retrospective: { enabled: false }\ninbox: { retentionDays: 14, skippedPayloadDays: 3 }\n',
+    )
+    const path = join(dir, 'runner.sqlite')
+    const store = openActivityStore(loadRunnerConfig(dir), path)
+    const record = (id: string, days: number, outcome: 'skipped' | 'dispatched') =>
+      store.dispatchJournal.record({
+        event: {
+          ...createEvent(
+            'issue_comment',
+            { body: id },
+            { scope: { issue: 'o/r#1' }, occurredAt: daysAgo(days) },
+          ),
+          id,
+          depth: 1,
+        },
+        decisions: [],
+        outcome,
+      })
+    record('skipped-viejo', 5, 'skipped')
+    record('skipped-reciente', 1, 'skipped')
+    record('despachado-viejo', 5, 'dispatched')
+    prune(store)
+    store.close()
+
+    const stored = openStoredEvents(path)
+    expect(stored.events.map((event) => event.id).sort()).toEqual([
+      'despachado-viejo',
+      'skipped-reciente',
+    ])
+    // El viejo sigue: su tipo, su scope y su motivo, sin el payload.
+    expect(stored.withoutPayload).toBe(1)
+    stored.close()
   })
 })

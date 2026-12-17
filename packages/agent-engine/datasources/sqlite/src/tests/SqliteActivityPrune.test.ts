@@ -53,13 +53,21 @@ describe('SqliteActivityReader.pruneSteps', () => {
     const { wrapped, prepared } = recording(db)
     const traces = new SqliteTraceJournal({ database: db })
     for (let i = 0; i < 20; i++) traces.write(span('closed', daysAgo(20 - i)))
-    new SqliteActivityReader(wrapped).prune(daysAgo(14), 3)
+    const recorded = new SqliteActivityReader(wrapped)
+    recorded.prune(daysAgo(14), 3)
+    for (const _step of recorded.clearSkippedPayloads(daysAgo(3), 3)) {
+      // un lote por paso
+    }
 
     const touched = new Set(prepared.filter((sql) => /execution_trace|event_log/.test(sql)))
     expect(touched.size).toBeGreaterThan(3)
     for (const sql of touched) {
       const params = (sql.match(/\$\w+/g) ?? []).reduce<Record<string, unknown>>(
-        (all, name) => Object.assign(all, { [name]: name === '$cutoff' ? daysAgo(14) : 1 }),
+        (all, name) =>
+          Object.assign(all, {
+            [name]:
+              name === '$cutoff' ? daysAgo(14) : name === '$from' ? '' : name === '$ids' ? '[]' : 1,
+          }),
         {},
       )
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(params) as { detail: string }[])
@@ -169,5 +177,27 @@ describe('SqliteActivityReader.pruneSteps', () => {
     plainReader.prune(daysAgo(14))
     expect(free(plain)).toBeGreaterThan(0)
     expect([...plainReader.vacuumSteps(50)]).toEqual([])
+  })
+
+  it('clearSkippedPayloads: vacía el payload de los skipped e ignored viejos, por lotes; deja el resto', () => {
+    const { db, reader } = setup()
+    const insert = db.prepare(
+      `INSERT INTO event_log (id, type, occurred_at, depth, summary_json, payload_json, outcome, decisions_json, recorded_at)
+       VALUES ($id, 'issue_comment', $at, 1, '{}', '{"body":"x"}', $outcome, '[]', $at)`,
+    )
+    for (let i = 0; i < 5; i++)
+      insert.run({ $id: `viejo-${i}`, $at: daysAgo(10 - i), $outcome: 'skipped' })
+    insert.run({ $id: 'ignorado', $at: daysAgo(9), $outcome: 'ignored' })
+    insert.run({ $id: 'despachado', $at: daysAgo(9), $outcome: 'dispatched' })
+    insert.run({ $id: 'reciente', $at: daysAgo(1), $outcome: 'skipped' })
+
+    const steps = [...reader.clearSkippedPayloads(daysAgo(3), 2)]
+    expect(steps.map((step) => step.payloads)).toEqual([2, 2, 2])
+    const kept = db
+      .prepare('SELECT id FROM event_log WHERE payload_json IS NOT NULL ORDER BY id')
+      .all() as { id: string }[]
+    expect(kept.map((row) => row.id)).toEqual(['despachado', 'reciente'])
+    // El evento sigue: su tipo y su resultado.
+    expect(count(db, 'event_log')).toBe(8)
   })
 })
