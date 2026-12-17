@@ -858,13 +858,21 @@ host:
   propia credencial. `/mcp-token` no le da nada. Un host del token compartido recibe la tarea como
   siempre.
   - **A quién sirve:** el proxy sólo atiende a quien recibió la corrida. Además del token de la
-    ruta, pide su identidad de GitHub y que siga suscrito, y sólo para los MCP del agente. Cualquier
-    otra cosa (otra identidad, otra corrida o un id que el agente no declara) es `404`.
+    ruta, pide la **sesión** de ese host con el runner (`Authorization: Bearer <sesión>`), que siga
+    suscrito con ella, y sólo para los MCP del agente. El token de GitHub del host no se usa acá:
+    no llega a la config de MCP del agente. Cualquier otra cosa (otra sesión, otra corrida, un id
+    que el agente no declara) es `404`. Si el nombre cambió de dueño entre armar la tarea y
+    entregarla, la tarea no se entrega.
   - **El token de corrida:** el hub lo busca por su hash y no lo loguea. Muere al cerrar la
     corrida, y con él los streams que tenía abiertos.
   - **Qué reenvía:** al MCP sólo le llegan los headers del protocolo (`accept`, `content-type`,
-    `mcp-session-id`, `mcp-protocol-version`, `last-event-id`) más la credencial del runner. No van
-    la credencial del host, cookies ni hop-by-hop, y el proxy no sigue redirecciones.
+    `mcp-protocol-version`, `last-event-id`) más la credencial del runner. Un `mcp-session-id`
+    pasa sólo si el MCP lo emitió en esa misma corrida. No van la credencial del host, cookies ni
+    hop-by-hop, y el proxy no sigue redirecciones.
+  - **El cuerpo:** se reenvía el JSON-RPC **ya parseado y vuelto a serializar**, nunca el crudo, así
+    que lo que se filtra es exactamente lo que llega. Un POST que no es JSON-RPC es `400`. También
+    lo es uno con dos claves que sólo difieren en mayúsculas, a cualquier profundidad: un servidor
+    que no las distingue (el `encoding/json` de Go) leería otra.
   - **Topes:** cuerpo de 5 MB, 30 s hasta los headers del MCP y 8 streams abiertos por corrida.
   - **Log:** sólo el id, los métodos JSON-RPC, el status y la duración. Nunca headers ni cuerpos.
 - **Qué tools de un MCP puede llamar un host** (`proxy` en la entrada de `mcp`):
@@ -878,8 +886,12 @@ host:
         readOnly: true                            # y sólo las que su tools/list marca readOnlyHint
   ```
 
-  Las dos fallan cerrado. Un `tools/call` (también dentro de un batch) a una tool fuera de la lista
-  se rechaza con un error JSON-RPC por request, y el batch entero no pasa. Con `readOnly`, una tool
+  Las dos fallan cerrado. Con política sólo pasan los métodos del ciclo de vida y de tools
+  (`initialize`, `ping`, `tools/list`, `tools/call`, `notifications/initialized`,
+  `notifications/cancelled`). `resources/*`, `prompts/*`, `completion/*`, cualquier método nuevo y
+  una respuesta del host a un pedido del servidor no pasan. Un `tools/call` (también dentro de un
+  batch) a una tool fuera de la lista se rechaza con un error JSON-RPC por request, y el batch
+  entero no pasa. Con `readOnly`, una tool
   que el `tools/list` de esa corrida no marcó (o un `tools/list` que falló) no pasa. Como
   `readOnlyHint` lo declara el propio servidor, `allowTools` es la garantía. Con política, un cuerpo
   que no es JSON-RPC legible se rechaza.

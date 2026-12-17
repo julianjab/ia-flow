@@ -92,7 +92,9 @@ export class RemoteProvider implements Provider {
     }
     // Un host con identidad (una persona) no recibe ningún secreto de MCP: ni token ni URL. Le
     // habla a cada MCP del agente por el proxy de la corrida, y el runner pone la credencial.
-    const proxied = this.options.hub.host(this.options.host)?.owner.startsWith('github:') === true
+    // El dueño de ahora decide la forma de la tarea, y `dispatch` comprueba que siga siendo el mismo.
+    const owner = this.options.hub.host(this.options.host)?.owner
+    const proxied = owner?.startsWith('github:') === true
     const run = new RemoteRun({
       agentId: ctx.agentId,
       ...(proxied ? { proxied, mcpTarget: (id: string) => mcpTargetOf(ctx.mcpServers, id) } : {}),
@@ -143,7 +145,7 @@ export class RemoteProvider implements Provider {
     const minutes =
       numberOr(ctx.providerConfig.timeoutMinutes, DEFAULT_TIMEOUT_MINUTES) + TIMEOUT_GRACE_MINUTES
     this.log.info(`${ctx.agentId}: corrida ${task.runId} a ${this.id}`)
-    const end = await this.options.hub.dispatch(this.options.host, task, run, minutes)
+    const end = await this.options.hub.dispatch(this.options.host, task, run, minutes, owner)
     if (end.kind === 'result') return outputOf(this.id, end.result)
     if (end.kind === 'timeout') {
       return { outcome: 'error', summary: `${this.id}: la corrida superó ${end.minutes} min` }

@@ -14,8 +14,8 @@ import {
  *  no se manda. */
 export type TaskRunner = (
   task: HostTask,
-  /** `mcpAuth`: con qué se presenta este host ante el proxy de MCP de la corrida (su identidad de
-   *  GitHub); sin identidad, nada. */
+  /** `mcpAuth`: con qué se presenta este host ante el proxy de MCP de la corrida (su sesión con el
+   *  runner, que sólo él tiene); sin identidad, nada. */
   runner: { base: string; mcpAuth?: () => string },
   signal: AbortSignal,
 ) => Promise<RunResult>
@@ -194,10 +194,11 @@ export class HostClient {
     }
   }
 
+  /** Ante el proxy de MCP el host se presenta con su sesión, no con su token de GitHub: el token no
+   *  llega a la config de MCP del agente, y la sesión cambia en cada suscripción. */
   private runnerInfo(): { base: string; mcpAuth?: () => string } {
     if (this.options.authScheme !== 'GitHub') return { base: this.base }
-    const token = this.options.token
-    return { base: this.base, mcpAuth: () => token }
+    return { base: this.base, mcpAuth: () => this.session ?? '' }
   }
 
   private post(path: string, body: unknown): Promise<Response> {

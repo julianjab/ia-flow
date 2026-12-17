@@ -99,6 +99,8 @@ class RemoteRunState {
   settled = false
   /** El proxy de MCP de la corrida (sólo en un host con identidad), con sus streams abiertos. */
   proxy: RunMcpProxy | undefined
+  /** Ya terminó: su token y su proxy no sirven más. */
+  released = false
 
   constructor(
     readonly task: HostTask,
@@ -251,9 +253,18 @@ export class RemoteHub {
     task: HostTask,
     remote: RemoteRun,
     timeoutMinutes: number,
+    /** El dueño con el que se armó la tarea (de él depende si lleva secretos de MCP o va por el
+     *  proxy): si el host que está ahora con ese nombre es de otro, no se le entrega. */
+    owner?: string,
   ): Promise<RemoteRunEnd> {
     const host = this.hosts.get(name)
     if (!host) return { kind: 'lost', reason: `el host ${name} no está suscrito` }
+    if (owner !== undefined && host.owner !== owner) {
+      return {
+        kind: 'lost',
+        reason: `el host ${name} cambió de dueño mientras se armaba la corrida`,
+      }
+    }
     const run = new RemoteRunState(task, remote, host)
     this.runs.set(runKey(remote.token), run)
     host.runs.set(task.runId, run)
@@ -449,7 +460,7 @@ export class RemoteHub {
     const { run } = state
     switch (kind) {
       case 'mcp':
-        return this.onMcp(state, mcpId ? decodeURIComponent(mcpId) : '', req)
+        return this.onMcp(state, safeDecode(mcpId ?? ''), req)
       case 'tools': {
         const { name, input } = parse(ToolCall, await body(req))
         return json(200, await run.call(name, input))
@@ -486,14 +497,20 @@ export class RemoteHub {
    */
   private async onMcp(state: RemoteRunState, id: string, req: Request): Promise<Response> {
     const unknown = () => json(404, { error: 'corrida desconocida' })
-    const { identity } = this.options
-    if (!state.run.proxied || !identity || this.hosts.get(state.host.name) !== state.host) {
+    // La credencial es la sesión del host que recibió la corrida (sólo él la tiene: vuelve en su
+    // suscripción y vive en la memoria de su proceso, no en el ambiente ni en la config del agente),
+    // y el host tiene que seguir suscrito con ella. Todo sin await: entre el chequeo y el proxy la
+    // corrida no se puede cerrar.
+    const given = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+    const current = this.hosts.get(state.host.name)
+    if (
+      !state.run.proxied ||
+      state.released ||
+      current !== state.host ||
+      !sameSecret(given, state.host.session)
+    ) {
       return unknown()
     }
-    const header = req.headers.get('authorization') ?? ''
-    const given = header.replace(/^(Bearer|GitHub)\s+/i, '')
-    const check = given ? await identity.verify(given) : undefined
-    if (!check?.ok || `github:${normalizeLogin(check.login)}` !== state.host.owner) return unknown()
     const target = state.run.mcpTarget(id)
     if (!target) return unknown()
     state.proxy ??= new RunMcpProxy(this.log, this.options.mcpLimits, this.options.mcpFetch)
@@ -503,6 +520,7 @@ export class RemoteHub {
 
   private release(host: HostState, state: RemoteRunState): void {
     this.runs.delete(runKey(state.run.token))
+    state.released = true
     state.proxy?.close()
     host.runs.delete(state.task.runId)
     // Que no la tome si todavía no la había pedido, y que la corte si la tiene y no terminó.
@@ -567,6 +585,21 @@ export class RemoteHub {
 }
 
 class BadRequest extends Error {}
+
+/** Un segmento de la ruta: uno mal codificado (`%zz`) no es ningún id. */
+function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return ''
+  }
+}
+
+function sameSecret(given: string, expected: string): boolean {
+  const a = Buffer.from(given)
+  const b = Buffer.from(expected)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
 
 function runKey(token: string): string {
   return createHash('sha256').update(token).digest('hex')

@@ -4,10 +4,17 @@
  * —ni el token ni la URL, que puede llevar uno—: el host sólo nombra el id, y sólo los del agente
  * de esa corrida.
  *
- * Lo que entra del host no pasa al MCP: de sus headers sólo los del protocolo (`HOST_HEADERS`), nada
- * de su `Authorization`, cookies ni hop-by-hop. No sigue redirecciones. Lo que vuelve del MCP, con
- * la misma lista. Una entrada con `readOnly`/`allowTools` filtra los `tools/call` (también dentro de
- * un batch) y falla cerrado. El log lleva id, métodos, status y duración: nunca headers ni cuerpos.
+ * Lo que entra del host no pasa al MCP tal cual:
+ * - de sus headers, sólo los del protocolo (`HOST_HEADERS`): nada de su `Authorization`, cookies
+ *   ni hop-by-hop, y un `mcp-session-id` sólo si el MCP lo emitió en esta misma corrida;
+ * - el cuerpo es el JSON-RPC ya parseado y vuelto a serializar, nunca el crudo: lo que se filtra es
+ *   exactamente lo que llega. Un objeto con dos claves que sólo difieren en mayúsculas se rechaza
+ *   (un servidor que no las distingue podría leer la otra);
+ * - no sigue redirecciones.
+ *
+ * Una entrada con `readOnly`/`allowTools` deja pasar sólo los métodos de `POLICY_METHODS` y filtra
+ * los `tools/call` (también dentro de un batch); todo falla cerrado. El log lleva id, métodos
+ * (saneados), status y duración: nunca headers ni cuerpos.
  */
 import type { Logger } from '@ia-flow/telemetry'
 
@@ -34,37 +41,51 @@ export interface McpProxyLimits {
   maxBodyBytes?: number
   /** Hasta que el MCP conteste los headers. Default: 30 s. */
   headersTimeoutMs?: number
-  /** Streams abiertos a la vez por corrida. Default: 8. */
+  /** Requests y streams abiertos a la vez por corrida. Default: 8. */
   maxStreams?: number
 }
 
-/** Del host al MCP sólo pasan estos: los del transporte Streamable HTTP. */
-const HOST_HEADERS = [
-  'accept',
-  'content-type',
-  'mcp-session-id',
-  'mcp-protocol-version',
-  'last-event-id',
-]
+/** Del host al MCP sólo pasan estos (más `mcp-session-id`, si es de esta corrida). */
+const HOST_HEADERS = ['accept', 'content-type', 'mcp-protocol-version', 'last-event-id']
 /** Del MCP al host, lo mismo. */
 const UPSTREAM_HEADERS = ['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cache-control']
 const METHODS = new Set(['GET', 'POST', 'DELETE'])
+/** Con política, los únicos métodos JSON-RPC que pasan: el ciclo de vida y las tools. Cualquier
+ *  otro (`resources/*`, `prompts/*`, `completion/*`, los que vengan) no, ni una respuesta del host a
+ *  un pedido del servidor. */
+const POLICY_METHODS = new Set([
+  'initialize',
+  'ping',
+  'tools/list',
+  'tools/call',
+  'notifications/initialized',
+  'notifications/cancelled',
+])
 
 const DEFAULT_MAX_BODY = 5 * 1024 * 1024
 const DEFAULT_HEADERS_TIMEOUT_MS = 30_000
 const DEFAULT_MAX_STREAMS = 8
 
 interface JsonRpcMessage {
-  jsonrpc?: unknown
   id?: unknown
   method?: unknown
   params?: { name?: unknown } & Record<string, unknown>
+}
+
+/** Lo que el proxy entendió del cuerpo de un POST. */
+interface Parsed {
+  /** El cuerpo que se reenvía: el JSON parseado, serializado de nuevo. */
+  body: string
+  batch: boolean
+  messages: JsonRpcMessage[]
 }
 
 export class RunMcpProxy {
   private readonly controllers = new Set<AbortController>()
   /** Por MCP: las tools que su `tools/list` marcó `readOnlyHint` en esta corrida. */
   private readonly readOnlyTools = new Map<string, Set<string>>()
+  /** Por MCP: los `mcp-session-id` que emitió en esta corrida. Otro no se reenvía. */
+  private readonly sessions = new Map<string, Set<string>>()
   private closed = false
 
   constructor(
@@ -77,6 +98,10 @@ export class RunMcpProxy {
     return this.controllers.size
   }
 
+  get isClosed(): boolean {
+    return this.closed
+  }
+
   /** La corrida terminó: se cortan los streams abiertos y no se abre ninguno más. */
   close(): void {
     this.closed = true
@@ -86,50 +111,59 @@ export class RunMcpProxy {
 
   async handle(req: Request, target: McpProxyTarget): Promise<Response> {
     const started = Date.now()
-    const request = await this.admit(req, target)
-    if (request instanceof Response) return request
-    const { body, methods } = request
+    if (this.closed) return text(404, 'corrida desconocida')
+    if (!METHODS.has(req.method)) return text(405, 'método no soportado')
+    // El lugar se toma ANTES de cualquier await: varios requests en paralelo no pasan el tope.
+    if (this.controllers.size >= (this.limits.maxStreams ?? DEFAULT_MAX_STREAMS)) {
+      return text(429, 'demasiados streams abiertos en esta corrida')
+    }
     const controller = new AbortController()
     this.controllers.add(controller)
     let streaming = false
+    let methods: string[] = []
     try {
-      const reply = await this.forward(req, target, body, controller)
+      const request = await this.admit(req, target)
+      if (request instanceof Response) return request
+      methods = request.methods
+      const reply = await this.forward(req, target, request.body, controller)
+      // Si la corrida se cerró mientras esperaba al MCP, no se devuelve nada.
+      if (this.closed) {
+        await reply.body?.cancel().catch(() => {})
+        return text(404, 'corrida desconocida')
+      }
       this.log.info(
-        `mcp ${target.id} ${req.method} ${methods || '-'} → ${reply.status} (${Date.now() - started} ms)`,
+        `mcp ${target.id} ${req.method} ${logMethods(methods)} → ${reply.status} (${Date.now() - started} ms)`,
       )
       const response = await this.relay(reply, target, methods, controller)
       streaming = response.streaming
       return response.response
     } catch (error) {
       const reason = controller.signal.aborted ? 'cortado' : (error as Error).name
-      this.log.warn(`mcp ${target.id} ${methods || '-'} → 502 (${reason})`)
+      this.log.warn(`mcp ${target.id} ${logMethods(methods)} → 502 (${reason})`)
       return text(502, 'el MCP no respondió')
     } finally {
       if (!streaming) this.controllers.delete(controller)
     }
   }
 
-  /** Lo que se rechaza antes de ir al MCP; si pasa, el cuerpo y sus métodos (para el log). */
+  /** Lo que se rechaza antes de ir al MCP; si pasa, el cuerpo a reenviar y sus métodos. */
   private async admit(
     req: Request,
     target: McpProxyTarget,
-  ): Promise<Response | { body: string | undefined; methods: string }> {
+  ): Promise<Response | { body: string | undefined; methods: string[] }> {
+    const raw = req.method === 'POST' ? await readLimited(req, this.maxBody) : undefined
+    if (raw === null) return text(413, 'cuerpo demasiado grande')
     if (this.closed) return text(404, 'corrida desconocida')
-    if (!METHODS.has(req.method)) return text(405, 'método no soportado')
-    if (this.controllers.size >= (this.limits.maxStreams ?? DEFAULT_MAX_STREAMS)) {
-      return text(429, 'demasiados streams abiertos en esta corrida')
-    }
-    const body = req.method === 'POST' ? await readLimited(req, this.maxBody) : undefined
-    if (body === null) return text(413, 'cuerpo demasiado grande')
-    const batch = body?.trimStart().startsWith('[') === true
-    const messages = body ? parseMessages(body) : []
-    const methods = messages.map((m) => String(m.method ?? '?')).join(',')
-    const denied = this.deny(target, body, messages, batch)
+    const parsed = raw === undefined ? undefined : parseBody(raw)
+    if (parsed && 'error' in parsed) return text(400, parsed.error)
+    const messages = parsed?.messages ?? []
+    const methods = messages.map((m) => (typeof m.method === 'string' ? m.method : '?'))
+    const denied = this.deny(target, messages, parsed?.batch === true)
     if (denied) {
-      this.log.warn(`mcp ${target.id} ${methods} → 403 (${denied.reason})`)
+      this.log.warn(`mcp ${target.id} ${logMethods(methods)} → 403 (${denied.reason})`)
       return denied.response
     }
-    return { body, methods }
+    return { body: parsed?.body, methods }
   }
 
   /** La respuesta del MCP hacia el host: sin redirecciones, con sus headers del protocolo, y en
@@ -137,19 +171,21 @@ export class RunMcpProxy {
   private async relay(
     reply: Response,
     target: McpProxyTarget,
-    methods: string,
+    methods: string[],
     controller: AbortController,
   ): Promise<{ response: Response; streaming: boolean }> {
     if (reply.status >= 300 && reply.status < 400) {
       await reply.body?.cancel()
-      this.log.warn(`mcp ${target.id} ${methods} → ${reply.status}: no se sigue`)
+      this.log.warn(`mcp ${target.id} ${logMethods(methods)} → ${reply.status}: no se sigue`)
       return {
         response: text(502, 'el MCP redirigió: el proxy no sigue redirecciones'),
         streaming: false,
       }
     }
     const headers = pick(reply.headers, UPSTREAM_HEADERS)
-    if (target.policy?.readOnly && methods.split(',').includes('tools/list')) {
+    const session = reply.headers.get('mcp-session-id')
+    if (session) this.sessionsOf(target.id).add(session)
+    if (target.policy?.readOnly && methods.includes('tools/list')) {
       const raw = reply.body ? await readLimitedStream(reply.body, this.maxBody) : ''
       if (raw === null) {
         return {
@@ -172,6 +208,15 @@ export class RunMcpProxy {
     return this.limits.maxBodyBytes ?? DEFAULT_MAX_BODY
   }
 
+  private sessionsOf(id: string): Set<string> {
+    let sessions = this.sessions.get(id)
+    if (!sessions) {
+      sessions = new Set()
+      this.sessions.set(id, sessions)
+    }
+    return sessions
+  }
+
   private async forward(
     req: Request,
     target: McpProxyTarget,
@@ -180,6 +225,12 @@ export class RunMcpProxy {
   ): Promise<Response> {
     const send = async (force: boolean) => {
       const headers = pick(req.headers, HOST_HEADERS)
+      // Una sesión del MCP sólo si la emitió en esta corrida: no se reusa la de otra.
+      const session = req.headers.get('mcp-session-id')
+      if (session && this.sessions.get(target.id)?.has(session)) {
+        headers.set('mcp-session-id', session)
+      }
+      if (body !== undefined) headers.set('content-type', 'application/json')
       const token = await target.token(force)
       if (token) headers.set('authorization', `Bearer ${token}`)
       const timer = setTimeout(
@@ -207,31 +258,28 @@ export class RunMcpProxy {
   /** `undefined` si pasa; si no, la respuesta (JSON-RPC, un error por cada request) y el motivo. */
   private deny(
     target: McpProxyTarget,
-    body: string | undefined,
     messages: JsonRpcMessage[],
     batch: boolean,
   ): { response: Response; reason: string } | undefined {
     const policy = target.policy
     if (!policy || (!policy.readOnly && !policy.allowTools)) return undefined
-    // Con política, un POST que no se puede leer no pasa: no se puede saber qué llama.
-    if (body !== undefined && body.trim() !== '' && messages.length === 0) {
-      return { response: text(400, 'JSON-RPC ilegible'), reason: 'cuerpo ilegible' }
-    }
-    const blocked = messages.filter((m) => m.method === 'tools/call' && !this.allowed(target, m))
+    const blocked = messages.filter((m) => !this.allowed(target, m))
     if (blocked.length === 0) return undefined
     const errors = blocked.map((m) => ({
       jsonrpc: '2.0',
       id: m.id ?? null,
-      error: { code: -32001, message: `tool no permitida por el runner: ${toolName(m)}` },
+      error: { code: -32001, message: `no permitido por el runner: ${describe(m)}` },
     }))
     return {
       // Un batch se contesta con un batch; una request sola, con su error.
       response: Response.json(batch ? errors : errors[0], { status: 403 }),
-      reason: blocked.map(toolName).join(','),
+      reason: logMethods(blocked.map(describe)),
     }
   }
 
   private allowed(target: McpProxyTarget, message: JsonRpcMessage): boolean {
+    if (typeof message.method !== 'string' || !POLICY_METHODS.has(message.method)) return false
+    if (message.method !== 'tools/call') return true
     const name = toolName(message)
     const { readOnly, allowTools } = target.policy ?? {}
     if (allowTools && !allowTools.includes(name)) return false
@@ -301,14 +349,56 @@ function toolName(message: JsonRpcMessage): string {
   return typeof name === 'string' ? name : '?'
 }
 
-function parseMessages(body: string): JsonRpcMessage[] {
+function describe(message: JsonRpcMessage): string {
+  if (message.method === 'tools/call') return `tools/call ${toolName(message)}`
+  return typeof message.method === 'string' ? message.method : 'respuesta'
+}
+
+/** Los métodos para el log: sólo caracteres de un nombre de método, recortados, y en una línea. */
+function logMethods(methods: string[]): string {
+  if (methods.length === 0) return '-'
+  return methods
+    .slice(0, 10)
+    .map((m) => m.replace(/[^\w/.$ -]/g, '?').slice(0, 64))
+    .join(',')
+}
+
+/**
+ * El cuerpo de un POST: JSON-RPC (un mensaje o un batch), vuelto a serializar. Se rechaza lo que no
+ * es JSON, lo que no son objetos, y cualquier objeto —a cualquier profundidad— con dos claves que
+ * sólo difieren en mayúsculas: un parser que no las distingue (el `encoding/json` de Go) se quedaría
+ * con otra que la que filtró el proxy.
+ */
+function parseBody(raw: string): Parsed | { error: string } {
+  let parsed: unknown
   try {
-    const parsed = JSON.parse(body) as unknown
-    const list = Array.isArray(parsed) ? parsed : [parsed]
-    return list.filter((m): m is JsonRpcMessage => typeof m === 'object' && m !== null)
+    parsed = JSON.parse(raw)
   } catch {
-    return []
+    return { error: 'JSON-RPC ilegible' }
   }
+  const batch = Array.isArray(parsed)
+  const list = batch ? (parsed as unknown[]) : [parsed]
+  if (
+    list.length === 0 ||
+    list.some((m) => typeof m !== 'object' || m === null || Array.isArray(m))
+  ) {
+    return { error: 'JSON-RPC inválido' }
+  }
+  if (hasCaseCollision(parsed)) return { error: 'claves que sólo difieren en mayúsculas' }
+  return { body: JSON.stringify(parsed), batch, messages: list as JsonRpcMessage[] }
+}
+
+function hasCaseCollision(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasCaseCollision)
+  if (typeof value !== 'object' || value === null) return false
+  const seen = new Set<string>()
+  for (const [key, child] of Object.entries(value)) {
+    const folded = key.toLowerCase()
+    if (seen.has(folded)) return true
+    seen.add(folded)
+    if (hasCaseCollision(child)) return true
+  }
+  return false
 }
 
 /** Un cuerpo JSON, o los `data:` de un stream SSE. */
