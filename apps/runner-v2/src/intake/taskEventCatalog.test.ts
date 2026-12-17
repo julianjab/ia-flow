@@ -24,6 +24,24 @@ describe('taskEventCatalog', () => {
     expect(paths(['issue.child_labeled'], ['label', 'child', 'childUrl'])).toEqual([])
   })
 
+  it('un review trae sus hechos y los de los hilos del PR', () => {
+    expect(
+      paths(
+        ['pull_request_review'],
+        [
+          'review.body',
+          'review.state',
+          'review.authorIsBot',
+          'review.threads.unresolvedHuman',
+          'threads.unresolved',
+          'threads.truncated',
+          'threads.list',
+        ],
+      ),
+    ).toEqual([])
+    expect(paths(['pull_request_review'], ['review.treads.total'])).toEqual(['review.treads.total'])
+  })
+
   it('lo que el intake suma al publicar también cuenta', () => {
     expect(paths(['issue_comment'], ['message', 'replayed', 'body', 'author'])).toEqual([])
     expect(paths(['check_suite'], ['event.payload.conclusion', 'message'])).toEqual([])

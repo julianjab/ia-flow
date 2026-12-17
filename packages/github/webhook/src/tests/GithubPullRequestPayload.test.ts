@@ -69,4 +69,25 @@ describe('parseGithubPullRequestReviewPayload', () => {
       reviewBody: 'fix the test',
     })
   })
+
+  it('adds the id, the url and whether a GitHub App (type Bot) reviewed', () => {
+    const review = (user: Record<string, unknown>) =>
+      parseGithubPullRequestReviewPayload({
+        ...prPayload(),
+        review: {
+          id: 77,
+          html_url: 'https://github.com/o/r/pull/12#pullrequestreview-77',
+          state: 'COMMENTED',
+          user,
+          body: '',
+        },
+      })
+    expect(review({ login: 'ci-app[bot]', type: 'Bot' })).toMatchObject({
+      reviewId: 77,
+      reviewUrl: 'https://github.com/o/r/pull/12#pullrequestreview-77',
+      reviewerIsBot: true,
+    })
+    // An agent with a user account is not a bot.
+    expect(review({ login: 'agent-user', type: 'User' }).reviewerIsBot).toBe(false)
+  })
 })

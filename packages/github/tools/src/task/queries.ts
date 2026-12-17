@@ -78,9 +78,12 @@ export const REVIEW_THREADS = `query($owner: String!, $repo: String!, $number: I
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       reviewThreads(last: 30) {
+        totalCount
         nodes {
           id isResolved path line
-          comments(first: 20) { nodes { body createdAt author { login } } }
+          comments(first: 20) {
+            nodes { body createdAt author { login type: __typename } pullRequestReview { databaseId } }
+          }
         }
       }
     }

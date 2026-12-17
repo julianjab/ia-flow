@@ -6,7 +6,7 @@ import { createEvent } from '../../events/DomainEvent.js'
 import { EventBus } from '../../events/EventBus.js'
 import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
 import { Pipeline } from '../../pipeline/Pipeline.js'
-import { CapabilityTextClassifier } from '../CapabilityTextClassifier.js'
+import { CapabilityTextClassifier, eventJson, pickFields } from '../CapabilityTextClassifier.js'
 import { Condition } from '../Condition.js'
 import type { TextClassifier, TextVerdict } from '../TextClassifier.js'
 
@@ -233,6 +233,140 @@ describe('CapabilityTextClassifier', () => {
     })
     expect(event.length).toBeLessThan(13_000)
     expect(event).toContain('Por qué no hiciste lo que te indiqué')
+  })
+
+  it('cuts the expendable fields first: a long review body survives a huge PRD and timeline', async () => {
+    let event = ''
+    const fn: FunctionAction['fn'] = (ctx) => {
+      event = String((ctx.event.payload as { event: string }).event)
+      return { matches: false, reason: '' }
+    }
+    const subject = {
+      task: { description: 'd'.repeat(30_000), comments: 'c'.repeat(30_000), title: 'T' },
+      review: { body: `${'b'.repeat(4_500)}FIN`, state: 'commented' },
+    }
+    const classify = (options?: { expendable: string[][] }) =>
+      new CapabilityTextClassifier(
+        new Capabilities({ whenText: new FunctionAction({ fn }) }, bus),
+        options,
+      ).classify({ whenText: { text: 'x' }, subject })
+
+    // Without expendable fields, every text goes down evenly and the body loses its end.
+    await classify()
+    expect(event).not.toContain('FIN')
+    await classify({ expendable: [['task.description', 'task.comments']] })
+    expect(event.length).toBeLessThan(13_000)
+    expect(event).toContain(`${'b'.repeat(4_500)}FIN`)
+    expect(JSON.parse(event).task.title).toBe('T')
+  })
+
+  it('when the expendable fields are not enough, the even cap still makes it fit', async () => {
+    let event = ''
+    const classifier = new CapabilityTextClassifier(
+      new Capabilities(
+        {
+          whenText: new FunctionAction({
+            fn: (ctx) => {
+              event = String((ctx.event.payload as { event: string }).event)
+              return { matches: false, reason: '' }
+            },
+          }),
+        },
+        bus,
+      ),
+      { expendable: [['task']] },
+    )
+    await classifier.classify({
+      whenText: { text: 'x' },
+      subject: { task: { description: 'd'.repeat(5_000) }, body: 'a'.repeat(30_000) },
+    })
+    expect(event.length).toBeLessThan(13_000)
+    expect(JSON.parse(event).task).toBe('…(recortado)')
+  })
+
+  it('a repeated long text counts once: the copy points to the first path', () => {
+    const body = 'b'.repeat(5_000)
+    const json = eventJson({ body, review: { body }, pad: 'p'.repeat(5_000) })
+    expect(JSON.parse(json)).toEqual({
+      body,
+      review: { body: '(igual que body)' },
+      pad: 'p'.repeat(5_000),
+    })
+  })
+
+  it('expendable levels: the first is emptied before the second, both before the rest', () => {
+    const body = `${'b'.repeat(2_000)}FIN`
+    const subject = {
+      task: { description: 'd'.repeat(30_000) },
+      threads: {
+        list: Array.from({ length: 20 }, (_, i) => ({ id: i, body: `${i}`.padEnd(1_000, 't') })),
+      },
+      review: { body, state: 'commented' },
+    }
+    const seen = JSON.parse(eventJson(subject, [['task.description'], ['threads.list']]))
+    expect(seen.review).toEqual({ body, state: 'commented' })
+    expect(seen.task.description).toBe('…(recortado)')
+    // A single level is not enough: the even cap would cut the body.
+    expect(JSON.parse(eventJson(subject, [['task.description']])).review.body).not.toBe(body)
+  })
+
+  it('pickFields follows paths into lists and builds lists for them', () => {
+    const subject = { threads: { list: [{ id: 'a', body: 'x', path: 'p' }, { id: 'b' }] } }
+    expect(pickFields(subject, ['threads.list.0.body'])).toEqual({
+      threads: { list: [{ body: 'x' }] },
+    })
+    expect(pickFields(subject, ['threads.list.1.id', 'threads.list.9.id'])).toEqual({
+      threads: { list: [undefined, { id: 'b' }] },
+    })
+  })
+
+  it('with fields, the classifier sees only those fields, with their structure', async () => {
+    let event = ''
+    const classifier = classifierWith((ctx) => {
+      event = String((ctx.event.payload as { event: string }).event)
+      return { matches: true, reason: '' }
+    })
+    const subject = {
+      task: { description: 'd'.repeat(30_000), comments: 'c'.repeat(30_000) },
+      review: { body: 'Falta el test del borde', state: 'commented', author: 'dev' },
+      threads: { unresolved: 2 },
+    }
+    await classifier.classify({
+      whenText: { text: 'x', fields: ['review.body', 'review.state', 'threads', 'nope.missing'] },
+      subject,
+    })
+    expect(JSON.parse(event)).toEqual({
+      review: { body: 'Falta el test del borde', state: 'commented' },
+      threads: { unresolved: 2 },
+    })
+    // A parent and its child: the child does not leak into the event.
+    await classifier.classify({
+      whenText: { text: 'y', fields: ['review', 'review.body'] },
+      subject,
+    })
+    expect(JSON.parse(event)).toEqual({ review: subject.review })
+    expect(subject.review).toEqual({
+      body: 'Falta el test del borde',
+      state: 'commented',
+      author: 'dev',
+    })
+  })
+
+  it('with fields and none of them in the event, it does not ask a model: no verdict', async () => {
+    let asked = false
+    const classifier = classifierWith(() => {
+      asked = true
+      return { matches: true, reason: '' }
+    })
+    const verdict = await classifier.classify({
+      whenText: { text: 'x', fields: ['review.body', 'threads.list'] },
+      subject: { body: 'otra cosa' },
+    })
+    expect(asked).toBe(false)
+    expect(verdict).toEqual({
+      matches: null,
+      reason: 'el evento no trae ninguno de los fields del whenText (review.body, threads.list)',
+    })
   })
 
   it('without anyone, with an error or with an answer off-contract, it cannot decide', async () => {

@@ -150,7 +150,8 @@ export const EventDoc = z.strictObject({
 export type EventDoc = z.infer<typeof EventDoc>
 
 /**
- * El gate semántico (`whenText`): el criterio en lenguaje natural, o `{ text, systemPrompts }`.
+ * El gate semántico (`whenText`): el criterio en lenguaje natural, o `{ text, systemPrompts,
+ * fields }` (`fields`: el clasificador ve sólo esos campos del evento, no el evento entero).
  * El modelo que decide es el del agente que cumple la capacidad `whenText` (ver el engine).
  * Un system prompt se nombra por id —uno del `source.yaml` o del catálogo— o va inline
  * (`{ text }`); se resuelven al cargar.
@@ -162,6 +163,8 @@ export const WhenTextNode = z.union([
     systemPrompts: z
       .array(z.union([z.string().min(1), z.strictObject({ text: z.string().min(1) })]))
       .optional(),
+    /** Sólo estos campos del evento van al clasificador (rutas punteadas, como un `when`). */
+    fields: z.array(z.string().min(1)).min(1).optional(),
   }),
 ])
 export type WhenTextNode = z.infer<typeof WhenTextNode>

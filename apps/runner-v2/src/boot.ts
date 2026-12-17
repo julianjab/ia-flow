@@ -75,6 +75,7 @@ import {
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
+import { WHEN_TEXT_EXPENDABLE } from './intake/payload.js'
 import { inheritedTaskFields, isRawType, taskEventCatalog } from './intake/taskEventCatalog.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
@@ -504,6 +505,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     // Las de la fuente global, en vivo: editar `sources.capabilities` recarga sin reiniciar.
     capabilities: (name) => globalSource.capabilities[name],
     ...(opts.textClassifier ? { textClassifier: opts.textClassifier } : {}),
+    whenTextExpendable: WHEN_TEXT_EXPENDABLE,
     ...(opts.dispatchJournal ? { dispatchJournal: opts.dispatchJournal } : {}),
     // Una pipeline que esperó detrás de otra ejecución vuelve a mirar la card antes de correr.
     revalidate: revalidateTask(boards),

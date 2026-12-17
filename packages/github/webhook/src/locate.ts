@@ -161,7 +161,19 @@ function pullRequest(type: string, raw: Raw): Location {
         url: pr.url,
       },
       ...(review
-        ? { state: review.reviewState, reviewer: review.reviewer, body: review.reviewBody }
+        ? {
+            state: review.reviewState,
+            reviewer: review.reviewer,
+            body: review.reviewBody,
+            review: {
+              id: review.reviewId,
+              state: review.reviewState,
+              body: review.reviewBody,
+              author: review.reviewer,
+              authorIsBot: review.reviewerIsBot,
+              url: review.reviewUrl,
+            },
+          }
         : {}),
     },
   }

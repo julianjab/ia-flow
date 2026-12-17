@@ -40,6 +40,8 @@ export interface RawTaskContext {
   openPr?: OpenPr
   prComments?: RawComment[]
   threads?: RawThread[]
+  /** Cuántos hilos tiene el PR: `threads` trae los últimos 30, y puede quedar corto. */
+  threadsTotal?: number
   reviews?: RawReview[]
   checks?: Array<{ id?: number; name?: string; status: string; conclusion: string | null }>
   statuses?: Array<{ state: string; context?: string }>
@@ -413,7 +415,9 @@ export class GithubTaskReader {
     const [prComments, threads, reviews, checks, status, runs, requiredChecks] = await Promise.all([
       this.client.requestJson<RawComment[]>(`${base}/issues/${pr.number}/comments?per_page=100`),
       this.client.graphql<{
-        repository?: { pullRequest?: { reviewThreads?: { nodes?: RawThread[] } } | null } | null
+        repository?: {
+          pullRequest?: { reviewThreads?: { totalCount?: number; nodes?: RawThread[] } } | null
+        } | null
       }>(REVIEW_THREADS, { owner: task.owner, repo: task.repo, number: pr.number }),
       this.client.requestJson<RawReview[]>(`${base}/pulls/${pr.number}/reviews?per_page=100`),
       this.client.requestJson<{ check_runs: NonNullable<RawTaskContext['checks']> }>(
@@ -438,6 +442,9 @@ export class GithubTaskReader {
       openPr: pr,
       prComments,
       threads: threads.repository?.pullRequest?.reviewThreads?.nodes ?? [],
+      ...(threads.repository?.pullRequest?.reviewThreads?.totalCount !== undefined
+        ? { threadsTotal: threads.repository.pullRequest.reviewThreads.totalCount }
+        : {}),
       reviews,
       checks: checks.check_runs,
       statuses: status.statuses,

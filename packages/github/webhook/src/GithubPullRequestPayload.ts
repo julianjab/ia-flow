@@ -23,7 +23,12 @@ export type GithubPullRequestReviewPayload = GithubPullRequestPayload & {
    *  manda en mayúsculas y un consumidor no debería tener que saberlo. */
   reviewState: string
   reviewer: string
+  /** El tipo de cuenta del que revisó (`user.type == 'Bot'`), no el sufijo `[bot]` del login: una
+   *  persona o un agente con cuenta de usuario no es un bot. */
+  reviewerIsBot: boolean
   reviewBody: string
+  reviewId: number
+  reviewUrl: string
 }
 
 function str(value: unknown): string {
@@ -73,6 +78,9 @@ export function parseGithubPullRequestReviewPayload(
     ...parseGithubPullRequestPayload(raw),
     reviewState: str(review.state).toLowerCase(),
     reviewer: login(review.user),
+    reviewerIsBot: (review.user as Record<string, unknown> | undefined)?.type === 'Bot',
     reviewBody: str(review.body),
+    reviewId: Number(review.id),
+    reviewUrl: str(review.html_url),
   }
 }

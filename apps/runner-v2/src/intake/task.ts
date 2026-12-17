@@ -17,6 +17,7 @@ import {
 import { isHumanAuthor } from './heldComments.js'
 import { assemblePayload, type EventArgs } from './payload.js'
 import { type RepoPromptEntry, repoPromptsText } from './repoPrompts.js'
+import { reviewThreadFacts } from './reviewFacts.js'
 import { refOfUrl } from './stack.js'
 
 type Input = Record<string, unknown>
@@ -68,6 +69,8 @@ export interface TaskInput {
   openPr?: OpenPr
   prComments?: RawComment[]
   threads?: RawThread[]
+  /** Cuántos hilos tiene el PR (`threads` trae los últimos 30): `threads.truncated`. */
+  threadsTotal?: number
   reviews?: RawReview[]
   checks?: Array<{ status: string; conclusion: string | null }>
   statuses?: Array<{ state: string; context?: string }>
@@ -128,6 +131,25 @@ function itemExtra(input: TaskInput, blocked: boolean) {
   }
 }
 
+/** Un `to` sin valor (GitHub no siempre lo manda en un cambio de Status) es el status que quedó. */
+function withStatus(extra: Input | undefined, status: string | undefined): Input | undefined {
+  return extra && 'to' in extra && extra.to === undefined ? { ...extra, to: status } : extra
+}
+
+/**
+ * Un `pull_request_review` suma a su `review` (lo del webhook, `locate`) los hechos de los hilos
+ * del PR, y `threads` en la raíz (`reviewThreadFacts`), si el intake los leyó. Cualquier otro
+ * evento, tal cual.
+ */
+function withReviewFacts(input: TaskInput, extra: Input | undefined): Input | undefined {
+  const review = extra?.review as Input | undefined
+  if (input.emit !== 'pull_request_review' || !Number.isFinite(review?.id)) return extra
+  // Sin hilos leídos (el PR ya no está abierto) no hay hechos: unos conteos en 0 mentirían.
+  if (input.threads === undefined) return extra
+  const facts = reviewThreadFacts(review?.id as number, input.threads ?? [], input.threadsTotal)
+  return { ...extra, review: { ...review, ...facts.review }, threads: facts.threads }
+}
+
 export function taskPayload(input: TaskInput) {
   const open = (input.blockers ?? []).filter(
     (b) => b.state === 'open' && b.html_url !== input.closedBlocker,
@@ -136,11 +158,7 @@ export function taskPayload(input: TaskInput) {
   const pending = input.stack ? new Set(input.stack.pending) : undefined
   const blockers = pending ? open.filter((b) => pending.has(refOfUrl(b.html_url))) : open
   const status = input.status ?? input.card.status
-  // Un `to` sin valor (GitHub no siempre lo manda en un cambio de Status) es el status que quedó.
-  const own =
-    input.extra && 'to' in input.extra && input.extra.to === undefined
-      ? { ...input.extra, to: status }
-      : input.extra
+  const own = withReviewFacts(input, withStatus(input.extra, status))
   // Un evento sin PR propio (la card que llega a Review) ve el PR abierto de la task en `pr.*`,
   // con la forma de un evento de PR: un prompt que lo lee no depende de qué lo disparó.
   const extra = input.pr === undefined && input.openPr ? { pr: eventPr(input.openPr), ...own } : own

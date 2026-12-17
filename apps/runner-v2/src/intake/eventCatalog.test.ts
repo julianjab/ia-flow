@@ -48,6 +48,9 @@ const full: Partial<TaskInput> = {
   stack: { pending: [], base: { branch: 'feat/a', pr: 8, issue: 'acme/api#4' } },
   blockersRefined: true,
   lastRunAt: '2026-01-01T00:00:00Z',
+  // Los hilos del PR abierto: un review suma sus hechos (`review.threads`, `threads`).
+  threads: [],
+  threadsTotal: 0,
   // `task.owner`: el primer assignee que es una persona.
   issue: { ...base.issue, assignees: [{ login: 'owner', type: 'User' }] },
 }
@@ -201,7 +204,15 @@ const BUILDERS: Record<string, () => Promise<Published[]>> = {
   pull_request_review: async () => [
     webhook(
       'pull_request_review',
-      prRaw('submitted', { review: { state: 'APPROVED', user: sender, body: 'ok' } }),
+      prRaw('submitted', {
+        review: {
+          id: 501,
+          html_url: 'https://github.com/acme/api/pull/9#pullrequestreview-501',
+          state: 'APPROVED',
+          user: { ...sender, type: 'User' },
+          body: 'ok',
+        },
+      }),
     ),
   ],
   'issue.labeled': async () => [webhook('issues', issueRaw('labeled', { label: { name: 'x' } }))],

@@ -203,7 +203,10 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   (`{ text }`), resueltos AL CARGAR — un id que no existe rompe la carga. El de un paso de agente
   gana sobre el del agente. Quién decide es la capacidad `whenText` del `Engine` (el
   modelo es el de ese agente, no del criterio); sin nadie que la cumpla, o sin veredicto, lo que
-  tiene `whenText` no corre.
+  tiene `whenText` no corre. Con `fields: [rutas]` (`{ text, fields: [review.body, threads.list] }`)
+  el clasificador ve sólo esos campos del evento, no el evento entero; en una pipeline o un paso se
+  validan contra su `on` como un `when` (en un agente no: no tiene `on`). Al correr, un campo que no
+  viene se omite y, si no viene ninguno, no se le pregunta al modelo: sin veredicto.
 - **`capabilities:` de la fuente** (`{ whenText: { agent: text-classifier } }`): quién cumple cada
   capacidad del engine, armado como cualquier paso. `DefinitionPipelineSource.capabilities` las
   sirve en vivo; qué fuente las enchufa en el `Engine` lo decide la app.
