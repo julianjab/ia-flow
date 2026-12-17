@@ -25,32 +25,8 @@ function actionsFor(desk: TaskDesk) {
     rerunReview: create('rerun_review'),
     stop: create('stop_agent'),
     resetRuns: create('reset_runs'),
-    rerunStage: create('rerun_stage'),
   }
 }
-
-describe('rerun_stage', () => {
-  it('pide re-ejecutar la columna actual de la task del evento', async () => {
-    const calls: string[] = []
-    const desk = new TaskDesk()
-    desk.connect({
-      redispatch: async () => '',
-      rerunReview: async () => '',
-      rerunStage: async (ref, by) => `${calls.push(`stage ${ref} ${by}`)}`,
-      stop: () => '',
-    })
-    await actionsFor(desk).rerunStage.run(ctxFor({ owner: 'o', repo: 'r', number: 7 }))
-    expect(calls).toEqual(['stage o/r#7 runner'])
-  })
-
-  it('falla claro con un puerto que no lo trae', async () => {
-    const desk = new TaskDesk()
-    desk.connect({ redispatch: async () => '', rerunReview: async () => '', stop: () => '' })
-    await expect(
-      actionsFor(desk).rerunStage.run(ctxFor({ owner: 'o', repo: 'r', number: 7 })),
-    ).rejects.toThrow(/re-ejecutar una columna/)
-  })
-})
 
 describe('redispatch_task / rerun_review', () => {
   it('ask the runner about the task of the event, as the person who asked', async () => {

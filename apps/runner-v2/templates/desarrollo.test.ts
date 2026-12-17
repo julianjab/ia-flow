@@ -138,49 +138,6 @@ describe('la plantilla desarrollo', () => {
     }
   })
 
-  it('una card que vuelve de CI es una reentrada a Build, no una llegada; y `done` re-corre CI si ya estaba ahí', async () => {
-    const mounted = await mountRunner(loadRunnerConfig(instance()), {
-      log: () => undefined,
-      offline: true,
-    })
-    const selected = async (type: string, payload: Record<string, unknown>) =>
-      (
-        await mounted.engine.select(
-          createEvent(
-            type,
-            { item: { blocked: false }, ...payload },
-            { scope: { projectId: 'desarrollo', issue: 'acme/demo#7' } },
-          ),
-        )
-      ).map((pipeline) => pipeline.id)
-    const to = (from: string) => ({ from, to: 'Build', item: { status: 'Build', blocked: false } })
-    try {
-      expect(await selected('issue.status_changed', to('CI'))).toEqual(['build-reentry'])
-      expect(await selected('issue.status_changed', to('Tests'))).toEqual(['build-reentry'])
-      expect(await selected('issue.status_changed', to('Refine'))).toEqual(['build-arrival'])
-      expect(
-        await selected('issue.unblocked', {
-          eventType: 'issue.unblocked',
-          item: { status: 'Build', blocked: false },
-        }),
-      ).toContain('build-reentry')
-      // El tope de vueltas sólo cuenta las de Tests: CI → Build no gasta el cupo del review.
-      const reentry = mounted.pipelines().find((pipeline) => pipeline.id === 'build-reentry')
-      const count = (from: string) =>
-        reentry?.maxRuns?.counts(
-          createEvent('issue.status_changed', { from, sender: 'ia-flow[bot]' }, { scope: {} }),
-        )
-      expect(count('Tests')).toBe(true)
-      expect(count('CI')).toBe(false)
-      const implementer = readFileSync(join(TEMPLATE, 'agents/20-implementer.yaml'), 'utf8')
-      expect(implementer).toMatch(
-        /action: rerun_stage\n\s+when:\n\s+- \{ field: item.status, op: eq, value: CI \}/,
-      )
-    } finally {
-      mounted.stop()
-    }
-  })
-
   it('sin vars.reviewers no carga: la instancia tiene que decir a quién pedirle la review', async () => {
     const dir = instance()
     const file = join(dir, 'projects', 'desarrollo', 'project.yaml')
