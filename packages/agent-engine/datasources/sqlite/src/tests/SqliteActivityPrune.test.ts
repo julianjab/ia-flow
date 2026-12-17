@@ -140,4 +140,34 @@ describe('SqliteActivityReader.pruneSteps', () => {
     })
     expect(count(db, 'event_log')).toBe(1)
   })
+
+  it('vacuumSteps: con auto_vacuum INCREMENTAL devuelve las páginas libres de a lotes; sin él, nada', () => {
+    const fill = (db: SqliteDatabase) => {
+      const traces = new SqliteTraceJournal({ database: db })
+      const big = { 'ia.tool.input': 'x'.repeat(2_000) }
+      for (let i = 0; i < 400; i++)
+        traces.write({ ...span('closed', daysAgo(20)), attributes: big })
+    }
+    const free = (db: SqliteDatabase) =>
+      (db.prepare('PRAGMA freelist_count').get() as { freelist_count: number }).freelist_count
+
+    const incremental = openNodeSqlite(':memory:')
+    incremental.exec('PRAGMA auto_vacuum = INCREMENTAL')
+    const reader = new SqliteActivityReader(incremental)
+    fill(incremental)
+    reader.prune(daysAgo(14))
+    const before = free(incremental)
+    expect(before).toBeGreaterThan(50)
+    const steps = [...reader.vacuumSteps(50)]
+    expect(steps.length).toBeGreaterThan(1)
+    expect(steps.every((step) => step.freed > 0 && step.freed <= 50)).toBe(true)
+    expect(free(incremental)).toBe(0)
+
+    const plain = openNodeSqlite(':memory:')
+    const plainReader = new SqliteActivityReader(plain)
+    fill(plain)
+    plainReader.prune(daysAgo(14))
+    expect(free(plain)).toBeGreaterThan(0)
+    expect([...plainReader.vacuumSteps(50)]).toEqual([])
+  })
 })
