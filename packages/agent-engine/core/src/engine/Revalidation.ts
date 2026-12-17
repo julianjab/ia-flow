@@ -22,6 +22,9 @@ export type StillApplies =
  * y la guarda que trae el evento (`DomainEvent.guard`): la decisión del paso que lo emitió, para
  * que un consumidor no repita en su `when` la guarda de quien lo dispara.
  *
+ * Corre también sin espera si el evento trae guarda (`waited: false`): la demora pudo ser la del
+ * propio paso que lo emitió, y la guarda es justo lo que dice que todavía tiene que ser cierto.
+ *
  * El `whenText` no se repite: cuesta un modelo y lo que evalúa es el texto del evento, que no
  * cambió. Sin `revalidate`, o si no sabe (`undefined`) o falla, corre con el evento original, como
  * siempre.
@@ -31,6 +34,7 @@ export async function stillApplies(
   event: DomainEvent<any>,
   revalidate: Revalidate | undefined,
   log: Pick<Logger, 'info' | 'warn'>,
+  { waited = true }: { waited?: boolean } = {},
 ): Promise<StillApplies> {
   if (!revalidate) return { event }
   const { pipeline, source } = candidate
@@ -51,11 +55,12 @@ export async function stillApplies(
     explainGuard(fresh) ??
     pipeline.explainStepConditions(fresh)
   if (!mismatch) return { event: fresh }
-  log.info(`${pipeline.id}: esperó su turno y ya no aplica — ${mismatch}`, {
+  const when = waited ? 'al tomar su turno' : 'al correr'
+  log.info(`${pipeline.id}: ya no aplica ${when} — ${mismatch}`, {
     'ia.pipeline.id': pipeline.id,
     'ia.event.id': event.id,
   })
-  return { stale: `ya no aplica al tomar su turno: ${mismatch}`, current: fresh }
+  return { stale: `ya no aplica ${when}: ${mismatch}`, current: fresh }
 }
 
 /** Por qué el evento ya no cumple la guarda que le puso quien lo emitió, o `undefined`. */
