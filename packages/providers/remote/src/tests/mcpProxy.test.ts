@@ -237,6 +237,9 @@ describe('la tarea que llega al host', () => {
     // La tarea se armó para un host del token compartido; ahora el nombre es de alice.
     const end = await hub.dispatch('dev-alice', task, remote, 1, 'token')
     expect(end).toMatchObject({ kind: 'lost', reason: expect.stringContaining('cambió de dueño') })
+    // Sin saber de quién era el host al armarla, tampoco.
+    const unknown = await hub.dispatch('dev-alice', task, remote, 1, undefined)
+    expect(unknown).toMatchObject({ kind: 'lost' })
   })
 })
 
@@ -293,6 +296,22 @@ describe('el proxy de MCP de la corrida', () => {
     expect(mcp.calls[1]?.headers['mcp-session-id']).toBeUndefined()
     await call('github', { body: rpc('ping'), run: one, headers: { 'mcp-session-id': 's1' } })
     expect(mcp.calls[2]?.headers['mcp-session-id']).toBe('s1')
+  })
+
+  it('si el host se vuelve a suscribir a mitad de la corrida, la sesión de la corrida sigue valiendo', async () => {
+    const { call, hub, auth } = await running()
+    // Una resuscripción del mismo dueño (se cortó la red): el hub le da una sesión nueva.
+    const res = await wire(hub)(`${RUNNER}/v1/hosts/subscribe`, {
+      method: 'POST',
+      headers: { authorization: `GitHub ${ALICE}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'dev-alice', maxConcurrent: 4 }),
+    })
+    const { session } = (await res.json()) as { session: string }
+    expect(session).not.toBe(auth)
+    expect((await call('github', { body: rpc('ping') })).status).toBe(200) // la de la corrida
+    expect((await call('github', { body: rpc('ping'), auth: `Bearer ${session}` })).status).toBe(
+      200,
+    )
   })
 
   it('no sigue redirecciones del MCP', async () => {
@@ -472,19 +491,36 @@ describe('el cuerpo que llega al MCP', () => {
     expect(mcp.calls[0]?.body).not.toContain('otra_tool')
   })
 
-  it('claves que sólo difieren en mayúsculas (a cualquier profundidad): 400, no llega nada', async () => {
+  it('en el mensaje y en los params de tools/call, sólo las claves conocidas: plegado de Go → 400', async () => {
     const { call, mcp } = await running({ policy: { github: { allowTools: ['get_job_logs'] } } })
-    const top =
-      '{"jsonrpc":"2.0","id":1,"method":"ping","Method":"tools/call","params":{"name":"get_job_logs"}}'
-    const deep =
-      '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_job_logs","NAME":"otra_tool"}}'
-    expect((await call('github', { body: top })).status).toBe(400)
-    expect((await call('github', { body: deep })).status).toBe(400)
+    const bodies = [
+      // `paramſ` (U+017F) pliega a `params` en encoding/json: el servidor leería merge_pr.
+      '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_job_logs"},"paramſ":{"name":"merge_pr"}}',
+      // `argumentſ` dentro de los params.
+      '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_job_logs","arguments":{},"argumentſ":{"x":1}}}',
+      // `K` (U+212A) pliega a `k`; y las variantes de mayúsculas.
+      '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_job_logs","\u212aind":1}}',
+      '{"jsonrpc":"2.0","id":1,"method":"ping","Method":"tools/call","params":{"name":"get_job_logs"}}',
+      '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_job_logs","NAME":"otra_tool"}}',
+      // un tools/call sin params objeto
+      '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":[]}',
+    ]
+    for (const body of bodies) expect((await call('github', { body })).status).toBe(400)
     // Sin política también: el proxy nunca reenvía algo ambiguo.
     const free = await running()
-    expect((await free.call('github', { body: deep })).status).toBe(400)
+    for (const body of bodies) expect((await free.call('github', { body })).status).toBe(400)
     expect(mcp.calls).toHaveLength(0)
     expect(free.mcp.calls).toHaveLength(0)
+  })
+
+  it('lo de adentro de arguments es de la tool: pasa tal cual (ID e id incluidos)', async () => {
+    const { call, mcp } = await running({ policy: { github: { allowTools: ['get_job_logs'] } } })
+    const args = { ID: 1, id: 2, Repo: 'a', repo: 'b' }
+    const res = await call('github', {
+      body: rpc('tools/call', { name: 'get_job_logs', arguments: args }),
+    })
+    expect(res.status).toBe(200)
+    expect(JSON.parse(mcp.calls[0]?.body ?? '{}').params.arguments).toEqual(args)
   })
 
   it('un POST que no es JSON-RPC (no JSON, no objetos, batch vacío): 400', async () => {
@@ -573,7 +609,15 @@ describe('readOnly y allowTools', () => {
   })
 
   it('con política, sólo los métodos del ciclo de vida y de tools: el resto falla cerrado', async () => {
-    const { call, mcp } = await running({ policy: { github: { allowTools: ['get_job_logs'] } } })
+    const { call: raw, mcp } = await running({
+      policy: { github: { allowTools: ['get_job_logs'] } },
+    })
+    // Como un cliente de verdad: lee cada respuesta (si no, el lugar del stream no se libera).
+    const call = async (...args: Parameters<typeof raw>) => {
+      const res = await raw(...args)
+      await res.text()
+      return res
+    }
     for (const method of [
       'resources/read',
       'prompts/get',
@@ -583,14 +627,26 @@ describe('readOnly y allowTools', () => {
     ]) {
       expect((await call('github', { body: rpc(method) })).status).toBe(403)
     }
-    // Una respuesta del host a un pedido del servidor (sin method) tampoco.
-    expect(
-      (await call('github', { body: JSON.stringify({ jsonrpc: '2.0', id: 9, result: {} }) }))
-        .status,
-    ).toBe(403)
+    // Un mensaje sin method que no es una respuesta tampoco.
+    expect((await call('github', { body: JSON.stringify({ jsonrpc: '2.0', id: 9 }) })).status).toBe(
+      403,
+    )
+    // Una "notificación" con id es un pedido: no pasa.
+    expect((await call('github', { body: rpc('notifications/inventada') })).status).toBe(403)
     expect(mcp.calls).toHaveLength(0)
-    for (const method of ['initialize', 'ping', 'tools/list', 'notifications/initialized']) {
+    for (const method of ['initialize', 'ping', 'tools/list', 'resources/list', 'prompts/list']) {
       expect((await call('github', { body: rpc(method) })).status).toBe(200)
+    }
+    // Las notificaciones del cliente y sus respuestas a pedidos del servidor (roots, sampling,
+    // elicitation) pasan: bloquearlas colgaría la sesión.
+    const notification = (method: string) => JSON.stringify({ jsonrpc: '2.0', method })
+    for (const body of [
+      notification('notifications/initialized'),
+      notification('notifications/roots/list_changed'),
+      JSON.stringify({ jsonrpc: '2.0', id: 'srv-1', result: { roots: [] } }),
+      JSON.stringify({ jsonrpc: '2.0', id: 'srv-2', error: { code: -1, message: 'no' } }),
+    ]) {
+      expect((await call('github', { body })).status).toBe(200)
     }
   })
 

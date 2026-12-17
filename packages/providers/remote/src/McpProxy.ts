@@ -8,8 +8,10 @@
  * - de sus headers, sólo los del protocolo (`HOST_HEADERS`): nada de su `Authorization`, cookies
  *   ni hop-by-hop, y un `mcp-session-id` sólo si el MCP lo emitió en esta misma corrida;
  * - el cuerpo es el JSON-RPC ya parseado y vuelto a serializar, nunca el crudo: lo que se filtra es
- *   exactamente lo que llega. Un objeto con dos claves que sólo difieren en mayúsculas se rechaza
- *   (un servidor que no las distingue podría leer la otra);
+ *   exactamente lo que llega. En los niveles que el proxy interpreta (el mensaje y los `params` de
+ *   un `tools/call`) sólo valen las claves conocidas, escritas tal cual: cualquier otra se rechaza.
+ *   Un servidor que compara claves sin mayúsculas o con plegado Unicode (`encoding/json` de Go:
+ *   `paramſ` ≡ `params`, `K` ≡ `k`) no puede encontrar ahí otra clave que la que filtró el proxy;
  * - no sigue redirecciones.
  *
  * Una entrada con `readOnly`/`allowTools` deja pasar sólo los métodos de `POLICY_METHODS` y filtra
@@ -50,17 +52,24 @@ const HOST_HEADERS = ['accept', 'content-type', 'mcp-protocol-version', 'last-ev
 /** Del MCP al host, lo mismo. */
 const UPSTREAM_HEADERS = ['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cache-control']
 const METHODS = new Set(['GET', 'POST', 'DELETE'])
-/** Con política, los únicos métodos JSON-RPC que pasan: el ciclo de vida y las tools. Cualquier
- *  otro (`resources/*`, `prompts/*`, `completion/*`, los que vengan) no, ni una respuesta del host a
- *  un pedido del servidor. */
+/** Con política, los métodos JSON-RPC que pasan: el ciclo de vida, las tools y los listados (que
+ *  no leen ni ejecutan nada). Además, toda notificación del cliente (`notifications/*`: initialized,
+ *  cancelled, progress, roots/list_changed) y las respuestas del host a pedidos del servidor (roots,
+ *  sampling, elicitation): bloquearlas colgaría la sesión, y no ejecutan nada en el servidor. Lo que
+ *  lee o ejecuta fuera de las tools (`resources/read`, `prompts/get`, `completion/*`, `tasks/*`, los
+ *  métodos que vengan) no pasa. */
 const POLICY_METHODS = new Set([
   'initialize',
   'ping',
   'tools/list',
   'tools/call',
-  'notifications/initialized',
-  'notifications/cancelled',
+  'resources/list',
+  'resources/templates/list',
+  'prompts/list',
 ])
+/** Las claves de un mensaje JSON-RPC 2.0, y las de los `params` de un `tools/call`. */
+const MESSAGE_KEYS = new Set(['jsonrpc', 'id', 'method', 'params', 'result', 'error'])
+const TOOL_CALL_PARAMS = new Set(['name', 'arguments', '_meta'])
 
 const DEFAULT_MAX_BODY = 5 * 1024 * 1024
 const DEFAULT_HEADERS_TIMEOUT_MS = 30_000
@@ -278,7 +287,10 @@ export class RunMcpProxy {
   }
 
   private allowed(target: McpProxyTarget, message: JsonRpcMessage): boolean {
-    if (typeof message.method !== 'string' || !POLICY_METHODS.has(message.method)) return false
+    if (message.method === undefined) return isResponse(message)
+    if (typeof message.method !== 'string') return false
+    if (message.method.startsWith('notifications/') && message.id === undefined) return true
+    if (!POLICY_METHODS.has(message.method)) return false
     if (message.method !== 'tools/call') return true
     const name = toolName(message)
     const { readOnly, allowTools } = target.policy ?? {}
@@ -363,11 +375,17 @@ function logMethods(methods: string[]): string {
     .join(',')
 }
 
+/** Una respuesta del host a un pedido del servidor: `id` y `result` o `error`. */
+function isResponse(message: JsonRpcMessage): boolean {
+  const keys = message as Record<string, unknown>
+  return 'id' in keys && ('result' in keys || 'error' in keys)
+}
+
 /**
  * El cuerpo de un POST: JSON-RPC (un mensaje o un batch), vuelto a serializar. Se rechaza lo que no
- * es JSON, lo que no son objetos, y cualquier objeto —a cualquier profundidad— con dos claves que
- * sólo difieren en mayúsculas: un parser que no las distingue (el `encoding/json` de Go) se quedaría
- * con otra que la que filtró el proxy.
+ * es JSON, lo que no son objetos, y una clave desconocida en los niveles que el proxy interpreta
+ * (`unknownKey`): así no hay `paramſ` ni `Method` que un parser con plegado lea en vez de la clave
+ * que filtró el proxy. Lo de adentro de `arguments` es de la tool y pasa tal cual (re-serializado).
  */
 function parseBody(raw: string): Parsed | { error: string } {
   let parsed: unknown
@@ -384,21 +402,23 @@ function parseBody(raw: string): Parsed | { error: string } {
   ) {
     return { error: 'JSON-RPC inválido' }
   }
-  if (hasCaseCollision(parsed)) return { error: 'claves que sólo difieren en mayúsculas' }
+  for (const message of list as Array<Record<string, unknown>>) {
+    const unknown = unknownKey(message)
+    if (unknown !== undefined)
+      return { error: `clave desconocida en el mensaje: ${JSON.stringify(unknown)}` }
+  }
   return { body: JSON.stringify(parsed), batch, messages: list as JsonRpcMessage[] }
 }
 
-function hasCaseCollision(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(hasCaseCollision)
-  if (typeof value !== 'object' || value === null) return false
-  const seen = new Set<string>()
-  for (const [key, child] of Object.entries(value)) {
-    const folded = key.toLowerCase()
-    if (seen.has(folded)) return true
-    seen.add(folded)
-    if (hasCaseCollision(child)) return true
-  }
-  return false
+/** La primera clave que no es del protocolo: en el mensaje, o en los `params` de un `tools/call`. */
+function unknownKey(message: Record<string, unknown>): string | undefined {
+  const top = Object.keys(message).find((key) => !MESSAGE_KEYS.has(key))
+  if (top !== undefined) return top.slice(0, 40)
+  if (message.method !== 'tools/call') return undefined
+  const params = message.params
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) return 'params'
+  const inner = Object.keys(params).find((key) => !TOOL_CALL_PARAMS.has(key))
+  return inner === undefined ? undefined : `params.${inner.slice(0, 40)}`
 }
 
 /** Un cuerpo JSON, o los `data:` de un stream SSE. */

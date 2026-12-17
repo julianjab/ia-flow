@@ -101,6 +101,9 @@ class RemoteRunState {
   proxy: RunMcpProxy | undefined
   /** Ya terminó: su token y su proxy no sirven más. */
   released = false
+  /** La sesión del host cuando se le entregó: el proxy la sigue aceptando aunque el host se vuelva
+   *  a suscribir (y su sesión cambie) mientras la corrida vive. */
+  readonly session: string
 
   constructor(
     readonly task: HostTask,
@@ -108,6 +111,7 @@ class RemoteRunState {
     /** A quién se le entregó: sólo él puede usar el proxy de MCP de la corrida. */
     readonly host: HostState,
   ) {
+    this.session = host.session
     this.ended = new Promise((resolve) => {
       this.finish = resolve
     })
@@ -254,12 +258,13 @@ export class RemoteHub {
     remote: RemoteRun,
     timeoutMinutes: number,
     /** El dueño con el que se armó la tarea (de él depende si lleva secretos de MCP o va por el
-     *  proxy): si el host que está ahora con ese nombre es de otro, no se le entrega. */
-    owner?: string,
+     *  proxy): si el host que está ahora con ese nombre es de otro —o no se supo de quién era—, no
+     *  se le entrega. */
+    owner: string | undefined,
   ): Promise<RemoteRunEnd> {
     const host = this.hosts.get(name)
     if (!host) return { kind: 'lost', reason: `el host ${name} no está suscrito` }
-    if (owner !== undefined && host.owner !== owner) {
+    if (owner === undefined || host.owner !== owner) {
       return {
         kind: 'lost',
         reason: `el host ${name} cambió de dueño mientras se armaba la corrida`,
@@ -524,7 +529,7 @@ export class RemoteHub {
       !state.run.proxied ||
       state.released ||
       current !== state.host ||
-      !sameSecret(given, state.host.session)
+      !(sameSecret(given, state.session) || sameSecret(given, state.host.session))
     ) {
       return unknown()
     }
