@@ -9,6 +9,9 @@ export interface WhenText {
   text: string
   /** Instrucciones para el clasificador, ya resueltas a texto (el YAML las nombra por id). */
   systemPrompts?: string[]
+  /** Sólo estos campos del evento (rutas punteadas, `review.body`): el clasificador no ve el
+   *  resto. Sin esto, ve el evento entero. */
+  fields?: string[]
 }
 
 /** `matches: null` = no pudo decidir (sin clasificador, sin credencial, error, sin veredicto):

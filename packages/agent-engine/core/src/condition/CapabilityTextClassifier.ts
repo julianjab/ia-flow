@@ -1,3 +1,4 @@
+import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
 import type { CapabilityInvoker } from '../capability/Capabilities.js'
 import { defineCapability } from '../capability/Capability.js'
@@ -26,6 +27,8 @@ export const WHEN_TEXT = defineCapability({
   }),
 })
 
+const log = createLogger('agent-engine.when-text')
+
 /** Cuánto del evento se le muestra a quien decide. */
 const MAX_EVENT_CHARS = 12_000
 
@@ -46,10 +49,17 @@ export class CapabilityTextClassifier implements TextClassifier {
     if (!this.capabilities.has(WHEN_TEXT.name)) {
       return { matches: null, reason: 'nadie cumple la capacidad whenText' }
     }
+    const event = whenText.fields ? pickFields(subject, whenText.fields) : subject
+    if (!event) {
+      // Sin nada que juzgar no se le pregunta a un modelo: sin veredicto, no corre.
+      const reason = `el evento no trae ninguno de los fields del whenText (${whenText.fields?.join(', ')})`
+      log.warn(reason, { criterion: whenText.text })
+      return { matches: null, reason }
+    }
     try {
       const verdict = await this.capabilities.invoke(WHEN_TEXT, {
         criterion: whenText.text,
-        event: eventJson(subject),
+        event: eventJson(event),
         // Siempre, aunque vacío: un `{{instructions}}` sin valor quedaría literal en el prompt.
         instructions: (whenText.systemPrompts ?? []).join('\n\n'),
       })
@@ -59,6 +69,45 @@ export class CapabilityTextClassifier implements TextClassifier {
       return { matches: null, reason: `el clasificador falló: ${(error as Error).message}` }
     }
   }
+}
+
+/**
+ * Sólo `fields` del evento, con su estructura (`review.body` → `{ review: { body } }`): lo que el
+ * criterio juzga, sin el PRD ni el timeline comiéndose el presupuesto. Un campo que no viene se
+ * omite; si no viene ninguno, `undefined`.
+ */
+export function pickFields(
+  subject: Record<string, unknown>,
+  fields: readonly string[],
+): Record<string, unknown> | undefined {
+  const picked: Record<string, unknown> = {}
+  let found = false
+  for (const field of fields) {
+    const keys = field.split('.')
+    const value = valueAt(subject, keys)
+    if (value === undefined) continue
+    found = true
+    setAt(picked, keys, value)
+  }
+  return found ? picked : undefined
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+function valueAt(subject: unknown, keys: readonly string[]): unknown {
+  return keys.reduce<unknown>((node, key) => (isObject(node) ? node[key] : undefined), subject)
+}
+
+function setAt(target: Record<string, unknown>, keys: readonly string[], value: unknown): void {
+  let node = target
+  for (const key of keys.slice(0, -1)) {
+    // Una copia: un campo padre ya elegido (`review` y `review.body`) es el objeto del evento.
+    const next = node[key]
+    node[key] = Array.isArray(next) ? [...next] : isObject(next) ? { ...next } : {}
+    node = node[key] as Record<string, unknown>
+  }
+  node[keys[keys.length - 1] as string] = value
 }
 
 /** Topes por string, de mayor a menor: se baja hasta que el evento entra en `MAX_EVENT_CHARS`. */

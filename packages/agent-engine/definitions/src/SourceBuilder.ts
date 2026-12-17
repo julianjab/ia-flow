@@ -439,7 +439,7 @@ export class SourceBuilder {
               }
             : {}),
           when: this.conditions(doc.on, doc.when, `${path}: when`),
-          ...located(`${path}: whenText`, () => this.whenText(doc.whenText)),
+          ...located(`${path}: whenText`, () => this.whenText(doc.whenText, doc.on)),
           do: steps,
           routes,
           ...this.defaults(doc, context, path),
@@ -602,7 +602,7 @@ export class SourceBuilder {
       routeTo: (node, at) => this.routeTo(node, make(at)),
       agent: (id, variant) => located(where, () => this.agent(id, variant)),
       action: (name, options) => this.action(name, agentId, options),
-      whenText: (node) => located(`${where}: whenText`, () => this.whenText(node)),
+      whenText: (node) => located(`${where}: whenText`, () => this.whenText(node, on)),
     })
     return make(path)
   }
@@ -816,11 +816,16 @@ export class SourceBuilder {
   /**
    * Un `whenText` del YAML, con sus system prompts resueltos a texto: por id, uno del
    * `source.yaml` (con ese `id`) o del catálogo; inline, `{ text }`. Un id que no existe se omite
-   * con un aviso: el gate corre sin él.
+   * con un aviso: el gate corre sin él. Con `on`, sus `fields` se validan contra el catálogo.
    */
-  private whenText(node: WhenTextNode | undefined): { whenText?: WhenText } {
+  private whenText(
+    node: WhenTextNode | undefined,
+    on?: readonly string[],
+  ): { whenText?: WhenText } {
     if (node === undefined) return {}
     if (typeof node === 'string') return { whenText: { text: node } }
+    // Los `fields` se validan como los de un `when`: contra el `on` de quien lo usa, si tiene.
+    if (on && node.fields) this.checkFields(on, node.fields, 'fields')
     const systemPrompts = (node.systemPrompts ?? []).flatMap((ref) => {
       if (typeof ref !== 'string') return [ref.text]
       const text = this.systemPrompt(ref, 'el whenText')
@@ -830,6 +835,7 @@ export class SourceBuilder {
       whenText: {
         text: node.text,
         ...(systemPrompts.length > 0 ? { systemPrompts } : {}),
+        ...(node.fields ? { fields: node.fields } : {}),
       },
     }
   }
