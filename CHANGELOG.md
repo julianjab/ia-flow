@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.53.0](https://github.com/julianjab/ia-flow/compare/v2.52.1...v2.53.0) (2026-12-17)
+
+
+### Features
+
+* **provider-remote:** hosts con identidad de GitHub, nombre amarrado al login (T366) ([#518](https://github.com/julianjab/ia-flow/issues/518)) ([1188ae5](https://github.com/julianjab/ia-flow/commit/1188ae5488e5e8e8654dd0918922bedd5cfff4bc))
+* **provider-remote:** proxy de MCP por corrida para hosts con identidad (T366) ([#519](https://github.com/julianjab/ia-flow/issues/519)) ([e9902ca](https://github.com/julianjab/ia-flow/commit/e9902ca0eb1cfd53a017ccbd8fba4c508d8faad5))
+
+
+### Bug Fixes
+
+* **providers:** las credenciales de ia-flow no llegan al CLI del agente ni a sus hijos (T366) ([#520](https://github.com/julianjab/ia-flow/issues/520)) ([2814c15](https://github.com/julianjab/ia-flow/commit/2814c158eae8171f3a73cddfb8a8cee98b03a4c8))
+
 ## [2.52.1](https://github.com/julianjab/ia-flow/compare/v2.52.0...v2.52.1) (2026-12-17)
 
 
