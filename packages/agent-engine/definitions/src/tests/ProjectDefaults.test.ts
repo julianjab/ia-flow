@@ -30,4 +30,20 @@ describe('lo que define el proyecto (source.yaml / project.yaml)', () => {
       /mem:source: report ya no va en el proyecto — el reporte de cierre es del agente \(su report\) o de la pipeline/,
     )
   })
+
+  it('un paso con id error no carga: steps.error es lo que lee un onError', () => {
+    const pipelines = (step: Record<string, unknown>) =>
+      new DefinitionPipelineSource(
+        new MemorySource({
+          id: 's',
+          agents: [],
+          pipelines: [pipelineDoc({ id: 'p', on: ['e'], do: [step] })],
+        }),
+        { functions },
+      )
+    expect(() => pipelines({ function: 'block', id: 'error' }).list()).toThrow(
+      /mem:pipelines\/p: do\[0\]: "error" es un id reservado \(el onError lee steps.error\)/,
+    )
+    expect(pipelines({ function: 'block', id: 'errors' }).list()).toHaveLength(1)
+  })
 })
