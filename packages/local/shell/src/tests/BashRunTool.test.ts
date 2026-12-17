@@ -285,6 +285,8 @@ describe('bash_run', () => {
       ['GIT_SSH_COMMAND', 'GIT_*'],
       ['LD_PRELOAD', 'LD_*'],
       ['DYLD_INSERT_LIBRARIES', 'DYLD_*'],
+      ['IA_FLOW_HOST_TOKEN', 'IA_FLOW_HOST_*'],
+      ['ia_flow_host_github_token', 'IA_FLOW_HOST_*'],
     ])('rechaza al construir un passEnv con %j', (name, reason) => {
       expect(() => new BashRunTool({ baseDir, policy: { deny: [] }, passEnv: [name] })).toThrow(
         reason,

@@ -913,6 +913,29 @@ host:
   `readOnlyHint` lo declara el propio servidor, `allowTools` es la garantía. Con política, un cuerpo
   que no es JSON-RPC legible se rechaza.
 
+**Las credenciales del host no llegan al agente.** El `claude` que lanza un provider `claude-cli`
+no recibe `ANTHROPIC_API_KEY`, ninguna `IA_FLOW_HOST_*` ni ninguna `IA_FLOW_*` con
+TOKEN/SECRET/KEY/PASSWORD/PEM en el nombre. Las mismas tampoco llegan a lo que el CLI corre.
+- **En tmux:** la sesión hereda el ambiente del servidor tmux, así que esas variables se sacan con
+  `unset` dentro del comando de la sesión. Primero en `/bin/sh` y después en el shell de login de la
+  persona. Sólo pasan nombres: ningún valor va por la línea de comandos.
+- **En un host:** `--host` las borra de su propio ambiente apenas las lee.
+- **En `bash_run`:** usa su lista mínima y no deja pedirlas por `passEnv`.
+
+Esto acota, pero **no aísla**:
+- **Mismo usuario.** El agente corre con el mismo usuario que el host, así que todavía puede leer el
+  ambiente de un proceso padre: `/proc/<pid>/environ` en Linux, `ps eww` en macOS, o la memoria del
+  proceso. Borrarlas del ambiente del host achica esa ventana a lo que tarda en arrancar.
+- **Archivos de inicio del shell.** Un token exportado en `~/.zshenv`, `~/.zshrc`, `~/.bashrc` o
+  `~/.profile` se recarga en cada shell que abre el agente, y ningún `unset` previo lo evita.
+- **Es una lista de negación.** Un secreto con otro nombre (sin el prefijo `IA_FLOW_`, o los headers
+  de `OTEL_EXPORTER_OTLP_HEADERS`) se hereda.
+
+Quien presta su máquina: **no exportes credenciales en los archivos de inicio del shell**. Guardá el
+token del host en el llavero del sistema y que lo lea sólo el proceso del host. Si querés aislarlo de
+verdad, corré el host con otro usuario o en un sandbox.
+
+
 **Qué corre dónde.** La tarea es el `ProviderRunContext` del agente en JSON: prompt, system
 prompts, variables, `providerConfig`, los MCP externos (con su credencial resuelta), la conversación
 a retomar y el evento (de él sale el worktree). Las tools se parten en dos:

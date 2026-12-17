@@ -36,9 +36,36 @@ export interface Launcher {
   launch(spec: LaunchSpec): Promise<CliSession>
 }
 
-/** El ambiente del CLI: el del runner sin `ANTHROPIC_API_KEY` — así gana la credencial OAuth
- *  (`CLAUDE_CODE_OAUTH_TOKEN`) y no se factura por API. */
+/** Las credenciales de un host remoto (`IA_FLOW_HOST_TOKEN`, `IA_FLOW_HOST_GITHUB_TOKEN`, las que
+ *  vengan con ese prefijo): el CLI corre código del agente, que las podría leer y suscribirse como
+ *  ese host. */
+export const HOST_SECRET_PREFIX = 'IA_FLOW_HOST_'
+/** Y cualquier otra de ia-flow con cara de secreto (`IA_FLOW_API_TOKEN`, `IA_FLOW_WEBHOOK_SECRET`…). */
+const IA_FLOW_SECRET = /^IA_FLOW_[A-Z0-9_]*(TOKEN|SECRET|KEY|PASSWORD|PEM)/
+
+/** Lo que el CLI no hereda. Es una lista de negación: un secreto con otro nombre se hereda (el
+ *  seguimiento es pasar a una lista de permitidos). */
+export function isCliSecret(name: string): boolean {
+  return (
+    name === 'ANTHROPIC_API_KEY' || name.startsWith(HOST_SECRET_PREFIX) || IA_FLOW_SECRET.test(name)
+  )
+}
+
+/** El ambiente del CLI: el del runner sin `ANTHROPIC_API_KEY` —así gana la credencial OAuth
+ *  (`CLAUDE_CODE_OAUTH_TOKEN`) y no se factura por API— ni las credenciales de ia-flow
+ *  (`isCliSecret`). */
 export function cliEnv(): NodeJS.ProcessEnv {
-  const { ANTHROPIC_API_KEY: _drop, ...env } = process.env
+  const env: NodeJS.ProcessEnv = {}
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!isCliSecret(name)) env[name] = value
+  }
   return env
 }
+
+/** Para el comando de una sesión de tmux: `unset` de lo que `cliEnv` saca. Una sesión nueva hereda
+ *  el ambiente del SERVIDOR tmux (que puede haber arrancado otro proceso), no el de quien la crea.
+ *  Sólo nombres, que salen del propio ambiente de la sesión: ningún valor pasa por la línea de
+ *  comandos. */
+export const UNSET_CLI_SECRETS =
+  "unset ANTHROPIC_API_KEY $(env | sed -n 's/^\\(IA_FLOW_[A-Za-z0-9_]*\\)=.*/\\1/p' | " +
+  "grep -E '^IA_FLOW_HOST_|^IA_FLOW_[A-Z0-9_]*(TOKEN|SECRET|KEY|PASSWORD|PEM)')"

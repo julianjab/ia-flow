@@ -102,9 +102,12 @@ async function resolveOptional(template: string): Promise<string | undefined> {
   }
 }
 
-/** El env del proceso: el del runner más el de su entrada, con `${VAR}` resuelto. */
+/** El env del proceso: el del runner —sin las credenciales de hosts (`IA_FLOW_HOST_*`)— más el
+ *  de su entrada, con `${VAR}` resuelto. */
 async function childEnv(entry: McpHostEntry): Promise<Record<string, string | undefined>> {
-  const env: Record<string, string | undefined> = { ...process.env }
+  const env: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith('IA_FLOW_HOST_')),
+  )
   for (const [name, template] of Object.entries(entry.env ?? {})) {
     env[name] = (await resolveOptional(template)) ?? template
   }

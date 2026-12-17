@@ -88,6 +88,13 @@ export function hostSettings(cfg: RunnerConfig, env = process.env): HostSettings
   }
 }
 
+/** Saca de `env` las credenciales de hosts (`IA_FLOW_HOST_*`). */
+export function scrubHostSecrets(env: NodeJS.ProcessEnv = process.env): void {
+  for (const name of Object.keys(env)) {
+    if (name.startsWith('IA_FLOW_HOST_')) delete env[name]
+  }
+}
+
 /** El provider del host: el que nombra `host.provider`, o la única entrada `type: claude-cli`. */
 function hostProvider(cfg: RunnerConfig): string {
   const known = providerIds(cfg.providers)
@@ -126,6 +133,10 @@ export async function mountHost(
   opts: { workspaceDir?: string; log: (line: string) => void },
 ): Promise<MountedHost> {
   const settings = hostSettings(cfg)
+  // Leídas: fuera del ambiente del proceso, para que no las herede nada de lo que el host lance
+  // (el CLI, sus hooks, lo que corra el agente). El `HostClient` se queda con su copia y se
+  // resuscribe con ella; un reinicio del proceso las vuelve a leer del ambiente del contenedor.
+  scrubHostSecrets()
   const github = await resolveGithubAuth()
   await verifyGithubAuth(github)
   // Una raíz propia (no la del runner): en una máquina con los dos, la misma task tendría el mismo
