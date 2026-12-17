@@ -66,6 +66,16 @@ const McpEntrySchema = z.strictObject({
      *  (la pública, que es este mismo runner y todavía no escucha al resolver el catálogo). */
     hosted: z.string().min(1).optional(),
   }),
+  /** Lo que el runner exige cuando un host con identidad (`hosts.github`) le habla a este MCP por
+   *  el proxy de la corrida. Los demás (la API, los hosts del token compartido) no pasan por acá. */
+  proxy: z
+    .strictObject({
+      /** Sólo tools que el `tools/list` de la corrida marcó `readOnlyHint`; falla cerrado. */
+      readOnly: z.boolean().optional(),
+      /** Sólo estas tools, por nombre: no depende de lo que declare el servidor. */
+      allowTools: z.array(z.string().min(1)).optional(),
+    })
+    .optional(),
 })
 export type McpEntry = z.infer<typeof McpEntrySchema>
 

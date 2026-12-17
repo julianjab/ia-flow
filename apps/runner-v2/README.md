@@ -843,6 +843,37 @@ host:
   hash), no se reenvía y no aparece en respuestas ni logs. Scopes mínimos: `read:user` y
   `read:org`, nada de `repo`. El host clona y pushea con sus propias credenciales (`github:` de su
   runner.yaml), no con este token.
+- **Ningún secreto de MCP llega al host.** A un host con identidad, la tarea le lleva los MCP del
+  agente sólo por id (`{ type: http, proxied: true }`), sin token ni URL. El host les habla por el
+  proxy de la corrida (`/v1/runs/<run>/mcp/<id>`, en `endpoints.mcp`), y el runner reenvía con su
+  propia credencial. `/mcp-token` no le da nada. Un host del token compartido recibe la tarea como
+  siempre.
+  - **A quién sirve:** el proxy sólo atiende a quien recibió la corrida. Además del token de la
+    ruta, pide su identidad de GitHub y que siga suscrito, y sólo para los MCP del agente. Cualquier
+    otra cosa (otra identidad, otra corrida o un id que el agente no declara) es `404`.
+  - **El token de corrida:** el hub lo busca por su hash y no lo loguea. Muere al cerrar la
+    corrida, y con él los streams que tenía abiertos.
+  - **Qué reenvía:** al MCP sólo le llegan los headers del protocolo (`accept`, `content-type`,
+    `mcp-session-id`, `mcp-protocol-version`, `last-event-id`) más la credencial del runner. No van
+    la credencial del host, cookies ni hop-by-hop, y el proxy no sigue redirecciones.
+  - **Topes:** cuerpo de 5 MB, 30 s hasta los headers del MCP y 8 streams abiertos por corrida.
+  - **Log:** sólo el id, los métodos JSON-RPC, el status y la duración. Nunca headers ni cuerpos.
+- **Qué tools de un MCP puede llamar un host** (`proxy` en la entrada de `mcp`):
+
+  ```yaml
+  mcp:
+    - id: ci
+      config: { type: http, url: https://mcp.example.com/ci, authorizationToken: ${CI_TOKEN} }
+      proxy:
+        allowTools: [ get_job_logs, list_runs ]   # sólo éstas, por nombre
+        readOnly: true                            # y sólo las que su tools/list marca readOnlyHint
+  ```
+
+  Las dos fallan cerrado. Un `tools/call` (también dentro de un batch) a una tool fuera de la lista
+  se rechaza con un error JSON-RPC por request, y el batch entero no pasa. Con `readOnly`, una tool
+  que el `tools/list` de esa corrida no marcó (o un `tools/list` que falló) no pasa. Como
+  `readOnlyHint` lo declara el propio servidor, `allowTools` es la garantía. Con política, un cuerpo
+  que no es JSON-RPC legible se rechaza.
 
 **Qué corre dónde.** La tarea es el `ProviderRunContext` del agente en JSON: prompt, system
 prompts, variables, `providerConfig`, los MCP externos (con su credencial resuelta), la conversación

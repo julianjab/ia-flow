@@ -14,7 +14,9 @@ import {
  *  no se manda. */
 export type TaskRunner = (
   task: HostTask,
-  runner: { base: string },
+  /** `mcpAuth`: con qué se presenta este host ante el proxy de MCP de la corrida (su identidad de
+   *  GitHub); sin identidad, nada. */
+  runner: { base: string; mcpAuth?: () => string },
   signal: AbortSignal,
 ) => Promise<RunResult>
 
@@ -167,7 +169,7 @@ export class HostClient {
         result = await withSpan(
           `host.run ${task.agentId}`,
           { 'ia.host.name': this.options.name, 'ia.host.run_id': task.runId },
-          () => this.options.run(task, { base: this.base }, controller.signal),
+          () => this.options.run(task, this.runnerInfo(), controller.signal),
         )
       } catch (error) {
         result = { status: 'failed', message: (error as Error).message }
@@ -190,6 +192,12 @@ export class HostClient {
     } catch (error) {
       this.log.warn(`no pude devolver la corrida ${task.runId}: ${(error as Error).message}`)
     }
+  }
+
+  private runnerInfo(): { base: string; mcpAuth?: () => string } {
+    if (this.options.authScheme !== 'GitHub') return { base: this.base }
+    const token = this.options.token
+    return { base: this.base, mcpAuth: () => token }
   }
 
   private post(path: string, body: unknown): Promise<Response> {

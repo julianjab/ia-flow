@@ -209,6 +209,7 @@ export function providerTaskRunner(opts: {
     const link = new RunnerLink({
       task,
       base: runner.base,
+      mcpAuth: runner.mcpAuth,
       ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
     })
     link.start()

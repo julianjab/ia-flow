@@ -1,8 +1,9 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { Condition, type ProviderRegistry } from '@ia-flow/agent-engine'
 import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
 import { type HostIdentity, normalizeLogin } from './HostIdentity.js'
+import { type McpProxyLimits, type McpProxyPolicy, RunMcpProxy } from './McpProxy.js'
 import {
   type AcceptRow,
   ConversationPost,
@@ -35,6 +36,13 @@ export interface RemoteHubOptions {
   identity?: HostIdentity
   /** Default: `''` (el host se llama como su login). */
   identityNamePrefix?: string
+  /** Lo que el runner exige de cada MCP por el proxy de los hosts con identidad (`readOnly`,
+   *  `allowTools`), por id. */
+  mcpPolicy?: (id: string) => McpProxyPolicy | undefined
+  /** Topes del proxy de MCP por corrida. */
+  mcpLimits?: McpProxyLimits
+  /** Con qué le pega el proxy a los MCP. Default: `fetch`. */
+  mcpFetch?: typeof fetch
   /** Cuánto sin pedir tareas hasta dar un host por ido. Default: 45 s. */
   leaseMs?: number
   /** Cuánto espera un poll sin novedades antes de volver vacío. Default: 20 s. */
@@ -85,10 +93,14 @@ class RemoteRunState {
   delivered = false
   /** El host ya devolvió el resultado: sabe que terminó, no hace falta avisarle. */
   settled = false
+  /** El proxy de MCP de la corrida (sólo en un host con identidad), con sus streams abiertos. */
+  proxy: RunMcpProxy | undefined
 
   constructor(
     readonly task: HostTask,
     readonly run: RemoteRun,
+    /** A quién se le entregó: sólo él puede usar el proxy de MCP de la corrida. */
+    readonly host: HostState,
   ) {
     this.ended = new Promise((resolve) => {
       this.finish = resolve
@@ -174,7 +186,8 @@ class HostState {
 export class RemoteHub {
   readonly log = createLogger('provider-remote')
   private readonly hosts = new Map<string, HostState>()
-  /** Por token de corrida. */
+  /** Por el hash del token de corrida: buscar por el token mismo filtraría por tiempo cuánto de
+   *  él coincide con uno vigente. */
   private readonly runs = new Map<string, RemoteRunState>()
   private readonly now: () => number
   private readonly timer: ReturnType<typeof setInterval> | undefined
@@ -228,8 +241,8 @@ export class RemoteHub {
   ): Promise<RemoteRunEnd> {
     const host = this.hosts.get(name)
     if (!host) return { kind: 'lost', reason: `el host ${name} no está suscrito` }
-    const run = new RemoteRunState(task, remote)
-    this.runs.set(remote.token, run)
+    const run = new RemoteRunState(task, remote, host)
+    this.runs.set(runKey(remote.token), run)
     host.runs.set(task.runId, run)
     host.queue.push(task)
     host.wake()
@@ -270,8 +283,10 @@ export class RemoteHub {
     ) {
       return undefined
     }
-    if (req.method !== 'POST') return json(405, { error: 'sólo POST' })
     const parts = path.slice(PROTOCOL_PREFIX.length + 1).split('/')
+    // El proxy de MCP habla Streamable HTTP (GET para el stream, DELETE para cerrar la sesión).
+    const mcp = parts[0] === 'runs' && parts[2] === 'mcp'
+    if (req.method !== 'POST' && !mcp) return json(405, { error: 'sólo POST' })
     try {
       if (parts[0] === 'runs') return await this.onRun(parts, req)
       const owner = await this.authorize(req)
@@ -393,11 +408,13 @@ export class RemoteHub {
 
   /** Las rutas de una corrida: su token en el path es la credencial. */
   private async onRun(parts: string[], req: Request): Promise<Response> {
-    const [, token, kind] = parts
-    const state = token ? this.runs.get(token) : undefined
+    const [, token, kind, mcpId] = parts
+    const state = token ? this.runs.get(runKey(token)) : undefined
     if (!state) return json(404, { error: 'corrida desconocida' })
     const { run } = state
     switch (kind) {
+      case 'mcp':
+        return this.onMcp(state, mcpId ? decodeURIComponent(mcpId) : '', req)
       case 'tools': {
         const { name, input } = parse(ToolCall, await body(req))
         return json(200, await run.call(name, input))
@@ -426,8 +443,32 @@ export class RemoteHub {
     }
   }
 
+  /**
+   * `/mcp/<id>` de una corrida en un host con identidad. Además del token del path, la llamada
+   * tiene que venir con la identidad del host al que se le entregó la corrida y que siga suscrito:
+   * un token de corrida filtrado no le sirve a nadie más. Cualquier otra cosa es 404, para no decir
+   * qué existe.
+   */
+  private async onMcp(state: RemoteRunState, id: string, req: Request): Promise<Response> {
+    const unknown = () => json(404, { error: 'corrida desconocida' })
+    const { identity } = this.options
+    if (!state.run.proxied || !identity || this.hosts.get(state.host.name) !== state.host) {
+      return unknown()
+    }
+    const header = req.headers.get('authorization') ?? ''
+    const given = header.replace(/^(Bearer|GitHub)\s+/i, '')
+    const check = given ? await identity.verify(given) : undefined
+    if (!check?.ok || `github:${normalizeLogin(check.login)}` !== state.host.owner) return unknown()
+    const target = state.run.mcpTarget(id)
+    if (!target) return unknown()
+    state.proxy ??= new RunMcpProxy(this.log, this.options.mcpLimits, this.options.mcpFetch)
+    const policy = this.options.mcpPolicy?.(id)
+    return state.proxy.handle(req, { id, ...target, ...(policy ? { policy } : {}) })
+  }
+
   private release(host: HostState, state: RemoteRunState): void {
-    this.runs.delete(state.run.token)
+    this.runs.delete(runKey(state.run.token))
+    state.proxy?.close()
     host.runs.delete(state.task.runId)
     // Que no la tome si todavía no la había pedido, y que la corte si la tiene y no terminó.
     host.queue = host.queue.filter((task) => task.runId !== state.task.runId)
@@ -486,6 +527,10 @@ export class RemoteHub {
 }
 
 class BadRequest extends Error {}
+
+function runKey(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value)

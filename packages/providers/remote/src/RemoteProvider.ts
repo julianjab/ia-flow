@@ -90,8 +90,12 @@ export class RemoteProvider implements Provider {
         `${ctx.agentId}: la tool de workspace ${name} no dice con qué se armó: no viaja`,
       )
     }
+    // Un host con identidad (una persona) no recibe ningún secreto de MCP: ni token ni URL. Le
+    // habla a cada MCP del agente por el proxy de la corrida, y el runner pone la credencial.
+    const proxied = this.options.hub.host(this.options.host)?.owner.startsWith('github:') === true
     const run = new RemoteRun({
       agentId: ctx.agentId,
+      ...(proxied ? { proxied, mcpTarget: (id: string) => mcpTargetOf(ctx.mcpServers, id) } : {}),
       tools: engine,
       parent: runParent(ctx),
       ...(ctx.inbox ? { inbox: ctx.inbox } : {}),
@@ -110,7 +114,9 @@ export class RemoteProvider implements Provider {
       prompt: ctx.prompt,
       systemPrompts: ctx.systemPrompts,
       variables: ctx.variables,
-      mcpServers: await resolveMcpServers(ctx.mcpServers),
+      mcpServers: proxied
+        ? ctx.mcpServers.map(({ id }) => ({ id, config: { type: 'http', proxied: true } }))
+        : await resolveMcpServers(ctx.mcpServers),
       providerConfig: ctx.providerConfig,
       tools: engine.map(toSpec),
       workspaceTools: workspace,
@@ -129,6 +135,7 @@ export class RemoteProvider implements Provider {
         conversation: `${base}/conversation`,
         text: `${base}/text`,
         result: `${base}/result`,
+        ...(proxied ? { mcp: `${base}/mcp` } : {}),
       },
     }
     const trace = exportTraceContext()
@@ -185,6 +192,18 @@ function subjectOf(agentId: string, ctx: PipelineExecutionContext): Record<strin
   const payload = ctx.event.payload
   const base = typeof payload === 'object' && payload !== null ? payload : {}
   return { ...base, agentId, eventType: ctx.event.type, scope: ctx.event.scope ?? {} }
+}
+
+/** El MCP del agente con ese id, como lo tiene el runner: su URL y su credencial (que puede
+ *  renovarse). Un id que el agente no declara, o sin URL, no existe para el proxy. */
+function mcpTargetOf(
+  servers: McpServerRef[],
+  id: string,
+): { url: string; token: (force: boolean) => Promise<string | undefined> } | undefined {
+  const server = servers.find((candidate) => candidate.id === id)
+  const url = server?.config.url
+  if (!server || typeof url !== 'string' || !url) return undefined
+  return { url, token: (force) => resolveMcpToken(server.config.authorizationToken, force) }
 }
 
 /** Los MCP externos del agente como viajan: con la credencial ya resuelta (un token puede ser
