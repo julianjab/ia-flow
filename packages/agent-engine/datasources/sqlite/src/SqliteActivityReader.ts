@@ -470,12 +470,19 @@ export class SqliteActivityReader {
       `DELETE FROM execution_trace WHERE seq >= $from AND seq < $to AND start_time < $cutoff
          AND execution_id NOT IN (${LIVE_EXECUTIONS})`,
     )
-    for (let from = this.minTraceSeq() ?? end; from < end; from += batch) {
+    const nextSeq = this.db.prepare(
+      'SELECT seq FROM execution_trace WHERE seq >= $seq ORDER BY seq LIMIT 1',
+    )
+    // De lo que existe a lo que existe: un hueco (lo que ya se podó) no cuesta un lote.
+    const existing = (seq: number) =>
+      (nextSeq.get({ $seq: seq }) as { seq: number } | null | undefined)?.seq ?? end
+    for (let from = this.minTraceSeq() ?? end; from < end; ) {
       const to = Math.min(end, from + batch)
       const traces = this.inTransaction(() =>
         this.changed(deleteTraces, { $from: from, $to: to, $cutoff: cutoff.traces }),
       )
       yield { ...none, traces }
+      from = existing(to)
     }
     const closed = this.db.prepare(
       `SELECT id FROM executions WHERE status NOT IN ('running', 'paused')
