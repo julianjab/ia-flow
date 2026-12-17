@@ -77,7 +77,8 @@ export class FakeTermd {
           if (v === null) delete o.meta[k]
           else o.meta[k] = v
         }
-        this.emit({ event: 'annotated', pane: p.id, owner: req.owner })
+        // Como el de verdad: el evento llega después de la respuesta, no antes.
+        setTimeout(() => this.emit({ event: 'annotated', pane: p.id, owner: req.owner }), 30)
         return { pane: p }
       }
       case 'ask': {

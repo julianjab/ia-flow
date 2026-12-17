@@ -35,7 +35,12 @@ export type LinkHandlers = {
   onUp: () => void
 }
 
+/** Cuánto después de anotar un panel se descarta su `annotated` propio (llega tras la respuesta). */
+const OWN_ANNOTATED_MS = 3000
+
 export class PulseLink {
+  /** Los `annotated` que esperamos de lo que anotamos (uno por anotación), por panel. */
+  private readonly echoes = new Map<string, { at: number; n: number }>()
   private client: ControlClient | null = null
   private stopped = false
   private delay = 1000
@@ -66,6 +71,10 @@ export class PulseLink {
         const c = await ControlClient.connect(this.socket, 2000, 'pulse-termd')
         c.onEvent((e) => {
           if (e.event === 'ask_changed' && e.ask) this.h.onAsk(e.ask as AskEvent)
+          // El eco de lo que anotamos nosotros no cambia qué paneles hay: reaccionar a él
+          // re-sincronizaba en bucle (T288). Uno de `iaflow` que no es el nuestro (alguien marca
+          // la custodia a mano) sí cuenta.
+          else if (e.event === 'annotated' && this.isOwnEcho(e)) return
           else if (
             e.event === 'annotated' ||
             e.event === 'pane_closed' ||
@@ -125,7 +134,16 @@ export class PulseLink {
     return this.req('unask', { ask: id })
   }
 
+  private isOwnEcho(e: { owner?: unknown; pane?: unknown }): boolean {
+    const echo = typeof e.pane === 'string' ? this.echoes.get(e.pane) : undefined
+    if (e.owner !== OWNER || !echo || Date.now() - echo.at >= OWN_ANNOTATED_MS || echo.n <= 0)
+      return false
+    echo.n--
+    return true
+  }
+
   annotate(pane: string, meta: Record<string, unknown>): Promise<unknown> {
+    this.echoes.set(pane, { at: Date.now(), n: (this.echoes.get(pane)?.n ?? 0) + 1 })
     return this.req('annotate', { pane, owner: OWNER, meta })
   }
 

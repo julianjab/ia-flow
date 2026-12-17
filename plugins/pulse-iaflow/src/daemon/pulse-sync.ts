@@ -23,7 +23,7 @@ import {
   type PrFacts,
   planFor,
 } from '../pulse/asks.js'
-import { annotation, type Pane, target } from '../pulse/custodia.js'
+import { annotation, annotationKey, type Pane, target } from '../pulse/custodia.js'
 import type { AskEvent, PulseLink } from '../pulse/link.js'
 
 type Open = { id: string; spec: AskSpec; handled?: boolean }
@@ -168,11 +168,7 @@ export class PulseSync {
     this.custodia = next
     if (!next) return
     const meta = annotation(snap, next.custodia, now)
-    const key = JSON.stringify({
-      ...meta,
-      summary: (meta.summary as any)?.text ?? null,
-      pane: next.pane,
-    })
+    const key = annotationKey(meta, next.pane)
     if (key === this.lastMeta) return
     this.lastMeta = key
     await this.link.annotate(next.pane, meta)
