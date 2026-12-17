@@ -98,8 +98,15 @@ export function validateProviderDefaults(providers: ProvidersConfig): void {
 }
 
 function registerAnthropic(config: Record<string, unknown>, log: (line: string) => void): Provider {
-  // `maxConcurrent` y `baseUrl` son del provider, no de cada agente: no van por su `providerConfig`.
-  const { maxConcurrent, baseUrl, ...runConfig } = config
+  // `maxConcurrent`, `baseUrl`, `modelAliases` y `agentLimits` son del provider, no de cada agente:
+  // no van por su `providerConfig` (los dos últimos los usa el host, `hostApiConfig.ts`).
+  const {
+    maxConcurrent,
+    baseUrl,
+    modelAliases: _aliases,
+    agentLimits: _limits,
+    ...runConfig
+  } = config
   const { resumeMessages: _, ...defaults } = parseAnthropicAgentConfig(runConfig)
   return new AnthropicProvider({
     id: ANTHROPIC_PROVIDER,

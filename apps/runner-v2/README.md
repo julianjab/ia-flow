@@ -913,6 +913,46 @@ host:
   `readOnlyHint` lo declara el propio servidor, `allowTools` es la garantía. Con política, un cuerpo
   que no es JSON-RPC legible se rechaza.
 
+**Un host con la Messages API** (`host.provider: anthropic-api`). El `providerConfig` que un agente
+declara para `remote:*` suele estar escrito para el CLI. El host lo traduce así antes de correr:
+
+| Viene | Qué hace el host |
+| --- | --- |
+| `model: opus`, `sonnet` (un alias del CLI) | Lo traduce al id con `providers.anthropic-api.modelAliases` (defaults: `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`). Un alias que no está hace fallar la corrida, y el error dice cuáles hay |
+| `model: claude-…` | Pasa tal cual |
+| `mode`, `surface`, `env`, `timeoutMinutes`, `maxStopNudges` | Los descarta: sólo cambian cómo se lanza el CLI. Una línea de log nombra las claves, nunca los valores de `env` |
+| `args`, `disallowedTools` con algo | La corrida falla: cambian lo que el agente puede hacer, y la Messages API no lo puede cumplir (sus tools son las que manda el runner) |
+
+Lo que el agente pisa del host (`maxTokens`, `maxToolRounds`, `effort`, `model`…) lo paga la cuenta
+de quien presta la máquina. Con `agentLimits`, el host le pone topes: lo que se pasa hace fallar la
+corrida. Sin `agentLimits`, el agente pisa clave por clave, como siempre. Descartar `env` puede
+perder un tope que el agente pusiera ahí (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`); `agentLimits` es el lugar
+para tenerlo. Los `systemPrompts` del agente se **suman** a los del host, después de ellos, y no los
+reemplazan.
+
+- **`max.maxTokens` es el tope real.** Con él, el host fuerza `bumpMaxTokensOnTruncation: false`. Si
+  no, ante una respuesta cortada el provider reintenta con el doble, hasta 128k.
+- **`allow` es lo que cierra el resto.** Sin `allow`, un agente todavía puede traer `resumeMessages`
+  (una conversación arbitraria, que se paga como tokens de entrada), `mcpTransport`, `clearToolUses`
+  o `stream`. Para el host de una persona, poné `allow` con las claves que de verdad usan los agentes.
+
+```yaml
+# runner.yaml del host
+providers:
+  anthropic-api:
+    modelAliases: { haiku: claude-haiku-5-5 }   # se suma a los defaults (o los pisa)
+    agentLimits:
+      allow: [ model, effort, maxTokens, maxToolRounds, systemPrompts ]   # lo que un agente puede pedir
+      models: [ claude-sonnet-5-5, claude-opus-5-5 ]                       # ya traducidos
+      effort: [ low, medium, high ]
+      max: { maxTokens: 32000, maxToolRounds: 200, thinkingBudgetTokens: 16000 }
+host:
+  provider: anthropic-api
+```
+
+La credencial va en el ambiente del proceso del host (`CLAUDE_CODE_OAUTH_TOKEN` o `ANTHROPIC_API_KEY`),
+nunca en el `runner.yaml`. La lee el provider; los procesos que corre el agente no la heredan.
+
 **Las credenciales del host no llegan al agente.** El `claude` que lanza un provider `claude-cli`
 no recibe `ANTHROPIC_API_KEY`, ninguna `IA_FLOW_HOST_*` ni ninguna `IA_FLOW_*` con
 TOKEN/SECRET/KEY/PASSWORD/PEM en el nombre. Las mismas tampoco llegan a lo que el CLI corre.
