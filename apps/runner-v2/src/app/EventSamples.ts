@@ -64,6 +64,9 @@ export const REDACTED_PATHS: readonly (readonly string[])[] = [
   ['task', 'blockers'],
   // El texto del comentario (`issue_comment`) o del review (`pull_request_review`).
   ['body'],
+  // Lo mismo en los hechos del review, y los textos de los hilos del PR.
+  ['review', 'body'],
+  ['threads', 'list'],
   // El PRD (body) y el título de un hijo (`issue.child_status_changed`): puede ser de otro repo.
   ['childPrd'],
   ['childTitle'],

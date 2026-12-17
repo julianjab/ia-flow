@@ -32,7 +32,16 @@ export interface RawThread {
   isResolved: boolean
   path?: string | null
   line?: number | null
-  comments?: { nodes?: Array<{ body?: string | null; createdAt: string; author?: User }> }
+  comments?: {
+    nodes?: Array<{
+      body?: string | null
+      createdAt: string
+      /** `type` es el `__typename` del autor (`Bot`, `User`): el tipo de cuenta, como en REST. */
+      author?: User
+      /** El review con el que se publicó el comentario (el primero del hilo lo abrió). */
+      pullRequestReview?: { databaseId?: number | null } | null
+    }>
+  }
 }
 
 function formatDate(iso: string): string {

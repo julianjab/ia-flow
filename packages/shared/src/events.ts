@@ -154,6 +154,58 @@ const SLACK_COMMENT_FIELDS: readonly EventField[] = [
   { path: 'replyInstructions', type: 'string', label: 'Cómo contestar en Slack', optional: true },
 ]
 
+/**
+ * Los hechos de un review para decidir con un `when`, sin un modelo: el review entero (`review.*`,
+ * el body sin recortar) y los hilos del PR (`threads.*`), de la misma lectura que `task.comments`.
+ * Un autor es bot por su tipo de cuenta en GitHub (una App, `__typename == Bot`), no por el
+ * sufijo `[bot]`: un agente con cuenta de usuario cuenta como persona.
+ */
+const REVIEW_FACTS: readonly EventField[] = [
+  { path: 'review.id', type: 'number', label: 'Id del review' },
+  {
+    path: 'review.state',
+    type: 'string',
+    label: 'Veredicto',
+    values: ['approved', 'changes_requested', 'commented', 'dismissed'],
+  },
+  { path: 'review.body', type: 'string', label: 'Texto del review, entero' },
+  { path: 'review.author', type: 'string', label: 'Quién revisó' },
+  {
+    path: 'review.authorIsBot',
+    type: 'boolean',
+    label: 'Lo hizo una App (cuenta Bot de GitHub; un agente con cuenta de usuario no)',
+  },
+  { path: 'review.url', type: 'string', label: 'Link del review' },
+  { path: 'review.threads.total', type: 'number', label: 'Hilos que abrió el review' },
+  {
+    path: 'review.threads.unresolved',
+    type: 'number',
+    label: 'Hilos del review sin resolver',
+  },
+  {
+    path: 'review.threads.unresolvedHuman',
+    type: 'number',
+    label: 'Hilos del review sin resolver abiertos por una persona (no una App)',
+  },
+  { path: 'threads.unresolved', type: 'number', label: 'Hilos del PR sin resolver' },
+  {
+    path: 'threads.unresolvedHuman',
+    type: 'number',
+    label: 'Hilos del PR sin resolver abiertos por una persona (no una App)',
+  },
+  {
+    path: 'threads.truncated',
+    type: 'boolean',
+    label: 'El PR tiene más hilos de los leídos (30): los conteos pueden quedar cortos',
+  },
+  {
+    path: 'threads.list',
+    type: 'list',
+    label:
+      'Hilos del PR sin resolver, primero los del review y después por fecha (máx. 20; de cada uno id, path, line, author, authorIsBot, ofReview y el body de su primer comentario, hasta 1000 caracteres)',
+  },
+]
+
 export const TASK_EVENTS: readonly TaskEvent[] = [
   {
     type: 'issue.status_changed',
@@ -249,6 +301,7 @@ export const TASK_EVENTS: readonly TaskEvent[] = [
       },
       { path: 'reviewer', type: 'string', label: 'Quién revisó' },
       { path: 'body', type: 'string', label: 'Texto del review' },
+      ...REVIEW_FACTS,
     ],
   },
   {
