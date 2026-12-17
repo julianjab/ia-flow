@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
 import { cliConfigGuard, cliLimitsOf, IDENTITY_DEFAULTS } from './hostCliConfig.js'
-import { hostTaskRunner } from './providerHost.js'
+import { hostSettings, hostTaskRunner } from './providerHost.js'
 import { agentConfigValidator, providerTypeOf } from './providers.js'
 
 /** Un `remote:*` como los de hoy, escrito para el CLI. */
@@ -87,6 +87,52 @@ describe('claude-cli agentLimits from the host config', () => {
   })
 })
 
+describe('a partial agentLimits on a person host keeps the rest closed', () => {
+  // Quien sólo quiere restringir el modelo no abre lo demás: se combina con los defaults.
+  const guard = cliConfigGuard(
+    { type: 'claude-cli', agentLimits: { models: ['claude-opus-5-5'] } },
+    true,
+  )
+
+  it('its own key wins', () => {
+    expect(guard({ model: 'claude-opus-5-5' }, 'x')).toEqual({ model: 'claude-opus-5-5' })
+    expect(() => guard({ model: 'opus' }, 'x')).toThrow(/opus no está entre los permitidos/)
+  })
+
+  it('the keys it did not write stay closed', () => {
+    for (const config of [
+      { disallowedTools: [] },
+      { mode: 'print' },
+      { surface: true },
+      { args: ['--dangerously-skip-permissions'] },
+    ]) {
+      expect(() => guard(config, 'x')).toThrow(/no deja que un agente pida/)
+    }
+    for (const name of ['NODE_OPTIONS', 'PATH', 'CLAUDE_CODE_OAUTH_TOKEN']) {
+      expect(() => guard({ env: { [name]: 'x' } }, 'x')).toThrow(
+        new RegExp(`${name} no está entre las permitidas`),
+      )
+    }
+    expect(() => guard({ timeoutMinutes: 600 }, 'x')).toThrow(/pasa el tope de 240/)
+  })
+
+  it('an own max keeps the other defaults', () => {
+    const capped = cliConfigGuard({ agentLimits: { max: { timeoutMinutes: 30 } } }, true)
+    expect(() => capped({ timeoutMinutes: 60 }, 'x')).toThrow(/pasa el tope de 30/)
+    expect(() => capped({ disallowedTools: [] }, 'x')).toThrow(/no deja que un agente pida/)
+  })
+
+  it('by default, the usual models and a time cap', () => {
+    const closed = cliConfigGuard({ type: 'claude-cli' }, true)
+    expect(closed({ model: 'sonnet', timeoutMinutes: 240 }, 'x')).toEqual({
+      model: 'sonnet',
+      timeoutMinutes: 240,
+    })
+    expect(() => closed({ model: 'claude-other-9' }, 'x')).toThrow(/no está entre los permitidos/)
+    expect(() => closed({ timeoutMinutes: 241 }, 'x')).toThrow(/pasa el tope de 240/)
+  })
+})
+
 describe('claude-cli on a shared-token host (a pod): as today', () => {
   const guard = cliConfigGuard({ type: 'claude-cli' }, false)
 
@@ -106,30 +152,30 @@ describe('claude-cli on a shared-token host (a pod): as today', () => {
 })
 
 describe('the host wiring for claude-cli', () => {
-  const cfg = {
-    providers: { claude: { type: 'claude-cli', mode: 'tmux' }, 'anthropic-api': {} },
-  } as unknown as RunnerConfig
+  // Por `hostSettings`, como `mountHost`: con `auth: github` es la máquina de una persona.
+  const cfgFor = (auth: 'github' | undefined) =>
+    ({
+      providers: { claude: { type: 'claude-cli', mode: 'tmux' }, 'anthropic-api': {} },
+      host: { name: 'dev-alice', runner: 'http://127.0.0.1:1', provider: 'claude', auth },
+    }) as unknown as RunnerConfig
+  const env = { IA_FLOW_HOST_GITHUB_TOKEN: 'gho_x', IA_FLOW_HOST_TOKEN: 'shared' }
 
   async function runOnce(identity: boolean, providerConfig: Record<string, unknown>) {
     let seen: Record<string, unknown> | undefined
-    const run = hostTaskRunner(
-      cfg,
-      'claude',
-      {
-        provider: {
-          id: 'claude',
-          workspace: 'native',
-          run: async (ctx: { providerConfig: Record<string, unknown> }) => {
-            seen = ctx.providerConfig
-            return { outcome: 'success' }
-          },
-        } as never,
-        session: { dirFor: async () => '/tmp', takeNotice: async () => undefined } as never,
-        gitCredential: async () => undefined,
-        log: () => {},
-      },
-      identity,
-    )
+    const cfg = cfgFor(identity ? 'github' : undefined)
+    const run = hostTaskRunner(cfg, hostSettings(cfg, env), {
+      provider: {
+        id: 'claude',
+        workspace: 'native',
+        run: async (ctx: { providerConfig: Record<string, unknown> }) => {
+          seen = ctx.providerConfig
+          return { outcome: 'success' }
+        },
+      } as never,
+      session: { dirFor: async () => '/tmp', takeNotice: async () => undefined } as never,
+      gitCredential: async () => undefined,
+      log: () => {},
+    })
     const result = run(
       {
         runId: 'r',

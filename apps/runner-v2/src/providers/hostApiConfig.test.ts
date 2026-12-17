@@ -159,19 +159,23 @@ describe('the host wiring', () => {
 
   async function runOnce(providerId: string): Promise<Record<string, unknown>> {
     let seen: Record<string, unknown> = {}
-    const run = hostTaskRunner(cfg, providerId, {
-      provider: {
-        id: providerId,
-        workspace: 'native',
-        run: async (ctx: { providerConfig: Record<string, unknown> }) => {
-          seen = ctx.providerConfig
-          return { outcome: 'success' }
-        },
-      } as never,
-      session: { dirFor: async () => '/tmp', takeNotice: async () => undefined } as never,
-      gitCredential: async () => undefined,
-      log: () => {},
-    })
+    const run = hostTaskRunner(
+      cfg,
+      { provider: providerId, authScheme: 'Bearer' },
+      {
+        provider: {
+          id: providerId,
+          workspace: 'native',
+          run: async (ctx: { providerConfig: Record<string, unknown> }) => {
+            seen = ctx.providerConfig
+            return { outcome: 'success' }
+          },
+        } as never,
+        session: { dirFor: async () => '/tmp', takeNotice: async () => undefined } as never,
+        gitCredential: async () => undefined,
+        log: () => {},
+      },
+    )
     await run(task({ ...CLI_REMOTE }), { base: 'http://127.0.0.1:1' }, new AbortController().signal)
     return seen
   }
