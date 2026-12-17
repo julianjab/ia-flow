@@ -201,7 +201,15 @@ const BUILDERS: Record<string, () => Promise<Published[]>> = {
   pull_request_review: async () => [
     webhook(
       'pull_request_review',
-      prRaw('submitted', { review: { state: 'APPROVED', user: sender, body: 'ok' } }),
+      prRaw('submitted', {
+        review: {
+          id: 501,
+          html_url: 'https://github.com/acme/api/pull/9#pullrequestreview-501',
+          state: 'APPROVED',
+          user: { ...sender, type: 'User' },
+          body: 'ok',
+        },
+      }),
     ),
   ],
   'issue.labeled': async () => [webhook('issues', issueRaw('labeled', { label: { name: 'x' } }))],

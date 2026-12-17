@@ -79,6 +79,35 @@ describe('locate — pull_request', () => {
     const located = locate('pull_request', prPayload('opened'))
     expect('extra' in located && located.extra).not.toHaveProperty('label')
   })
+
+  it('a review carries the whole review in `review`, and the old root fields', () => {
+    const body = 'x'.repeat(5_000)
+    const located = locate(
+      'pull_request_review',
+      prPayload('submitted', {
+        review: {
+          id: 501,
+          html_url: 'https://github.com/julianjab/ia-flow/pull/30#pullrequestreview-501',
+          state: 'COMMENTED',
+          user: { login: 'reviewer', type: 'User' },
+          body,
+        },
+      }),
+    )
+    expect('extra' in located && located.extra).toMatchObject({
+      state: 'commented',
+      reviewer: 'reviewer',
+      body,
+      review: {
+        id: 501,
+        state: 'commented',
+        body,
+        author: 'reviewer',
+        authorIsBot: false,
+        url: 'https://github.com/julianjab/ia-flow/pull/30#pullrequestreview-501',
+      },
+    })
+  })
 })
 
 describe('closedIssue', () => {

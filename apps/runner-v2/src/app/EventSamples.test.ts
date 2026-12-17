@@ -85,6 +85,26 @@ describe('redactSample', () => {
     expect(mirror).not.toHaveProperty('childPrd')
   })
 
+  it('a pull_request_review loses the review text and the thread texts, keeps the counts', () => {
+    const redacted = redactSample(
+      taskPayload({
+        eventType: 'pull_request_review',
+        body: 'El texto del review',
+        review: { id: 501, state: 'commented', body: 'El texto del review', threads: { total: 2 } },
+        threads: { unresolved: 2, list: [{ id: 'T1', body: 'Un hilo' }] },
+      }),
+    )
+    expect(redacted).toMatchObject({
+      review: { id: 501, state: 'commented', threads: { total: 2 } },
+      threads: { unresolved: 2 },
+    })
+    expect(redacted.review).not.toHaveProperty('body')
+    expect(redacted.threads).not.toHaveProperty('list')
+    const mirror = (redacted.event as { payload: Record<string, unknown> }).payload
+    expect(mirror.review).not.toHaveProperty('body')
+    expect(mirror.threads).not.toHaveProperty('list')
+  })
+
   it('is idempotent and tolerates payloads without task or mirror', () => {
     const once = redactSample(taskPayload({ body: 'x' }))
     expect(redactSample(once)).toEqual(once)
