@@ -17,6 +17,13 @@ export interface RemoteRunOptions {
   onText?: (delta: string) => void
   /** El token de un MCP externo de la corrida, resuelto otra vez (`force`: sin caché). */
   mcpToken?: (id: string, force: boolean) => Promise<string | undefined>
+  /** Corre en un host con identidad: sus MCP van por el proxy del runner (`/mcp/<id>`), y ningún
+   *  token ni URL de MCP sale de acá (`mcpToken` no responde). */
+  proxied?: boolean
+  /** El MCP de verdad detrás de `/mcp/<id>`: sólo los del agente de esta corrida. */
+  mcpTarget?: (
+    id: string,
+  ) => { url: string; token: (force: boolean) => Promise<string | undefined> } | undefined
 }
 
 /**
@@ -85,9 +92,20 @@ export class RemoteRun {
     if (onText) for (const delta of deltas) onText(delta)
   }
 
-  /** Un token nuevo para un MCP externo: el que tiene el host lo rechazó el servidor. */
+  /** Un token nuevo para un MCP externo: el que tiene el host lo rechazó el servidor. Por el
+   *  proxy no hay token que dar: lo pone el runner. */
   async mcpToken(id: string, force: boolean): Promise<string | undefined> {
+    if (this.options.proxied) return undefined
     return this.options.mcpToken?.(id, force)
+  }
+
+  get proxied(): boolean {
+    return this.options.proxied === true
+  }
+
+  /** Detrás de `/mcp/<id>`: el MCP del agente con ese id, o nada. */
+  mcpTarget(id: string): ReturnType<NonNullable<RemoteRunOptions['mcpTarget']>> {
+    return this.options.proxied ? this.options.mcpTarget?.(id) : undefined
   }
 
   /** El host terminó: lo que devolvió su provider, o que no pudo. Sólo cuenta el primero. */

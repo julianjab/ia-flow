@@ -5,6 +5,8 @@
  * el mismo puerto que los webhooks: el runner ya es público.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { Readable } from 'node:stream'
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { providerRegistry } from '@ia-flow/agent-engine'
 import {
   GithubHostIdentity,
@@ -24,10 +26,13 @@ export function mountRemoteHosts(
   onTelemetry?: RemoteHubOptions['onTelemetry'],
   token = process.env.IA_FLOW_HOST_TOKEN?.trim(),
   github?: HostsGithub,
+  mcp: RunnerConfig['mcp'] = [],
 ): RemoteHub {
+  const policies = new Map(mcp.flatMap((entry) => (entry.proxy ? [[entry.id, entry.proxy]] : [])))
   return new RemoteHub({
     registry: providerRegistry,
     token: token || undefined,
+    mcpPolicy: (id) => policies.get(id),
     ...(github
       ? {
           identity: new GithubHostIdentity({
@@ -82,7 +87,17 @@ export function nodeHandler(fetchLike: (req: Request) => Promise<Response | unde
       const response = await fetchLike(request)
       if (!response) return false
       res.writeHead(response.status, Object.fromEntries(response.headers.entries()))
-      res.end(Buffer.from(await response.arrayBuffer()))
+      if (!response.body) {
+        res.end()
+        return true
+      }
+      // En streaming: el proxy de MCP devuelve streams SSE que viven lo que la sesión. Los headers
+      // salen ya (node los guarda hasta el primer byte, y un cliente SSE espera por ellos); si el
+      // host se va, se corta hacia el MCP.
+      res.flushHeaders()
+      const body = Readable.fromWeb(response.body as unknown as NodeReadableStream)
+      res.once('close', () => body.destroy())
+      body.pipe(res)
       return true
     },
   }

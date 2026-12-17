@@ -155,6 +155,9 @@ export const HostTask = z.strictObject({
     conversation: z.string(),
     text: z.string(),
     result: z.string(),
+    /** Sólo en un host con identidad: la base del proxy de MCP de la corrida (`<mcp>/<id>`). Un
+     *  host del token compartido no lo recibe (y uno anterior rechazaría el campo). */
+    mcp: z.string().optional(),
   }),
   /** El span del agente en el runner (W3C `traceparent`) y sus atributos heredados
    *  (`ia.execution.id`, `ia.issue`…): lo que el host traza y loguea cuelga de ahí, igual que en

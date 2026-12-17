@@ -14,7 +14,9 @@ import {
  *  no se manda. */
 export type TaskRunner = (
   task: HostTask,
-  runner: { base: string },
+  /** `mcpAuth`: con qué se presenta este host ante el proxy de MCP de la corrida (su sesión con el
+   *  runner, que sólo él tiene); sin identidad, nada. */
+  runner: { base: string; mcpAuth?: () => string },
   signal: AbortSignal,
 ) => Promise<RunResult>
 
@@ -167,7 +169,7 @@ export class HostClient {
         result = await withSpan(
           `host.run ${task.agentId}`,
           { 'ia.host.name': this.options.name, 'ia.host.run_id': task.runId },
-          () => this.options.run(task, { base: this.base }, controller.signal),
+          () => this.options.run(task, this.runnerInfo(), controller.signal),
         )
       } catch (error) {
         result = { status: 'failed', message: (error as Error).message }
@@ -190,6 +192,13 @@ export class HostClient {
     } catch (error) {
       this.log.warn(`no pude devolver la corrida ${task.runId}: ${(error as Error).message}`)
     }
+  }
+
+  /** Ante el proxy de MCP el host se presenta con su sesión, no con su token de GitHub: el token no
+   *  llega a la config de MCP del agente, y la sesión cambia en cada suscripción. */
+  private runnerInfo(): { base: string; mcpAuth?: () => string } {
+    if (this.options.authScheme !== 'GitHub') return { base: this.base }
+    return { base: this.base, mcpAuth: () => this.session ?? '' }
   }
 
   private post(path: string, body: unknown): Promise<Response> {
