@@ -1,5 +1,9 @@
 import { Semaphore } from './Semaphore.js'
 
+/** Lo que devuelve un pedido: llamarlo suelta los lugares y despierta a quien espera; `withdraw`
+ *  los suelta sin despertar a nadie (no se usaron). */
+export type Lease = (() => void) & { withdraw: () => void }
+
 /** Un lugar con nombre y su tope. Sin `max` (o no finito), no limita. */
 export interface Slot {
   key: string
@@ -29,8 +33,10 @@ export class ConcurrencyLimits {
   }
 
   /** Lugar en todos los `slots` ya mismo, o `undefined` sin tomar ninguno: todo o nada, sin
-   *  esperar — para probar el siguiente candidato en vez de hacer cola en éste. */
-  tryAcquire(slots: Slot[]): (() => void) | undefined {
+   *  esperar — para probar el siguiente candidato en vez de hacer cola en éste. Con `withdraw` se
+   *  devuelve sin despertar a quien espera (`released`): un lugar que se tomó sólo para preguntar
+   *  y que el provider no aceptó no liberó nada (ia-flow#382). */
+  tryAcquire(slots: Slot[]): Lease | undefined {
     const held: Semaphore[] = []
     for (const { key, max } of limited(slots)) {
       const semaphore = this.semaphore(key, max)
@@ -48,16 +54,18 @@ export class ConcurrencyLimits {
     return new Promise((resolve) => this.waiting.push(resolve))
   }
 
-  private releaser(held: Semaphore[]): () => void {
+  private releaser(held: Semaphore[]): Lease {
     let released = false
-    return () => {
+    const give = (wake: boolean) => {
       if (released) return
       released = true
       for (const semaphore of held.reverse()) semaphore.release()
+      if (!wake) return
       const waiting = this.waiting
       this.waiting = []
-      for (const wake of waiting) wake()
+      for (const done of waiting) done()
     }
+    return Object.assign(() => give(true), { withdraw: () => give(false) })
   }
 
   /** Cuántos lugares de `key` están en uso. */
