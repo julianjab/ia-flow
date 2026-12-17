@@ -60,7 +60,10 @@ export function startPruning(options: PruneSchedulerOptions): () => void {
   }
   const run = () => {
     const started = Date.now()
-    pruneInBackground(options.steps(), options.yieldTurn)
+    // Dentro de la promesa también lo que tira al armar los pasos: si no, se escapa del `catch` y
+    // la siguiente poda nunca se programa.
+    Promise.resolve()
+      .then(() => pruneInBackground(options.steps(), options.yieldTurn))
       .then((steps) => {
         if (steps > 1) options.log(`poda de la base: ${steps} lotes en ${Date.now() - started} ms`)
       })
