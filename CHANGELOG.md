@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.52.1](https://github.com/julianjab/ia-flow/compare/v2.52.0...v2.52.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **github-tools:** react_to_comment no le pega a GitHub por un comentario que llegó por Slack (T275) ([#493](https://github.com/julianjab/ia-flow/issues/493)) ([9509bf4](https://github.com/julianjab/ia-flow/commit/9509bf454dd8c709bad994e29ff4e3baf58684be))
+* **runner:** request_slack_review distingue un hilo que nació para este PR de uno anterior (T275) ([#494](https://github.com/julianjab/ia-flow/issues/494)) ([df840f8](https://github.com/julianjab/ia-flow/commit/df840f8d0032e3cc7ebb342b4dd155d37e2c3756))
+
 ## [2.52.0](https://github.com/julianjab/ia-flow/compare/v2.51.0...v2.52.0) (2026-12-17)
 
 
