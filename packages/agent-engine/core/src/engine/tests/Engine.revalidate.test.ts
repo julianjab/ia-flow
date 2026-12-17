@@ -259,10 +259,14 @@ describe('Engine — revalidate: los `when` de paso y la guarda de quien emitió
     expect(lane?.closeReason).toContain('ningún paso corre')
   })
 
-  it('una que no esperó turno no cambia: corre con lo que se decidió al llegar, sin releer pasos ni guarda', async () => {
-    const worker = recordingAgent()
-    worker.release()
-    const revalidate = vi.fn(movedTo('Build'))
+  /** Una pipeline con un agente que corre con la card en Review, sobre `issue.labeled`. */
+  function lane(revalidate: (event: DomainEvent<any>) => Promise<DomainEvent<any>>) {
+    const runs: string[] = []
+    const executions = new InMemoryExecutionStore()
+    const closed: ExecutionRecord[] = []
+    executions.observe((record) => {
+      if (record.status !== 'running' && record.status !== 'paused') closed.push(record)
+    })
     const engine = new Engine({
       bus: new EventBus(),
       pipelines: new StaticPipelineSource([
@@ -275,7 +279,7 @@ describe('Engine — revalidate: los `when` de paso y la guarda de quien emitió
               new ProviderRegistry().register({
                 id: 'rec',
                 run: async (ctx) => {
-                  worker.runs.push(`${ctx.ctx.pipelineId}:ran`)
+                  runs.push(`${ctx.ctx.pipelineId}:ran`)
                   return { outcome: 'success' }
                 },
               }),
@@ -283,10 +287,24 @@ describe('Engine — revalidate: los `when` de paso y la guarda de quien emitió
           ],
         }),
       ]),
-      executions: new InMemoryExecutionStore(),
+      executions,
       revalidate,
     })
+    return { engine, runs, closed }
+  }
 
+  it('sin guarda y con la task libre no cambia: corre con lo que se decidió al llegar, sin releer', async () => {
+    const revalidate = vi.fn(movedTo('Build'))
+    const { engine, runs } = lane(revalidate)
+    await engine.dispatch(createEvent('issue.labeled', inReview, { scope: TASK, depth: 1 }))
+    expect(runs).toEqual(['lane:ran'])
+    expect(revalidate).not.toHaveBeenCalled()
+  })
+
+  it('con guarda se revalida aunque la task esté libre: el que emitió tardó y la card ya pasó a Done', async () => {
+    // Codi tardó en triar: emitió con la card en Review, pero cuando el pedido llega ya está en Done.
+    const revalidate = vi.fn(movedTo('Done'))
+    const { engine, runs, closed } = lane(revalidate)
     await engine.dispatch(
       createEvent('issue.labeled', inReview, {
         scope: TASK,
@@ -294,9 +312,25 @@ describe('Engine — revalidate: los `when` de paso y la guarda de quien emitió
         guard: [status('Review').toRow()],
       }),
     )
+    expect(revalidate).toHaveBeenCalledTimes(1)
+    expect(runs).toEqual([])
+    expect(closed[0]).toMatchObject({ pipelineId: 'lane', status: 'superseded' })
+    expect(closed[0]?.closeReason).toContain('ya no aplica al correr')
+    expect(closed[0]?.closeReason).toContain('la guarda de quien lo emitió')
+  })
 
-    expect(worker.runs).toEqual(['lane:ran'])
-    expect(revalidate).not.toHaveBeenCalled()
+  it('con guarda que se sigue cumpliendo, corre con los hechos de ahora', async () => {
+    const revalidate = vi.fn(movedTo('Review'))
+    const { engine, runs } = lane(revalidate)
+    await engine.dispatch(
+      createEvent('issue.labeled', inReview, {
+        scope: TASK,
+        depth: 1,
+        guard: [status('Review').toRow()],
+      }),
+    )
+    expect(revalidate).toHaveBeenCalledTimes(1)
+    expect(runs).toEqual(['lane:ran'])
   })
 
   it('un emit desacoplado desde una ejecución de la misma task no anida: el consumidor espera y puede pausar', async () => {

@@ -38,6 +38,11 @@ Entrada: `<id>` o `{ action, allowWrite?, with?, options? }`.
 - **`options`** arma una action a pedido. `bash_run`: `allow`/`deny` (patrones posicionales por
   comando, sin shell), `githubAuth`, `timeout`, `maxTimeout`. `issue_body`: `write`/`check` (qué
   secciones del body puede reescribir o tildar).
+- **«Está pensando…» en Slack:** `slack_set_status` como primer paso de una pipeline sobre
+  `slack.message` (`with: { channel: '{{channel}}', thread_ts: '{{threadTs}}', message_ts: '{{ts}}',
+  status: 'está pensando…' }`). Slack lo saca solo cuando el agente contesta en el hilo; donde se
+  termina sin contestar (el `onError`, una salida que no responde) va otra vez con `status: ''`. Si
+  Slack no acepta el estado, pone 👀 y la saca `slack_post_message`. Ver `packages/slack/tools/README.md`.
 - **Workspace:** `fs_*` y `bash_run` trabajan sobre el worktree de la task (`WORKSPACE_DIR`). Un
   provider CLI (`claude-cli`) tiene además sus tools nativas, que esta lista no controla.
 - `mcpServers`: ids del catálogo `mcp` de `runner.yaml` (ver `providers-and-mcp.md`).

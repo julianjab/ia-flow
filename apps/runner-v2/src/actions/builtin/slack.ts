@@ -12,10 +12,16 @@ import {
   SlackPostMessageAction,
   SlackPublishHomeAction,
   SlackReadThreadAction,
+  SlackSetStatusAction,
+  SlackWorkingMarks,
 } from '@ia-flow/slack-tools'
 import { defineAction, SlackReviewSchema } from '../defineAction.js'
 import { RequestSlackReviewAction } from '../RequestSlackReviewAction.js'
 import { projectOf } from './project.js'
+
+/** Las 👀 de «estoy trabajando» que puso `slack_set_status`, para que `slack_post_message` las saque
+ *  al contestar en el hilo. Una por proceso: un reinicio con una puesta la deja huérfana. */
+const workingMarks = new SlackWorkingMarks()
 
 export default [
   defineAction({
@@ -31,10 +37,16 @@ export default [
   defineAction({
     id: 'slack_post_message',
     create: (ctx) =>
-      new SlackPostMessageAction(
-        ctx.services.slack,
-        ctx.options.onlyOrigin === true ? { origin: (run) => slackOriginOf(run.event) } : {},
-      ),
+      new SlackPostMessageAction(ctx.services.slack, {
+        marks: workingMarks,
+        ...(ctx.options.onlyOrigin === true ? { origin: (run) => slackOriginOf(run.event) } : {}),
+      }),
+  }),
+  // «Está pensando…» en el hilo (`assistant.threads.setStatus`), o 👀 si Slack no lo acepta; sale
+  // al contestar con `slack_post_message`, o con `status: ''`.
+  defineAction({
+    id: 'slack_set_status',
+    create: (ctx) => new SlackSetStatusAction(ctx.services.slack, workingMarks),
   }),
   // La pestaña Home de una persona (`views.publish`): el `slack.home_opened` trae a quién; qué
   // mostrar lo arma la config (`with: { user: '{{user}}', blocks: '{{steps.<render>.blocks}}' }`).

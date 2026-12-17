@@ -68,6 +68,28 @@ export class SlackClient {
     )
   }
 
+  /** El estado de la app en un hilo (`assistant.threads.setStatus`): lo que Slack muestra debajo
+   *  del nombre mientras trabaja («Codi is working…», o `status`), con `loadingMessages` rotando.
+   *  `status: ''` lo saca; Slack también lo saca solo cuando la app publica en el hilo. Pide
+   *  `assistant:write`. */
+  async setThreadStatus(input: {
+    channel: string
+    threadTs: string
+    status: string
+    loadingMessages?: string[]
+  }): Promise<void> {
+    await this.call(
+      'assistant.threads.setStatus',
+      {
+        channel_id: input.channel,
+        thread_ts: input.threadTs,
+        status: input.status,
+        ...(input.loadingMessages?.length ? { loading_messages: input.loadingMessages } : {}),
+      },
+      'POST',
+    )
+  }
+
   /** Le pone la reacción `name` (sin `:`, ej. `eyes`) a un mensaje. Si ya la tenía, no es error. */
   async addReaction(input: { channel: string; ts: string; name: string }): Promise<void> {
     await this.react('reactions.add', input, 'already_reacted')

@@ -291,8 +291,13 @@ export class ExecutionCoordinator {
       // inyectado: antes de revalidar, así si ya no aplica vuelve por las reglas al cerrar.
       for (const merged of execution.merged) execution.deliver(this.formatMessage(merged), merged)
       // Esperó detrás de otra ejecución: lo que ésa hizo (mover la card, sacarle un label) puede
-      // haber dejado sin efecto lo que decidió el `when` cuando llegó el evento.
-      const now = busy ? await stillApplies(candidate, event, this.revalidate, this.log) : { event }
+      // haber dejado sin efecto lo que decidió el `when` cuando llegó el evento. Un evento con
+      // guarda se revalida siempre, también con la task libre: la demora puede ser la de quien lo
+      // emitió (un agente que tardó en decidir mientras la card pasaba a Done).
+      const recheck = busy || (event.guard?.length ?? 0) > 0
+      const now = recheck
+        ? await stillApplies(candidate, event, this.revalidate, this.log, { waited: busy })
+        : { event }
       if ('stale' in now) {
         execution.close('superseded', now.stale)
         this.feedback?.stale(event, pipeline.id, now.stale, execution.id, now.current)
