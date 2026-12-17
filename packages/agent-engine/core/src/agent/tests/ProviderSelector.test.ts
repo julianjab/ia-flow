@@ -542,4 +542,27 @@ describe('ProviderSelector — sin provider libre (ia-flow#382)', () => {
     await tick()
     expect(woken).toBe(1)
   })
+
+  it('con un solo candidato (queueOn), el lugar que el provider no aceptó tampoco despierta a nadie', async () => {
+    const registry = new ProviderRegistry()
+    registry.register({
+      id: 'solo',
+      run: async () => ({ outcome: 'success' }),
+      canAccept: async () => ({ accept: false, reason: 'ocupado', retryAfterMs: 60_000 }),
+    })
+    const limits = new ConcurrencyLimits()
+    let woken = 0
+    void limits.released().then(() => woken++)
+    const { log } = recorder()
+    void new ProviderSelector(
+      'a',
+      1,
+      [new ProviderCandidate({ id: 'solo' })],
+      registry,
+      log,
+    ).select(ctx(limits))
+    await sleep(20)
+    expect(woken).toBe(0)
+    expect(limits.active('agent:a')).toBe(0)
+  })
 })

@@ -517,8 +517,12 @@ Reglas que no son obvias al leer el código:
   uno una `ProviderCandidate` (un `Conditional`: su `when`/`whenText` contra el evento, como un
   paso) con su propia config. `ProviderSelector` usa el primero elegible con lugar bajo los topes
   del agente y del provider (`ConcurrencyLimits.tryAcquire`, sin esperar) y que acepte
-  (`canAccept`); si todos están llenos espera a que se libere un lugar (`released`) o pase el
-  `retryAfterMs`. Con un solo candidato hace cola en él. Un mismo provider puede ir en varios
+  (`canAccept`); si todos están llenos espera a que se libere un lugar que se usó (`released`) o,
+  siempre, a que pase el `retryAfterMs` (o el default). Un lugar que tomó sólo para preguntar y el
+  provider no aceptó se devuelve con `Lease.withdraw`, que no despierta a nadie: si despertara, dos
+  agentes que esperan se despiertan entre sí sin fin (ia-flow#382). La espera deja una línea en la
+  traza, no una por vuelta. Con un solo candidato hace cola en él (y devuelve igual con
+  `withdraw` si no lo acepta). Un mismo provider puede ir en varios
   candidatos (un modelo por complejidad: `anthropic-api` con `when` y un modelo barato, después
   `anthropic-api` para el resto): se deduplica DESPUÉS del `when`, corre el primero elegible de
   los que lo nombran. `provider` + `providerConfig` es el atajo

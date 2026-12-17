@@ -55,7 +55,7 @@ describe('SqliteActivityReader.pruneSteps', () => {
     for (let i = 0; i < 20; i++) traces.write(span('closed', daysAgo(20 - i)))
     const recorded = new SqliteActivityReader(wrapped)
     recorded.prune(daysAgo(14), 3)
-    for (const _step of recorded.clearSkippedPayloads(daysAgo(3), 3)) {
+    for (const _step of recorded.clearSkippedPayloads(daysAgo(3), { batch: 3 })) {
       // un lote por paso
     }
 
@@ -66,14 +66,15 @@ describe('SqliteActivityReader.pruneSteps', () => {
         (all, name) =>
           Object.assign(all, {
             [name]:
-              name === '$cutoff' ? daysAgo(14) : name === '$from' ? '' : name === '$ids' ? '[]' : 1,
+              name === '$cutoff' ? daysAgo(14) : name === '$at' ? '' : name === '$ids' ? '[]' : 1,
           }),
         {},
       )
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(params) as { detail: string }[])
         .map((row) => row.detail)
         .join(' | ')
-      expect(plan, sql).not.toMatch(/SCAN (execution_trace|event_log)\b(?! USING)/)
+      // Cualquier SCAN es un recorrido entero, también `USING COVERING INDEX`.
+      expect(plan, sql).not.toMatch(/SCAN (execution_trace|event_log)\b/)
     }
   })
 
@@ -191,13 +192,86 @@ describe('SqliteActivityReader.pruneSteps', () => {
     insert.run({ $id: 'despachado', $at: daysAgo(9), $outcome: 'dispatched' })
     insert.run({ $id: 'reciente', $at: daysAgo(1), $outcome: 'skipped' })
 
-    const steps = [...reader.clearSkippedPayloads(daysAgo(3), 2)]
-    expect(steps.map((step) => step.payloads)).toEqual([2, 2, 2])
+    // Ventanas de 2 eventos (de cualquier resultado), en orden: [v0, v1] [ignorado, despachado]
+    // [v2, v3] [v4].
+    const steps = [...reader.clearSkippedPayloads(daysAgo(3), { batch: 2 })]
+    expect(steps.map((step) => step.payloads)).toEqual([2, 1, 2, 1])
     const kept = db
       .prepare('SELECT id FROM event_log WHERE payload_json IS NOT NULL ORDER BY id')
       .all() as { id: string }[]
     expect(kept.map((row) => row.id)).toEqual(['despachado', 'reciente'])
     // El evento sigue: su tipo y su resultado.
     expect(count(db, 'event_log')).toBe(8)
+  })
+
+  it('un span nuevo con un start_time de 1970 no corre el corte: la traza reciente queda', () => {
+    const { db, reader, traces } = setup()
+    for (const days of [20, 19, 18]) traces.write(span('closed', daysAgo(days)))
+    traces.write(span('closed', daysAgo(5)))
+    // Un timestamp que faltó (otlpIngest lo deja en 1970), en el medio de lo reciente: en el seq 5,
+    // donde cae la primera mitad de la búsqueda binaria.
+    traces.write(span('closed', new Date(0).toISOString()))
+    for (const days of [4, 3, 2, 1]) traces.write(span('closed', daysAgo(days)))
+    reader.prune(daysAgo(14), 2)
+    const left = db.prepare('SELECT start_time AS t FROM execution_trace ORDER BY seq').all() as {
+      t: string
+    }[]
+    // Lo viejo de verdad se fue; lo reciente quedó entero, aunque el de 1970 desordene el corte.
+    expect(left.map((row) => row.t)).not.toContain(daysAgo(20))
+    for (const days of [5, 4, 3, 2, 1]) expect(left.map((row) => row.t)).toContain(daysAgo(days))
+  })
+
+  it('la traza salta de lo que existe a lo que existe: los huecos no cuestan un lote', () => {
+    const { db, reader, traces, repository } = setup()
+    repository.save({
+      id: 'live',
+      key: '["live"]',
+      pipelineId: 'p',
+      status: 'paused',
+      startedAt: daysAgo(30),
+      waitedMs: 0,
+      pause: { pauseId: 'p', branches: [] },
+      checkpoint: {
+        pipelineId: 'p',
+        pauseId: 'p',
+        resumeAt: 0,
+        steps: {},
+        shape: 'x',
+        savedAt: daysAgo(30),
+      },
+    } as never)
+    traces.write(span('live', daysAgo(30)))
+    for (let i = 0; i < 100; i++) traces.write(span('closed', daysAgo(20)))
+    // Un hueco grande: lo que ya se podó.
+    db.prepare('DELETE FROM execution_trace WHERE seq BETWEEN 2 AND 98').run()
+    for (let i = 0; i < 3; i++) traces.write(span('closed', daysAgo(1)))
+    const steps = [...reader.pruneSteps(daysAgo(14), 2)].filter(
+      (step) => 'traces' in step && step.events === 0 && step.executions === 0,
+    )
+    // Sin saltar, eran ~50 lotes por el hueco; saltando: el de la viva y los dos que quedan.
+    expect(steps.length).toBeLessThanOrEqual(3)
+    expect(count(db, 'execution_trace')).toBe(4)
+  })
+
+  it('clearSkippedPayloads sigue desde su cursor: una segunda corrida no vuelve a mirar lo ya visto', () => {
+    const { db, reader } = setup()
+    const insert = db.prepare(
+      `INSERT INTO event_log (id, type, occurred_at, depth, summary_json, payload_json, outcome, decisions_json, recorded_at)
+       VALUES ($id, 'issue_comment', $at, 1, '{}', '{"body":"x"}', $outcome, '[]', $at)`,
+    )
+    // Empates en occurred_at: el cursor (occurred_at, rowid) no los pierde.
+    for (let i = 0; i < 5; i++) insert.run({ $id: `a-${i}`, $at: daysAgo(10), $outcome: 'skipped' })
+    for (let i = 0; i < 3; i++)
+      insert.run({ $id: `d-${i}`, $at: daysAgo(9), $outcome: 'dispatched' })
+    const first = [...reader.clearSkippedPayloads(daysAgo(3), { batch: 2 })]
+    expect(first.reduce((sum, step) => sum + step.payloads, 0)).toBe(5)
+    const cursor = first[first.length - 1]?.cursor
+    expect(cursor?.at).toBe(daysAgo(9))
+    // Lo nuevo después del cursor sí entra; lo de antes ya no se mira.
+    insert.run({ $id: 'nuevo', $at: daysAgo(8), $outcome: 'skipped' })
+    const second = [
+      ...reader.clearSkippedPayloads(daysAgo(3), { batch: 2, ...(cursor ? { from: cursor } : {}) }),
+    ]
+    expect(second.map((step) => step.payloads)).toEqual([1])
   })
 })

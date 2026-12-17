@@ -29,17 +29,24 @@ export interface PruneSchedulerOptions {
 
 const nextTick = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
-/** Corre una poda entera, cediendo entre pasos. Devuelve cuántos pasos corrió. */
+/** Si un paso cambió algo: alguno de sus conteos (`traces`, `events`, `payloads`…) es positivo. */
+const changedSomething = (step: unknown) =>
+  typeof step === 'object' &&
+  step !== null &&
+  Object.values(step).some((value) => typeof value === 'number' && value > 0)
+
+/** Corre una poda entera, cediendo entre pasos. Devuelve cuántos pasos cambiaron algo: los que
+ *  recorren sin borrar (un rango de traza viva) no cuentan. */
 export async function pruneInBackground(
   steps: Iterable<unknown>,
   yieldTurn: () => Promise<void> = nextTick,
 ): Promise<number> {
-  let ran = 0
-  for (const _step of steps) {
-    ran++
+  let changed = 0
+  for (const step of steps) {
+    if (changedSomething(step)) changed++
     await yieldTurn()
   }
-  return ran
+  return changed
 }
 
 /** Programa la poda: la primera a `firstDelayMs`, después cada `everyMs`, sin solaparse. Devuelve
@@ -64,8 +71,10 @@ export function startPruning(options: PruneSchedulerOptions): () => void {
     // la siguiente poda nunca se programa.
     Promise.resolve()
       .then(() => pruneInBackground(options.steps(), options.yieldTurn))
-      .then((steps) => {
-        if (steps > 1) options.log(`poda de la base: ${steps} lotes en ${Date.now() - started} ms`)
+      .then((changed) => {
+        if (changed > 0) {
+          options.log(`poda de la base: ${changed} lotes con cambios en ${Date.now() - started} ms`)
+        }
       })
       .catch((err: unknown) => options.log(`poda de la base: ${err}`))
       .finally(() => schedule(options.everyMs ?? PRUNE_EVERY_MS))

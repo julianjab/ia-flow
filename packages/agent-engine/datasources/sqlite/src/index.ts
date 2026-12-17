@@ -1,6 +1,7 @@
 export { migrate } from './migrations.js'
 export type {
   AgentOutcome,
+  EventCursor,
   ExecutionOverview,
   ExecutionUsageTotals,
   LoggedEvent,

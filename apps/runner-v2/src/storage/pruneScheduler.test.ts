@@ -29,7 +29,7 @@ describe('pruneInBackground', () => {
     function* steps() {
       for (let i = 0; i < 3; i++) {
         log.push(`lote ${i}`)
-        yield
+        yield { traces: 1 }
       }
     }
     const ran = await pruneInBackground(steps(), async () => {
@@ -81,5 +81,19 @@ describe('startPruning', () => {
     await settle()
     expect(lines).toEqual(['poda de la base: Error: database is locked'])
     expect(pending).toHaveLength(1)
+  })
+
+  it('no anota «lotes» si la poda no cambió nada', async () => {
+    const { timers, fire } = fakeTimers()
+    const lines: string[] = []
+    startPruning({
+      steps: () => [{ traces: 0, events: 0 }, undefined, { payloads: 0 }],
+      log: (line) => lines.push(line),
+      timers,
+      yieldTurn: async () => {},
+    })
+    fire()
+    await settle()
+    expect(lines).toEqual([])
   })
 })

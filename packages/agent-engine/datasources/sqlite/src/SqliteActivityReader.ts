@@ -99,6 +99,12 @@ export type PruneCutoff = string | { events: string; traces: string }
 /** Cuántas filas borra cada lote de la poda (`pruneSteps`): una transacción corta por lote. */
 export const PRUNE_BATCH = 5_000
 
+/** Hasta dónde llegó `clearSkippedPayloads`: el último evento que miró, en el orden del índice. */
+export interface EventCursor {
+  at: string
+  id: number
+}
+
 /** Cuántas páginas libres devuelve al disco cada paso de `vacuumSteps` (4 KB cada una). */
 export const VACUUM_PAGES = 2_000
 
@@ -457,14 +463,26 @@ export class SqliteActivityReader {
       if (events < batch) break
     }
     const end = this.traceSeqFrom(cutoff.traces)
+    // `start_time` también: el rango sale de una búsqueda binaria que supone `seq` y `start_time`
+    // en orden, y una fila nueva con un `start_time` viejo (un timestamp que faltó y quedó en 1970,
+    // el reloj corrido de un host) podía correr el corte y llevarse traza reciente.
     const deleteTraces = this.db.prepare(
-      `DELETE FROM execution_trace WHERE seq >= $from AND seq < $to
+      `DELETE FROM execution_trace WHERE seq >= $from AND seq < $to AND start_time < $cutoff
          AND execution_id NOT IN (${LIVE_EXECUTIONS})`,
     )
-    for (let from = this.minTraceSeq() ?? end; from < end; from += batch) {
+    const nextSeq = this.db.prepare(
+      'SELECT seq FROM execution_trace WHERE seq >= $seq ORDER BY seq LIMIT 1',
+    )
+    // De lo que existe a lo que existe: un hueco (lo que ya se podó) no cuesta un lote.
+    const existing = (seq: number) =>
+      (nextSeq.get({ $seq: seq }) as { seq: number } | null | undefined)?.seq ?? end
+    for (let from = this.minTraceSeq() ?? end; from < end; ) {
       const to = Math.min(end, from + batch)
-      const traces = this.inTransaction(() => this.changed(deleteTraces, { $from: from, $to: to }))
+      const traces = this.inTransaction(() =>
+        this.changed(deleteTraces, { $from: from, $to: to, $cutoff: cutoff.traces }),
+      )
       yield { ...none, traces }
+      from = existing(to)
     }
     const closed = this.db.prepare(
       `SELECT id FROM executions WHERE status NOT IN ('running', 'paused')
@@ -494,33 +512,45 @@ export class SqliteActivityReader {
 
   /**
    * Vacía el payload de los eventos que nadie despachó (`skipped`, `ignored`) anteriores a
-   * `olderThan`, de a `batch` por paso: quedan su tipo, su motivo, sus ids y su scope. El payload es
-   * lo que más pesa de `event_log`, y lo de un skipped sólo lo leen los replays (`--replay-events`,
-   * el de un ámbito), que miran lo reciente. Por `event_log_occurred`, con un cursor: no vuelve a
-   * pasar por lo que ya vació.
+   * `olderThan`: quedan su tipo, su motivo, sus ids y su scope. El payload es lo que más pesa de
+   * `event_log`, y lo de un skipped sólo lo leen los replays (`--replay-events`, el de un ámbito),
+   * que miran lo reciente.
+   *
+   * Cada paso mira a lo sumo `batch` eventos: una ventana de `event_log_occurred` (sólo el índice)
+   * y, de esa ventana, vacía los que corresponden. Filtrar por `outcome` en la misma consulta
+   * recorría todo lo anterior al corte —y leía el overflow del payload de cada despachado, que va
+   * antes de `outcome` en la fila— en una sola sentencia. Cada paso dice hasta dónde llegó
+   * (`cursor`): la corrida siguiente arranca ahí y no vuelve a pasar por lo ya visto.
    */
-  *clearSkippedPayloads(olderThan: string, batch = PRUNE_BATCH): Generator<{ payloads: number }> {
-    const next = this.db.prepare(
+  *clearSkippedPayloads(
+    olderThan: string,
+    { batch = PRUNE_BATCH, from }: { batch?: number; from?: EventCursor } = {},
+  ): Generator<{ payloads: number; cursor: EventCursor }> {
+    // `(occurred_at, rowid)` es el orden de `event_log_occurred`: el cursor no pierde los empates.
+    const window = this.db.prepare(
       `SELECT rowid AS id, occurred_at AS at FROM event_log
-         WHERE occurred_at >= $from AND occurred_at < $cutoff
-           AND outcome IN ('skipped', 'ignored') AND payload_json IS NOT NULL
-         ORDER BY occurred_at LIMIT $batch`,
+         WHERE (occurred_at, rowid) > ($at, $id) AND occurred_at < $cutoff
+         ORDER BY occurred_at, rowid LIMIT $batch`,
     )
     const clear = this.db.prepare(
-      'UPDATE event_log SET payload_json = NULL WHERE rowid IN (SELECT value FROM json_each($ids))',
+      `UPDATE event_log SET payload_json = NULL
+         WHERE rowid IN (SELECT value FROM json_each($ids))
+           AND outcome IN ('skipped', 'ignored') AND payload_json IS NOT NULL`,
     )
-    for (let from = ''; ; ) {
-      const rows = next.all({ $from: from, $cutoff: olderThan, $batch: batch }) as {
-        id: number
-        at: string
-      }[]
+    for (let cursor = from ?? { at: '', id: 0 }; ; ) {
+      const rows = window.all({
+        $at: cursor.at,
+        $id: cursor.id,
+        $cutoff: olderThan,
+        $batch: batch,
+      }) as EventCursor[]
       if (rows.length === 0) return
       const payloads = this.inTransaction(() =>
         this.changed(clear, { $ids: JSON.stringify(rows.map((row) => row.id)) }),
       )
-      yield { payloads }
+      cursor = rows[rows.length - 1] as EventCursor
+      yield { payloads, cursor }
       if (rows.length < batch) return
-      from = (rows[rows.length - 1] as { at: string }).at
     }
   }
 
