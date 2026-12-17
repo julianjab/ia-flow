@@ -10,6 +10,7 @@ import {
 import {
   buildSlackReviewMessage,
   mapAssigneesToSlack,
+  parseSlackPermalink,
   resolveSlackReviewTarget,
   type SlackClient,
   type SlackReviewConfig,
@@ -106,13 +107,55 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
     ]
       .filter(Boolean)
       .join('\n')
-    // Se lee el issue ANTES de validar el destino: sus asignados deciden a quién se taguea.
     const issuePath = `/repos/${task.owner}/${task.repo}/issues/${task.number}`
-    const issue = await github.requestJson<{
+    const { body, target, channel } = await this.destination(task, issuePath)
+
+    const section = readSection(body, SLACK_SECTION)
+    const thread = section?.match(/https?:\/\/\S+/)?.[0]
+    // Un hilo que no nació pidiendo review de ESTE PR (el de su PRD, el de un PR anterior de la
+    // task) recibe el primer pedido —el texto completo—, no un re-review.
+    const reviewed = thread ? await this.reviewedIn(thread, section ?? '', pr.html_url) : false
+    const kind = reviewed ? 're-review' : 'first'
+    const message = [
+      buildSlackReviewMessage({
+        kind,
+        reviewers: target.reviewers,
+        prUrl: pr.html_url,
+        prTitle: pr.title,
+        messages: target.messages,
+      }),
+      warning,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    const note = warning ? ` (${warning})` : ''
+    const posted = await slack.postMessage({
+      channel,
+      // El mensaje que abre el hilo lleva SIEMPRE el issue y el PR: con ellos una respuesta en el
+      // hilo se resuelve a su task sin buscar (`src/intake/slack.ts`), aunque la plantilla no los
+      // incluya.
+      text: thread
+        ? message
+        : withThreadRefs(message, `${task.owner}/${task.repo}#${task.number}`, pr.html_url),
+      ...(thread ? { threadTs: threadTsOf(thread) } : {}),
+    })
+    if (thread && reviewed) return `Re-review pedido en el hilo: ${thread}${note}`
+    if (thread) {
+      await this.notePr(issuePath, section ?? '', pr.html_url)
+      return `Review pedido en el hilo: ${thread}${note}`
+    }
+    return this.saveThread(issuePath, body, posted, note)
+  }
+
+  /**
+   * El body del issue y a quién y dónde se pide el review. Se lee el issue ANTES de validar el
+   * destino: sus asignados deciden a quién se taguea. Sin canal o sin a quién taguear, tira.
+   */
+  private async destination(task: Task, issuePath: string) {
+    const issue = await this.options.github.requestJson<{
       body?: string | null
       assignees?: Array<{ login: string }> | null
     }>(issuePath)
-    const body = issue.body ?? ''
     const { members, unmapped } = mapAssigneesToSlack(
       (issue.assignees ?? []).map((assignee) => assignee.login),
       this.options.users,
@@ -131,35 +174,36 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
           : reason,
       )
     }
+    return { body: issue.body ?? '', target, channel: target.channel }
+  }
 
-    const thread = readSection(body, SLACK_SECTION)?.match(/https?:\/\/\S+/)?.[0]
-    const kind = thread ? 're-review' : 'first'
-    const message = [
-      buildSlackReviewMessage({
-        kind,
-        reviewers: target.reviewers,
-        prUrl: pr.html_url,
-        prTitle: pr.title,
-        messages: target.messages,
-      }),
-      warning,
-    ]
-      .filter(Boolean)
-      .join('\n\n')
-    const note = warning ? ` (${warning})` : ''
-    const posted = await slack.postMessage({
-      channel: target.channel,
-      // El mensaje que abre el hilo lleva SIEMPRE el issue y el PR: con ellos una respuesta en el
-      // hilo se resuelve a su task sin buscar (`src/intake/slack.ts`), aunque la plantilla no los
-      // incluya.
-      text: thread
-        ? message
-        : withThreadRefs(message, `${task.owner}/${task.repo}#${task.number}`, pr.html_url),
-      ...(thread ? { threadTs: threadTsOf(thread) } : {}),
-    })
-    if (thread) return `Re-review pedido en el hilo: ${thread}${note}`
+  /** Anota el PR en el bloque `## Slack`: el próximo pedido de este PR ya es un re-review. Sin la
+   *  anotación, ese pedido vuelve a salir como primero: ruido, no un error. */
+  private async notePr(issuePath: string, section: string, prUrl: string): Promise<void> {
+    const { github } = this.options
+    try {
+      const fresh = await github.requestJson<{ body?: string | null }>(issuePath)
+      const current = readSection(fresh.body ?? '', SLACK_SECTION) ?? section
+      await github.requestJson(issuePath, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          body: writeSection(fresh.body ?? '', SLACK_SECTION, `${current.trim()}\nPR: ${prUrl}`),
+        }),
+      })
+    } catch {
+      // best-effort
+    }
+  }
 
-    // ── El pedido ya salió: lo que sigue no lo deshace ────────────────────
+  /** Guarda el link del hilo recién abierto en el bloque `## Slack`. El pedido ya salió: un fallo
+   *  acá no lo deshace, sólo hace que el próximo abra otro hilo. */
+  private async saveThread(
+    issuePath: string,
+    body: string,
+    posted: { channel: string; ts: string },
+    note: string,
+  ): Promise<string> {
+    const { github, slack } = this.options
     try {
       const link = await slack.permalink(posted.channel, posted.ts)
       await github.requestJson(issuePath, {
@@ -169,6 +213,22 @@ export class RequestSlackReviewAction extends Action<typeof Input, string> {
       return `Review pedido en Slack: ${link}${note}`
     } catch (error) {
       return `Review pedido en Slack, pero no se pudo guardar el link del hilo en el issue (${(error as Error).message}): el próximo pedido va a abrir un hilo nuevo.`
+    }
+  }
+
+  /**
+   * Si el hilo ya pidió review de este PR: el PR está anotado en el bloque (`PR: <url>`) o en el
+   * mensaje que abrió el hilo (un hilo que nació en el pedido de review siempre lo trae,
+   * `withThreadRefs`). Si la raíz no se puede leer, se asume que sí: es lo que hacía antes.
+   */
+  private async reviewedIn(thread: string, section: string, prUrl: string): Promise<boolean> {
+    if (section.includes(prUrl)) return true
+    try {
+      const { channel } = parseSlackPermalink(thread)
+      const [root] = await this.options.slack.replies({ channel, ts: threadTsOf(thread) }, 1)
+      return root === undefined || (root.text ?? '').includes(prUrl)
+    } catch {
+      return true
     }
   }
 
