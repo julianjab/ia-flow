@@ -289,6 +289,12 @@ export const AgentDoc = z.strictObject({
     .array(
       z.strictObject({
         id: z.string().min(1),
+        /** Sólo providers de este tipo (`anthropic-api`, `claude-cli`…); su `config` es la de
+         *  ese tipo, y se valida como tal. */
+        type: z
+          .string()
+          .regex(/^[a-z][a-z0-9-]*$/)
+          .optional(),
         config: z.record(z.string(), z.unknown()).optional(),
         when: ConditionRows.optional(),
         whenText: WhenTextNode.optional(),

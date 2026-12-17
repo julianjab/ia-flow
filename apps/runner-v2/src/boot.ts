@@ -221,7 +221,7 @@ function validateProviderConfigs(
     // Cada candidato con la config de SU provider: la de anthropic-api no vale en claude-cli.
     for (const candidate of step.candidates) {
       try {
-        validatorFor(candidate.id)?.(candidate.config)
+        validatorFor(candidate.id, candidate.type)?.(candidate.config)
       } catch (err) {
         throw new Error(
           `agente "${step.id}" (${where}), provider ${candidate.id}: ${(err as Error).message}`,

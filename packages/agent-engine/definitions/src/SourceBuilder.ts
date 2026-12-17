@@ -183,6 +183,7 @@ export class SourceBuilder {
               ? {
                   providers: doc.providers.map((choice, i) => ({
                     id: choice.id,
+                    ...(choice.type ? { type: choice.type } : {}),
                     ...(choice.config ? { config: choice.config } : {}),
                     when: Condition.fromRows(choice.when),
                     ...located(where(`providers[${i}].whenText`), () =>

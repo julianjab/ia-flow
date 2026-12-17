@@ -142,6 +142,7 @@ describe('hostSettings', () => {
       maxConcurrent: 1,
       accepts: [{ field: 'repo', op: 'eq', value: 'eks' }],
       provider: 'claude-tmux',
+      providerType: 'claude-cli',
     })
   })
 

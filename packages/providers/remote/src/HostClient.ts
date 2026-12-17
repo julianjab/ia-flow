@@ -31,6 +31,8 @@ export interface HostClientOptions {
   token: string
   /** Default: `Bearer` (el token compartido de hosts). */
   authScheme?: 'Bearer' | 'GitHub'
+  /** El tipo de su provider (`SubscribeRequest.providerType`). */
+  providerType?: string
   name: string
   maxConcurrent: number
   accepts: AcceptRow[]
@@ -63,6 +65,8 @@ export class HostClient {
   private statsTimer: ReturnType<typeof setInterval> | undefined
   /** Un runner anterior a `/stats` contesta 404: se avisa una vez y se deja de insistir. */
   private statsUnsupported = false
+  /** Un runner anterior a `providerType`: se supo una vez y no se vuelve a intentar. */
+  private untypedRunner = false
 
   constructor(private readonly options: HostClientOptions) {
     this.base = options.runnerUrl.replace(/\/+$/, '')
@@ -114,11 +118,30 @@ export class HostClient {
   }
 
   private async subscribe(): Promise<string> {
-    const res = await this.post('/hosts/subscribe', {
+    const request = {
       name: this.options.name,
       maxConcurrent: this.options.maxConcurrent,
       accepts: this.options.accepts,
-    })
+    }
+    const typed = this.options.providerType && !this.untypedRunner
+    let res = await this.post(
+      '/hosts/subscribe',
+      typed ? { ...request, providerType: this.options.providerType } : request,
+    )
+    // Un runner anterior no conoce `providerType`: una vez, y sólo si el 400 es por esa clave, se
+    // suscribe sin él. Sigue siendo el mismo host, con los mismos `accepts` y su provider: el runner
+    // sólo deja de ofrecerle las entradas con `type` (las sin `type` le llegan como siempre).
+    if (typed && res.status === 400) {
+      const detail = await res.text()
+      if (!detail.includes('providerType')) {
+        throw new Error(`suscripción rechazada: HTTP 400 ${detail}`)
+      }
+      this.untypedRunner = true
+      this.log.warn(
+        `el runner no conoce providerType: me suscribo sin tipo (sólo recibo entradas sin \`type\`)`,
+      )
+      res = await this.post('/hosts/subscribe', request)
+    }
     if (!res.ok) throw new Error(`suscripción rechazada: HTTP ${res.status} ${await res.text()}`)
     const { session, provider, leaseMs } = SubscribeResponse.parse(await res.json())
     this.log.info(`suscrito a ${this.base} como ${provider} (lease ${leaseMs} ms)`)

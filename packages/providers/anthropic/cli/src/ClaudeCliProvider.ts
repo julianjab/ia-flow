@@ -71,6 +71,7 @@ let sharedServer: RunServer | undefined
  */
 export class ClaudeCliProvider implements Provider {
   readonly id: string
+  readonly kind = 'claude-cli'
   // El CLI trabaja el worktree con sus tools (`Read`, `Edit`, `Bash`, `Task`): las del agente que
   // hacen lo mismo no le llegan por MCP.
   readonly workspace = 'native' as const

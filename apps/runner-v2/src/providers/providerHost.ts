@@ -46,7 +46,14 @@ import { ClosedPrWorktrees, githubPullRequests } from '../workspace/ClosedPrWork
 import { HostWorktrees } from '../workspace/HostWorktrees.js'
 import { mountWorkspace } from '../workspace/mountWorkspace.js'
 import { apiConfigTranslator } from './hostApiConfig.js'
-import { ANTHROPIC_PROVIDER, CLAUDE_CLI_TYPE, createProvider, providerIds } from './providers.js'
+import { cliConfigGuard } from './hostCliConfig.js'
+import {
+  ANTHROPIC_PROVIDER,
+  CLAUDE_CLI_TYPE,
+  createProvider,
+  providerIds,
+  providerTypeOf,
+} from './providers.js'
 
 export interface HostSettings {
   name: string
@@ -58,6 +65,8 @@ export interface HostSettings {
   accepts: NonNullable<RunnerConfig['host']['accepts']>
   /** El id del provider con que corre las tareas (de `providers`). */
   provider: string
+  /** Su tipo (`claude-cli`, `anthropic-api`): lo declara al suscribirse. */
+  providerType?: string
 }
 
 /** Qué presta y a quién, de `host:` y `providers:` de su runner.yaml, más el ambiente (gana). */
@@ -65,6 +74,8 @@ export function hostSettings(cfg: RunnerConfig, env = process.env): HostSettings
   const name = env.IA_FLOW_HOST_NAME?.trim() || cfg.host.name
   const runner = env.IA_FLOW_HOST_RUNNER_URL?.trim() || cfg.host.runner
   const github = cfg.host.auth === 'github'
+  const provider = hostProvider(cfg)
+  const providerType = providerTypeOf(cfg.providers, provider)
   // Con `auth: github`, un token de GitHub sólo para esto: el runner le pregunta a GitHub quién es
   // (`read:user`, `read:org`) y rechaza uno con más scopes. Nunca GITHUB_TOKEN: el de clonar suele
   // traer `repo`.
@@ -85,7 +96,8 @@ export function hostSettings(cfg: RunnerConfig, env = process.env): HostSettings
     authScheme: github ? 'GitHub' : 'Bearer',
     maxConcurrent: cfg.host.maxConcurrent ?? 1,
     accepts: cfg.host.accepts ?? [],
-    provider: hostProvider(cfg),
+    provider,
+    ...(providerType ? { providerType } : {}),
   }
 }
 
@@ -172,17 +184,17 @@ export async function mountHost(
     log: opts.log,
   })
   // Se arma antes de suscribirse: una config del provider mal escrita no arranca.
-  const run = hostTaskRunner(cfg, settings.provider, {
-    provider,
-    session,
-    gitCredential: () => github.auth.getToken(),
-    log: opts.log,
-    worktrees,
-  })
+  const run = hostTaskRunner(
+    cfg,
+    settings.provider,
+    { provider, session, gitCredential: () => github.auth.getToken(), log: opts.log, worktrees },
+    settings.authScheme === 'GitHub',
+  )
   const client = new HostClient({
     runnerUrl: settings.runner,
     token: settings.token,
     authScheme: settings.authScheme,
+    ...(settings.providerType ? { providerType: settings.providerType } : {}),
     name: settings.name,
     maxConcurrent: settings.maxConcurrent,
     accepts: settings.accepts,
@@ -199,10 +211,16 @@ export function hostTaskRunner(
   cfg: RunnerConfig,
   providerId: string,
   deps: Omit<Parameters<typeof providerTaskRunner>[0], 'providerConfig'>,
+  /** El host se suscribe con identidad de GitHub: es la máquina de una persona, y sin `agentLimits`
+   *  propios el CLI se cierra (`hostCliConfig.ts`). */
+  identity = false,
 ): TaskRunner {
-  if (providerId !== ANTHROPIC_PROVIDER) return providerTaskRunner(deps)
-  const adapt = apiConfigTranslator(cfg.providers[ANTHROPIC_PROVIDER], deps.log)
-  return providerTaskRunner({ ...deps, providerConfig: adapt })
+  if (providerId === ANTHROPIC_PROVIDER) {
+    const adapt = apiConfigTranslator(cfg.providers[ANTHROPIC_PROVIDER], deps.log)
+    return providerTaskRunner({ ...deps, providerConfig: adapt })
+  }
+  const guard = cliConfigGuard(cfg.providers[providerId], identity)
+  return providerTaskRunner({ ...deps, providerConfig: guard })
 }
 
 /**

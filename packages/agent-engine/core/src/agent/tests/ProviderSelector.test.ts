@@ -252,6 +252,48 @@ describe('Agent with several provider candidates', () => {
       expect(api.runs).toEqual([])
     })
 
+    it('with type, covers only the providers of that kind, each entry with its own config', async () => {
+      const cli = provider('remote:laptop', { kind: 'claude-cli' })
+      const api = provider('remote:desktop', { kind: 'anthropic-api' })
+      const untyped = provider('remote:old')
+      const registry = new ProviderRegistry()
+        .register(cli.provider)
+        .register(untyped.provider)
+        .register(api.provider)
+      const entries = [
+        { id: 'remote:*', type: 'anthropic-api', config: { model: 'claude-opus-5-5' } },
+        { id: 'anthropic-api' },
+      ]
+      registry.register(provider('anthropic-api').provider)
+      const result = await agent(registry, entries).run(ctx())
+      // El primer host registrado es CLI: la entrada de tipo anthropic-api lo saltea.
+      expect(result.provider).toBe('remote:desktop')
+      expect(api.runs[0]?.providerConfig).toEqual({ model: 'claude-opus-5-5' })
+      expect(cli.runs).toEqual([])
+      expect(untyped.runs).toEqual([])
+    })
+
+    it('without type, any kind (as today)', async () => {
+      const cli = provider('remote:laptop', { kind: 'claude-cli' })
+      const registry = new ProviderRegistry().register(cli.provider)
+      const result = await agent(registry, [{ id: 'remote:*', config: { model: 'opus' } }]).run(
+        ctx(),
+      )
+      expect(result.provider).toBe('remote:laptop')
+    })
+
+    it('a typed entry with no provider of its kind falls to the next one', async () => {
+      const cli = provider('remote:laptop', { kind: 'claude-cli' })
+      const api = provider('anthropic-api', { kind: 'anthropic-api' })
+      const registry = new ProviderRegistry().register(cli.provider).register(api.provider)
+      const result = await agent(registry, [
+        { id: 'remote:*', type: 'anthropic-api', config: { model: 'claude-opus-5-5' } },
+        { id: 'anthropic-api' },
+      ]).run(ctx())
+      expect(result.provider).toBe('anthropic-api')
+      expect(cli.runs).toEqual([])
+    })
+
     it('with none registered, falls to the next candidate', async () => {
       const api = provider('anthropic-api')
       const registry = new ProviderRegistry().register(api.provider)
