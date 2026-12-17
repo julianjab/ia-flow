@@ -13,6 +13,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { DispatchJournal, DispatchRecord, DomainEvent } from '@ia-flow/agent-engine'
 import {
+  type EventCursor,
   migrate,
   SqliteActivityReader,
   SqliteDispatchJournal,
@@ -96,6 +97,8 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
   const conversations = new SqliteConversationStore(database)
   const improvements = new SqliteImprovementStore(database)
 
+  // Hasta dónde llegó el vaciado de los payloads skipped, entre corridas de la poda.
+  const skippedCursor: { at?: EventCursor } = {}
   return {
     activity: new SqliteActivity(
       new SqliteActivityReader(database),
@@ -121,7 +124,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
       traceListeners.add(listener)
       return () => traceListeners.delete(listener)
     },
-    pruneSteps: () => pruneSteps(cfg, database, improvements, conversations),
+    pruneSteps: () => pruneSteps(cfg, database, improvements, conversations, skippedCursor),
     close: () => database.close(),
   }
 }
@@ -137,12 +140,20 @@ function* pruneSteps(
   database: Database,
   improvements: { prune(cutoff: string): void },
   conversations: { prune(cutoff: string): void },
+  skipped: { at?: EventCursor },
 ): Generator<unknown> {
   const events = daysAgo(cfg.inbox.retentionDays)
   const traces = daysAgo(cfg.inbox.traceRetentionDays ?? cfg.inbox.retentionDays)
   const reader = new SqliteActivityReader(database)
   if (cfg.inbox.skippedPayloadDays !== undefined) {
-    yield* reader.clearSkippedPayloads(daysAgo(cfg.inbox.skippedPayloadDays))
+    const from = skipped.at
+    for (const step of reader.clearSkippedPayloads(daysAgo(cfg.inbox.skippedPayloadDays), {
+      ...(from ? { from } : {}),
+    })) {
+      // Hasta dónde miró: la corrida siguiente sigue de ahí (un reinicio vuelve a empezar, una vez).
+      skipped.at = step.cursor
+      yield step
+    }
   }
   yield* reader.pruneSteps({ events, traces })
   improvements.prune(events)
