@@ -5,6 +5,7 @@ import { SlackChannelHistoryAction } from '../SlackChannelHistoryAction.js'
 import { SlackPostMessageAction } from '../SlackPostMessageAction.js'
 import { SlackPublishHomeAction } from '../SlackPublishHomeAction.js'
 import { SlackReadThreadAction } from '../SlackReadThreadAction.js'
+import { SlackSetStatusAction, SlackWorkingMarks } from '../SlackSetStatusAction.js'
 
 const ctx = (): PipelineExecutionContext => ({
   event: createEvent('e', {}),
@@ -142,6 +143,87 @@ describe('slack actions', () => {
         action.asTool(ctx()).handler({ channel: 'C1', text: 'x', thread: THREAD }),
       ).rejects.toThrow(/no vino de Slack/)
       expect(calls).toEqual([])
+    })
+  })
+
+  describe('slack_set_status: «está pensando…» en el hilo', () => {
+    const run = (action: SlackSetStatusAction, input: Record<string, unknown>) =>
+      action.asTool(ctx()).handler(input)
+
+    it('pone el estado nativo del hilo, con sus mensajes que rotan', async () => {
+      const { client, calls } = fakeSlack({})
+      await run(new SlackSetStatusAction(client, new SlackWorkingMarks()), {
+        channel: 'C1',
+        thread_ts: '1.0',
+        message_ts: '1.5',
+        status: 'está pensando…',
+        loading_messages: ['leyendo el hilo'],
+      })
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toContain('assistant.threads.setStatus')
+      expect(JSON.parse(calls[0]?.split(' ').slice(1).join(' ') ?? '{}')).toEqual({
+        channel_id: 'C1',
+        thread_ts: '1.0',
+        status: 'está pensando…',
+        loading_messages: ['leyendo el hilo'],
+      })
+    })
+
+    it('un DM o una mención suelta no traen thread_ts: el hilo es el mensaje', async () => {
+      const { client, calls } = fakeSlack({})
+      await run(new SlackSetStatusAction(client, new SlackWorkingMarks()), {
+        channel: 'D1',
+        thread_ts: '',
+        message_ts: '2.0',
+        status: 'está pensando…',
+      })
+      expect(calls[0]).toContain('"thread_ts":"2.0"')
+    })
+
+    it('si Slack rechaza el estado, pone 👀 en el mensaje y slack_post_message la saca al contestar', async () => {
+      const { client, calls } = fakeSlack({
+        'assistant.threads.setStatus': { ok: false, error: 'not_allowed' },
+        'chat.postMessage': { channel: 'C1', ts: '1.9' },
+        'chat.getPermalink': { permalink: 'https://x.slack.com/archives/C1/p19' },
+      })
+      const marks = new SlackWorkingMarks()
+      const note = await run(new SlackSetStatusAction(client, marks), {
+        channel: 'C1',
+        thread_ts: '1.0',
+        message_ts: '1.5',
+        status: 'está pensando…',
+      })
+      expect(note).toContain('not_allowed')
+      expect(calls[1]).toContain('reactions.add')
+      expect(calls[1]).toContain('"timestamp":"1.5"')
+      await new SlackPostMessageAction(client, { marks }).asTool(ctx()).handler({
+        channel: 'C1',
+        text: 'listo',
+        thread: 'https://x.slack.com/archives/C1/p1500000000000000?thread_ts=1.0',
+      })
+      const removed = calls.filter((call) => call.includes('reactions.remove'))
+      expect(removed).toHaveLength(1)
+      expect(removed[0]).toContain('"timestamp":"1.5"')
+    })
+
+    it('status vacío limpia: la 👀 si había, si no el estado nativo', async () => {
+      const { client, calls } = fakeSlack({
+        'assistant.threads.setStatus': { ok: false, error: 'not_allowed' },
+      })
+      const marks = new SlackWorkingMarks()
+      const action = new SlackSetStatusAction(client, marks)
+      const where = { channel: 'C1', thread_ts: '1.0', message_ts: '1.5' }
+      await run(action, { ...where, status: 'está pensando…' })
+      await run(action, { ...where, status: '' })
+      expect(calls.at(-1)).toContain('reactions.remove')
+
+      // Sin 👀: saca el estado, y si Slack ya lo había sacado (se contestó) no falla.
+      const native = fakeSlack({})
+      await run(new SlackSetStatusAction(native.client, new SlackWorkingMarks()), {
+        ...where,
+        status: '',
+      })
+      expect(native.calls[0]).toContain('"status":""')
     })
   })
 })
