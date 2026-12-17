@@ -923,11 +923,23 @@ declara para `remote:*` suele estar escrito para el CLI. El host lo traduce así
 | `mode`, `surface`, `env`, `timeoutMinutes`, `maxStopNudges` | Los descarta: sólo cambian cómo se lanza el CLI. Una línea de log nombra las claves, nunca los valores de `env` |
 | `args`, `disallowedTools` con algo | La corrida falla: cambian lo que el agente puede hacer, y la Messages API no lo puede cumplir (sus tools son las que manda el runner) |
 
+Lo que el agente pisa del host (`maxTokens`, `maxToolRounds`, `effort`, `model`…) lo paga la cuenta
+de quien presta la máquina. Con `agentLimits`, el host le pone topes: lo que se pasa hace fallar la
+corrida. Sin `agentLimits`, el agente pisa clave por clave, como siempre. Descartar `env` puede
+perder un tope que el agente pusiera ahí (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`); `agentLimits` es el lugar
+para tenerlo. Los `systemPrompts` del agente se **suman** a los del host, después de ellos, y no los
+reemplazan.
+
 ```yaml
 # runner.yaml del host
 providers:
   anthropic-api:
     modelAliases: { haiku: claude-haiku-5-5 }   # se suma a los defaults (o los pisa)
+    agentLimits:
+      allow: [ model, effort, maxTokens, maxToolRounds, systemPrompts ]   # lo que un agente puede pedir
+      models: [ claude-sonnet-5-5, claude-opus-5-5 ]                       # ya traducidos
+      effort: [ low, medium, high ]
+      max: { maxTokens: 32000, maxToolRounds: 200, thinkingBudgetTokens: 16000 }
 host:
   provider: anthropic-api
 ```

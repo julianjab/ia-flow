@@ -45,7 +45,7 @@ import { machineResources } from '../telemetry/resources.js'
 import { ClosedPrWorktrees, githubPullRequests } from '../workspace/ClosedPrWorktrees.js'
 import { HostWorktrees } from '../workspace/HostWorktrees.js'
 import { mountWorkspace } from '../workspace/mountWorkspace.js'
-import { apiProviderConfig, modelAliasesOf } from './hostApiConfig.js'
+import { apiConfigTranslator } from './hostApiConfig.js'
 import { ANTHROPIC_PROVIDER, CLAUDE_CLI_TYPE, createProvider, providerIds } from './providers.js'
 
 export interface HostSettings {
@@ -89,24 +89,6 @@ export function hostSettings(cfg: RunnerConfig, env = process.env): HostSettings
   }
 }
 
-/** Para un host con la Messages API: alias del CLI → id de la API, y fuera lo que sólo entiende el
- *  CLI, con una línea de log por corrida que lo cambió. */
-export function apiConfigTranslator(
-  providerConfig: Record<string, unknown> | undefined,
-  log: (line: string) => void,
-): (raw: Record<string, unknown>, agentId: string) => Record<string, unknown> {
-  const aliases = modelAliasesOf(providerConfig)
-  return (raw, agentId) => {
-    const { config, dropped, aliased } = apiProviderConfig(raw, aliases)
-    const notes = [
-      ...(aliased ? [`model ${aliased.from} → ${aliased.to}`] : []),
-      ...(dropped.length ? [`sin ${dropped.join(', ')} (son del CLI)`] : []),
-    ]
-    if (notes.length) log(`${agentId}: providerConfig para la Messages API: ${notes.join('; ')}`)
-    return config
-  }
-}
-
 /** Saca de `env` las credenciales de hosts (`IA_FLOW_HOST_*`). */
 export function scrubHostSecrets(env: NodeJS.ProcessEnv = process.env): void {
   for (const name of Object.keys(env)) {
@@ -141,6 +123,9 @@ export interface MountedHost {
   worktrees: HostWorktrees
   /** Lo que quedó en disco de un PR que ya se cerró: worktree, carriles y branch local. */
   closedPrs: ClosedPrWorktrees
+  /** Con la Messages API: cómo se traduce el `providerConfig` de cada corrida (`hostApiConfig.ts`).
+   *  Es el mismo que recibe `providerTaskRunner`. */
+  adaptConfig?: (raw: Record<string, unknown>, agentId: string) => Record<string, unknown>
 }
 
 /** Cada cuánto barre los worktrees que quedaron en disco (además de al arrancar). */
@@ -189,6 +174,12 @@ export async function mountHost(
     cwd: (ctx) => session.dirFor(ctx),
     log: opts.log,
   })
+  // Con la Messages API, el `providerConfig` que viaja (escrito para el CLI) se traduce; con
+  // claude-cli, tal cual. Se arma antes de suscribirse: una config mal escrita no arranca.
+  const adaptConfig =
+    settings.provider === ANTHROPIC_PROVIDER
+      ? apiConfigTranslator(cfg.providers[ANTHROPIC_PROVIDER], opts.log)
+      : undefined
   const client = new HostClient({
     runnerUrl: settings.runner,
     token: settings.token,
@@ -204,12 +195,17 @@ export async function mountHost(
       gitCredential: () => github.auth.getToken(),
       log: opts.log,
       worktrees,
-      ...(settings.provider === ANTHROPIC_PROVIDER
-        ? { providerConfig: apiConfigTranslator(cfg.providers[ANTHROPIC_PROVIDER], opts.log) }
-        : {}),
+      ...(adaptConfig ? { providerConfig: adaptConfig } : {}),
     }),
   })
-  return { client, settings, githubAuthMode: github.mode, worktrees, closedPrs }
+  return {
+    client,
+    settings,
+    githubAuthMode: github.mode,
+    worktrees,
+    closedPrs,
+    ...(adaptConfig ? { adaptConfig } : {}),
+  }
 }
 
 /**
