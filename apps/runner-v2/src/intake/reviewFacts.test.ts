@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'bun:test'
-import { Condition } from '@ia-flow/agent-engine'
+import {
+  Capabilities,
+  CapabilityTextClassifier,
+  Condition,
+  EventBus,
+  FunctionAction,
+} from '@ia-flow/agent-engine'
 import type { RawThread } from '@ia-flow/github-tools'
+import { WHEN_TEXT_EXPENDABLE } from './payload.js'
 import { reviewThreadFacts, THREAD_BODY_MAX, THREAD_LIST_MAX } from './reviewFacts.js'
 import { type TaskInput, taskPayload } from './task.js'
 
@@ -136,5 +143,42 @@ describe('taskPayload — pull_request_review', () => {
   it('otro evento no trae `threads`', () => {
     const { payload } = taskPayload(reviewInput([thread('a')], { emit: 'pull_request' }))
     expect(payload).not.toHaveProperty('threads')
+  })
+})
+
+describe('el whenText de un review, con lo que el runner recorta primero', () => {
+  it('el body entero del review sobrevive a un PRD y un timeline largos', async () => {
+    let event = ''
+    const classifier = new CapabilityTextClassifier(
+      new Capabilities(
+        {
+          whenText: new FunctionAction({
+            fn: (ctx) => {
+              event = String((ctx.event.payload as { event: string }).event)
+              return { matches: true, reason: 'pide cambios' }
+            },
+          }),
+        },
+        new EventBus(),
+      ),
+      { expendable: WHEN_TEXT_EXPENDABLE },
+    )
+    const body = `${'Revisá el manejo de errores del cliente. '.repeat(60)}FIN`
+    const input = reviewInput([thread('a', { review: REVIEW, body: 'h'.repeat(900) })])
+    const { payload } = taskPayload({
+      ...input,
+      issueComments: [{ body: 'c'.repeat(20_000), created_at: '2026-12-01T00:00:00Z' }],
+      extra: {
+        ...input.extra,
+        body,
+        review: { ...(input.extra?.review as object), body },
+      },
+    })
+    await classifier.classify({ whenText: { text: '¿pide trabajo?' }, subject: payload })
+    expect(event.length).toBeLessThan(13_000)
+    const seen = JSON.parse(event)
+    expect(seen.review.body).toBe(body)
+    expect(seen.body).toBe(body)
+    expect(seen.threads.list[0].body).toBe('h'.repeat(900))
   })
 })

@@ -235,6 +235,55 @@ describe('CapabilityTextClassifier', () => {
     expect(event).toContain('Por qué no hiciste lo que te indiqué')
   })
 
+  it('cuts the expendable fields first: a long review body survives a huge PRD and timeline', async () => {
+    let event = ''
+    const fn: FunctionAction['fn'] = (ctx) => {
+      event = String((ctx.event.payload as { event: string }).event)
+      return { matches: false, reason: '' }
+    }
+    const subject = {
+      task: { description: 'd'.repeat(30_000), comments: 'c'.repeat(30_000), title: 'T' },
+      review: { body: `${'b'.repeat(4_500)}FIN`, state: 'commented' },
+    }
+    const classify = (options?: { expendable: string[] }) =>
+      new CapabilityTextClassifier(
+        new Capabilities({ whenText: new FunctionAction({ fn }) }, bus),
+        options,
+      ).classify({ whenText: { text: 'x' }, subject })
+
+    // Without expendable fields, every text goes down evenly and the body loses its end.
+    await classify()
+    expect(event).not.toContain('FIN')
+    await classify({ expendable: ['task.description', 'task.comments'] })
+    expect(event.length).toBeLessThan(13_000)
+    expect(event).toContain(`${'b'.repeat(4_500)}FIN`)
+    expect(JSON.parse(event).task.title).toBe('T')
+  })
+
+  it('when the expendable fields are not enough, the even cap still makes it fit', async () => {
+    let event = ''
+    const classifier = new CapabilityTextClassifier(
+      new Capabilities(
+        {
+          whenText: new FunctionAction({
+            fn: (ctx) => {
+              event = String((ctx.event.payload as { event: string }).event)
+              return { matches: false, reason: '' }
+            },
+          }),
+        },
+        bus,
+      ),
+      { expendable: ['task'] },
+    )
+    await classifier.classify({
+      whenText: { text: 'x' },
+      subject: { task: { description: 'd'.repeat(5_000) }, body: 'a'.repeat(30_000) },
+    })
+    expect(event.length).toBeLessThan(13_000)
+    expect(JSON.parse(event).task.description).toBe('…(recortado)')
+  })
+
   it('with fields, the classifier sees only those fields, with their structure', async () => {
     let event = ''
     const classifier = classifierWith((ctx) => {
