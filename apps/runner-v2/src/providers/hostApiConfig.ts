@@ -84,19 +84,7 @@ export function apiProviderConfig(
   raw: Record<string, unknown>,
   options: TranslateOptions = {},
 ): TranslatedConfig {
-  const config: Record<string, unknown> = {}
-  const dropped: string[] = []
-  for (const [key, value] of Object.entries(raw)) {
-    if ((CLI_PERMISSION_KEYS as readonly string[]).includes(key)) {
-      if (Array.isArray(value) && value.length === 0) continue
-      throw new Error(
-        `providerConfig.${key}: es del CLI y cambia lo que el agente puede hacer; la Messages API no ` +
-          'lo puede cumplir. Corré este agente en un host con claude-cli, o sacalo de su remote:*.',
-      )
-    }
-    if ((CLI_LAUNCH_KEYS as readonly string[]).includes(key)) dropped.push(key)
-    else config[key] = value
-  }
+  const { config, dropped } = withoutCliKeys(raw)
   const aliased = translateModel(config, options.aliases ?? DEFAULT_MODEL_ALIASES)
   if (Array.isArray(config.systemPrompts) && options.hostSystemPrompts?.length) {
     config.systemPrompts = [...options.hostSystemPrompts, ...(config.systemPrompts as string[])]
@@ -108,6 +96,29 @@ export function apiProviderConfig(
     if (options.limits.max?.maxTokens !== undefined) config.bumpMaxTokensOnTruncation = false
   }
   return { config, dropped, ...(aliased ? { aliased } : {}) }
+}
+
+/** Fuera lo del CLI: lo de lanzamiento se descarta (con su nombre en `dropped`), lo de permisos con
+ *  algo hace fallar la corrida. */
+function withoutCliKeys(raw: Record<string, unknown>): {
+  config: Record<string, unknown>
+  dropped: string[]
+} {
+  const config: Record<string, unknown> = {}
+  const dropped: string[] = []
+  for (const [key, value] of Object.entries(raw)) {
+    const permission = (CLI_PERMISSION_KEYS as readonly string[]).includes(key)
+    if (permission && !(Array.isArray(value) && value.length === 0)) {
+      throw new Error(
+        `providerConfig.${key}: es del CLI y cambia lo que el agente puede hacer; la Messages API no ` +
+          'lo puede cumplir. Corré este agente en un host con claude-cli, o sacalo de su remote:*.',
+      )
+    }
+    if (permission) continue
+    if ((CLI_LAUNCH_KEYS as readonly string[]).includes(key)) dropped.push(key)
+    else config[key] = value
+  }
+  return { config, dropped }
 }
 
 function translateModel(
