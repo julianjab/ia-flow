@@ -9,7 +9,13 @@
  * rechaza. En la pipeline de una tarea (la retrospectiva) el contexto es esa tarea, y un issue
  * propuesto queda en la bandeja. Fuera de los dos, fallan diciendo por qué.
  */
-import { Action, type PipelineExecutionContext, type ToolInputSchema } from '@ia-flow/agent-engine'
+import {
+  Action,
+  type PipelineExecutionContext,
+  render,
+  type ToolInputSchema,
+  templateRoot,
+} from '@ia-flow/agent-engine'
 import { ImprovementTargetSchema } from '@ia-flow/shared'
 import { z } from 'zod'
 import {
@@ -60,7 +66,11 @@ class AssistantTool<S extends ToolInputSchema> extends Action<S, string> {
     private readonly desk: AssistantDesk,
     /** El agente que la tiene: firma lo que propone en una pipeline. */
     private readonly agent: string | undefined,
-    private readonly read: (session: AssistantSession, input: z.infer<S>) => unknown,
+    private readonly read: (
+      session: AssistantSession,
+      input: z.infer<S>,
+      ctx: PipelineExecutionContext,
+    ) => unknown,
     /** `false` para una lectura que ya se acota sola (paginada): cortarla perdería lo que sigue. */
     private readonly capped = true,
   ) {
@@ -68,9 +78,30 @@ class AssistantTool<S extends ToolInputSchema> extends Action<S, string> {
   }
 
   async execute(input: z.infer<S>, ctx: PipelineExecutionContext): Promise<string> {
-    const value = await this.read(this.desk.sessionFor(ctx, this.agent), input)
+    const value = await this.read(this.desk.sessionFor(ctx, this.agent), input, ctx)
     return asToolResult(value, { capped: this.capped })
   }
+}
+
+/**
+ * La opción `for` de la acción: el login de GitHub cuya bandeja lee `assistant_list_tasks`, fijado
+ * por la config (`options: { for: '{{steps.asker.login}}' }`). Con ella el modelo no elige de quién
+ * es la bandeja: la tool no tiene `for` y lee la de este login. Es una plantilla que se resuelve
+ * en cada corrida (las `options` son estáticas al crear la acción, el login no).
+ */
+const PinnedFor = z.object({ for: z.string().min(1).optional() })
+
+/** El login al que apunta `template` en esta corrida; falla cerrado si queda vacío: leer la bandeja
+ *  de todo el runner con un login que no se pudo resolver sería lo contrario de fijarlo. */
+function pinnedLogin(template: string, ctx: PipelineExecutionContext): string {
+  const login = render(template, templateRoot(ctx))
+  if (typeof login !== 'string' || login.trim() === '') {
+    throw new Error(
+      'assistant_list_tasks: la opción `for` de la config no resolvió a ningún login de GitHub; ' +
+        'no se lee la bandeja del runner. Quien pregunta no está identificado.',
+    )
+  }
+  return login.trim()
 }
 
 function tools(
@@ -79,21 +110,9 @@ function tools(
   options: Record<string, unknown> = {},
 ): Action[] {
   const repos = ImprovementRepos.parse(options)
+  const pinnedFor = PinnedFor.parse(options).for
   return [
-    new AssistantTool(
-      'assistant_list_tasks',
-      'La bandeja del contexto, en el orden a seguir: primero las decisiones (need=te necesita, fail=falló), cada una con `priority` (1 = lo primero que conviene hacer) y `reasons` (por qué va en ese lugar: cercanía a Done, cuántas tareas destraba —`unlocks`—, quién falló); después lo que corre (run) o espera turno (queue), sin `priority`. Cada tarea trae su caso, por qué está ahí y qué acciones aplican; una con ejecución viva trae `running`: cuándo fue su último paso (`last_step_at`), hace cuántos segundos (`idle_seconds`) y en qué está cada agente (`agents`). Con `for` (un login de GitHub), sólo las tareas de esa persona —asignadas, abiertas por ella o con un PR que le pidió review—, cada una con `relations` (por qué es suya): la respuesta a "¿qué tengo pendiente?". `now` es la hora del runner.',
-      z.strictObject({
-        for: z
-          .string()
-          .min(1)
-          .optional()
-          .describe('Login de GitHub de quien pregunta, para su bandeja'),
-      }),
-      desk,
-      agent,
-      (session, input) => session.listTasks(input.for),
-    ),
+    listTasks(desk, agent, pinnedFor),
     listBoard(desk, agent),
     new AssistantTool(
       'assistant_get_task',
@@ -305,6 +324,44 @@ function tools(
         ),
     ),
   ]
+}
+
+/**
+ * La bandeja del contexto. Con `pinnedFor` (la opción `for` de la acción) es la de ESE login y la
+ * tool no recibe `for`: el modelo —o un texto que le inyecten— no puede pedir la de otra persona.
+ */
+function listTasks(
+  desk: AssistantDesk,
+  agent: string | undefined,
+  pinnedFor: string | undefined,
+): Action {
+  const base =
+    'La bandeja del contexto, en el orden a seguir: primero las decisiones (need=te necesita, fail=falló), cada una con `priority` (1 = lo primero que conviene hacer) y `reasons` (por qué va en ese lugar: cercanía a Done, cuántas tareas destraba —`unlocks`—, quién falló); después lo que corre (run) o espera turno (queue), sin `priority`. Cada tarea trae su caso, por qué está ahí y qué acciones aplican; una con ejecución viva trae `running`: cuándo fue su último paso (`last_step_at`), hace cuántos segundos (`idle_seconds`) y en qué está cada agente (`agents`). '
+  const rest = '`now` es la hora del runner.'
+  if (pinnedFor !== undefined) {
+    return new AssistantTool(
+      'assistant_list_tasks',
+      `${base}Es la bandeja de quien pregunta —lo fija la config—: sólo sus tareas —asignadas, abiertas por esa persona o con un PR que le pidió review—, cada una con \`relations\` (por qué es suya). No recibe parámetros: la respuesta a "¿qué tengo pendiente?". ${rest}`,
+      z.strictObject({}),
+      desk,
+      agent,
+      (session, _input, ctx) => session.listTasks(pinnedLogin(pinnedFor, ctx)),
+    )
+  }
+  return new AssistantTool(
+    'assistant_list_tasks',
+    `${base}Con \`for\` (un login de GitHub), sólo las tareas de esa persona —asignadas, abiertas por ella o con un PR que le pidió review—, cada una con \`relations\` (por qué es suya): la respuesta a "¿qué tengo pendiente?". ${rest}`,
+    z.strictObject({
+      for: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Login de GitHub de quien pregunta, para su bandeja'),
+    }),
+    desk,
+    agent,
+    (session, input) => session.listTasks(input.for),
+  )
 }
 
 /** Leer el board entero por columna: lo que la bandeja muestra y lo que no. Se pagina sola. */
