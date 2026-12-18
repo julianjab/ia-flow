@@ -136,56 +136,77 @@ y en un deploy.
 ### Subagentes: un agente llama a otro de la config (`agents:`)
 
 Un agente puede declarar `agents:`: otros agentes de la fuente que llama como tools. Cada entrada es
-UNA tool con ese nombre sobre un agente de `agents/` (`ref`), ajustado como un paso (`brief`,
-`withoutActions`, `exits`). El modelo elige qué pedir, nunca a quién.
+UNA tool con ese nombre sobre un agente de `agents/` (`ref`). **Del `ref` salen el prompt y las
+salidas** (`brief`, `exits`, como un paso); **lo que puede hacer sale de quien lo llama**, y nunca
+más. El modelo elige qué pedir, nunca a quién.
 
 ```yaml
 # agents/asistente.yaml
 id: asistente
 provider: anthropic-api
-mcpServers: [ github-mcp-readonly ]
+mcpServers: [ github-mcp, jira-mcp ]
+actions: [ read_board, slack_post_message ]
 agents:
   draft_prd:
     ref: refiner
     description: Arma un PRD técnico contra el código de un repo, sin issue
     brief: Sin issue: entregá el PRD en tu resultado.
-    withoutActions: [ issue_body ]
-    mcp: { github-mcp: github-mcp-readonly }   # cada MCP del refiner, a uno que el asistente declara
+    withoutActions: [ read_board ]   # actions del asistente que no hereda
+    mcp: { jira-mcp: false }         # MCP del asistente que no hereda (sólo quita)
     maxConcurrent: 2       # por ejecución de quien llama
     timeoutMinutes: 20     # pasado, se corta y quien llama sigue
     maxToolRounds: 40      # el tope de vueltas del subagente: su costo
 ```
 
+**Qué hereda el subagente** (fase 1):
+
+- `fs_read`/`fs_list`/`fs_grep` sobre el directorio de la corrida (abajo), las tenga o no el padre;
+- **las actions del padre que no escriben** (`sideEffects: none`), menos `withoutActions`;
+- **los MCP del padre en su variante de lectura**, menos los que `mcp:` pone en `false`. La variante
+  la dice el catálogo de `runner.yaml`, no el agente:
+
+  ```yaml
+  mcp:
+    - id: github-mcp
+      config: { type: http, url: https://api.githubcopilot.com/mcp/, authorizationToken: ${GITHUB_TOKEN} }
+      readOnlyAs: github-mcp-readonly   # un subagente cuyo padre declara github-mcp recibe éste
+    - id: github-mcp-readonly
+      config: { type: http, url: https://api.githubcopilot.com/mcp/readonly, authorizationToken: ${GITHUB_TOKEN} }
+      readOnly: true                    # lo hereda tal cual
+  ```
+
+  `readOnly: true` es una **afirmación de quien escribe la config**: el runner no la comprueba.
+  Verificala contra el `tools/list` del servidor (todas las tools con `readOnlyHint: true`) antes de
+  marcarlo. `readOnlyAs` tiene que apuntar a una entrada con `readOnly: true`; si no, no carga.
+
+**Qué NO hereda nunca:** lo que escribe (una action con `sideEffects` distinto de `none` o con
+`allowWrite`), `bash_run` (su `env` trae credenciales y red), `run_agent`, otro subagente
+(profundidad 1), un MCP sin marca de lectura, y nada del `ref` (sus actions ni sus MCP). Lo que el
+padre tiene y el subagente no recibe se loguea al cargar.
+
 **Al cargar** (rompe `mountRunner`, diciendo dónde): el `ref` existe, no es el mismo agente ni
 declara sus propios `agents:` (profundidad 1), no hay dos entradas al mismo agente, el nombre es de
-tool y no pisa una action, y **cada MCP del referido va a uno que el padre ya declara o a `false`**
-—uno sin mapear, o a uno que el padre no tiene, no carga—. En esta fase el padre tiene que correr
-con providers del runner (`anthropic-api`): uno en el CLI (`type: claude-cli`) o en un host remoto
-(`remote:*`) no puede tener subagentes todavía. `from: claude` (los `.claude/agents` del repo)
-tampoco, todavía.
+tool y no pisa una action, y `withoutActions` y `mcp` nombran actions y MCP **del padre**. En esta
+fase el padre tiene que correr con providers del runner (`anthropic-api`): uno en el CLI
+(`type: claude-cli`) o en un host remoto (`remote:*`) no puede tener subagentes todavía.
+`from: claude` (los `.claude/agents` del repo) tampoco, todavía.
 
-**El subagente corre con el provider del padre**; el del referido se ignora. Qué puede hacer y dónde
-lee lo decide **quién pide**, no la forma del evento:
+**El subagente corre con el provider del padre**; el del referido se ignora. Dónde lee lo decide
+**quién pide**, no la forma del evento:
 
-1. **Una persona por Slack** (un `slack.message`, o un comentario que llegó por un hilo, con su
-   usuario en `slack.users`), haya task o no: el modo estricto.
+1. **Una persona por Slack** (un `slack.message`, o un comentario que llegó por un hilo), haya task
+   o no. Su usuario tiene que estar en `slack.users`: una persona sin mapear no delega.
    - El repo (`repo` de la tool) tiene que estar en el catálogo de la fuente, y esa persona tiene
      que poder leerlo (`collaborators/{login}/permission`, de `read` para arriba, con la identidad
      del runner; si GitHub no contesta, no corre).
    - Lee una **copia de solo lectura** de la rama por defecto (`<worktreeBase>/snapshots/<id>`, la
      carpeta 0700), que se suelta siempre.
-   - **Sólo `fs_read`/`fs_list`/`fs_grep` sobre la copia**: ni MCP, ni actions suyas. Cualquiera de
-     ésos lee con la identidad del runner lo que sea (otro repo, un issue privado), y el permiso que
-     se miró es el de la persona sobre ESE repo.
-2. **Sin persona, dentro de una task** (la pipeline de la task): lee el **worktree de la task**, con
-   las tools de disco de lectura, más **sólo lo que el padre ya tiene**: las actions del referido que
-   no escriben y el padre también tiene, y los MCP mapeados a los del padre. Nunca algo que el padre
-   no tenga, nada que escriba. Corre con el evento del padre: sus `{{task.*}}` se rellenan.
+2. **Sin persona, dentro de una task** (la pipeline de la task): lee el **worktree de la task**.
+   Corre con el evento del padre: sus `{{task.*}}` se rellenan.
 3. **Sin persona y sin task**, no corre.
 
-Siempre: ni `bash_run` (ni su `env`), ni `run_agent`, ni otro subagente (profundidad 1); sin
-`onStart`, `injects` ni reportes; todas sus salidas (también una duda o un prerrequisito) vuelven
-como resultado, nunca como transiciones.
+En los dos casos hereda lo mismo (arriba). Siempre sin `onStart`, `injects` ni reportes; todas sus
+salidas (también una duda o un prerrequisito) vuelven como resultado, nunca como transiciones.
 
 **El pedido es un dato.** Antes del prompt del referido va un brief: quién lo llamó, dónde lee, y el
 pedido entre marcas con un nonce de la corrida, sin caracteres invisibles y con `<`, `>`, `[` y `]`

@@ -293,15 +293,15 @@ export const SubagentNode = z.strictObject({
   description: z.string().min(10),
   /** Se antepone a su prompt: qué se le pide en este rol. */
   brief: z.string().optional(),
-  /** Ids de sus actions que no recibe como subagente. */
+  /** Ids de actions del agente que lo llama que el subagente no hereda. */
   withoutActions: z.array(z.string().min(1)).min(1).optional(),
   /** Las salidas que ofrece como subagente (como las de un paso). */
   exits: z.record(z.string(), StepExitNode).optional(),
   /**
-   * Cada MCP que declara el agente referido: a uno que ya declara quien lo llama (su variante de
-   * lectura) o `false` (sin él). Uno sin mapear no carga.
+   * MCP del agente que lo llama que el subagente no hereda: `<id>: false`. Sólo quita; la variante
+   * de lectura la dice el catálogo, no el agente.
    */
-  mcp: z.record(z.string().min(1), z.union([z.string().min(1), z.literal(false)])).optional(),
+  mcp: z.record(z.string().min(1), z.literal(false)).optional(),
   /** Cuántas llamadas suyas a la vez desde una misma ejecución. */
   maxConcurrent: z.number().int().positive().max(8).optional(),
   /** Cuánto puede tardar: pasado, se corta. */

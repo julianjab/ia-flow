@@ -96,13 +96,15 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   outcomes`): misma ejecución, mismo grafo, origen `step`. La misma salida en `routes` y `outcomes`
   no carga. Un agente sin salidas tiene `done`.
 - **`agents:` de un agente son sus subagentes** (`SubagentNode`): cada entrada es una tool con ese
-  nombre (la regex de una tool) sobre otro agente de la fuente (`ref`), ajustado como un paso
-  (`brief`, `withoutActions`, `exits`). La tool la arma la app (`catalogs.subagents`, que recibe el
-  agente ya ajustado, los providers y los ids de las actions del padre, y los MCP mapeados); sin
-  ella no carga. Al cargar: el `ref` existe, no es uno mismo ni declara `agents:` (profundidad 1),
-  no hay dos entradas al mismo agente, el nombre no pisa una action, y cada MCP del referido va a
-  uno que el PADRE declara o a `false` —uno sin mapear, o a uno que el padre no tiene, no carga—.
-  `from: claude` todavía no (fase 2).
+  nombre (la regex de una tool) sobre otro agente de la fuente (`ref`). Del `ref` salen el prompt y
+  las salidas (`brief`, `exits`, como un paso); lo que puede hacer sale del PADRE: sus actions
+  (menos `withoutActions`, que nombra actions del padre) y sus MCP, cada uno en su variante de
+  lectura (`catalogs.readOnlyMcp`; uno sin variante no llega y se loguea), menos `mcp: { <id>: false }`
+  (ids del padre; sólo quita). Lo del `ref` (sus actions, sus MCP) no llega nunca. La tool la arma la
+  app (`catalogs.subagents`, que recibe el agente ajustado, los providers y las actions del padre, y
+  los MCP de lectura) y decide cuáles de esas actions hereda; sin ella no carga. Al cargar: el `ref`
+  existe, no es uno mismo ni declara `agents:` (profundidad 1), no hay dos entradas al mismo agente,
+  y el nombre no pisa una action. `from: claude` todavía no (fase 2).
 - **MCP por id** salen de `catalogs.mcpServers`; un id que no está se omite con un aviso (un
   servidor que no respondió al arrancar) y el agente corre sin él.
 - **Un tipo de paso nuevo es una `StepFactory`** en `catalogs.steps`: no se toca el loader.
