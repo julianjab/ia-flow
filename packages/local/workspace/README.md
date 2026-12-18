@@ -129,11 +129,16 @@ El modelo nunca le pasa a git un string que git interprete a su manera:
 - **Topes:** 64 KB de salida, 20 s, `max_count` ≤ 200, patrones ≤ 200 caracteres, `blame` ≤ 2000
   líneas. El proceso nace en su propio grupo: el plazo o el tope matan el grupo entero.
 - **Versión:** git ≥ 2.24 (`--end-of-options`); se mira una vez y falla cerrado.
+- **Dónde está git:** sólo `/usr/bin/git` o `/bin/git`. Una imagen con git sólo en
+  `/usr/local/bin` hace fallar cerrado las `git_*` (no el runner): instalalo en `/usr/bin`. En
+  macOS, `/usr/bin/git` es el shim de `xcrun`: sin las Command Line Tools, la primera `git_*` abre
+  el diálogo de instalación en esa Mac.
 
 **Copias huérfanas:** `createSnapshot` anota su dueño (`snapshots/.owners/<id>.json`: PID, host,
 hora) y `sweepSnapshots` sólo suelta una cuyo dueño es de esta máquina y ya no vive, o que tiene
 más de 24 h: otro proceso sobre el mismo `snapshots/` (otra réplica, un `--event` a mano) no pierde
-las suyas.
+las suyas. El dueño anota también el espacio de PIDs (`/proc/self/ns/pid`): dos contenedores con el
+mismo hostname y el volumen compartido no se miran los PIDs entre sí (sólo cuenta la edad).
 
 **Qué ve:** la copia de `createSnapshot` es un worktree cuyo `.git` apunta al gitdir del clone
 compartido: lee su `config` (lo escribe el runner) y los objetos de TODAS sus ramas. Es lo que la
