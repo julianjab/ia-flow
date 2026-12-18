@@ -341,8 +341,9 @@ Las **propuestas del asistente** (`assistant_propose_action`, `assistant_propose
 rechazan cuando el pedido vino de una persona por Slack (un DM, una mención, o un comentario que
 llegó por un hilo). El runner las valida como siempre y las guarda en `slack_proposal` (sqlite:
 sobreviven a un reinicio). Después las publica en ese hilo con **Confirmar** y **Cancelar**. El
-mensaje muestra **todo lo que se ejecuta**, como texto plano (un `*`, un `` ` `` o un salto de línea
-del modelo no dibujan campos falsos): el repo, la tarea, la acción, la columna, los labels y
+mensaje muestra **todo lo que se ejecuta**. Lo que escribió el modelo se muestra sin formato, a
+propósito: va como texto plano, así un `*`, un `` ` `` o un salto de línea no dibujan campos falsos,
+y un `<!channel>` o un link no se activan. Muestra el repo, la tarea, la acción, la columna, los labels y
 el cuerpo o el comentario completos, partidos en secciones si hace falta. Lo que no entra entero en
 un mensaje no se publica: el modelo recibe un error que le dice que la persona la confirme desde la
 web. Hay que agregar una pipeline que atienda los clics:
