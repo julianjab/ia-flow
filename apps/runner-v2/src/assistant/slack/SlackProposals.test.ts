@@ -41,8 +41,11 @@ function setup(
   const ephemerals: Array<{ channel: string; user: string; text: string }> = []
   const executed: Array<{ proposal: AssistantProposal; login: string }> = []
   const checked: string[] = []
+  const links: Array<string | undefined> = []
   const slack = {
     enabled: true,
+    permalink: async (channel: string, ts: string) =>
+      `https://acme.slack.com/archives/${channel}/p${ts}`,
     postMessage: async (input: Posted) => {
       posts.push(input)
       return { channel: input.channel, ts: `50.${posts.length}` }
@@ -61,8 +64,9 @@ function setup(
       checked.push(login)
       await (opts.canPush ?? (async () => undefined))(login)
     },
-    execute: async (proposal, login) => {
+    execute: async (proposal, { login, link }) => {
       executed.push({ proposal, login })
+      links.push(link)
       return opts.execute ? opts.execute(proposal, login) : 'acme/api#7 → Build'
     },
   }
@@ -115,6 +119,7 @@ function setup(
     ephemerals,
     executed,
     checked,
+    links,
     buttons,
     click,
     make,
@@ -160,6 +165,7 @@ describe('SlackProposals.click', () => {
       { proposal: expect.objectContaining({ ref: 'acme/api#7' }), login: 'alice' },
     ])
     expect(t.checked).toEqual(['alice'])
+    expect(t.links).toEqual(['https://acme.slack.com/archives/D1/p50.1'])
     expect(t.updates.at(-1)?.text).toContain('Confirmada por <@UALICE> (alice)')
     // Doble clic o reintento: ya decidida, no se ejecuta de nuevo.
     expect(await t.click('confirm')).toBe('decided')
@@ -360,6 +366,7 @@ describe('SlackProposals refusals without the bot', () => {
         enabled: true,
         postMessage: async () => ({ channel: 'D1', ts: '50.1' }),
         updateMessage: async () => {},
+        permalink: async () => 'https://acme.slack.com/archives/D1/p1',
         postEphemeral: async () => {
           throw new Error('channel_not_found')
         },

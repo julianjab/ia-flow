@@ -20,6 +20,7 @@ function github(routes: Record<string, () => Response | Promise<Response>>) {
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+const LINK = 'https://acme.slack.com/archives/D1/p50'
 const PERMISSION = '/repos/acme/api/collaborators/alice/permission'
 
 describe('assertLoginCanPush', () => {
@@ -115,18 +116,19 @@ describe('slackProposalExecutor', () => {
       reason: '',
       comment: 'listo',
     }
-    expect(await t.executor.execute(proposal, 'alice')).toBe('hecho')
+    expect(await t.executor.execute(proposal, { login: 'alice', link: LINK })).toBe('hecho')
     const [ref, request, actor] = (t.calls[0]?.args ?? []) as [string, { comment: string }, unknown]
     expect(ref).toBe('acme/api#7')
-    expect(request.comment).toBe(signedBy('listo', 'alice'))
-    expect(actor).toEqual({ client: t.client, login: 'alice', onBehalfOf: true })
+    expect(request.comment).toBe(signedBy('listo', 'alice', LINK))
+    expect(request.comment).toContain(`[desde Slack](${LINK})`)
+    expect(actor).toEqual({ client: t.client, login: 'alice', onBehalfOf: true, link: LINK })
   })
 
   it('moves and changes labels through BoardMoves', async () => {
     const t = deps()
     await t.executor.execute(
       { id: 'p', kind: 'move', ref: 'acme/api#7', status: 'Build', label: 'Mover', reason: '' },
-      'alice',
+      { login: 'alice' },
     )
     await t.executor.execute(
       {
@@ -137,7 +139,7 @@ describe('slackProposalExecutor', () => {
         label: 'Sacar',
         reason: '',
       },
-      'alice',
+      { login: 'alice' },
     )
     expect(t.calls.map((c) => [c.what, c.args[0], c.args[1]])).toEqual([
       ['move', 'acme/api#7', 'Build'],
@@ -158,7 +160,7 @@ describe('slackProposalExecutor', () => {
         reason: '',
         board: { project_id: 'acme', status: 'Todo' },
       },
-      'alice',
+      { login: 'alice' },
     )
     expect(message).toBe('acme/api#42 abierto y en Todo')
     const created = t.http.find((call) => call.path === '/repos/acme/api/issues')
