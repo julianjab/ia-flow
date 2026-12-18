@@ -93,6 +93,17 @@ export type HostStats = z.infer<typeof HostStats>
  * Un host que no lo manda (o un valor que no cumple esto) acepta, como siempre. Sólo frena
  * trabajo nuevo: lo que ya corre sigue.
  */
+/** Cada carácter de control (C0, DEL y C1: saltos de línea, escapes ANSI) pasa a ser un
+ *  espacio, y los espacios seguidos quedan en uno. */
+export function withoutControlChars(text: string): string {
+  let out = ''
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0
+    out += code < 0x20 || (code >= 0x7f && code <= 0x9f) ? ' ' : char
+  }
+  return out.replace(/ {2,}/g, ' ')
+}
+
 export const HostAvailability = z.object({
   accepting: z.boolean(),
   /** Por qué no acepta: va al motivo del selector, a los logs y a la UI. Llega del host, así que
@@ -100,12 +111,7 @@ export const HostAvailability = z.object({
    *  del runner) y a lo sumo 200 caracteres. */
   reason: z
     .string()
-    .transform((text) =>
-      text
-        .replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')
-        .trim()
-        .slice(0, 200),
-    )
+    .transform((text) => withoutControlChars(text).trim().slice(0, 200))
     .optional(),
 })
 export type HostAvailability = z.infer<typeof HostAvailability>
