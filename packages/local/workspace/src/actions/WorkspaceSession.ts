@@ -49,6 +49,8 @@ export class WorkspaceSession {
   private readonly writes = new Map<string, Promise<unknown>>()
   /** El subagente que escribe en cada worktree ahora (`claimWriter`): uno a la vez. */
   private readonly writers = new Set<string>()
+  /** Lo que se re-verifica antes de usar o publicar un worktree (`guard`). */
+  private readonly guards = new Map<string, () => Promise<void>>()
 
   constructor(
     readonly manager: WorkspaceManager,
@@ -83,22 +85,36 @@ export class WorkspaceSession {
   }
 
   /**
-   * Corre `fn` cuando ninguna otra escritura del mismo worktree está corriendo: las tools que
-   * escriben (`fs_write`, `fs_edit`, `bash_run`) del agente y de su subagente, aunque el modelo las
-   * pida en paralelo, no se pisan. Se suelta siempre, falle o no.
+   * Una escritura en el worktree (`fs_write`, `fs_edit`, `bash_run`). Sin un subagente escritor
+   * (`claimWriter`), corre en el acto, como siempre. Con uno, espera a las que ya están corriendo en
+   * ese worktree (del agente o del subagente, aunque el modelo las pida en paralelo): no se pisan.
+   * Se suelta siempre, falle o no.
    */
   withWriteLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
-    const before = this.writes.get(dir) ?? Promise.resolve()
-    const run = before.then(fn, fn)
-    const tail = run.then(
-      () => undefined,
-      () => undefined,
-    )
+    const before = this.writers.has(dir) ? (this.writes.get(dir) ?? Promise.resolve()) : undefined
+    const run = before ? before.then(fn, fn) : fn()
+    // Todas las que siguen en vuelo, para que una que llega con el escritor activo las espere.
+    const tail = Promise.allSettled([this.writes.get(dir), run]).then(() => undefined)
     this.writes.set(dir, tail)
     void tail.then(() => {
       if (this.writes.get(dir) === tail) this.writes.delete(dir)
     })
     return run
+  }
+
+  /**
+   * Lo que se vuelve a verificar en un worktree antes de que lo use otra corrida (`create`: un CLI,
+   * otro agente) o antes de publicarlo (`publish_branch`): lo registra quien dejó escribir ahí a
+   * un subagente (`.claude/`, `.mcp.json`…, que un proceso de fondo podría tocar después). Uno por
+   * worktree; mientras viva el proceso.
+   */
+  guard(dir: string, check: () => Promise<void>): void {
+    this.guards.set(dir, check)
+  }
+
+  /** Corre la verificación de `dir`, si hay. Tira si no pudo: no se usa ni se publica el árbol. */
+  async verify(dir: string): Promise<void> {
+    await this.guards.get(dir)?.()
   }
 
   /**
@@ -143,6 +159,8 @@ export class WorkspaceSession {
     const { path, branch, dependencies } = ctx.lane
       ? await this.manager.getOrCreateLaneWorktree(target.task, repoBasePath, ctx.lane, opts)
       : await this.manager.getOrCreateWorktree(target.task, repoBasePath, opts)
+    // Una corrida nueva sobre un worktree donde escribió un subagente: antes de usarlo, lo protegido.
+    await this.verify(path)
     return { target, path, branch, repoBasePath, dependencies }
   }
 }

@@ -17,5 +17,6 @@ export {
   WORKSPACE_TOOLS,
   type WorkspaceActionOptions,
   WorkspaceToolAction,
+  withReapedBackground,
   workspaceAction,
 } from './WorkspaceToolAction.js'

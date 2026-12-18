@@ -75,6 +75,19 @@ export const WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
   'bash_run',
 ])
 
+/** Marca de una corrida cuyo `bash_run` no deja nada de fondo (`reapOnExit`): la de un subagente
+ *  que escribe con las tools de su padre (`withReapedBackground`). */
+const REAP_BACKGROUND = Symbol('ia-flow.reapBackground')
+
+/** La corrida `ctx`, marcada para que sus `bash_run` maten lo que dejen de fondo al terminar. Es
+ *  la misma corrida (mismo evento: mismo worktree), con la marca. */
+export function withReapedBackground(ctx: PipelineExecutionContext): PipelineExecutionContext {
+  return Object.assign(Object.create(Object.getPrototypeOf(ctx)), ctx, { [REAP_BACKGROUND]: true })
+}
+
+const reapsBackground = (ctx?: PipelineExecutionContext) =>
+  (ctx as unknown as Record<symbol, unknown> | undefined)?.[REAP_BACKGROUND] === true
+
 export interface WorkspaceActionOptions {
   /** La credencial que `bash_run` le pasa a los `git` de red (ver `BashRunToolOptions`). Sin
    *  esto, el agente no puede publicar su branch: el worktree no tiene credenciales. Recibe la
@@ -113,6 +126,7 @@ export function workspaceAction(
         new BashRunTool({
           baseDir: dir,
           policy,
+          ...(reapsBackground(ctx) ? { reapOnExit: true } : {}),
           ...(gitCredential ? { gitCredential: () => gitCredential(ctx) } : {}),
           passEnv,
           ...limits,
