@@ -218,14 +218,18 @@ agents:
   las pida en paralelo). Sin un subagente escritor, las escrituras de un agente no se esperan
   (como siempre). Si falla a mitad, el worktree queda como lo dejó: el resultado lo dice y el padre
   revisa con `git_diff`/`fs_*` antes de seguir.
-- **Lo que ejecuta otra cosa después no se toca**, aunque el padre pueda: `.claude/`, `.mcp.json`,
-  `CLAUDE.md` y `AGENTS.md` (un `claude` posterior), `.github/` (el CI con sus secretos cuando el
-  padre publique), `.husky/` y `.envrc`, en cualquier nivel y sin distinguir mayúsculas.
-  `fs_write`/`fs_edit` los rechazan, también por un symlink que ya estaba (sin `bash_run`, el
-  subagente no crea symlinks ni deja procesos: lo protegido no cambia por otro camino).
-- **El padre revisa el diff antes de publicar.** Los scripts de `package.json` y el resto del
-  código no se protegen (un subagente que arregla tests los toca de verdad): el brief le pide al
-  subagente la lista de archivos que cambió.
+- **Lo que ejecuta otra cosa después no se toca**, aunque el padre pueda, en cualquier nivel y sin
+  distinguir mayúsculas: un `claude` posterior (`.claude/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`),
+  el CI con sus secretos cuando el padre publique (`.github/`, `.gitlab-ci.yml`, `.circleci/`,
+  `Jenkinsfile`), los hooks de git (`.husky/`, `.pre-commit-config.yaml`, `.gitmodules`), el gestor
+  de paquetes (`.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`, `.pnpmfile.cjs`), el editor y el
+  contenedor de desarrollo (`.vscode/`, `.devcontainer/`), `Makefile` y `.envrc`. `fs_write`/
+  `fs_edit` los rechazan, también por un symlink que ya estaba (sin `bash_run`, el subagente no
+  crea symlinks ni deja procesos: lo protegido no cambia por otro camino).
+- **Es una lista de exclusión y no es exhaustiva.** Los scripts de `package.json` y el resto del
+  código no se protegen (un subagente que arregla tests los toca de verdad). **La barrera de fondo
+  es que el padre revise el diff antes de publicar**: el brief le pide al subagente la lista
+  completa de archivos que cambió.
 
 **Al cargar** (rompe `mountRunner`, diciendo dónde): el `ref` existe, no es el mismo agente ni
 declara sus propios `agents:` (profundidad 1), no hay dos entradas al mismo agente, el nombre es de
