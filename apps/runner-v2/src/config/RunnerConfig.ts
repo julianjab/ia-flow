@@ -171,6 +171,14 @@ const TemplateName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]*$/, 'el nombre de una carpeta de templates/')
 
+/** `slack.proposals` resuelto: cómo se confirman las propuestas del asistente en Slack. */
+export interface SlackProposalSettings {
+  ttlMinutes: number
+  confirmBy: 'requester' | 'writer'
+  maxPendingPerUser: number
+  maxPendingPerChannel: number
+}
+
 export const RunnerFileSchema = z.strictObject({
   /** Slack: quién es cada persona allá. `users` mapea el login de GitHub al usuario de Slack, para
    *  taguear al asignado de una task (`request_slack_review`). Se lee al arrancar. */
@@ -182,6 +190,20 @@ export const RunnerFileSchema = z.strictObject({
           const ids = Object.values(users).map((user) => user.id)
           return new Set(ids).size === ids.length
         }, 'dos logins con el mismo id de Slack: la búsqueda inversa (Slack → GitHub) sería ambigua')
+        .optional(),
+      /** Las propuestas del asistente en Slack (un mensaje con Confirmar y Cancelar). */
+      proposals: z
+        .strictObject({
+          /** Cuánto vale un botón desde que se publica, en minutos (default 15, hasta 24 h). */
+          ttlMinutes: z.number().int().positive().max(1440).optional(),
+          /** Quién puede confirmar: sólo quien la pidió (`requester`, default) o cualquiera que
+           *  pueda escribir en el repo (`writer`). Siempre con permiso de escritura y con login
+           *  en `slack.users`. */
+          confirmBy: z.enum(['requester', 'writer']).optional(),
+          /** Cuántas pendientes a la vez por persona (default 5) y por canal (default 20). */
+          maxPendingPerUser: z.number().int().positive().max(100).optional(),
+          maxPendingPerChannel: z.number().int().positive().max(500).optional(),
+        })
         .optional(),
     })
     .optional(),
@@ -440,8 +462,9 @@ export interface RunnerConfig {
   runnerPath: string
   settings: NonNullable<RunnerFile['settings']>
   github: NonNullable<RunnerFile['github']>
-  /** `slack.users` de `runner.yaml`: login de GitHub → usuario de Slack. */
-  slack: { users: SlackUserDirectory }
+  /** `slack.users` de `runner.yaml`: login de GitHub → usuario de Slack. `proposals`, cómo se
+   *  confirman las propuestas en Slack. */
+  slack: { users: SlackUserDirectory; proposals: SlackProposalSettings }
   providers: Record<string, Record<string, unknown>>
   host: NonNullable<RunnerFile['host']>
   /** `hosts:` de runner.yaml: los hosts con identidad de GitHub (del lado del runner). */
@@ -676,7 +699,15 @@ export function loadRunnerConfig(path: string): RunnerConfig {
     runnerPath,
     settings: file.settings ?? {},
     github: withKeyPath(file.github ?? {}, dir),
-    slack: { users: file.slack?.users ?? {} },
+    slack: {
+      users: file.slack?.users ?? {},
+      proposals: {
+        ttlMinutes: file.slack?.proposals?.ttlMinutes ?? 15,
+        confirmBy: file.slack?.proposals?.confirmBy ?? 'requester',
+        maxPendingPerUser: file.slack?.proposals?.maxPendingPerUser ?? 5,
+        maxPendingPerChannel: file.slack?.proposals?.maxPendingPerChannel ?? 20,
+      },
+    },
     providers: file.providers,
     host: file.host ?? {},
     hosts: file.hosts ?? {},

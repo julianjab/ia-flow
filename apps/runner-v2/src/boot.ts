@@ -17,6 +17,7 @@
  *      ejecuciones en SQLite (`bun-sqlite`), el tick y el clasificador de los `whenText`. Lee las
  *      fuentes en cada evento: las fijas y las de los ámbitos prendidos.
  */
+import { dirname } from 'node:path'
 import {
   type DispatchJournal,
   type Engine,
@@ -53,10 +54,14 @@ import { type BlockDefinitions, ScopeBlocks } from './app/ScopeBlocks.js'
 import { ScopeCatalog } from './app/ScopeCatalog.js'
 import type { ScopeEvents } from './app/scopeReplay.js'
 import { AssistantDesk } from './assistant/AssistantDesk.js'
+import { loadSlackProposalKey } from './assistant/slack/proposalKey.js'
+import { ProposalSigner } from './assistant/slack/proposalSigner.js'
+import { SlackProposals } from './assistant/slack/SlackProposals.js'
 import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
 import { ProjectRegistry } from './config/ProjectRegistry.js'
 import type { ProjectConfig, RunnerConfig } from './config/RunnerConfig.js'
+import { runnerHome } from './config/runnerHome.js'
 import { commentFeedback } from './engine/commentFeedback.js'
 import { LocalClaims } from './engine/LocalClaims.js'
 import { memoryDriver, mountEngine, type StoreDriver } from './engine/mountEngine.js'
@@ -76,6 +81,7 @@ import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
 import { WHEN_TEXT_EXPENDABLE } from './intake/payload.js'
+import { SlackResponseUrls } from './intake/slackResponseUrls.js'
 import { inheritedTaskFields, isRawType, taskEventCatalog } from './intake/taskEventCatalog.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
@@ -397,6 +403,26 @@ function templateActions(cfg: RunnerConfig): Record<string, string[]> {
   )
 }
 
+/**
+ * El firmante de los botones de Slack, con la clave cargada al primer uso: del ambiente o de un
+ * archivo junto a la base del runner (`IA_FLOW_HOME`). Un runner que nunca publica una propuesta
+ * —un test, `bun run runner`— no crea nada en disco.
+ */
+function lazySigner(cfg: RunnerConfig): () => ProposalSigner {
+  let signer: ProposalSigner | undefined
+  return () => {
+    if (!signer) {
+      const executions = cfg.engine.executions
+      const home =
+        executions?.driver === 'bun-sqlite' && executions.path
+          ? dirname(executions.path)
+          : runnerHome()
+      signer = new ProposalSigner(loadSlackProposalKey(process.env, home))
+    }
+    return signer
+  }
+}
+
 export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promise<MountedRunner> {
   const warnings: string[] = []
   const identity = await githubIdentity(cfg, opts)
@@ -428,6 +454,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
   const boards = createBoards(registry, github, cfg.inbox.labels.blocked, (installationId) =>
     installations.clientFor(installationId),
   )
+  const slack = new SlackClient({ token: () => process.env.SLACK_BOT_TOKEN })
+  const slackResponseUrls = new SlackResponseUrls()
   const services: RunnerServices = {
     github,
     githubFor: (installationId) => installations.clientFor(installationId),
@@ -438,9 +466,18 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     // rama. Por el repo de la task, como el clone: una pipeline global sobre la task de un ámbito
     // pushea con el token de esa instalación (T212).
     gitCredential: (repo) => repos.credentialFor(repo),
-    slack: new SlackClient({ token: () => process.env.SLACK_BOT_TOKEN }),
+    slack,
     slackUsers: cfg.slack.users,
     assistant: new AssistantDesk(),
+    // La clave de los botones: la del ambiente o una de IA_FLOW_HOME (0600), nunca en el repo.
+    slackProposals: new SlackProposals({
+      slack,
+      users: cfg.slack.users,
+      settings: cfg.slack.proposals,
+      signer: lazySigner(cfg),
+      responseUrls: slackResponseUrls,
+    }),
+    slackResponseUrls,
     tasks: new TaskDesk(),
     userComments: new UserCommentLedger(),
     localClaims: new LocalClaims(cfg.inbox.labels.local),

@@ -37,6 +37,7 @@ import { noOpReason, relaunchEvent } from './relaunch.js'
 import { resumeStage } from './resumeStage.js'
 import { runnerApi } from './runnerApi.js'
 import { toTraceEntry } from './SqliteActivity.js'
+import { slackProposalExecutor } from './slackProposalExecutor.js'
 import { TaskActions } from './TaskActions.js'
 
 export interface MountedInbox {
@@ -300,6 +301,17 @@ export function mountInbox(
     },
   })
 
+  // Las propuestas del asistente en Slack se ejecutan por el mismo camino que las de la web, con la
+  // identidad del runner a nombre de quien hizo clic.
+  mounted.services.slackProposals.connect({
+    store: store.slackProposals,
+    executor: slackProposalExecutor({
+      actions,
+      moves,
+      githubForRepo: (owner, repo) => mounted.githubForRepo(owner, repo),
+    }),
+  })
+
   const config = (options?: { fullPromptOf?: string }) =>
     configSummary(
       {
@@ -323,6 +335,7 @@ export function mountInbox(
     config,
     improvements: store.improvements,
     traces: store.traceInsight,
+    slackProposals: mounted.services.slackProposals,
     status: () => ({
       projects: specs().map(
         (spec) => `${spec.projectId} (${boards.of(spec.projectId).describe()})`,
