@@ -177,7 +177,7 @@ export class DelegateDesk {
     if (typeof release === 'string') throw new Error(`delegate_agent: ${release}`)
     try {
       await assertCanRead(deps.githubForRepo(repo.owner, repo.repo), repo, login)
-      return await this.inSnapshot(deps, repo, (dir) => this.runIn(call, deps, dir, repo, login))
+      return await this.inSnapshot(deps, repo, (dir) => this.runIn(call, dir, repo, login))
     } finally {
       release()
     }
@@ -218,7 +218,6 @@ export class DelegateDesk {
 
   private async runIn(
     call: DelegateCall,
-    deps: DelegateDeskDeps,
     dir: string,
     repo: { owner: string; repo: string },
     login: string,
