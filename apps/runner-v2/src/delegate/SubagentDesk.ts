@@ -145,10 +145,6 @@ export class SubagentDesk {
     }
     assertPhaseOneParent(request, this.options.nativeProviders ?? new Set(), deps.registry)
     const mode = modeOf(request, input.repo, ctx, deps)
-    const writes = writesIn(request, ctx, mode)
-    if (writes.ignored) {
-      this.log.info(`${request.where}: ${writes.ignored}: el subagente sólo lee`)
-    }
     const caller = ctx.execution?.id ?? ctx.event.id
     const who = mode.kind === 'person' ? mode.login : `task:${mode.task.id}`
     const release = this.limits.acquire(
@@ -159,6 +155,10 @@ export class SubagentDesk {
       channelOf(ctx.event.payload),
     )
     if (typeof release === 'string') throw new Error(`${request.name}: ${release}`)
+    const writes = writesIn(request, ctx, mode)
+    if (writes.ignored) {
+      this.log.info(`${request.where}: ${writes.ignored}: el subagente sólo lee`)
+    }
     // Una corrida vencida sigue contando para los topes hasta que termina de verdad o, como
     // mucho, `abortGraceMs` más (los providers de un subagente tienen que respetar `signal`).
     const background: { running?: Promise<unknown> } = {}
