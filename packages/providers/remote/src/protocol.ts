@@ -87,6 +87,34 @@ export type PollRequest = z.infer<typeof PollRequest>
 export const HostStats = z.record(z.string(), z.unknown())
 export type HostStats = z.infer<typeof HostStats>
 
+/**
+ * `availability` dentro de los stats: si el host acepta trabajo nuevo ahora (`host.pauseWhen`: la
+ * carga o la memoria de su máquina). Lo calcula el proceso del host con lo que lee del sistema.
+ * Un host que no lo manda (o un valor que no cumple esto) acepta, como siempre. Sólo frena
+ * trabajo nuevo: lo que ya corre sigue.
+ */
+/** Lo que no se ve o cambia cómo se lee una línea: los de control (Cc: saltos, escapes ANSI),
+ *  los de formato (Cf: bidi como U+202E, zero-width) y los separadores de línea y párrafo. */
+const INVISIBLE = /[\p{Cc}\p{Cf}\u2028\u2029]/gu
+
+/** Cada carácter invisible o de control pasa a ser un espacio, y los espacios seguidos quedan en
+ *  uno. */
+export function withoutControlChars(text: string): string {
+  return text.replace(INVISIBLE, ' ').replace(/ {2,}/g, ' ')
+}
+
+export const HostAvailability = z.object({
+  accepting: z.boolean(),
+  /** Por qué no acepta: va al motivo del selector, a los logs y a la UI. Llega del host, así que
+   *  se sanea: sin saltos de línea ni caracteres de control (no puede inyectar líneas en el log
+   *  del runner) y a lo sumo 200 caracteres. */
+  reason: z
+    .string()
+    .transform((text) => withoutControlChars(text).trim().slice(0, 200))
+    .optional(),
+})
+export type HostAvailability = z.infer<typeof HostAvailability>
+
 /** Una tool del engine, como la ve el modelo del host: se corre en el runner (`/tools`). */
 export const ToolSpec = z.strictObject({
   name: z.string(),
