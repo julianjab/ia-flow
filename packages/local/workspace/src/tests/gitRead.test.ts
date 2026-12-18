@@ -4,7 +4,7 @@
  * algo. Cada fila de la tabla de evasiones es un test; ninguno puede dejar su marca en disco.
  */
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PipelineExecutionContext } from '@ia-flow/agent-engine'
@@ -57,6 +57,27 @@ function fixture(): Fixture {
   execFileSync('git', ['clone', '-q', bare, clone])
   const copy = join(root, 'worktrees', 'snapshots', 'one')
   git(clone, 'worktree', 'add', '-q', '--detach', copy, 'origin/main')
+  // Un commit "firmado" (cabecera gpgsig) en origin/signed: con log.showSignature, git llamaría a
+  // gpg.program para verificarlo.
+  const tree = git(clone, 'rev-parse', `${second}^{tree}`)
+  const signed = execFileSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], {
+    cwd: clone,
+    encoding: 'utf8',
+    input: [
+      `tree ${tree}`,
+      `parent ${second}`,
+      'author t <t@t> 1700000000 +0000',
+      'committer t <t@t> 1700000000 +0000',
+      'gpgsig -----BEGIN PGP SIGNATURE-----',
+      ' ',
+      ' iQ==',
+      ' -----END PGP SIGNATURE-----',
+      '',
+      'firmado',
+      '',
+    ].join('\n'),
+  }).trim()
+  git(clone, 'update-ref', 'refs/remotes/origin/signed', signed)
   // Lo que el clone podría ejecutar al leer, si algo lo dejara.
   const pwn = (name: string) => {
     const script = join(root, `${name}.sh`)
@@ -102,8 +123,11 @@ const MARKERS = [
   'clean',
   'gpg',
 ] as const
+// Cada test mira sus marcas y las borra: una que aparece se le atribuye al test que la dejó.
 afterEach(() => {
-  for (const marker of MARKERS) expect(existsSync(join(f.markers, marker)), marker).toBe(false)
+  const found = MARKERS.filter((marker) => existsSync(join(f.markers, marker)))
+  for (const marker of found) rmSync(join(f.markers, marker))
+  expect(found).toEqual([])
 })
 
 describe('git_*: what they read', () => {
@@ -123,6 +147,13 @@ describe('git_*: what they read', () => {
     expect(await run('git_diff', f.copy, { from: 'origin/main~2', to: 'origin/main' })).toContain(
       '+tres',
     )
+  })
+
+  it('a signed commit is shown without calling gpg (log.showSignature in the clone)', async () => {
+    expect(await run('git_log', f.copy, { rev: 'origin/signed', max_count: 1 })).toContain(
+      'firmado',
+    )
+    expect(await run('git_show', f.copy, { rev: 'origin/signed' })).toContain('firmado')
   })
 
   it('a short hash resolves to the commit, never to a tag with that name', async () => {
