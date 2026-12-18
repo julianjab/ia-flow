@@ -739,10 +739,11 @@ export class SourceBuilder {
    *  tiene es un error de la config, no algo que se ignora callado. */
   /**
    * Las actions del agente más una tool por subagente (`agents:`), que arma la app
-   * (`catalogs.subagents`). Al cargar se valida lo que el YAML puede decir mal: que el referido
-   * exista, no sea él mismo ni declare subagentes (profundidad 1), que no haya dos entradas al
-   * mismo agente, y que cada MCP del referido esté mapeado a uno que el padre ya declara o a
-   * `false` —un subagente nunca recibe un MCP que el padre no tiene—.
+   * (`catalogs.subagents`). Del referido salen el prompt y las salidas; lo que puede hacer, del
+   * padre: sus actions y sus MCP (en su variante de lectura), menos lo que saquen `withoutActions`
+   * y `mcp`. Al cargar se valida lo que el YAML puede decir mal: que el referido exista, no sea él
+   * mismo ni declare subagentes (profundidad 1), que no haya dos entradas al mismo agente, y que
+   * `withoutActions` y `mcp` nombren cosas del padre.
    */
   private withSubagents(
     doc: AgentDoc,
@@ -757,9 +758,7 @@ export class SourceBuilder {
     const own = (actions ?? []).map((entry) =>
       entry instanceof AllowedAction ? entry.action.id : entry.id,
     )
-    const parentMcp = new Set(
-      (doc.mcpServers ?? []).map((ref) => (typeof ref === 'string' ? ref : ref.id)),
-    )
+    const parentMcp = (doc.mcpServers ?? []).map((ref) => (typeof ref === 'string' ? ref : ref.id))
     const seen = new Map<string, string>()
     const tools = entries.map(([name, node]) => {
       if (!SubagentName.safeParse(name).success) {
@@ -807,16 +806,15 @@ export class SourceBuilder {
                   },
                 ]
               : [],
-          actionIds: own,
+          actions: this.inherited(actions ?? [], node.withoutActions ?? [], where(name)),
         },
         name,
         description: node.description,
         agent: this.agent(ref, {
           ...(node.brief !== undefined ? { brief: node.brief } : {}),
-          ...(node.withoutActions ? { withoutActions: node.withoutActions } : {}),
           ...(node.exits ? { exits: node.exits } : {}),
         }),
-        mcpServers: this.subagentMcp(target.doc, node.mcp ?? {}, parentMcp, where(name)),
+        mcpServers: this.subagentMcp(parentMcp, node.mcp ?? {}, where(name)),
         ...(node.maxConcurrent !== undefined ? { maxConcurrent: node.maxConcurrent } : {}),
         ...(node.timeoutMinutes !== undefined ? { timeoutMinutes: node.timeoutMinutes } : {}),
         ...(node.maxToolRounds !== undefined ? { maxToolRounds: node.maxToolRounds } : {}),
@@ -826,41 +824,55 @@ export class SourceBuilder {
     return [...(actions ?? []), ...tools]
   }
 
-  /** Los MCP de un subagente: cada uno del referido, al que dice `mcp` (que el padre declara) o
-   *  fuera (`false`). Uno sin mapear, o mapeado a uno que el padre no tiene, no carga. */
+  /** Las actions del padre que un subagente puede heredar: todas menos `withoutActions`, que
+   *  tiene que nombrar actions del padre. */
+  private inherited(
+    actions: Array<Action | AllowedAction>,
+    without: string[],
+    where: string,
+  ): Array<Action | AllowedAction> {
+    const idOf = (entry: Action | AllowedAction) =>
+      entry instanceof AllowedAction ? entry.action.id : entry.id
+    const ids = new Set(actions.map(idOf))
+    const unknown = without.filter((id) => !ids.has(id))
+    if (unknown.length > 0) {
+      throw new Error(
+        `${where}: withoutActions nombra ${unknown.join(', ')}, que el agente que lo llama no tiene`,
+      )
+    }
+    return actions.filter((entry) => !without.includes(idOf(entry)))
+  }
+
+  /** Los MCP de un subagente: los del padre, cada uno en su variante de lectura del catálogo
+   *  (`readOnlyMcp`), menos los que `mcp` saca. Uno sin variante de lectura no llega. */
   private subagentMcp(
-    target: AgentDoc,
-    mapping: Record<string, string | false>,
-    parentMcp: ReadonlySet<string>,
+    parentMcp: string[],
+    without: Record<string, false>,
     where: string,
   ): McpServerRef[] {
-    const declared = (target.mcpServers ?? []).map((ref) =>
-      typeof ref === 'string' ? ref : ref.id,
-    )
-    const unknown = Object.keys(mapping).filter((id) => !declared.includes(id))
+    const unknown = Object.keys(without).filter((id) => !parentMcp.includes(id))
     if (unknown.length > 0) {
-      throw new Error(`${where}: mcp: "${target.id}" no declara ${unknown.join(', ')}`)
+      throw new Error(`${where}: mcp: el agente que lo llama no declara ${unknown.join(', ')}`)
     }
-    return declared.flatMap((id) => {
-      const to = mapping[id]
-      if (to === undefined) {
-        throw new Error(
-          `${where}: el agente "${target.id}" declara el MCP "${id}" y mcp no dice a cuál va (uno que el padre declara) o \`false\``,
+    const servers = parentMcp.flatMap((id) => {
+      if (without[id] === false) return []
+      const readId = this.catalogs.readOnlyMcp?.(id)
+      if (!readId) {
+        this.log.info(
+          `${where}: el MCP "${id}" no tiene variante de lectura: el subagente no lo hereda`,
         )
+        return []
       }
-      if (to === false) return []
-      if (!parentMcp.has(to)) {
-        throw new Error(
-          `${where}: mcp: "${id}" → "${to}", que el agente que lo llama no declara: un subagente no recibe un MCP que el padre no tiene`,
-        )
-      }
-      const server = this.catalogs.mcpServers?.[to]
+      const server = this.catalogs.mcpServers?.[readId]
       if (!server) {
-        this.log.warn(`${where}: el MCP "${to}" no está en el catálogo — el subagente corre sin él`)
+        this.log.warn(
+          `${where}: el MCP "${readId}" no está en el catálogo — el subagente corre sin él`,
+        )
         return []
       }
       return [server]
     })
+    return [...new Map(servers.map((server) => [server.id, server])).values()]
   }
 
   private stepActions(

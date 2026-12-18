@@ -1,6 +1,7 @@
 import type {
   Action,
   Agent,
+  AllowedAction,
   FunctionActionProps,
   McpServerRef,
   ProviderRegistry,
@@ -35,15 +36,18 @@ export interface SubagentRequest {
     id: string
     /** Sus providers, en orden: el subagente corre con éstos, no con los del referido. */
     providers: Array<{ id: string; config?: Record<string, unknown> }>
-    /** Los ids de sus actions: un subagente nunca recibe una que el padre no tiene. */
-    actionIds: string[]
+    /** Sus actions, sin las que saca `withoutActions` ni las tools de sus subagentes: lo único
+     *  que el subagente puede heredar (la app decide cuáles, p. ej. sólo las que no escriben). */
+    actions: Array<Action | AllowedAction>
   }
   /** El nombre de la tool. */
   name: string
   description: string
-  /** El agente referido, ya ajustado (`brief`, `withoutActions`, `exits`). */
+  /** El agente referido, ya ajustado (`brief`, `exits`): de él salen el prompt y las salidas, no
+   *  lo que puede hacer. */
   agent: Agent
-  /** Sus MCP ya mapeados: sólo variantes que el padre declara (los `false`, fuera). */
+  /** Los MCP del padre que hereda: la variante de lectura de cada uno (`readOnlyMcp`), sin los que
+   *  saca `mcp: { <id>: false }`. */
   mcpServers: McpServerRef[]
   maxConcurrent?: number
   timeoutMinutes?: number
@@ -86,6 +90,9 @@ export interface Catalogs {
   /** Las tools de los subagentes (`agents:` de un agente). Sin esto, un agente que declara
    *  subagentes no carga. */
   subagents?: SubagentProvider
+  /** La variante de lectura de un MCP del catálogo (él mismo, otro id o `undefined` si no tiene):
+   *  un subagente sólo hereda ésa. Sin esto, ningún MCP llega a un subagente. */
+  readOnlyMcp?: (id: string) => string | undefined
   /** Funciones para `{ function: <nombre> }` (un `FunctionAction`). */
   functions?: Record<string, FunctionActionProps['fn']>
   /** Tools por nombre, para `tools:` de un agente. */
