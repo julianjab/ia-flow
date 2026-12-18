@@ -37,7 +37,13 @@ providerRegistry.register(
       diálogo: el CLI los lee al arrancar.
     - Sin la clave (el runner, los pods) nada cambia.
     - Sólo sale de la config del provider (la del host): el `providerConfig` de un agente no la
-      puede apagar (`mergeClaudeCliConfig` la ignora).
+      puede apagar (`mergeClaudeCliConfig` la ignora). Y con ella activa, la corrida no arranca si
+      `args` trae `--settings`, `--setting-sources`, `--mcp-config` o `--strict-mcp-config`
+      (también `--flag=valor`): un segundo `--settings` podría pisar el que la aplica.
+    - Un `.mcp.json` que es un symlink y no es del usuario del host (sólo puede pasar arriba del
+      home) se ignora, pero el CLI lo sigue y lee. No se ejecuta nada: el `--settings` deja
+      `enableAllProjectMcpServers: false` y, si el CLI pregunta por uno de sus servidores, el
+      launcher lo rechaza.
     - Le gana a un `.claude/settings.json` del repo que habilite el servidor
       (`enableAllProjectMcpServers`, `enabledMcpjsonServers`): probado con Claude Code 2.1.311.
     - **No cubre** lo demás que el repo define en `.claude/settings.json`: `hooks` (como
