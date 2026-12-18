@@ -69,11 +69,12 @@ describe('assertActorCanPush', () => {
 })
 
 describe('slackProposalExecutor', () => {
-  const deps = () => {
+  const deps = (visibility: 'private' | 'public' = 'private') => {
     const calls: Array<{ what: string; args: unknown[] }> = []
     const { client, calls: http } = github({
       [PERMISSION]: () => json({ permission: 'write', user: { login: 'alice' } }),
       '/repos/acme/api/issues': () => json({ number: 42 }),
+      '/repos/acme/api': () => json({ private: visibility === 'private' }),
     })
     const result = (message: string) => ({ ok: true, message, github_login: 'alice' })
     return {
@@ -122,6 +123,25 @@ describe('slackProposalExecutor', () => {
     expect(request.comment).toBe(signedBy('listo', 'alice', LINK))
     expect(request.comment).toContain(`[desde Slack](${LINK})`)
     expect(actor).toEqual({ client: t.client, login: 'alice', onBehalfOf: true, link: LINK })
+  })
+
+  it('in a public repo (or when GitHub does not say), the signature has no link to Slack', async () => {
+    const t = deps('public')
+    await t.executor.execute(
+      {
+        id: 'p',
+        ref: 'acme/api#7',
+        action: 'comment',
+        label: 'Comentar',
+        reason: '',
+        comment: 'listo',
+      },
+      { login: 'alice', link: LINK },
+    )
+    const [, request, actor] = (t.calls[0]?.args ?? []) as [string, { comment: string }, object]
+    expect(request.comment).toBe(signedBy('listo', 'alice'))
+    expect(request.comment).not.toContain('slack.com')
+    expect(actor).not.toHaveProperty('link')
   })
 
   it('moves and changes labels through BoardMoves', async () => {

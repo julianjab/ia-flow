@@ -23,4 +23,15 @@ describe('SlackClickSecrets', () => {
     secrets.remember(click, {})
     expect(secrets.take(click)).toBeUndefined()
   })
+
+  it('a burst of one person does not push out the clicks of the others', () => {
+    const secrets = new SlackClickSecrets()
+    secrets.remember(click, { value: 'alice' })
+    for (let i = 0; i < 600; i++) {
+      secrets.remember({ channel: 'C1', actionTs: `${i}`, user: 'UEVE' }, { value: `${i}` })
+    }
+    expect(secrets.takeValue(click)).toBe('alice')
+    expect(secrets.takeValue({ channel: 'C1', actionTs: '599', user: 'UEVE' })).toBe('599')
+    expect(secrets.takeValue({ channel: 'C1', actionTs: '0', user: 'UEVE' })).toBeUndefined()
+  })
 })

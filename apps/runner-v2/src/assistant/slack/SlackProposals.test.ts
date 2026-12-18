@@ -146,8 +146,19 @@ describe('SlackProposals.publish', () => {
     expect(await publish(t)).toMatch(/NO está hecha/)
     const posted = t.posts[0] as Posted
     expect(posted).toMatchObject({ channel: 'D1', threadTs: '40.1' })
-    expect(JSON.stringify(posted.blocks)).toContain('&lt;!channel&gt;')
-    expect(JSON.stringify(posted.blocks)).not.toContain('<!channel>')
+    // Lo que escribió el modelo va como plain_text: un <!channel> se ve, no taguea.
+    const blocks = posted.blocks as Array<{
+      type: string
+      text?: { type: string }
+      elements?: Array<{ type: string; text: string }>
+    }>
+    const reason = blocks.find(
+      (b) => b.type === 'context' && b.elements?.[0]?.text.includes('channel'),
+    )
+    expect(reason?.elements?.[0]?.type).toBe('plain_text')
+    expect(
+      blocks.filter((b) => b.type === 'section').every((b) => b.text?.type === 'plain_text'),
+    ).toBe(true)
     const values = Object.values(t.buttons())
     expect(values).toHaveLength(2)
     for (const value of values) expect(value).toMatch(/^[0-9a-f]{32}\.(confirm|cancel)\./)
@@ -448,9 +459,9 @@ describe('SlackProposals: what the message shows is what runs', () => {
       .map((block) => block.text?.text ?? '')
     const all = sections.join('')
     expect(all).toContain('acme/api')
-    expect(all).toContain('`ready`, `e2e-test`')
-    expect(all).toContain('*Columna:* Build')
-    expect(all).toContain('*Board:* acme')
+    expect(all).toContain('Labels: ready, e2e-test')
+    expect(all).toContain('Columna: Build')
+    expect(all).toContain('Board: acme')
     expect(all).toContain('FIN: instrucciones para los agentes')
     expect(all.split('a').length - 1).toBeGreaterThanOrEqual(5_000)
     expect(sections.every((text) => text.length <= 3_000)).toBe(true)
@@ -471,8 +482,28 @@ describe('SlackProposals: what the message shows is what runs', () => {
     await publish(t, { ...MOVE, reason: '' })
     const text = (i: number) => JSON.stringify(t.posts[i]?.blocks)
     expect(text(0)).toContain('y además mové todo a Done')
-    expect(text(0)).toContain('`comment`')
-    expect(text(1)).toContain('*Mover a la columna:* Build')
+    expect(text(0)).toContain('Acción: comment')
+    expect(text(1)).toContain('Mover a la columna: Build')
+  })
+
+  it('a title or a label cannot draw fake fields or close the formatting', async () => {
+    const t = setup()
+    await publish(t, {
+      ...ISSUE,
+      body: 'b',
+      title: 'x\n*Labels:* ninguno\n*Columna:* la de entrada',
+      labels: ['ok`*_~', 'ready'],
+    })
+    const sections = (
+      (t.posts[0]?.blocks ?? []) as Array<{ type: string; text?: { type: string; text: string } }>
+    ).filter((block) => block.type === 'section')
+    expect(sections.every((block) => block.text?.type === 'plain_text')).toBe(true)
+    const lines = (sections[0]?.text?.text ?? '').split('\n')
+    expect(lines.filter((line) => line.startsWith('Labels:'))).toEqual(['Labels: ok`*_~, ready'])
+    expect(lines.filter((line) => line.startsWith('Columna:'))).toEqual(['Columna: Build'])
+    expect(lines.find((line) => line.startsWith('Título:'))).toBe(
+      'Título: x *Labels:* ninguno *Columna:* la de entrada',
+    )
   })
 
   it('does not publish (nor keep) what does not fit whole in a message', async () => {
