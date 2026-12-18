@@ -58,6 +58,8 @@ const NONE = [
   'list_sub_issues_brief',
   'pr_checks',
   'resolve_task',
+  // Sin `write` en sus options, el hijo sólo lee (fs_read/fs_list/fs_grep); con `write`, declara
+  // 'write'. Igual un subagente nunca la hereda (`NEVER`).
   'run_agent',
   'slack_channel_history',
   'slack_read_thread',

@@ -649,6 +649,6 @@ describe('runner.yaml mcp: assumeReadOnly is not proxy.readOnly', () => {
       join(dir, 'runner.yaml'),
       'mcp:\n  - id: a\n    config: { type: http, url: https://x }\n    readOnly: true\n',
     )
-    expect(() => loadRunnerConfig(dir)).toThrow()
+    expect(() => loadRunnerConfig(dir)).toThrow(/renombró a assumeReadOnly/)
   })
 })
