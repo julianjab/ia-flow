@@ -7,6 +7,7 @@ import { GithubClient } from '@ia-flow/github-api'
 import { SlackClient } from '@ia-flow/slack-api'
 import { NodeShellRunner, WorkspaceManager, WorkspaceSession } from '@ia-flow/workspace'
 import { AssistantDesk } from '../assistant/AssistantDesk.js'
+import { DelegateDesk } from '../delegate/DelegateDesk.js'
 import { Boards } from '../board/Boards.js'
 import { loadRunnerConfig } from '../config/RunnerConfig.js'
 import { LocalClaims } from '../engine/LocalClaims.js'
@@ -54,6 +55,7 @@ const services: RunnerServices = {
   slackUsers: {},
   boards: new Boards([]),
   assistant: new AssistantDesk(),
+  delegates: new DelegateDesk(),
   tasks: new TaskDesk(),
   userComments: new UserCommentLedger(),
   localClaims: new LocalClaims(undefined),
