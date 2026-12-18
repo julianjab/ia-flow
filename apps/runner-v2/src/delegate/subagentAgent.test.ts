@@ -118,7 +118,7 @@ describe('subagentAgent', () => {
     expect(agent.definition.onStart).toBeUndefined()
   })
 
-  it('refuses disk tools that are not the read-only three', () => {
+  it('refuses disk tools that are not the read-only ones', () => {
     expect(() =>
       subagentAgent({
         request: request(),
@@ -126,7 +126,7 @@ describe('subagentAgent', () => {
         maxToolRounds: 40,
         registry,
       }),
-    ).toThrow(/sólo recibe fs_read/)
+    ).toThrow(/sólo recibe las tools de disco de solo lectura/)
   })
 
   it('says what it does not inherit from the parent', () => {

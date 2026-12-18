@@ -206,7 +206,19 @@ describe('SubagentDesk: a person asks (Slack)', () => {
     const [seen] = t.seen
     // Lo del padre que lee; ni lo que escribe, ni la consola, ni lo del referido (read_any_issue).
     expect(seen?.tools.sort()).toEqual(
-      ['fail_turn', 'fs_grep', 'fs_list', 'fs_read', 'read_board', 'submit_done'].sort(),
+      [
+        'fail_turn',
+        'fs_grep',
+        'fs_list',
+        'fs_read',
+        'git_blame',
+        'git_diff',
+        'git_log',
+        'git_ls_files',
+        'git_show',
+        'read_board',
+        'submit_done',
+      ].sort(),
     )
     expect(seen?.mcp).toEqual(['github-mcp-readonly'])
     expect(seen?.read).toContain('(copia)')
