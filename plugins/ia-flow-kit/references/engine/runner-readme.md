@@ -221,9 +221,13 @@ agents:
   `CLAUDE.md` y `AGENTS.md` (un `claude` posterior), `.github/` (el CI con sus secretos cuando el
   padre publique), `.husky/` y `.envrc`, en cualquier nivel. `fs_write`/`fs_edit` los rechazan
   (también por un symlink); lo que `bash_run` deje ahí se deshace al terminar (versionado o ignorado
-  por git) y **otra vez** antes de que otra corrida use ese worktree (un CLI, otro agente) o de
-  `publish_branch`. Lo que un `bash_run` del subagente deja de fondo muere cuando el comando
-  termina; un proceso que se va a otra sesión (`setsid`) escapa, y por eso la segunda verificación.
+  por git). Lo que un `bash_run` del subagente deja de fondo muere cuando el comando termina; un
+  proceso que se va a otra sesión (`setsid`) escapa, y por eso **una segunda verificación**: lo
+  protegido tal como quedó al terminar el subagente es la referencia para el resto de la corrida
+  del padre, y se compara antes de cada uso del worktree y de `publish_branch`. Lo que el padre
+  escribe por sus tools actualiza la referencia (sus cambios a propósito quedan); lo que cambió sin
+  que nadie lo escribiera se deshace y esa acción falla. La próxima corrida de la task la verifica
+  una vez antes de sincronizar el worktree y la descarta: lo que traiga origin no se revierte.
 - **El padre revisa el diff antes de publicar.** Los scripts de `package.json` y el resto del
   código no se protegen (un subagente que arregla tests los toca de verdad): el brief le pide al
   subagente la lista de archivos que cambió.
