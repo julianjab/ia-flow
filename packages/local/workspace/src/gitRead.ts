@@ -37,7 +37,9 @@ export const GIT_LIMITS = {
 /** El env de cada git: vacío salvo esto. Nada del runner (`GIT_DIR`, `GIT_SSH_COMMAND`…) pasa. */
 export function gitEnv(dir: string): Record<string, string> {
   return {
-    PATH: '/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin',
+    // Sólo carpetas del sistema: una del usuario (/usr/local/bin, /opt/homebrew/bin) podría
+    // tener otro `git`. El binario mismo va por ruta absoluta (`systemGit`).
+    PATH: '/usr/bin:/bin',
     HOME: '/nonexistent',
     LANG: 'C',
     GIT_CONFIG_NOSYSTEM: '1',
@@ -161,6 +163,32 @@ export function shaFrom(rev: RevSpec, stdout: string): string {
     )
   }
   return lines[0] as string
+}
+
+/**
+ * Lo que prueba que un hash es un commit que se puede leer: un hash corto alcanza cualquier objeto
+ * del clone compartido, también las ramas locales de OTRAS tasks sin pushear. Sólo vale si es un
+ * commit (`commitArgs`) y lo alcanza HEAD (`isAncestorArgs`, exit 0) o alguna rama de
+ * `origin` (`originContainsArgs`, una línea).
+ */
+export const commitArgs = (sha: string) => ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`]
+export const isAncestorArgs = (sha: string) => ['merge-base', '--is-ancestor', sha, 'HEAD']
+export const originContainsArgs = (sha: string) => [
+  'for-each-ref',
+  '--count=1',
+  '--format=%(refname)',
+  `--contains=${sha}`,
+  'refs/remotes/origin/',
+]
+
+/** El stderr que vuelve al modelo, sin rutas del runner: el directorio de la corrida es
+ *  `<copia>`, y cualquier otra ruta absoluta, `<ruta>`. */
+export function scrubStderr(text: string, dirs: readonly string[]): string {
+  let out = text
+  for (const dir of [...dirs].sort((a, b) => b.length - a.length)) {
+    if (dir) out = out.split(dir).join('<copia>')
+  }
+  return out.replace(/(^|[\s'"(=])\/[^\s'"):]+/g, '$1<ruta>')
 }
 
 /** El rev resuelto con su sufijo: `<sha>~3`. Desde acá ningún nombre de ref llega a git. */

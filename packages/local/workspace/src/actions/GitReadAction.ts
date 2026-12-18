@@ -3,8 +3,11 @@ import { z } from 'zod'
 import { assertGitVersion, runGitRead } from '../gitProcess.js'
 import {
   argv,
+  commitArgs,
   GIT_LIMITS,
   type GitReadTool,
+  isAncestorArgs,
+  originContainsArgs,
   parsePath,
   parsePattern,
   parseRev,
@@ -105,7 +108,9 @@ export class GitReadAction<K extends GitReadTool> extends Action<(typeof INPUTS)
     const sha = async (value: string | undefined) => {
       const spec: RevSpec = parseRev(value ?? 'HEAD')
       const { stdout } = await runGitRead(dir, resolveArgs(spec)).catch(() => ({ stdout: '' }))
-      return revArg(shaFrom(spec, stdout), spec)
+      const resolved = shaFrom(spec, stdout)
+      if (spec.kind === 'hash') await assertReadable(dir, spec.prefix, resolved)
+      return revArg(resolved, spec)
     }
     const optPath = (value: string | undefined) => (value ? parsePath(value) : undefined)
     switch (this.tool) {
@@ -165,6 +170,21 @@ export class GitReadAction<K extends GitReadTool> extends Action<(typeof INPUTS)
       }
     }
   }
+}
+
+/** Que un hash sea un commit alcanzable desde HEAD o desde una rama de `origin`: no el de la
+ *  rama local de otra task del mismo clone, sin pushear. */
+async function assertReadable(dir: string, asked: string, sha: string): Promise<void> {
+  const commit = await runGitRead(dir, commitArgs(sha)).catch(() => ({ stdout: '' }))
+  if (commit.stdout.trim() !== sha) throw new Error(`rev ${asked}: no es un commit`)
+  const fromHead = await runGitRead(dir, isAncestorArgs(sha)).then(
+    () => true,
+    () => false,
+  )
+  if (fromHead) return
+  const fromOrigin = await runGitRead(dir, originContainsArgs(sha)).catch(() => ({ stdout: '' }))
+  if (fromOrigin.stdout.trim()) return
+  throw new Error(`rev ${asked}: no se llega desde HEAD ni desde una rama de origin`)
 }
 
 /** Las cinco `git_*` sobre la sesión (o el directorio fijo) de la corrida. */
