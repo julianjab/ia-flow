@@ -109,12 +109,17 @@ El modelo nunca le pasa a git un string que git interprete a su manera:
   un SHA completo: `HEAD^{commit}`, `refs/remotes/origin/<rama>^{commit}` explícito, o
   `--disambiguate=<hash>` (que mira objetos, no nombres de ref). Ningún tag, otro remoto,
   `refs/pull/*` ni rama local llega a resolverse; un tag con el nombre de un hash corto no gana.
+  Un hash, además, tiene que ser un commit que alcance HEAD o alguna rama de `origin`: el clone es
+  compartido, y `--disambiguate` encontraría también el commit sin pushear de la rama local de
+  otra task.
 - **Rutas:** relativas, sin `..`/`.`, sin `-`, `/` ni `:` adelante, siempre después de `--` (o de
   `--end-of-options` y el SHA, en `ls-tree`) y con `GIT_LITERAL_PATHSPECS=1`.
 - **Sólo objetos:** `git_diff` compara dos commits, `git_blame` lee el blob de un rev (nunca
   `--contents`), `git_ls_files` es `ls-tree` del commit. Ninguna toca el worktree ni el índice: no
   corre un filtro `clean`, no se refresca el índice, no se toma un lock.
-- **Neutralizado:** sin shell, env vacío (`gitEnv`: nada del runner, ni `GIT_DIR` ni
+- **Neutralizado:** el git del sistema por ruta absoluta (`systemGit`: `/usr/bin/git` o `/bin/git`,
+  de root y no escribible por grupo u otros; si no, falla cerrado), sin shell, `PATH=/usr/bin:/bin`,
+  el stderr que vuelve al modelo sin rutas del runner (`<copia>`, `<ruta>`), env vacío (`gitEnv`: nada del runner, ni `GIT_DIR` ni
   `GIT_CONFIG_PARAMETERS`; `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL=/dev/null`,
   `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH`, `GIT_CEILING_DIRECTORIES` = el padre del
   directorio), y `-c` que pisan lo del `.git/config` del clone que podría ejecutar algo
@@ -124,6 +129,11 @@ El modelo nunca le pasa a git un string que git interprete a su manera:
 - **Topes:** 64 KB de salida, 20 s, `max_count` ≤ 200, patrones ≤ 200 caracteres, `blame` ≤ 2000
   líneas. El proceso nace en su propio grupo: el plazo o el tope matan el grupo entero.
 - **Versión:** git ≥ 2.24 (`--end-of-options`); se mira una vez y falla cerrado.
+
+**Copias huérfanas:** `createSnapshot` anota su dueño (`snapshots/.owners/<id>.json`: PID, host,
+hora) y `sweepSnapshots` sólo suelta una cuyo dueño es de esta máquina y ya no vive, o que tiene
+más de 24 h: otro proceso sobre el mismo `snapshots/` (otra réplica, un `--event` a mano) no pierde
+las suyas.
 
 **Qué ve:** la copia de `createSnapshot` es un worktree cuyo `.git` apunta al gitdir del clone
 compartido: lee su `config` (lo escribe el runner) y los objetos de TODAS sus ramas. Es lo que la
