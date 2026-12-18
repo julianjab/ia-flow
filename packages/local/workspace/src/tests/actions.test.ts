@@ -301,28 +301,59 @@ describe('WorkspaceSession: writes on one worktree', () => {
     expect(order).toEqual(['padre', 'subagente'])
   })
 
-  it('guard: what a writer subagent registers runs before a new run uses the worktree, and before publishing', async () => {
+  it('guard: in the run that registered it, before every dirFor and before publishing', async () => {
     const { session: s, manager } = session()
-    const check = vi.fn(async () => {})
-    s.guard(dir, check)
-    await s.dirFor(run())
-    expect(check).toHaveBeenCalledTimes(1)
-    // La misma corrida no lo repite; otra, sí.
     const ctx = run()
+    await s.dirFor(ctx)
+    const check = vi.fn(async () => {})
+    s.guard(dir, ctx, { check, refresh: async () => {} })
     await s.dirFor(ctx)
     await s.dirFor(ctx)
     expect(check).toHaveBeenCalledTimes(2)
     ;(manager as unknown as { publishBranch: unknown }).publishBranch = vi.fn(async () => ({
-      kind: 'pushed',
+      status: 'pushed',
       commits: 1,
     }))
     await new PublishBranchAction(s).execute({}, ctx)
     expect(check).toHaveBeenCalledTimes(3)
-    // Si la verificación falla, no se usa el worktree.
-    s.guard(dir, async () => {
-      throw new Error('no pude restaurar')
+    // Si encontró algo, la acción no sigue.
+    check.mockRejectedValueOnce(new Error('lo protegido cambió'))
+    await expect(s.dirFor(ctx)).rejects.toThrow(/lo protegido cambió/)
+  })
+
+  it('guard: the next run of the task checks once BEFORE syncing the worktree, then drops it', async () => {
+    const { session: s, manager } = session()
+    const first = run()
+    await s.dirFor(first)
+    const order: string[] = []
+    s.guard(dir, first, {
+      check: async () => {
+        order.push('check')
+      },
+      refresh: async () => {},
     })
-    await expect(s.dirFor(run())).rejects.toThrow(/no pude restaurar/)
+    manager.getOrCreateWorktree.mockImplementation(async () => {
+      order.push('sync')
+      return { path: dir, branch: 'ia-flow/7' }
+    })
+    await s.dirFor(run())
+    expect(order).toEqual(['check', 'sync'])
+    // Descartado: lo que traiga origin después no se revierte ni se vuelve a mirar.
+    await s.dirFor(run())
+    expect(order).toEqual(['check', 'sync', 'sync'])
+  })
+
+  it('noteWrite: a write of the agent refreshes the guard; one of a subagent (marked) does not', async () => {
+    const { session: s } = session()
+    const ctx = run()
+    await s.dirFor(ctx)
+    const refresh = vi.fn(async () => {})
+    s.guard(dir, ctx, { check: async () => {}, refresh })
+    const write = workspaceAction('fs_write', s)
+    await write.execute({ path: 'del-padre.txt', content: 'a propósito' }, ctx)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await write.execute({ path: 'del-sub.txt', content: 'x' }, withReapedBackground(ctx))
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   it('withReapedBackground: the same run (same worktree), and its bash_run reaps the background', async () => {
