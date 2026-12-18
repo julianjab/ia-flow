@@ -251,6 +251,15 @@ async function startServing(
   })
   const hostsApi = nodeHandler((req) => hosts.fetch(req))
   const stopClosedPrSweep = sweepClosedPrWorktrees(mounted, log)
+  // Las copias de solo lectura de los subagentes que dejó el proceso anterior (ver `sweepSnapshots`).
+  void mounted.services.workspace
+    .sweepSnapshots()
+    .then(
+      (swept) => swept > 0 && log(`[workspace] ${swept} copia(s) huérfana(s) de subagentes, fuera`),
+    )
+    .catch((err: unknown) =>
+      log(`[workspace warn] no pude barrer las copias huérfanas: ${String(err)}`),
+    )
   const stopHeartbeat = startHeartbeat(
     () => mounted.engine.executions?.stats ?? { running: 0, waiting: 0, paused: 0 },
   )
