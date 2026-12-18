@@ -2,12 +2,13 @@
  * `createSnapshot` / `releaseSnapshot` con git REAL contra un repo bare local: la copia para leer
  * un repo sin task (la de un agente delegado).
  */
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import {
   existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
@@ -53,6 +54,27 @@ function setup() {
 }
 
 const repo = { name: 'api', githubOwner: 'acme', githubRepo: 'api' }
+
+/** El espacio de PIDs de este proceso, como lo anota `createSnapshot` (Linux; en otros SO, nada). */
+function ownNamespace(): string | undefined {
+  try {
+    return readlinkSync('/proc/self/ns/pid')
+  } catch {
+    return undefined
+  }
+}
+
+/** Un PID que ningún proceso de esta máquina tiene ahora. */
+function deadPid(): number {
+  for (let pid = 4_000_000; pid > 30_000; pid -= 7919) {
+    try {
+      process.kill(pid, 0)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ESRCH') return pid
+    }
+  }
+  throw new Error('no encontré un PID libre')
+}
 
 describe('WorkspaceManager snapshots', () => {
   it('checks out the default branch, freshly fetched and detached, and releases it', async () => {
@@ -131,11 +153,12 @@ describe('WorkspaceManager snapshots', () => {
     const old = await wm.createSnapshot(clone, 'old-1')
     const live = await wm.createSnapshot(clone, 'live-2')
     const owners = join(root, 'worktrees', 'snapshots', '.owners')
-    // Un proceso de esta máquina que ya terminó.
-    const gone = spawnSync('true').pid
+    // Un PID de esta máquina que no existe (no el de un proceso que terminó: en una máquina
+    // cargada se reusa enseguida).
+    const gone = deadPid()
     writeFileSync(
       join(owners, 'dead-1.json'),
-      JSON.stringify({ pid: gone, host: hostname(), at: Date.now() }),
+      JSON.stringify({ pid: gone, host: hostname(), ns: ownNamespace(), at: Date.now() }),
     )
     // Uno de otra máquina, de hace dos días.
     writeFileSync(
