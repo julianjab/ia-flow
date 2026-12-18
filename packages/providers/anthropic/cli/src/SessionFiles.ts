@@ -170,20 +170,26 @@ export function mcpToolPrefix(server: string): string {
 export function mcpAllowlistHook(allowed: string[]): Record<string, unknown> {
   // `[A-Za-z0-9_-]` no tiene nada que escapar en una regex (ni con la flag `u`).
   const names = allowed.map(mcpToolPrefix)
-  const matcher = `^mcp__(?!(?:${names.join('|')})__).*$`
+  // Las tools de recursos del CLI leen de CUALQUIER servidor cargado y no empiezan por `mcp__`:
+  // con `hostMcp` se niegan siempre (una corrida no las usa).
+  const matcher = `^(?:mcp__(?!(?:${names.join('|')})__).*|${MCP_RESOURCE_TOOLS.join('|')})$`
+  const reason =
+    'Este MCP no es de la corrida: en este host la sesión sólo puede usar los MCP de la corrida y los que el host presta (hostMcp).'
   const deny = {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason:
-        'Este MCP no es de la corrida: en este host la sesión sólo puede usar los MCP de la corrida y los que el host presta (hostMcp).',
+      permissionDecisionReason: reason,
     },
   }
-  return {
-    matcher,
-    hooks: [{ type: 'command', command: `printf '%s\\n' '${JSON.stringify(deny)}'` }],
-  }
+  // El JSON y, además, `exit 2` con el motivo en stderr: el CLI lo toma como bloqueo aunque deje
+  // de leer `permissionDecision` (si no, un hook que sale con 0 deja correr la tool).
+  const command = `printf '%s\\n' '${JSON.stringify(deny)}'; printf '%s\\n' '${reason}' >&2; exit 2`
+  return { matcher, hooks: [{ type: 'command', command }] }
 }
+
+/** Las tools del CLI que leen recursos de cualquier MCP cargado. */
+export const MCP_RESOURCE_TOOLS = ['ListMcpResourcesTool', 'ReadMcpResourceTool']
 
 /** El MCP de la corrida y los externos que tienen URL (el CLI no recibe uno sin transporte
  *  remoto desde acá). Uno con token renovable (una función) va por el servidor local, que le pone

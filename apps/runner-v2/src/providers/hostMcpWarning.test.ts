@@ -43,3 +43,18 @@ describe('cuándo hay que mirar la versión del CLI', () => {
     )
   })
 })
+
+describe('la ruta del CLI para leer su versión', () => {
+  it('busca un ejecutable en el PATH, sólo en carpetas absolutas', async () => {
+    const { mkdtemp, writeFile, chmod } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { resolveBin } = await import('./hostMcpWarning.js')
+    const dir = await mkdtemp(join(tmpdir(), 'bin-'))
+    await writeFile(join(dir, 'claude'), '#!/bin/sh\necho 2.1.352\n')
+    expect(resolveBin('claude', `relativo:${dir}`)).toBeUndefined()
+    await chmod(join(dir, 'claude'), 0o755)
+    expect(resolveBin('claude', `relativo:${dir}`)).toBe(join(dir, 'claude'))
+    expect(resolveBin('claude', 'relativo')).toBeUndefined()
+  })
+})

@@ -74,9 +74,17 @@ providerRegistry.register(
       `printf`, sin red) que niega cualquier tool `mcp__<servidor>__*` de un servidor que no está
       en el `--mcp-config`. Lo que el CLI cargue de más no se puede llamar: uno propio de una
       versión nueva, Chrome, `computer-use`, el IDE o un conector de claude.ai. Un nombre que el
-      CLI normalice distinto también queda negado. Probado con el CLI real (2.1.352, `-p` con
-      haiku): con dos MCP locales, la tool del que no está en la lista vuelve como
-      `PreToolUse:… hook error` y aparece en `permission_denials`; la del permitido contesta.
+      CLI normalice distinto también queda negado. También niega siempre `ListMcpResourcesTool` y
+      `ReadMcpResourceTool`, que leen recursos de cualquier servidor cargado y no empiezan por
+      `mcp__`. El hook contesta el JSON de deny y además sale con `exit 2` (motivo en stderr): el
+      CLI lo toma como bloqueo aunque deje de leer `permissionDecision`. Probado con el CLI real
+      (2.1.352, `-p` con haiku): con dos MCP locales, la tool del que no está en la lista vuelve
+      como `PreToolUse:… hook error` y aparece en `permission_denials`; la del permitido contesta.
+      Con el mismo `--settings` que genera el código, también quedan negadas
+      `ReadMcpResourceTool` sobre el servidor de más y la tool del servidor de más llamada desde un
+      subagente (Task): el transcript del subagente sólo tiene el error del hook.
+    - Supuesto: un servidor cuyo nombre empiece con `<permitido>__` pasaría la negación. Con
+      `--strict-mcp-config` sólo se cargan los del `--mcp-config`, que arma el runner.
     - Además, para que no se carguen, la sesión va con `--no-chrome` y el `--settings` apaga
       `BUILTIN_PLUGIN_MCPS`. `computer-use` arranca apagado; ia-flow no lo apaga (no hay clave
       conocida para eso), pero sus tools quedan negadas por la lista.
@@ -98,6 +106,8 @@ providerRegistry.register(
     - **No cubre** lo demás que el repo define en `.claude/settings.json`: `hooks` (como
       `SessionStart`), `statusLine`, `apiKeyHelper` y plugins. Eso corre al aceptar la confianza.
       En la máquina de una persona, un host sólo debería tomar repos de confianza.
+      Tampoco `hostMcp`: «sin MCP de más» no cubre los `hooks` del `.claude/settings.json` del
+      repo, que se SUMAN a los de la sesión y ejecutan comandos.
   - **Riesgo conocido:** aceptar la confianza habilita lo que el repo clonado define para el CLI:
     los hooks de su `.claude/settings.json` (y su `.mcp.json`, si se aprueba), o sea, código del
     repo que corre al arrancar con el usuario del host. En la máquina de una persona, un host

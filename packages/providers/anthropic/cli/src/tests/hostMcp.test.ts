@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -162,9 +163,14 @@ describe('la lista de permitidos de MCP (PreToolUse, falla cerrado)', () => {
       'mcp__ide__getDiagnostics',
       'mcp__github-mcp-evil__x',
       'mcp__ia-flow2__submit_done',
+      // Leen recursos de cualquier servidor cargado y no empiezan por `mcp__`.
+      'ListMcpResourcesTool',
+      'ReadMcpResourceTool',
     ]) {
       expect(matches(tool), tool).toBe(true)
     }
+    // Lo que se parece no cuenta: el matcher está anclado.
+    expect(matches('ReadMcpResourceToolX')).toBe(false)
   })
 
   it('deja las de la corrida, las del agente y las que presta el host, y las tools que no son MCP', () => {
@@ -180,14 +186,25 @@ describe('la lista de permitidos de MCP (PreToolUse, falla cerrado)', () => {
     }
   })
 
-  it('el matcher compila también con la flag u, y el hook contesta deny sin red', () => {
+  it('el matcher compila también con la flag u, y el hook niega sin red: JSON y exit 2', async () => {
     const hook = mcpAllowlistHook(['we ird.name', 'ok'])
     expect(() => new RegExp(hook.matcher as string, 'u')).not.toThrow()
     expect(mcpToolPrefix('we ird.name')).toBe('we_ird_name')
     const command = (hook.hooks as { command: string }[])[0]?.command as string
     expect(command).not.toMatch(/curl|http/)
-    const json = command.match(/^printf '%s\\n' '(.*)'$/)?.[1] as string
-    expect(JSON.parse(json).hookSpecificOutput).toMatchObject({
+    // Corre el comando como lo correría el CLI: sale con 2 (bloquea aunque no lea el JSON), con el
+    // motivo en stderr y el JSON de deny en stdout.
+    const run = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
+      (resolve) => {
+        const child = execFile('/bin/sh', ['-c', command], (error, stdout, stderr) =>
+          resolve({ code: error ? (error.code as number) : 0, stdout, stderr }),
+        )
+        child.stdin?.end('{"tool_name":"mcp__x__y"}')
+      },
+    )
+    expect(run.code).toBe(2)
+    expect(run.stderr).toMatch(/Este MCP no es de la corrida/)
+    expect(JSON.parse(run.stdout).hookSpecificOutput).toMatchObject({
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
     })
@@ -198,7 +215,9 @@ describe('la lista de permitidos de MCP (PreToolUse, falla cerrado)', () => {
     const settingsPath = files.argv[files.argv.indexOf('--settings') + 1] as string
     const pre = JSON.parse(await readFile(settingsPath, 'utf8')).hooks.PreToolUse
     expect(pre).toHaveLength(2)
-    expect(pre[0].matcher).toBe('^mcp__(?!(?:ia-flow|github-mcp|github-actions-mcp)__).*$')
+    expect(pre[0].matcher).toBe(
+      '^(?:mcp__(?!(?:ia-flow|github-mcp|github-actions-mcp)__).*|ListMcpResourcesTool|ReadMcpResourceTool)$',
+    )
     expect(pre[1].matcher).toBe('.*')
     await files.cleanup()
   })

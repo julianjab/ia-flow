@@ -18,10 +18,8 @@
  *
  * Bun carga solo el `.env` del directorio desde el que corre (gitignoreado).
  */
-import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { promisify } from 'node:util'
 import { hostMcpCliNotice } from '@ia-flow/provider-anthropic-cli'
 import { createLogger, type TraceJournal } from '@ia-flow/telemetry'
 import { NodeShellRunner } from '@ia-flow/workspace'
@@ -39,7 +37,11 @@ import { mountInbox } from './inbox/mountInbox.js'
 import { listPriceUsd, pricingTable } from './inbox/pricing.js'
 import { dispatchRaw, replayPullRequest, simulateIssue } from './intake/dispatch.js'
 import { type McpHost, startMcpHost } from './mcp/mcpHost.js'
-import { hostUsesHostMcp, personalHostMcpWarning } from './providers/hostMcpWarning.js'
+import {
+  claudeVersion,
+  hostUsesHostMcp,
+  personalHostMcpWarning,
+} from './providers/hostMcpWarning.js'
 import { hostTelemetryIngest } from './providers/hostTelemetry.js'
 import {
   hostSettings,
@@ -350,10 +352,7 @@ async function warnPersonalHostMcp(
 ): Promise<void> {
   const warnings = [personalHostMcpWarning(cfg)]
   if (hostUsesHostMcp(cfg)) {
-    const version = await promisify(execFile)('claude', ['--version'], { timeout: 10_000 })
-      .then(({ stdout }) => stdout.toString())
-      .catch(() => '')
-    warnings.push(hostMcpCliNotice(version))
+    warnings.push(hostMcpCliNotice(await claudeVersion()))
   }
   for (const warning of warnings) {
     if (!warning) continue
