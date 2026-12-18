@@ -82,7 +82,7 @@ describe('el ambiente del proceso claude y de sus hijos', () => {
       argv: [],
       promptFile: prompt,
       cwd: dir,
-      label: 't',
+      label: `t-${process.pid}-${Math.random().toString(36).slice(2, 8)}`,
     })
     await session.exited
     expectClean(readFileSync(own, 'utf-8'))
@@ -132,7 +132,7 @@ describe('el ambiente del proceso claude y de sus hijos', () => {
         argv: [],
         promptFile: prompt,
         cwd: dir,
-        label: 't',
+        label: `t-${process.pid}-${Math.random().toString(36).slice(2, 8)}`,
       })
       for (let i = 0; i < 100 && !existsSync(child); i++)
         await new Promise((r) => setTimeout(r, 50))
@@ -160,7 +160,9 @@ describe('el ambiente del proceso claude y de sus hijos', () => {
       )
       chmodSync(fake, 0o755)
       process.env.SHELL = fake
-      tmux(['new-session', '-d', '-s', 'otro'], { ...process.env })
+      // Con un comando que sigue vivo: con el shell de mentira, la sesión moría al toque y el
+      // servidor se apagaba justo cuando el launcher creaba la suya («Command failed», a veces).
+      tmux(['new-session', '-d', '-s', 'otro', 'sleep 60'], { ...process.env })
       const { own, child } = await launchAndWait()
       expectClean(own)
       expectClean(child)

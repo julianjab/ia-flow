@@ -47,6 +47,17 @@ export interface MountedInbox {
   close(): void
 }
 
+/** Los webhooks del CI: más de la mitad de lo que llega. Del board sólo cambian el estado del CI
+ *  de la card, y ése cambia al terminar (`completed`); los demás (`requested`, `in_progress`) no
+ *  piden releer el board. */
+const CI_EVENTS = new Set(['workflow_run', 'workflow_job', 'check_suite', 'check_run'])
+
+/** Si un webhook puede haber cambiado lo que la bandeja lee del board. */
+export function marksBoardStale(delivery: Delivery): boolean {
+  if (!CI_EVENTS.has(delivery.event)) return true
+  return delivery.payload.action === 'completed'
+}
+
 /** Las `taskActions` que declaró un proyecto; sin proyecto o sin declaraciones, ninguna. */
 const taskActionsOf = (mounted: Pick<MountedRunner, 'registry'>, projectId: string) =>
   mounted.registry.get(projectId)?.taskActions ?? {}
@@ -414,7 +425,7 @@ export function mountInbox(
   return {
     api,
     delivered: (delivery) => {
-      boards.markStale()
+      if (marksBoardStale(delivery)) boards.markStale()
       const repo = issuesWebhookRepo(delivery.event, delivery.payload)
       if (repo) repoIssues.invalidate(repo)
     },

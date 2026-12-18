@@ -15,6 +15,10 @@
  *
  * Si una relectura en segundo plano falla, queda el valor viejo y se reintenta recién pasado
  * `retryMs` (GitHub caído no se golpea en cada pedido).
+ *
+ * Con `minRefreshMs`, entre el arranque de dos relecturas en segundo plano pasa al menos eso: lo
+ * que se marque viejo antes queda pedido para cuando se cumpla (una sola, con un timer). Una ráfaga
+ * de webhooks, cada uno seguido de un `get` de quien mira, no relee el board cada vez.
  */
 
 export interface RefreshingCacheOptions<T> {
@@ -22,6 +26,8 @@ export interface RefreshingCacheOptions<T> {
   ttlMs: number
   /** Tras una relectura fallida, cuánto esperar antes de la próxima. Default: 5 s. */
   retryMs?: number
+  /** Lo mínimo entre el arranque de dos relecturas en segundo plano. Default: sin piso. */
+  minRefreshMs?: number
   now?: () => number
   onRefreshed?: (previous: T | undefined, next: T) => void
   onError?: (error: unknown) => void
@@ -34,6 +40,9 @@ export class RefreshingCache<T> {
   private generation = 0
   private inflight: { promise: Promise<T>; generation: number } | undefined
   private failedAt: number | undefined
+  /** Cuándo arrancó la última lectura (para `minRefreshMs`). */
+  private startedAt: number | undefined
+  private deferred: ReturnType<typeof setTimeout> | undefined
 
   constructor(
     private readonly load: () => Promise<T>,
@@ -51,11 +60,34 @@ export class RefreshingCache<T> {
     const cooling =
       this.failedAt !== undefined && this.now() - this.failedAt < (this.options.retryMs ?? 5_000)
     if ((this.stale || expired) && !cooling) {
-      this.refresh().catch(() => {
-        // Ya avisado en `refresh`: el que pidió se lleva el valor viejo.
-      })
+      const wait = this.floorWait()
+      if (wait > 0) this.defer(wait)
+      else this.background()
     }
     return Promise.resolve(current.data)
+  }
+
+  /** Cuánto falta para poder arrancar otra relectura (`minRefreshMs`); 0 si ya se puede. */
+  private floorWait(): number {
+    const floor = this.options.minRefreshMs ?? 0
+    if (floor <= 0 || this.startedAt === undefined) return 0
+    return Math.max(0, this.startedAt + floor - this.now())
+  }
+
+  /** Deja pedida UNA relectura para cuando se cumpla el piso. */
+  private defer(wait: number): void {
+    if (this.deferred) return
+    this.deferred = setTimeout(() => {
+      this.deferred = undefined
+      if (this.value && this.stale) this.background()
+    }, wait)
+    this.deferred.unref?.()
+  }
+
+  private background(): void {
+    this.refresh().catch(() => {
+      // Ya avisado en `refresh`: el que pidió se lleva el valor viejo.
+    })
   }
 
   /** Lo que se sirve está viejo: se relee la próxima vez que alguien pida, sin hacerlo esperar. */
@@ -75,6 +107,7 @@ export class RefreshingCache<T> {
   private refresh(): Promise<T> {
     if (this.inflight && this.inflight.generation === this.generation) return this.inflight.promise
     const generation = this.generation
+    this.startedAt = this.now()
     // Lo que se marque viejo DURANTE esta lectura vuelve a poner `stale`: pide otra después.
     this.stale = false
     const promise = this.load().then(
