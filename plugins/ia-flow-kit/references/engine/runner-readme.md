@@ -199,7 +199,10 @@ Qué se revisa en cada pedido, en orden (lo primero que falla corta y no corre n
     curso desde #537, que entra antes que esto) y quien llama sigue en el acto, con la copia ya
     suelta. El lugar en los topes, en cambio, se sigue contando hasta que la corrida termina de
     verdad o, como mucho, un minuto más: repetir vencimientos no supera el tope de corridas a la vez
-    con corridas que todavía cuestan.
+    con corridas que todavía cuestan. Pasado ese minuto el lugar se libera aunque la corrida siga
+    viva, así que **todo provider que corra un delegado tiene que respetar `ctx.signal`** (cortar
+    lo que esté haciendo al abortarse): si no, un provider que lo ignora permitiría más corridas
+    gastando a la vez que el tope. El tope de gasto de cada delegación es `maxToolRounds`.
 
 La corrida delegada no es una ejecución propia: corre dentro de la tool de quien llama, así que
 aparece en su traza y su costo se suma al de su ejecución. Todavía no hay modo asíncrono (devolver
