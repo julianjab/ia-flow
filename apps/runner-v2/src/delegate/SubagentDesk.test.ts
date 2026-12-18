@@ -501,9 +501,23 @@ describe('SubagentDesk: allowWrite', () => {
       '.envrc',
       'CLAUDE.md',
       'pkg/AGENTS.md',
+      '.yarnrc.yml',
+      'pkg/.npmrc',
+      'bunfig.toml',
+      '.pnpmfile.cjs',
+      '.gitmodules',
+      '.pre-commit-config.yaml',
+      '.devcontainer/devcontainer.json',
+      '.vscode/tasks.json',
+      '.gitlab-ci.yml',
+      '.circleci/config.yml',
+      'Jenkinsfile',
+      'tools/Makefile',
     ]) {
       const t = setup({ writes: [fsWrite.write], run: caller('fs_write', { path }) })
-      expect(await t.call({ ctx: t.taskCtx() })).toContain('no escribe en .claude/, .github/')
+      expect(await t.call({ ctx: t.taskCtx() })).toContain(
+        'no escribe lo que ejecuta otra cosa después',
+      )
     }
     const t = setup({
       writes: [fsWrite.write],
@@ -511,7 +525,9 @@ describe('SubagentDesk: allowWrite', () => {
     })
     mkdirSync(join(t.taskDir, '.claude'))
     symlinkSync(join(t.taskDir, '.claude'), join(t.taskDir, 'link'))
-    expect(await t.call({ ctx: t.taskCtx() })).toContain('no escribe en .claude/')
+    expect(await t.call({ ctx: t.taskCtx() })).toContain(
+      'no escribe lo que ejecuta otra cosa después',
+    )
     expect(fsWrite.calls).toEqual([])
   })
 
