@@ -110,4 +110,21 @@ describe('WorkspaceManager snapshots', () => {
     expect(existsSync(join(root, 'worktrees', 'snapshots', 'broken'))).toBe(false)
     expect(git(clone, 'worktree', 'list')).not.toContain('broken')
   })
+
+  it('sweepSnapshots drops the copies a previous process left and prunes their registration', async () => {
+    const { wm, root } = setup()
+    const clone = await wm.ensureLocalClone(repo)
+    await wm.createSnapshot(clone, 'orphan-1')
+    await wm.createSnapshot(clone, 'orphan-2')
+    // Un proceso nuevo sobre la misma base: no sabe de esas copias.
+    const fresh = new WorkspaceManager(new NodeShellRunner(), {
+      reposBase: join(root, 'repos'),
+      worktreeBase: join(root, 'worktrees'),
+    })
+    expect(await fresh.sweepSnapshots()).toBe(2)
+    expect(readdirSync(join(root, 'worktrees', 'snapshots'))).toEqual([])
+    const registered = join(clone, '.git', 'worktrees')
+    expect(existsSync(registered) ? readdirSync(registered) : []).toEqual([])
+    expect(await fresh.sweepSnapshots()).toBe(0)
+  })
 })
