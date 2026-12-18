@@ -7,6 +7,7 @@ import type { RunEndpoints } from './RunServer.js'
 import { writeSessionFiles } from './SessionFiles.js'
 import type { CliSession, Launcher } from './sessions/CliSession.js'
 import { PrintLauncher } from './sessions/PrintLauncher.js'
+import { projectMcpServers } from './sessions/projectMcp.js'
 import { TmuxLauncher } from './sessions/TmuxLauncher.js'
 
 /** Lo que hace falta para lanzar una sesión del CLI contra el canal de una corrida. */
@@ -61,6 +62,10 @@ export async function launchCli(spec: CliLaunchSpec): Promise<LaunchedCli> {
     args: spec.config.args ?? [],
     session: spec.session,
     ...(spec.deadline ? { deadline: spec.deadline } : {}),
+    // Antes de escribir nada: un `.mcp.json` del repo ilegible o raro hace fallar el lanzamiento.
+    ...(spec.config.rejectProjectMcp
+      ? { rejectedProjectMcp: await projectMcpServers(spec.cwd) }
+      : {}),
   })
   try {
     const promptFile = join(files.dir, 'prompt.md')
@@ -75,6 +80,7 @@ export async function launchCli(spec: CliLaunchSpec): Promise<LaunchedCli> {
       cwd: spec.cwd,
       label: spec.label,
       ...(spec.config.surface ? { surface: true } : {}),
+      ...(spec.config.rejectProjectMcp ? { rejectProjectMcp: true } : {}),
     })
     return { session, cleanup: () => files.cleanup() }
   } catch (error) {

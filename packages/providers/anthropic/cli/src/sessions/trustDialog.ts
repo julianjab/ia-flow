@@ -50,6 +50,14 @@ export function isDialogFor(screen: string, expected: string | string[]): boolea
   return [expected].flat().some((path) => norm(path) === norm(shown))
 }
 
+/** El diálogo con que el CLI pide aprobar un servidor MCP de un `.mcp.json` del repo. */
+const MCP_DIALOG = /New MCP server found in this project/i
+
+/** Si `screen` es el diálogo que pide aprobar un MCP del repo. */
+export function isProjectMcpDialog(screen: string): boolean {
+  return MCP_DIALOG.test(screen)
+}
+
 /** Si `screen` es el diálogo de confianza con "No, exit" elegido: hay que bajar a "Yes". */
 export function isTrustDialogOnNo(screen: string): boolean {
   return TRUST_PROMPT.test(screen) && NO_SELECTED.test(screen)
@@ -62,6 +70,8 @@ const MAX_DOWNS = 2
 interface DownState {
   downs: number
   lastDown?: string
+  /** Ya se aceptó la confianza (con `rejectProjectMcp` se sigue mirando por un MCP del repo). */
+  accepted: boolean
 }
 
 export interface TrustWatch {
@@ -77,6 +87,8 @@ export interface TrustWatch {
   expectedPath?: string | string[]
   /** Un diálogo por otra carpeta (o que no dice cuál): la sesión no tiene que seguir. */
   refuse?(reason: string): Promise<void>
+  /** Los MCP del repo no se aceptan (`rejectProjectMcp`): si el CLI pregunta por uno, `refuse`. */
+  rejectProjectMcp?: boolean
   /** Cuánto se mira desde el arranque. Default: 30 s. */
   timeoutMs?: number
   /** Cada cuánto. Default: 500 ms. */
@@ -100,18 +112,43 @@ export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
   const sleep =
     watch.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.()))
-  const state: DownState = { downs: 0 }
+  const state: DownState = { downs: 0, accepted: false }
   for (let waited = 0; waited <= timeoutMs; waited += pollMs) {
-    if (watch.signal?.aborted) return false
-    try {
-      const step = await onScreen(await watch.capture(), watch, state)
-      if (step !== 'watching') return step === 'accepted'
-    } catch {
-      return false
-    }
+    if (watch.signal?.aborted) return state.accepted
+    const done = await nextStep(watch, state)
+    if (done !== undefined) return done
     await sleep(pollMs)
   }
-  return false
+  return state.accepted
+}
+
+/** Una vuelta: `true`/`false` si ya se sabe cómo termina, `undefined` para seguir mirando. Con
+ *  `rejectProjectMcp`, después de aceptar se sigue mirando: el diálogo de un MCP del repo viene
+ *  después del de confianza. */
+async function nextStep(watch: TrustWatch, state: DownState): Promise<boolean | undefined> {
+  try {
+    const screen = await watch.capture()
+    const step = state.accepted
+      ? await onMcpOnly(screen, watch)
+      : await onScreen(screen, watch, state)
+    if (step === 'refused') return false
+    if (step === 'accepted') {
+      if (!watch.rejectProjectMcp) return true
+      state.accepted = true
+    }
+    return undefined
+  } catch {
+    return state.accepted
+  }
+}
+
+/** Ya aceptada la confianza: sólo queda negarse si el CLI pregunta por un MCP del repo. */
+async function onMcpOnly(screen: string, watch: TrustWatch): Promise<'refused' | 'watching'> {
+  if (!isProjectMcpDialog(screen)) return 'watching'
+  await watch.refuse?.(
+    'el CLI pide aprobar un servidor MCP del .mcp.json del repo y este host no los acepta (rejectProjectMcp): no lo acepté',
+  )
+  return 'refused'
 }
 
 /** Qué hacer con lo que muestra el panel ahora: aceptar, negarse, o seguir mirando (tras bajar
@@ -121,6 +158,7 @@ async function onScreen(
   watch: TrustWatch,
   state: DownState,
 ): Promise<'accepted' | 'refused' | 'watching'> {
+  if (watch.rejectProjectMcp && (await onMcpOnly(screen, watch)) === 'refused') return 'refused'
   const onYes = isTrustDialog(screen)
   const onNo = isTrustDialogOnNo(screen)
   if (!onYes && !onNo) return 'watching'

@@ -23,6 +23,19 @@ providerRegistry.register(
   - Si abre con "No, exit" marcado (Claude Code 2.1.3xx), baja con ↓ y da Enter recién cuando la
     pantalla muestra "Yes" marcado. Nunca da Enter con "No" marcado.
   - Un diálogo con otro texto no se reconoce y no se toca: la corrida espera hasta su timeout.
+  - **Los MCP del repo (`rejectProjectMcp: true`, para un host en la máquina de una persona).**
+    Al lanzar, el provider lee el `.mcp.json` del worktree y los de las carpetas de arriba (el CLI
+    también los lee), hasta el home, partiendo del `realpath`. Pone todos sus servidores en
+    `disabledMcpjsonServers` del `--settings`, en JSON y nunca por la línea de comandos: el CLI no
+    los lanza ni pregunta por ellos. Siguen los MCP de la corrida (`--mcp-config`) y los del propio
+    host (su config de usuario y sus plugins: el Playwright de un e2e, por ejemplo). No se usa
+    `--strict-mcp-config`, porque también apagaría los del host.
+    - Falla cerrado: un `.mcp.json` que es un symlink, que no se puede leer o que no es JSON válido
+      hace fallar el lanzamiento con el motivo.
+    - Si el CLI igual pide aprobar un MCP del repo, el launcher no lo acepta: cierra la sesión y
+      la corrida falla con el motivo. Un `.mcp.json` que aparece a mitad de corrida no abre el
+      diálogo: el CLI los lee al arrancar.
+    - Sin la clave (el runner, los pods) nada cambia.
   - **Riesgo conocido:** aceptar la confianza habilita lo que el repo clonado define para el CLI:
     los hooks de su `.claude/settings.json` (y su `.mcp.json`, si se aprueba), o sea, código del
     repo que corre al arrancar con el usuario del host. En la máquina de una persona, un host
