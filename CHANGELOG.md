@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.54.0](https://github.com/julianjab/ia-flow/compare/v2.53.0...v2.54.0) (2026-12-18)
+
+
+### Features
+
+* **provider-cli:** rejectProjectMcp — un host no lanza ni aprueba los MCP del .mcp.json del repo ([#533](https://github.com/julianjab/ia-flow/issues/533)) ([120eb83](https://github.com/julianjab/ia-flow/commit/120eb83c72954d7c4b498ccb6121469c2a23b930))
+* **runner:** host.pauseWhen — un host deja de aceptar trabajo nuevo con la máquina cargada ([#532](https://github.com/julianjab/ia-flow/issues/532)) ([851187e](https://github.com/julianjab/ia-flow/commit/851187e60ae8d72cd613683e5e4996bf48c57bb9))
+
+
+### Bug Fixes
+
+* **provider-cli:** el diálogo de confianza que abre en "No, exit" se acepta, sólo por el worktree de la corrida ([#531](https://github.com/julianjab/ia-flow/issues/531)) ([4c715eb](https://github.com/julianjab/ia-flow/commit/4c715eb72aa6a8884eef1989808c648b0e5b8fc0))
+* **runner:** un host con la Messages API traduce el providerConfig escrito para el CLI (T366) ([#522](https://github.com/julianjab/ia-flow/issues/522)) ([7f00221](https://github.com/julianjab/ia-flow/commit/7f00221ce4d5c442d4404ff03f68047eb6a1d4a2))
+
 ## [2.53.0](https://github.com/julianjab/ia-flow/compare/v2.52.1...v2.53.0) (2026-12-17)
 
 
