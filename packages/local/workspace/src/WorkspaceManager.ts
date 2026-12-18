@@ -27,6 +27,7 @@
 //     que usan todos los provisioners, no una privada de esta clase.
 //   • Read-only copies without a task (`createSnapshot`): a detached worktree of
 //     the default branch under <worktreeBase>/snapshots/<id> — only here, not in ia-flow.
+//     `sweepSnapshots` drops the ones a previous process left behind (and prunes their clone).
 //   • Handle reuse safely: autosalvage dirty state, fast-forward when possible,
 //     warn (never rebase automatically) on real divergence.
 //   • Compute { readPaths, writePaths } scopes given a task + agent capability.
@@ -48,6 +49,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -800,6 +802,35 @@ export class WorkspaceManager {
       await this.#shell.run(['git', 'worktree', 'prune'], repoBasePath)
       rmSync(path, { recursive: true, force: true })
     })
+  }
+
+  /**
+   * Las copias de `createSnapshot` que dejó un proceso anterior (un crash, un deploy a mitad de
+   * una corrida): cada carpeta de `snapshots/`, fuera, y `git worktree prune` en su clone, para que
+   * `.git/worktrees` no acumule registros colgados. Sólo al arrancar a servir: con un proceso vivo
+   * usando una copia, se la borraría. Devuelve cuántas soltó.
+   */
+  async sweepSnapshots(): Promise<number> {
+    const root = join(this.#base, 'snapshots')
+    if (!existsSync(root)) return 0
+    const clones = new Set<string>()
+    let swept = 0
+    for (const name of readdirSync(root)) {
+      const path = join(root, name)
+      const gitdir = existsSync(join(path, '.git'))
+        ? /^gitdir:\s*(.+)$/m.exec(readFileSync(join(path, '.git'), 'utf8'))?.[1]?.trim()
+        : undefined
+      // <clone>/.git/worktrees/<nombre> → <clone>
+      if (gitdir) clones.add(dirname(dirname(dirname(gitdir))))
+      rmSync(path, { recursive: true, force: true })
+      swept++
+    }
+    for (const clone of clones) {
+      if (!existsSync(join(clone, '.git'))) continue
+      await this.#withRepoLock(clone, () => this.#shell.run(['git', 'worktree', 'prune'], clone))
+    }
+    if (swept > 0) this.#log.info({ swept }, 'snapshots huérfanos soltados')
+    return swept
   }
 
   /** Publica en `origin/<branch>` los commits locales del worktree que el remoto no tiene, con la
