@@ -89,7 +89,7 @@ export const SLACK_HOME_OPENED_FIELDS: readonly EventFieldSchema[] = [
 
 /**
  * Los campos del `slack.action` (`slackActionEvent`), para el catálogo: el `when` de la pipeline
- * que atiende los clics (p.ej. `actionId startsWith ia-flow.proposal.`) se valida al cargar.
+ * que atiende los clics (p.ej. `actionId matches ^ia-flow\.proposal\.`) se valida al cargar.
  */
 export const SLACK_ACTION_FIELDS: readonly EventFieldSchema[] = [
   { path: 'actionId', type: 'string' },

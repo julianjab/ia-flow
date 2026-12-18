@@ -310,6 +310,103 @@ lo abrió»:
             - { field: author, op: neq, valueFrom: root.author }
 ```
 
+**Slack: botones y propuestas que se confirman con un clic (`slack.action`).** Un clic en un
+botón (`button`) o un menú (`static_select`) de un mensaje del bot llega como `slack.action`, con
+`actionId`, `value`, `element`, `user`, `channel`, `messageTs`, `threadTs`, `actionTs`, `isDm` y
+`triggerId` (en el catálogo: un `when` con un campo que no existe no carga). Llega una vez por clic
+(dedupe por `action_ts`), y si ninguna pipeline escucha `slack.action` se descarta en silencio. El
+`response_url` no viaja en el evento, porque es un secreto de un solo uso y los eventos se guardan:
+el runner lo tiene en memoria 30 minutos. Un agente publica botones con `slack_post_message` y
+`blocks`, y una pipeline sobre `slack.action` reemplaza ese mensaje con `slack_update_message`
+(`onlyOrigin: true`: sólo el del clic). Por ejemplo, elegir una columna:
+
+```yaml
+- id: pick-column
+  on: [ slack.action ]
+  when:
+    - { field: actionId, op: eq, value: pick_column }
+  do:
+    - action: slack_update_message
+      with: { channel: '{{channel}}', ts: '{{messageTs}}', text: 'Elegiste {{value}}' }
+```
+
+El `value` lo manda quien hizo clic: es un dato, como el texto de un mensaje. Una pipeline que lo
+usa para algo más que mostrarlo lo valida como cualquier input.
+
+Las **propuestas del asistente** (`assistant_propose_action`, `assistant_propose_move`,
+`assistant_propose_labels`, `assistant_propose_add_to_board`, `assistant_draft_issue`) no se
+rechazan cuando el pedido vino de una persona por Slack (un DM, una mención, o un comentario que
+llegó por un hilo). El runner las valida como siempre y las guarda en `slack_proposal` (sqlite:
+sobreviven a un reinicio). Después las publica en ese hilo con **Confirmar** y **Cancelar**. Hay que
+agregar una pipeline que atienda los clics:
+
+```yaml
+- id: slack-proposals
+  on: [ slack.action ]
+  when:
+    - { field: actionId, op: matches, value: '^ia-flow\.proposal\.' }
+  do:
+    - action: slack_confirm_proposal   # sin input: decide con lo que guardó el runner
+```
+
+Qué se revisa en cada clic, en orden (lo primero que falla corta, y nada se ejecuta):
+
+1. El `value` del botón es `<id>.<opción>.<mac>`. El MAC es un HMAC-SHA256 que ata el id y la
+   opción al canal, a quien pidió la propuesta, al hash de lo que se ejecuta, al vencimiento y a la
+   clave. Se recalcula con los datos de la fila, no con nada del sobre: un `value` armado a mano, uno
+   de otra propuesta o uno de una fila que cambió no verifican. La opción tiene que ser una de las
+   que guardó la fila, y el `action_id` el de esa opción.
+2. El clic viene del mensaje original (mismo canal y mismo `ts`). Un mensaje reenviado o copiado no
+   sirve.
+3. La propuesta no venció (`slack.proposals.ttlMinutes`, 15 por default) y sigue pendiente.
+4. Quien hizo clic tiene login de GitHub en `slack.users`. Con `confirmBy: requester` (el default),
+   además es quien la pidió. Con `confirmBy: writer`, puede ser cualquiera con permiso.
+5. GitHub dice que ese login puede escribir en el repo (`collaborators/{login}/permission`, con la
+   identidad del runner). Si GitHub no contesta o contesta un error, no hay permiso. Quien la pidió
+   puede cancelarla sin este paso.
+6. `pending → executing` atómico: un doble clic, un reintento de Slack o dos personas a la vez, y
+   sólo uno ejecuta. Una fila que quedó en `executing` (un reinicio en medio) no se reintenta.
+7. Se ejecuta por **el mismo camino que la confirmación de la web** (`TaskActions`, `BoardMoves`),
+   que revalida la tarea: que la acción aplique ahora y que no haya un agente trabajando. El mensaje
+   pierde los botones y dice quién la confirmó y qué pasó, o por qué no se pudo.
+
+A quien no pasa un control le llega un efímero corto, que no muestra la propuesta (puede no ser
+suya). Si el bot no puede mandarlo, sale por el `response_url` del clic, sólo si es
+`https://hooks.slack.com`. Los clics de más (por persona y por botón, en un minuto) no se procesan
+ni se contestan. Cada persona puede tener hasta 5 propuestas pendientes y cada canal hasta 20.
+
+> **La identidad cambia respecto de la web.** En la web, la persona confirma con su token de
+> GitHub y lo que se escribe queda a su nombre. Desde Slack el runner no tiene el token de la
+> persona: ejecuta con **su propia identidad** (la App o el token del runner) **a nombre de** quien
+> hizo clic. El permiso que cuenta es el de ese login. Su login queda en la fila
+> (`decided_by`, `decided_slack`), en el log y la traza, y en el mensaje de Slack. El comentario o
+> el issue que se escribe lleva al final «Confirmado desde Slack por @login». En GitHub, en cambio,
+> **el autor visible es el runner**: un movimiento de columna o un cambio de labels aparece como
+> hecho por el bot.
+
+La clave de las firmas es `IA_FLOW_SLACK_ACTION_KEY` (32 bytes en base64, `openssl rand -base64
+32`). Varias réplicas tienen que compartirla. Sin ella, el runner genera una en
+`slack-proposals.key`, junto a la base (`IA_FLOW_HOME`), sólo legible por el dueño (0600), y la
+carga recién al publicar la primera propuesta. Si la clave cambia, las propuestas pendientes vencen
+y no se ejecutan con la nueva. Ni la clave ni el `response_url` aparecen en un log o un error.
+
+```yaml
+# runner.yaml — todo opcional, estos son los defaults
+slack:
+  users:
+    alice: { id: U0ALICE }      # login de GitHub → usuario de Slack (quién hizo clic)
+    bob: { id: U0BOB }
+  proposals:
+    ttlMinutes: 15              # cuánto vale un botón (hasta 1440)
+    confirmBy: requester        # o writer: cualquiera con permiso de escritura en el repo
+    maxPendingPerUser: 5
+    maxPendingPerChannel: 20
+```
+
+En la app de Slack: **Interactivity & Shortcuts** prendido. Con Socket Mode no pide Request URL:
+los clics llegan por la misma conexión que los mensajes, autenticada con el app token. Scopes del
+bot: `chat:write`, que cubre publicar, `chat.update` y los efímeros.
+
 **Qué cards muestra la bandeja: el `when` del proyecto** (`project.yaml`). Las mismas filas, sólo
 sobre la card (`item.labels`, `item.status`, `item.type`, `item.repos`, `item.blocked`); sin él,
 todas las cards del board. Es independiente del intake: cada uno filtra lo suyo.
@@ -470,6 +567,7 @@ todas, comentadas: copialo a `.env`. Las principales:
 | `MEMORY_MCP_URL` | el MCP de memoria (`runner.yaml` lo nombra como `${MEMORY_MCP_URL}`) |
 | `IA_FLOW_HOST_TOKEN` | el token de hosts: el runner lo exige a los que se suscriben, y el host lo presenta |
 | `IA_FLOW_HOST_NAME`, `IA_FLOW_HOST_RUNNER_URL` | `--host`: pisan `host.name` y `host.runner` |
+| `IA_FLOW_HOST_GITHUB_TOKEN` | `--host` con `host.auth: github`: un token de GitHub de quien presta la máquina, sólo para esto (nunca cae en `GITHUB_TOKEN`). Clásico, con `read:user` y `read:org` y nada más: el runner rechaza uno con más scopes o que no los declara |
 | `IA_FLOW_API_TOKEN` | el token de la API de la web (`x-ia-flow-token`); sin él, la API responde 503 |
 | `IA_FLOW_GITHUB_CLIENT_ID` | (o `github.clientId`) el client id del login de cada persona en la web (device flow). De una GitHub App: el token actúa donde la App está instalada. De una OAuth App (con «Enable Device Flow»): actúa en todo lo que la persona ve, en cualquier cuenta |
 | `IA_FLOW_GITHUB_SCOPES` | (o `github.scopes`) sólo con una OAuth App: los scopes del login, p. ej. `repo project read:org` (`project` para mover cards del board; `repo` para issues y PRs privados). Una GitHub App los ignora |
@@ -806,6 +904,176 @@ providers:
     config: { model: opus }
   - id: claude-tmux         # el respaldo si no hay ninguno (sin respaldo, espera a que llegue uno)
 ```
+
+**Hosts con identidad de GitHub.** El token compartido sirve para máquinas propias, como un pod o
+tu laptop. Para que cada persona de un equipo preste su máquina sin repartir ese secreto, el
+runner puede aceptar hosts que se presentan con **su propio token de GitHub**:
+
+```yaml
+# runner.yaml del runner
+hosts:
+  github:
+    orgs: [ acme ]              # basta con ser miembro activo de una
+    teams: [ acme/devs ]        # opcional: org/slug; con orgs y teams hacen falta las dos
+    deny: [ mallory ]           # no entran aunque sean de la org
+    namePrefix: dev-            # obligatorio: el host de alice se llama dev-alice → remote:dev-alice
+    ttlSeconds: 300             # cuánto vale una verificación (tope: 5 min)
+
+# runner.yaml del host de alice
+host:
+  name: dev-alice
+  runner: https://ia-flow.example.com
+  auth: github                  # IA_FLOW_HOST_GITHUB_TOKEN
+```
+
+- **El nombre queda amarrado al login.** Con su identidad, alice sólo puede suscribirse como
+  `<namePrefix>alice`. El login se compara en minúsculas, como lo trata GitHub. `namePrefix` es
+  obligatorio y no vacío: los hosts de personas viven en un espacio de nombres aparte, así que el
+  login `ci` nunca puede tomar el host `ci` del token compartido, ni siquiera si ese pod se cayó.
+  Al revés tampoco: con `hosts.github`, el token compartido no puede suscribir un nombre que empiece
+  con el prefijo (`dev-pod` lo pisaría el login `pod`). Un nombre ya
+  suscrito por otro dueño (otra persona, o un host del token compartido) responde `409`: nadie
+  toma las tareas de otro host. El token compartido sigue funcionando igual, y sin `hosts.github`
+  nada cambia.
+- **Cada request se revalida.** `subscribe`, `poll` y `stats` verifican la identidad
+  (`GET /user` más la membresía) con un cache de a lo sumo `ttlSeconds`. Si a la persona la sacan
+  de la org o la ponen en `deny`, su host se cae en el siguiente poll, a más tardar al vencer el
+  cache. Sus corridas en curso terminan como perdidas y el engine las retoma con otro candidato.
+  Sólo saca un host lo que GitHub dice de ese mismo login: un token basura no saca a nadie. Un
+  rechazo se recuerda 60 s, para no gastar el límite de GitHub de la IP del runner.
+- **Falla cerrado.** Si el cache venció y GitHub no responde (responde 5xx, un 403 o 429 por
+  límite, o un 200 que no es JSON), la API contesta `503` y no reusa una verificación vieja. El host
+  no se cae por eso: si GitHub no vuelve, lo saca el lease.
+- **El token sólo se usa para preguntarle a GitHub quién es.** No se guarda (el cache es por su
+  hash), no se reenvía y no aparece en respuestas ni logs. Tiene que ser un token clásico con
+  `read:user` y `read:org` y **nada más** (`X-OAuth-Scopes`). Se rechaza uno con `repo` u otro
+  scope, y uno que no declara sus scopes, como un fine-grained o el de una App, porque no hay cómo
+  saber qué puede. El host clona y pushea con sus propias credenciales (`github:` de su runner.yaml),
+  no con este token.
+- **Telemetría.** Una persona sólo exporta si tiene un host suscrito, con un tope de 120 exports
+  por minuto. Cada export queda anotado con su dueño (`ia.host.owner`, que pisa lo que traiga el
+  host). Los hosts del token compartido exportan como siempre: sin tope y sin anotación.
+- **Ningún secreto de MCP llega al host.** A un host con identidad, la tarea le lleva los MCP del
+  agente sólo por id (`{ type: http, proxied: true }`), sin token ni URL. El host les habla por el
+  proxy de la corrida (`/v1/runs/<run>/mcp/<id>`, en `endpoints.mcp`), y el runner reenvía con su
+  propia credencial. `/mcp-token` no le da nada. Un host del token compartido recibe la tarea como
+  siempre.
+  - **A quién sirve:** el proxy sólo atiende a quien recibió la corrida. Además del token de la
+    ruta, pide la **sesión** de ese host con el runner (`Authorization: Bearer <sesión>`), que siga
+    suscrito con ella, y sólo para los MCP del agente. El token de GitHub del host no se usa acá:
+    no llega a la config de MCP del agente. Cualquier otra cosa (otra sesión, otra corrida, un id
+    que el agente no declara) es `404`. Si el nombre cambió de dueño entre armar la tarea y
+    entregarla, la tarea no se entrega. La sesión que valía al entregarla sigue valiendo para esa
+    corrida aunque el host se vuelva a suscribir (y reciba otra) mientras corre.
+  - **Lo que esto no cubre:** el token de corrida (en la URL) y la sesión (en el header) viajan
+    juntos en la config de MCP del agente del host. Un agente con prompt injection puede usar el
+    proxy, con la política de cada MCP, hasta que cierre la corrida o el host. Es el mismo alcance
+    que tenía con el token de GitHub del host, pero dicho: el proxy acota qué MCP y qué tools, no
+    quién dentro del host las llama.
+  - **El token de corrida:** el hub lo busca por su hash y no lo loguea. Muere al cerrar la
+    corrida, y con él los streams que tenía abiertos.
+  - **Qué reenvía:** al MCP sólo le llegan los headers del protocolo (`accept`, `content-type`,
+    `mcp-protocol-version`, `last-event-id`) más la credencial del runner. Un `mcp-session-id`
+    pasa sólo si el MCP lo emitió en esa misma corrida. No van la credencial del host, cookies ni
+    hop-by-hop, y el proxy no sigue redirecciones.
+  - **El cuerpo:** se reenvía el JSON-RPC **ya parseado y vuelto a serializar**, nunca el crudo, así
+    que lo que se filtra es exactamente lo que llega. Un POST que no es JSON-RPC es `400`. En los
+    niveles que el proxy interpreta sólo valen las claves conocidas, escritas tal cual: en el
+    mensaje, `jsonrpc`, `id`, `method`, `params`, `result` y `error`; en los `params` de un
+    `tools/call`, `name`, `arguments` y `_meta`. Cualquier otra es `400`. Un servidor que pliega
+    claves (el `encoding/json` de Go: `paramſ` ≡ `params`, `K` ≡ `k`, `NAME` ≡ `name`) no encuentra
+    ahí otra cosa que lo que filtró el proxy. Lo de adentro de `arguments` es de la tool y pasa tal
+    cual.
+  - **Topes:** cuerpo de 5 MB, 30 s hasta los headers del MCP y 8 streams abiertos por corrida.
+  - **Log:** sólo el id, los métodos JSON-RPC, el status y la duración. Nunca headers ni cuerpos.
+- **Qué tools de un MCP puede llamar un host** (`proxy` en la entrada de `mcp`):
+
+  ```yaml
+  mcp:
+    - id: ci
+      config: { type: http, url: https://mcp.example.com/ci, authorizationToken: ${CI_TOKEN} }
+      proxy:
+        allowTools: [ get_job_logs, list_runs ]   # sólo éstas, por nombre
+        readOnly: true                            # y sólo las que su tools/list marca readOnlyHint
+  ```
+
+  Las dos fallan cerrado. Con política, pasa esto:
+  - el ciclo de vida, las tools y los listados (`initialize`, `ping`, `tools/list`, `tools/call`,
+    `resources/list`, `resources/templates/list`, `prompts/list`);
+  - toda notificación del cliente (`notifications/*`, sin `id`);
+  - las respuestas del host a pedidos del servidor (roots, sampling, elicitation), porque
+    bloquearlas colgaría la sesión y no ejecutan nada en el servidor.
+
+  Lo que lee o ejecuta fuera de las tools no pasa: `resources/read`, `prompts/get`, `completion/*`,
+  `tasks/*` y cualquier método nuevo. Un `tools/call` (también dentro de un
+  batch) a una tool fuera de la lista se rechaza con un error JSON-RPC por request, y el batch
+  entero no pasa. Con `readOnly`, una tool
+  que el `tools/list` de esa corrida no marcó (o un `tools/list` que falló) no pasa. Como
+  `readOnlyHint` lo declara el propio servidor, `allowTools` es la garantía. Con política, un cuerpo
+  que no es JSON-RPC legible se rechaza.
+
+**Un host con la Messages API** (`host.provider: anthropic-api`). El `providerConfig` que un agente
+declara para `remote:*` suele estar escrito para el CLI. El host lo traduce así antes de correr:
+
+| Viene | Qué hace el host |
+| --- | --- |
+| `model: opus`, `sonnet` (un alias del CLI) | Lo traduce al id con `providers.anthropic-api.modelAliases` (defaults: `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`). Un alias que no está hace fallar la corrida, y el error dice cuáles hay |
+| `model: claude-…` | Pasa tal cual |
+| `mode`, `surface`, `env`, `timeoutMinutes`, `maxStopNudges` | Los descarta: sólo cambian cómo se lanza el CLI. Una línea de log nombra las claves, nunca los valores de `env` |
+| `args`, `disallowedTools` con algo | La corrida falla: cambian lo que el agente puede hacer, y la Messages API no lo puede cumplir (sus tools son las que manda el runner) |
+
+Lo que el agente pisa del host (`maxTokens`, `maxToolRounds`, `effort`, `model`…) lo paga la cuenta
+de quien presta la máquina. Con `agentLimits`, el host le pone topes: lo que se pasa hace fallar la
+corrida. Sin `agentLimits`, el agente pisa clave por clave, como siempre. Descartar `env` puede
+perder un tope que el agente pusiera ahí (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`); `agentLimits` es el lugar
+para tenerlo. Los `systemPrompts` del agente se **suman** a los del host, después de ellos, y no los
+reemplazan.
+
+- **`max.maxTokens` es el tope real.** Con él, el host fuerza `bumpMaxTokensOnTruncation: false`. Si
+  no, ante una respuesta cortada el provider reintenta con el doble, hasta 128k.
+- **`allow` es lo que cierra el resto.** Sin `allow`, un agente todavía puede traer `resumeMessages`
+  (una conversación arbitraria, que se paga como tokens de entrada), `mcpTransport`, `clearToolUses`
+  o `stream`. Para el host de una persona, poné `allow` con las claves que de verdad usan los agentes.
+
+```yaml
+# runner.yaml del host
+providers:
+  anthropic-api:
+    modelAliases: { haiku: claude-haiku-5-5 }   # se suma a los defaults (o los pisa)
+    agentLimits:
+      allow: [ model, effort, maxTokens, maxToolRounds, systemPrompts ]   # lo que un agente puede pedir
+      models: [ claude-sonnet-5-5, claude-opus-5-5 ]                       # ya traducidos
+      effort: [ low, medium, high ]
+      max: { maxTokens: 32000, maxToolRounds: 200, thinkingBudgetTokens: 16000 }
+host:
+  provider: anthropic-api
+```
+
+La credencial va en el ambiente del proceso del host (`CLAUDE_CODE_OAUTH_TOKEN` o `ANTHROPIC_API_KEY`),
+nunca en el `runner.yaml`. La lee el provider; los procesos que corre el agente no la heredan.
+
+**Las credenciales del host no llegan al agente.** El `claude` que lanza un provider `claude-cli`
+no recibe `ANTHROPIC_API_KEY`, ninguna `IA_FLOW_HOST_*` ni ninguna `IA_FLOW_*` con
+TOKEN/SECRET/KEY/PASSWORD/PEM en el nombre. Las mismas tampoco llegan a lo que el CLI corre.
+- **En tmux:** la sesión hereda el ambiente del servidor tmux, así que esas variables se sacan con
+  `unset` dentro del comando de la sesión. Primero en `/bin/sh` y después en el shell de login de la
+  persona. Sólo pasan nombres: ningún valor va por la línea de comandos.
+- **En un host:** `--host` las borra de su propio ambiente apenas las lee.
+- **En `bash_run`:** usa su lista mínima y no deja pedirlas por `passEnv`.
+
+Esto acota, pero **no aísla**:
+- **Mismo usuario.** El agente corre con el mismo usuario que el host, así que todavía puede leer el
+  ambiente de un proceso padre: `/proc/<pid>/environ` en Linux, `ps eww` en macOS, o la memoria del
+  proceso. Borrarlas del ambiente del host achica esa ventana a lo que tarda en arrancar.
+- **Archivos de inicio del shell.** Un token exportado en `~/.zshenv`, `~/.zshrc`, `~/.bashrc` o
+  `~/.profile` se recarga en cada shell que abre el agente, y ningún `unset` previo lo evita.
+- **Es una lista de negación.** Un secreto con otro nombre (sin el prefijo `IA_FLOW_`, o los headers
+  de `OTEL_EXPORTER_OTLP_HEADERS`) se hereda.
+
+Quien presta su máquina: **no exportes credenciales en los archivos de inicio del shell**. Guardá el
+token del host en el llavero del sistema y que lo lea sólo el proceso del host. Si querés aislarlo de
+verdad, corré el host con otro usuario o en un sandbox.
+
 
 **Qué corre dónde.** La tarea es el `ProviderRunContext` del agente en JSON: prompt, system
 prompts, variables, `providerConfig`, los MCP externos (con su credencial resuelta), la conversación

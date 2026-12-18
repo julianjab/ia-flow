@@ -308,6 +308,103 @@ lo abrió»:
             - { field: author, op: neq, valueFrom: root.author }
 ```
 
+**Slack: botones y propuestas que se confirman con un clic (`slack.action`).** Un clic en un
+botón (`button`) o un menú (`static_select`) de un mensaje del bot llega como `slack.action`, con
+`actionId`, `value`, `element`, `user`, `channel`, `messageTs`, `threadTs`, `actionTs`, `isDm` y
+`triggerId` (en el catálogo: un `when` con un campo que no existe no carga). Llega una vez por clic
+(dedupe por `action_ts`), y si ninguna pipeline escucha `slack.action` se descarta en silencio. El
+`response_url` no viaja en el evento, porque es un secreto de un solo uso y los eventos se guardan:
+el runner lo tiene en memoria 30 minutos. Un agente publica botones con `slack_post_message` y
+`blocks`, y una pipeline sobre `slack.action` reemplaza ese mensaje con `slack_update_message`
+(`onlyOrigin: true`: sólo el del clic). Por ejemplo, elegir una columna:
+
+```yaml
+- id: pick-column
+  on: [ slack.action ]
+  when:
+    - { field: actionId, op: eq, value: pick_column }
+  do:
+    - action: slack_update_message
+      with: { channel: '{{channel}}', ts: '{{messageTs}}', text: 'Elegiste {{value}}' }
+```
+
+El `value` lo manda quien hizo clic: es un dato, como el texto de un mensaje. Una pipeline que lo
+usa para algo más que mostrarlo lo valida como cualquier input.
+
+Las **propuestas del asistente** (`assistant_propose_action`, `assistant_propose_move`,
+`assistant_propose_labels`, `assistant_propose_add_to_board`, `assistant_draft_issue`) no se
+rechazan cuando el pedido vino de una persona por Slack (un DM, una mención, o un comentario que
+llegó por un hilo). El runner las valida como siempre y las guarda en `slack_proposal` (sqlite:
+sobreviven a un reinicio). Después las publica en ese hilo con **Confirmar** y **Cancelar**. Hay que
+agregar una pipeline que atienda los clics:
+
+```yaml
+- id: slack-proposals
+  on: [ slack.action ]
+  when:
+    - { field: actionId, op: matches, value: '^ia-flow\.proposal\.' }
+  do:
+    - action: slack_confirm_proposal   # sin input: decide con lo que guardó el runner
+```
+
+Qué se revisa en cada clic, en orden (lo primero que falla corta, y nada se ejecuta):
+
+1. El `value` del botón es `<id>.<opción>.<mac>`. El MAC es un HMAC-SHA256 que ata el id y la
+   opción al canal, a quien pidió la propuesta, al hash de lo que se ejecuta, al vencimiento y a la
+   clave. Se recalcula con los datos de la fila, no con nada del sobre: un `value` armado a mano, uno
+   de otra propuesta o uno de una fila que cambió no verifican. La opción tiene que ser una de las
+   que guardó la fila, y el `action_id` el de esa opción.
+2. El clic viene del mensaje original (mismo canal y mismo `ts`). Un mensaje reenviado o copiado no
+   sirve.
+3. La propuesta no venció (`slack.proposals.ttlMinutes`, 15 por default) y sigue pendiente.
+4. Quien hizo clic tiene login de GitHub en `slack.users`. Con `confirmBy: requester` (el default),
+   además es quien la pidió. Con `confirmBy: writer`, puede ser cualquiera con permiso.
+5. GitHub dice que ese login puede escribir en el repo (`collaborators/{login}/permission`, con la
+   identidad del runner). Si GitHub no contesta o contesta un error, no hay permiso. Quien la pidió
+   puede cancelarla sin este paso.
+6. `pending → executing` atómico: un doble clic, un reintento de Slack o dos personas a la vez, y
+   sólo uno ejecuta. Una fila que quedó en `executing` (un reinicio en medio) no se reintenta.
+7. Se ejecuta por **el mismo camino que la confirmación de la web** (`TaskActions`, `BoardMoves`),
+   que revalida la tarea: que la acción aplique ahora y que no haya un agente trabajando. El mensaje
+   pierde los botones y dice quién la confirmó y qué pasó, o por qué no se pudo.
+
+A quien no pasa un control le llega un efímero corto, que no muestra la propuesta (puede no ser
+suya). Si el bot no puede mandarlo, sale por el `response_url` del clic, sólo si es
+`https://hooks.slack.com`. Los clics de más (por persona y por botón, en un minuto) no se procesan
+ni se contestan. Cada persona puede tener hasta 5 propuestas pendientes y cada canal hasta 20.
+
+> **La identidad cambia respecto de la web.** En la web, la persona confirma con su token de
+> GitHub y lo que se escribe queda a su nombre. Desde Slack el runner no tiene el token de la
+> persona: ejecuta con **su propia identidad** (la App o el token del runner) **a nombre de** quien
+> hizo clic. El permiso que cuenta es el de ese login. Su login queda en la fila
+> (`decided_by`, `decided_slack`), en el log y la traza, y en el mensaje de Slack. El comentario o
+> el issue que se escribe lleva al final «Confirmado desde Slack por @login». En GitHub, en cambio,
+> **el autor visible es el runner**: un movimiento de columna o un cambio de labels aparece como
+> hecho por el bot.
+
+La clave de las firmas es `IA_FLOW_SLACK_ACTION_KEY` (32 bytes en base64, `openssl rand -base64
+32`). Varias réplicas tienen que compartirla. Sin ella, el runner genera una en
+`slack-proposals.key`, junto a la base (`IA_FLOW_HOME`), sólo legible por el dueño (0600), y la
+carga recién al publicar la primera propuesta. Si la clave cambia, las propuestas pendientes vencen
+y no se ejecutan con la nueva. Ni la clave ni el `response_url` aparecen en un log o un error.
+
+```yaml
+# runner.yaml — todo opcional, estos son los defaults
+slack:
+  users:
+    alice: { id: U0ALICE }      # login de GitHub → usuario de Slack (quién hizo clic)
+    bob: { id: U0BOB }
+  proposals:
+    ttlMinutes: 15              # cuánto vale un botón (hasta 1440)
+    confirmBy: requester        # o writer: cualquiera con permiso de escritura en el repo
+    maxPendingPerUser: 5
+    maxPendingPerChannel: 20
+```
+
+En la app de Slack: **Interactivity & Shortcuts** prendido. Con Socket Mode no pide Request URL:
+los clics llegan por la misma conexión que los mensajes, autenticada con el app token. Scopes del
+bot: `chat:write`, que cubre publicar, `chat.update` y los efímeros.
+
 **Qué cards muestra la bandeja: el `when` del proyecto** (`project.yaml`). Las mismas filas, sólo
 sobre la card (`item.labels`, `item.status`, `item.type`, `item.repos`, `item.blocked`); sin él,
 todas las cards del board. Es independiente del intake: cada uno filtra lo suyo.

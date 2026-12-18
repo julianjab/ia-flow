@@ -47,6 +47,7 @@ confirmá en el archivo antes de nombrar uno. Las actions propias de un deploy v
 | `run_agent` | `packages/local/workspace/src/actions/RunAgentAction.ts` |
 | `slack_channel_history` | `apps/runner-v2/src/actions/builtin/slack.ts` |
 | `slack_channel_history` | `packages/slack/tools/src/actions/SlackChannelHistoryAction.ts` |
+| `slack_confirm_proposal` | `apps/runner-v2/src/actions/builtin/slack.ts` |
 | `slack_post_message` | `apps/runner-v2/src/actions/builtin/slack.ts` |
 | `slack_post_message` | `packages/slack/tools/src/actions/SlackPostMessageAction.ts` |
 | `slack_publish_home` | `apps/runner-v2/src/actions/builtin/slack.ts` |
@@ -55,6 +56,8 @@ confirmá en el archivo antes de nombrar uno. Las actions propias de un deploy v
 | `slack_read_thread` | `packages/slack/tools/src/actions/SlackReadThreadAction.ts` |
 | `slack_set_status` | `apps/runner-v2/src/actions/builtin/slack.ts` |
 | `slack_set_status` | `packages/slack/tools/src/actions/SlackSetStatusAction.ts` |
+| `slack_update_message` | `apps/runner-v2/src/actions/builtin/slack.ts` |
+| `slack_update_message` | `packages/slack/tools/src/actions/SlackUpdateMessageAction.ts` |
 | `stop_agent` | `apps/runner-v2/src/actions/builtin/tasks.ts` |
 | `update_issue` | `apps/runner-v2/src/actions/builtin/github.ts` |
 | `view_image` | `apps/runner-v2/src/actions/builtin/github.ts` |
