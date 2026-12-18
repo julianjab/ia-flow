@@ -54,6 +54,8 @@ export interface LaunchedCli {
 /** Los flags que cambian qué config de MCP o qué settings lee el CLI: con `rejectProjectMcp` o
  *  `hostMcp`, un `args` del agente no puede traerlos (pisarían la protección). */
 const MCP_GUARD_FLAGS = ['--settings', '--setting-sources', '--mcp-config', '--strict-mcp-config']
+/** Con `hostMcp`, además, los que traen MCP de otro lado: Chrome y un plugin suelto. */
+const HOST_MCP_GUARD_FLAGS = [...MCP_GUARD_FLAGS, '--chrome', '--plugin-dir']
 
 /** Por qué `args` no se puede usar con `rejectProjectMcp` (o con `hostMcp`, `guard`), o
  *  `undefined` si se puede. */
@@ -61,8 +63,9 @@ export function mcpGuardViolation(
   args: string[],
   guard: 'rejectProjectMcp' | 'hostMcp' = 'rejectProjectMcp',
 ): string | undefined {
+  const flags = guard === 'hostMcp' ? HOST_MCP_GUARD_FLAGS : MCP_GUARD_FLAGS
   const flag = args.find((arg) =>
-    MCP_GUARD_FLAGS.some((guarded) => arg === guarded || arg.startsWith(`${guarded}=`)),
+    flags.some((guarded) => arg === guarded || arg.startsWith(`${guarded}=`)),
   )
   if (flag === undefined) return undefined
   const risk =

@@ -73,9 +73,21 @@ describe('los MCP del host que ve la sesión (hostMcp)', () => {
     await files.cleanup()
   })
 
+  it('con hostMcp, también sin Chrome ni los plugins del propio CLI que traen un MCP', async () => {
+    const files = await writeSessionFiles({ ...SPEC, hostMcp: {} })
+    expect(files.argv).toContain('--no-chrome')
+    const settingsPath = files.argv[files.argv.indexOf('--settings') + 1] as string
+    const settings = JSON.parse(await readFile(settingsPath, 'utf8'))
+    expect(settings.enabledPlugins).toEqual({ 'cc-plugin-easel@builtin': false })
+    await files.cleanup()
+  })
+
   it('sin hostMcp, como hoy: sin --strict-mcp-config', async () => {
     const files = await writeSessionFiles(SPEC)
     expect(files.argv).not.toContain('--strict-mcp-config')
+    expect(files.argv).not.toContain('--no-chrome')
+    const settingsPath = files.argv[files.argv.indexOf('--settings') + 1] as string
+    expect(JSON.parse(await readFile(settingsPath, 'utf8')).enabledPlugins).toBeUndefined()
     await files.cleanup()
   })
 
@@ -101,13 +113,21 @@ describe('los MCP del host que ve la sesión (hostMcp)', () => {
   })
 
   it('un nombre que choca con un MCP de la corrida no se lanza y no deja archivos', async () => {
-    const before = new Set(await readdir(tmpdir()))
+    // Una marca en el `--settings` de ESTA llamada: otras pruebas crean carpetas parecidas a la vez.
+    const mark = `hostmcp-leak-${process.pid}-${Date.now()}`
     await expect(
-      writeSessionFiles({ ...SPEC, hostMcp: { 'github-mcp': { type: 'stdio', command: 'x' } } }),
+      writeSessionFiles({
+        ...SPEC,
+        env: { MARK: mark },
+        hostMcp: { 'github-mcp': { type: 'stdio', command: 'x' } },
+      }),
     ).rejects.toThrow(/"github-mcp" choca con un MCP de la corrida/)
-    const leaked = (await readdir(tmpdir())).filter(
-      (name) => name.startsWith('ia-flow-claude-') && !before.has(name),
-    )
+    const leaked: string[] = []
+    for (const name of await readdir(tmpdir())) {
+      if (!name.startsWith('ia-flow-claude-')) continue
+      const settings = await readFile(join(tmpdir(), name, 'settings.json'), 'utf8').catch(() => '')
+      if (settings.includes(mark)) leaked.push(name)
+    }
     expect(leaked).toEqual([])
   })
 
@@ -132,9 +152,13 @@ describe('hostMcp sólo sale de la config del host', () => {
       '--strict-mcp-config',
       '--settings=x',
       '--setting-sources',
+      '--chrome',
+      '--plugin-dir=/x',
     ]) {
       expect(mcpGuardViolation([flag], 'hostMcp')).toMatch(/con hostMcp no se acepta/)
     }
+    // Sólo con hostMcp: rejectProjectMcp sigue como antes.
+    expect(mcpGuardViolation(['--chrome'])).toBeUndefined()
     let launched: LaunchSpec | undefined
     const launcher: Launcher = {
       launch: async (spec) => {

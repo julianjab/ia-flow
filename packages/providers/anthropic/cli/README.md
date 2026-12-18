@@ -70,9 +70,18 @@ providerRegistry.register(
       ni `--strict-mcp-config`.
     - Sin la clave (el runner, los pods) nada cambia. Un host con identidad (`host.auth: github`)
       con `claude-cli` y sin `hostMcp` lo avisa al montar.
-    - **Sin verificar todavía con el CLI real:** que `--strict-mcp-config` también deje afuera
-      los MCP de plugins (la doc del CLI dice que ignora toda config de MCP que no venga del
-      `--mcp-config`). Hasta tener esa prueba, no se da por cerrado.
+    - Probado con Claude Code 2.1.352 (`/mcp` en una sesión real, con config de usuario, plugins
+      instalados, un `--plugin-dir` de prueba y un `.mcp.json` de proyecto):
+      - `--strict-mcp-config` deja afuera los de usuario, los conectores de claude.ai, los de
+        plugins (instalados y `--plugin-dir`) y los del proyecto.
+      - NO deja afuera los que trae el propio CLI: `claude-in-chrome` (20 tools, el Chrome de la
+        persona) y el plugin `cc-plugin-easel@builtin` (1 tool). Por eso, con `hostMcp`, la
+        sesión también va con `--no-chrome` y el `--settings` apaga ese plugin
+        (`BUILTIN_PLUGIN_MCPS`).
+      - Queda sólo el `--mcp-config` más `computer-use`, que arranca apagado.
+      - Una versión nueva del CLI puede traer otro MCP propio: cuando cambie la versión, hay que
+        repetir la prueba.
+    - Con `hostMcp`, `args` tampoco puede traer `--chrome` ni `--plugin-dir`.
     - **No cubre** lo demás que el repo define en `.claude/settings.json`: `hooks` (como
       `SessionStart`), `statusLine`, `apiKeyHelper` y plugins. Eso corre al aceptar la confianza.
       En la máquina de una persona, un host sólo debería tomar repos de confianza.

@@ -92,7 +92,7 @@ export async function writeSessionFiles(spec: SessionSpec): Promise<SessionFiles
     settings,
     '--mcp-config',
     mcp,
-    ...(spec.hostMcp ? ['--strict-mcp-config'] : []),
+    ...(spec.hostMcp ? ['--strict-mcp-config', '--no-chrome'] : []),
     '--append-system-prompt-file',
     sysprompt,
     '--dangerously-skip-permissions',
@@ -144,8 +144,16 @@ function settingsOf(spec: SessionSpec): Record<string, unknown> {
     ...(spec.rejectedProjectMcp
       ? { enableAllProjectMcpServers: false, disabledMcpjsonServers: spec.rejectedProjectMcp }
       : {}),
+    ...(spec.hostMcp
+      ? { enabledPlugins: Object.fromEntries(BUILTIN_PLUGIN_MCPS.map((id) => [id, false])) }
+      : {}),
   }
 }
+
+/** Los plugins que trae el propio CLI con un MCP que `--strict-mcp-config` no apaga (probado con
+ *  Claude Code 2.1.352: `easel`, 1 tool). Con `hostMcp` se apagan en el `--settings`; el de
+ *  Chrome, con `--no-chrome`. `computer-use` arranca apagado. */
+export const BUILTIN_PLUGIN_MCPS = ['cc-plugin-easel@builtin']
 
 /** El MCP de la corrida y los externos que tienen URL (el CLI no recibe uno sin transporte
  *  remoto desde acá). Uno con token renovable (una función) va por el servidor local, que le pone
