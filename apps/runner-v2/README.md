@@ -795,6 +795,35 @@ host:
     - { field: agentId, op: neq, value: reviewer }
 ```
 
+**Que la máquina no se ahogue (`host.pauseWhen`).** Un host toma trabajo mientras tenga lugar
+(`maxConcurrent`), aunque la máquina esté ocupada con otra cosa. Con `pauseWhen`, deja de aceptar
+trabajo nuevo mientras esté cargada:
+
+```yaml
+# runner.yaml de la máquina que presta
+host:
+  pauseWhen:
+    loadPerCpu: 0.8          # la carga del último minuto, dividida por las CPUs
+    freeMemoryMb: 4096       # la memoria disponible (la que el sistema da sin swap)
+    resumeAfterSeconds: 120  # cuánto tiene que sostenerse por debajo para volver (default 120)
+```
+
+- **Lo anuncia en sus stats** (`availability: { accepting, reason }`), cada 10 s mientras tenga
+  `pauseWhen`. El runner lo trata como al tope: la corrida pasa al siguiente candidato y el motivo
+  queda en el selector («`remote:<name>` en pausa: carga 1.40 por CPU > 0.8»).
+- **Sólo frena trabajo nuevo.** Lo que ya corre en esa máquina sigue y entrega su resultado.
+- **Histéresis:** vuelve recién cuando la carga baja al 80 % del umbral y la memoria sube al 120 %,
+  y se sostiene `resumeAfterSeconds`. Un pico en medio reinicia la cuenta.
+- **La memoria disponible** se lee del cgroup en un contenedor con tope, de `MemAvailable` en
+  Linux y de `/usr/bin/vm_stat` en macOS, por ruta absoluta y sin bloquear (libres, inactivas,
+  especulativas y purgables). Si no se puede leer, no pausa por memoria: `os.freemem()` no sirve de
+  respaldo, porque en macOS no cuenta la caché y dejaría al host en pausa siempre.
+- **El motivo llega saneado** al runner, sin saltos de línea ni caracteres de control y con a lo
+  sumo 200 caracteres: un host no puede inyectar líneas en su log.
+- **La calcula el proceso del host** con lo que lee del sistema: no hay un archivo que un agente
+  pueda escribir. Un host que no manda `availability` (uno anterior), o que manda algo que no
+  cumple el contrato, acepta como siempre. Sin `pauseWhen`, nada cambia.
+
 **El runner** no declara hosts: con `IA_FLOW_HOST_TOKEN` en su ambiente (el mismo que presenta el
 host), `--serve` monta la API de hosts en el puerto de los webhooks (`/v1/hosts/*`, `/v1/runs/*`) y
 cada host que se suscribe aparece como `remote:<name>`. Los agentes lo nombran, o usan el comodín:

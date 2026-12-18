@@ -242,6 +242,20 @@ export const RunnerFileSchema = z.strictObject({
        *  evento más `agentId` y `eventType` (ej. `{ field: repo, op: in, value: [eks] }`). Sin
        *  condiciones, todo. Las evalúa el runner, antes de darle la tarea. */
       accepts: z.array(AcceptRow).optional(),
+      /** Deja de aceptar trabajo nuevo mientras la máquina esté cargada (`hostLoadGate.ts`): la
+       *  carga del último minuto por CPU por encima de `loadPerCpu`, o la memoria disponible por
+       *  debajo de `freeMemoryMb`. Vuelve cuando baja con margen y se sostiene
+       *  `resumeAfterSeconds` (default 120). Lo que ya corre sigue. Sin esto, acepta siempre. */
+      pauseWhen: z
+        .strictObject({
+          loadPerCpu: z.number().positive().optional(),
+          freeMemoryMb: z.number().int().positive().optional(),
+          resumeAfterSeconds: z.number().int().min(0).optional(),
+        })
+        .refine((p) => p.loadPerCpu !== undefined || p.freeMemoryMb !== undefined, {
+          message: 'pauseWhen necesita loadPerCpu o freeMemoryMb',
+        })
+        .optional(),
       /** Cómo se presenta ante el runner. `token` (default): el bearer compartido, en
        *  IA_FLOW_HOST_TOKEN. `github`: un token de GitHub de quien presta la máquina, sólo para
        *  esto (IA_FLOW_HOST_GITHUB_TOKEN, nunca GITHUB_TOKEN): el runner lo verifica contra

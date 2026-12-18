@@ -7,6 +7,7 @@ export { RunMcpProxy } from './McpProxy.js'
 export {
   AcceptRow,
   ConversationPost,
+  HostAvailability,
   HostName,
   HostStats,
   HostTask,
