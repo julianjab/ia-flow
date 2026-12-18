@@ -3,7 +3,14 @@
  * un repo sin task (la de un agente delegado).
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -62,9 +69,13 @@ describe('WorkspaceManager snapshots', () => {
     expect(readFileSync(join(snap.path, 'README.md'), 'utf8')).toBe('main v2\n')
     expect(git(snap.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD')
 
+    expect(statSync(join(root, 'worktrees', 'snapshots')).mode & 0o777).toBe(0o700)
     await wm.releaseSnapshot(clone, snap.path)
     expect(existsSync(snap.path)).toBe(false)
     expect(git(clone, 'worktree', 'list')).not.toContain('delegate-1')
+    // Nada queda registrado en el gitdir del clone.
+    const registered = join(clone, '.git', 'worktrees')
+    expect(existsSync(registered) ? readdirSync(registered) : []).toEqual([])
     await wm.releaseSnapshot(clone, snap.path)
   })
 
@@ -86,5 +97,17 @@ describe('WorkspaceManager snapshots', () => {
     await wm.createSnapshot(clone, 'same')
     await expect(wm.createSnapshot(clone, 'same')).rejects.toThrow(/ya existe/)
     await expect(wm.releaseSnapshot(clone, clone)).rejects.toThrow(/no es una copia/)
+  })
+
+  it('a checkout that fails halfway leaves neither the folder nor the registration', async () => {
+    const { wm, root, remote } = setup()
+    const clone = await wm.ensureLocalClone(repo)
+    // Sin origin/HEAD resuelve a `main`; sin `main` en el remoto ni en el clone, `worktree add` falla.
+    git(remote.bare, 'update-ref', '-d', 'refs/heads/main')
+    git(clone, 'remote', 'set-head', 'origin', '-d')
+    git(clone, 'update-ref', '-d', 'refs/remotes/origin/main')
+    await expect(wm.createSnapshot(clone, 'broken')).rejects.toThrow(/snapshot de origin\/main/)
+    expect(existsSync(join(root, 'worktrees', 'snapshots', 'broken'))).toBe(false)
+    expect(git(clone, 'worktree', 'list')).not.toContain('broken')
   })
 })

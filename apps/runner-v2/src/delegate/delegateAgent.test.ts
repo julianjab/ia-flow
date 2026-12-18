@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { Action, Agent, FunctionAction, ProviderRegistry } from '@ia-flow/agent-engine'
 import { z } from 'zod'
 import { parseDelegateOptions } from './DelegateOptions.js'
-import { DELEGATE_BRIEF, type DelegateBuild, delegateAgent } from './delegateAgent.js'
+import { DELEGATE_BRIEF, type DelegateBuild, delegateAgent, droppedFrom } from './delegateAgent.js'
 
 const Free = z.object({}).passthrough()
 
@@ -18,12 +18,12 @@ function action(id: string, sideEffects: 'none' | 'write') {
   })({ id })
 }
 
-const registry = new ProviderRegistry().register({
-  id: 'fake',
-  run: async () => ({ outcome: 'success' }),
-})
+const registry = new ProviderRegistry()
+  .register({ id: 'fake', run: async () => ({ outcome: 'success' }) })
+  .register({ id: 'cli', workspace: 'native', run: async () => ({ outcome: 'success' }) })
 
-/** El refiner como en un deploy: lee, escribe, corre bash y tiene un MCP que escribe. */
+/** El refiner como en un deploy: lee, escribe, corre bash, y tiene un MCP y una action que leen
+ *  con la identidad del runner cualquier cosa. */
 function refiner(over: Record<string, unknown> = {}) {
   return new Agent(
     {
@@ -35,13 +35,10 @@ function refiner(over: Record<string, unknown> = {}) {
         action('fs_read', 'none'),
         action('bash_run', 'write').allowWrite(),
         action('post_comment', 'write').allowWrite(),
-        action('figma_render', 'none'),
-        action('update_issue_body', 'write').allowWrite(),
+        action('read_any_issue', 'none'),
       ],
-      mcpServers: [
-        { id: 'github-mcp', config: { url: 'https://mcp.test/write' } },
-        { id: 'figma-mcp', config: {} },
-      ],
+      mcpServers: [{ id: 'github-mcp-readonly', config: { url: 'https://mcp.test/read' } }],
+      unavailableMcpServers: ['figma-mcp'],
       onStart: new FunctionAction({ id: 'mark', fn: () => undefined }),
       ...over,
     },
@@ -49,95 +46,61 @@ function refiner(over: Record<string, unknown> = {}) {
   )
 }
 
-const CATALOG = {
-  'github-mcp-readonly': { id: 'github-mcp-readonly', config: { url: 'https://mcp.test/read' } },
-}
+const DISK = [action('fs_read', 'none'), action('fs_list', 'none'), action('fs_grep', 'none')]
 
-function build(target: Record<string, unknown>, over: Partial<DelegateBuild> = {}) {
-  const warnings: string[] = []
-  const options = parseDelegateOptions(
-    { agents: { refiner: { as: 'draft_prd', description: 'Arma un PRD técnico', ...target } } },
-    'acme (codi)',
-  )
-  const made = () =>
-    delegateAgent({
-      agent: refiner(),
-      target: options.agents.refiner as never,
-      diskTools: [action('fs_read', 'none'), action('fs_list', 'none'), action('fs_grep', 'none')],
-      mcpCatalog: CATALOG,
-      maxToolRounds: options.maxToolRounds,
-      registry,
-      where: 'acme (codi) → refiner',
-      warn: (line) => warnings.push(line),
-      ...over,
-    })
-  return { made, warnings }
-}
+const build = (over: Partial<DelegateBuild> = {}) =>
+  delegateAgent({
+    agent: refiner(),
+    diskTools: DISK,
+    maxToolRounds: 40,
+    registry,
+    where: 'acme (codi) → refiner',
+    ...over,
+  })
 
-const MCP_OK = { 'github-mcp': 'github-mcp-readonly', 'figma-mcp': false }
+const ids = (agent: Agent) =>
+  (agent.definition.actions ?? []).map((entry) => ('action' in entry ? entry.action : entry).id)
 
 describe('delegateAgent', () => {
-  it('keeps only the read-only disk tools on the copy: never bash_run, writes or loose tools', () => {
-    const agent = build({ mcp: MCP_OK }).made()
-    expect((agent.definition.actions ?? []).map((a) => ('action' in a ? a.action : a).id)).toEqual([
-      'fs_read',
-      'fs_list',
-      'fs_grep',
-    ])
+  it('gets only the read-only disk tools on the copy: no own actions, tools, MCP or onStart', () => {
+    const agent = build()
+    expect(ids(agent)).toEqual(['fs_read', 'fs_list', 'fs_grep'])
+    expect(agent.definition.mcpServers).toBeUndefined()
+    expect(agent.definition.unavailableMcpServers).toEqual([])
     expect(agent.definition.tools).toBeUndefined()
     expect(agent.definition.onStart).toBeUndefined()
   })
 
-  it('keeps an own read-only action named in allowTools, and refuses one that writes or is not its own', () => {
-    const agent = build({ mcp: MCP_OK, allowTools: ['figma_render'] }).made()
-    expect(
-      (agent.definition.actions ?? []).map((a) => ('action' in a ? a.action : a).id),
-    ).toContain('figma_render')
-    expect(() => build({ mcp: MCP_OK, allowTools: ['update_issue_body'] }).made()).toThrow(
-      /no se le da a un delegado/,
-    )
-    expect(() => build({ mcp: MCP_OK, allowTools: ['bash_run'] }).made()).toThrow(
-      /no se le da a un delegado/,
-    )
-    expect(() => build({ mcp: MCP_OK, allowTools: ['nope'] }).made()).toThrow(
-      /no tiene la action "nope"/,
-    )
+  it('says what the agent declares and the delegate does not get', () => {
+    expect(droppedFrom(refiner())).toEqual([
+      'MCP github-mcp-readonly',
+      'MCP figma-mcp',
+      'bash_run',
+      'post_comment',
+      'read_any_issue',
+    ])
   })
 
-  it('refuses an own action in allowTools that writes, even if it is not on the never list', () => {
-    const writes = action('touch_board', 'write').allowWrite()
+  it('refuses disk tools that are not the read-only three', () => {
+    expect(() => build({ diskTools: [...DISK, action('fs_write', 'write').allowWrite()] })).toThrow(
+      /sólo recibe fs_read/,
+    )
+    expect(() => build({ diskTools: [action('fs_read', 'write')] })).toThrow(/sólo recibe fs_read/)
+  })
+
+  it('only runs on providers of the runner: not one with native tools, not a remote host', () => {
+    expect(() => build({ agent: refiner({ provider: 'cli' }) })).toThrow(/workspace nativo/)
+    expect(() => build({ agent: refiner({ provider: 'remote:mac' }) })).toThrow(/host remoto/)
     expect(() =>
-      build(
-        { mcp: MCP_OK, allowTools: ['touch_board'] },
-        { agent: refiner({ actions: [writes] }) },
-      ).made(),
-    ).toThrow(/escribe/)
-  })
-
-  it('maps each MCP to its read variant or drops it; one not mapped does not load, naming agent and MCP', () => {
-    const agent = build({ mcp: MCP_OK }).made()
-    expect(agent.definition.mcpServers).toEqual([CATALOG['github-mcp-readonly']])
-    expect(() => build({ mcp: { 'figma-mcp': false } }).made()).toThrow(
-      /agente "refiner" declara el MCP "github-mcp"/,
-    )
-    expect(() => build({ mcp: { 'github-mcp': 'github-mcp', 'figma-mcp': false } }).made()).toThrow(
-      /no puede mapearse a sí mismo/,
-    )
-  })
-
-  it('a read variant the catalog does not have now is dropped with a warning', () => {
-    const t = build(
-      { mcp: { 'github-mcp': 'github-mcp-readonly', 'figma-mcp': false } },
-      {
-        mcpCatalog: {},
-      },
-    )
-    expect(t.made().definition.mcpServers).toEqual([])
-    expect(t.warnings[0]).toMatch(/github-mcp-readonly/)
+      build({
+        agent: refiner({ provider: undefined, providers: [{ id: 'fake' }, { id: 'remote:*' }] }),
+      }),
+    ).toThrow(/host remoto/)
+    expect(() => build({ agent: refiner({ provider: 'nope' }) })).toThrow(/no está: "nope"/)
   })
 
   it('caps the model rounds of each provider, and puts the delegation brief before the prompt', () => {
-    const agent = build({ mcp: MCP_OK }).made()
+    const agent = build()
     expect(agent.definition.providerConfig).toEqual({ model: 'm', maxToolRounds: 40 })
     expect(agent.definition.prompt.startsWith(DELEGATE_BRIEF)).toBe(true)
     expect(agent.definition.prompt.endsWith('Refiná {{task.title}}')).toBe(true)
@@ -146,34 +109,34 @@ describe('delegateAgent', () => {
       providerConfig: undefined,
       providers: [{ id: 'fake', config: { maxToolRounds: 10 } }, { id: 'fake' }],
     })
-    const capped = build({ mcp: MCP_OK }, { agent: many }).made()
-    expect(capped.definition.providers?.map((p) => p.config)).toEqual([
+    expect(build({ agent: many }).definition.providers?.map((p) => p.config)).toEqual([
       { maxToolRounds: 10 },
       { maxToolRounds: 40 },
     ])
   })
 
   it('only delegates to an agent', () => {
-    expect(() =>
-      build({ mcp: MCP_OK }, { agent: new FunctionAction({ id: 'x', fn: () => 1 }) }).made(),
-    ).toThrow(/no es un agente/)
+    expect(() => build({ agent: new FunctionAction({ id: 'x', fn: () => 1 }) })).toThrow(
+      /no es un agente/,
+    )
   })
 })
 
 describe('parseDelegateOptions', () => {
-  it('fills the defaults, and refuses a bad tool name or two agents with the same name', () => {
+  it('fills the defaults, and refuses a bad tool name, two with the same name, or MCP/tools to lend', () => {
     const options = parseDelegateOptions(
       { agents: { refiner: { as: 'draft_prd', description: 'Arma un PRD técnico' } } },
       'w',
     )
     expect(options).toMatchObject({ maxConcurrent: 2, timeoutMinutes: 20, maxToolRounds: 40 })
-    expect(options.agents.refiner).toMatchObject({ mcp: {}, allowTools: [] })
-    expect(() =>
+    const one = (target: Record<string, unknown>) => () =>
       parseDelegateOptions(
-        { agents: { r: { as: 'Draft PRD', description: 'Arma un PRD técnico' } } },
+        { agents: { r: { description: 'Arma un PRD técnico', ...target } } },
         'w',
-      ),
-    ).toThrow(/nombre de tool/)
+      )
+    expect(one({ as: 'Draft PRD' })).toThrow(/nombre de tool/)
+    expect(one({ as: 'draft', mcp: { 'github-mcp': 'github-mcp-readonly' } })).toThrow()
+    expect(one({ as: 'draft', allowTools: ['read_any_issue'] })).toThrow()
     expect(() =>
       parseDelegateOptions(
         {
