@@ -11,6 +11,8 @@ export {
 } from './WorkspaceSession.js'
 export {
   passEnvRisk,
+  READ_ONLY_WORKSPACE_TOOLS,
+  readOnlyActionsAt,
   WORKSPACE_TOOLS,
   type WorkspaceActionOptions,
   WorkspaceToolAction,

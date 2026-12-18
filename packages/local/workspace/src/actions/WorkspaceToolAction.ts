@@ -57,6 +57,9 @@ export { passEnvRisk }
 
 const READ_ONLY = new Set(['fs_read', 'fs_list', 'fs_grep'])
 
+/** Las tools de disco que sólo leen. */
+export const READ_ONLY_WORKSPACE_TOOLS: ReadonlySet<string> = READ_ONLY
+
 /** Los nombres de tool que `workspaceAction` sabe construir. */
 export const WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
   ...READ_ONLY,
@@ -127,4 +130,16 @@ export function workspaceAction(
     fsTool,
     READ_ONLY.has(name) ? 'none' : 'write',
   )
+}
+
+/**
+ * Las fs_* de SOLO lectura (`fs_read`, `fs_list`, `fs_grep`) sobre un directorio fijo, sin sesión
+ * ni task: las de un agente que lee una copia de `createSnapshot`. Contenidas en `dir` como todas.
+ */
+export function readOnlyActionsAt(dir: string): WorkspaceToolAction<ToolInputSchema>[] {
+  const fixed = { dirFor: async () => dir, takeNotice: async () => undefined } as Pick<
+    WorkspaceSession,
+    'dirFor' | 'takeNotice'
+  > as WorkspaceSession
+  return [...READ_ONLY].map((name) => workspaceAction(name, fixed))
 }
