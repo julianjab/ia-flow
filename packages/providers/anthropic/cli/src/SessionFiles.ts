@@ -38,6 +38,9 @@ export interface SessionSpec {
   args: string[]
   /** La sesión del CLI: una nueva con ese id, o retomar la que tiene ese id. */
   session: { id: string; resume: boolean }
+  /** Los MCP del `.mcp.json` del repo que la sesión no lanza (`rejectProjectMcp`): van al
+   *  `--settings` como `disabledMcpjsonServers`, en JSON (nunca por la línea de comandos). */
+  rejectedProjectMcp?: string[]
   /** El límite de tiempo de la corrida: su brief va al final de la nota de sesión desatendida. */
   deadline?: RunDeadline
 }
@@ -125,7 +128,13 @@ function settingsOf(spec: SessionSpec): Record<string, unknown> {
       [TOOL_HOOKS.has(event) ? { matcher: '.*', hooks: [hook(event)] } : { hooks: [hook(event)] }],
     ]),
   )
-  return { ...(Object.keys(spec.env).length > 0 ? { env: spec.env } : {}), hooks }
+  return {
+    ...(Object.keys(spec.env).length > 0 ? { env: spec.env } : {}),
+    hooks,
+    ...(spec.rejectedProjectMcp
+      ? { enableAllProjectMcpServers: false, disabledMcpjsonServers: spec.rejectedProjectMcp }
+      : {}),
+  }
 }
 
 /** El MCP de la corrida y los externos que tienen URL (el CLI no recibe uno sin transporte

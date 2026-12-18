@@ -117,6 +117,7 @@ export class TmuxLauncher implements Launcher {
           await run('tmux', ['send-keys', '-t', target, 'Down'])
         },
         expectedPath: [spec.cwd, await realpath(spec.cwd).catch(() => spec.cwd)],
+        ...(spec.rejectProjectMcp ? { rejectProjectMcp: true } : {}),
         refuse: async (reason) => {
           refused = reason
           await run('tmux', ['kill-session', '-t', `=${name}`]).catch(() => {})
