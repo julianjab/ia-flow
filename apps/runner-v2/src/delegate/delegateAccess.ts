@@ -11,8 +11,23 @@ const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined
 
 /**
- * El login de GitHub de la persona que pidió lo que corre: quien escribió por Slack (un
- * `slack.message`, o un comentario que llegó por un hilo: `slack.author`), según `slack.users`.
+ * El id de Slack de la persona que escribió lo que corre: el autor de un `slack.message`, o el de
+ * un comentario que llegó por un hilo (`slack.author`). `undefined` si no lo escribió una persona
+ * por Slack (o lo escribió un bot).
+ */
+export function slackAuthorOf(event: DomainEvent<any>): string | undefined {
+  const payload = (event.payload ?? {}) as Record<string, unknown>
+  if (event.type === 'slack.message') {
+    const author = str(payload.author)
+    return author && payload.authorIsBot !== true ? author : undefined
+  }
+  const slack = payload.slack as Record<string, unknown> | undefined
+  const author = str(slack?.author)
+  return author && slack?.authorIsBot !== true ? author : undefined
+}
+
+/**
+ * El login de GitHub de la persona que pidió lo que corre (`slackAuthorOf`), según `slack.users`.
  * `undefined` si no vino de una persona por Slack o no está en `slack.users`: sin saber a nombre de
  * quién, no se delega.
  */
@@ -20,14 +35,8 @@ export function requesterOf(
   event: DomainEvent<any>,
   users: SlackUserDirectory,
 ): string | undefined {
-  const payload = (event.payload ?? {}) as Record<string, unknown>
-  if (event.type === 'slack.message') {
-    const author = str(payload.author)
-    return author && payload.authorIsBot !== true ? githubLoginOf(author, users) : undefined
-  }
-  const slack = payload.slack as Record<string, unknown> | undefined
-  const author = str(slack?.author)
-  return author && slack?.authorIsBot !== true ? githubLoginOf(author, users) : undefined
+  const author = slackAuthorOf(event)
+  return author ? githubLoginOf(author, users) : undefined
 }
 
 /** Los permisos de un colaborador que dejan leer el repo. */

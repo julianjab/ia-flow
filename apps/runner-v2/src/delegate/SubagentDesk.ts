@@ -27,7 +27,7 @@ import { createLogger, describeError } from '@ia-flow/telemetry'
 import { readOnlyActionsAt, type WorkspaceManager, type WorkspaceSession } from '@ia-flow/workspace'
 import { z } from 'zod'
 import { DelegateLimits } from './DelegateLimits.js'
-import { assertCanRead, requesterOf } from './delegateAccess.js'
+import { assertCanRead, requesterOf, slackAuthorOf } from './delegateAccess.js'
 import { assertPhaseOneParent, droppedForPerson, subagentAgent } from './subagentAgent.js'
 
 /** Lo que entrega el subagente (`submit_<salida>.result`). */
@@ -196,6 +196,13 @@ export class SubagentDesk {
     const login = requesterOf(ctx.event, deps.users)
     if (login) {
       return { kind: 'person', login, repo: this.repoIn(request, input.repo, deps) }
+    }
+    // Una persona de Slack que no está en `slack.users`, aunque escriba en el hilo de una task: sin
+    // saber quién es, no se mira su permiso, así que no se delega.
+    if (slackAuthorOf(ctx.event)) {
+      throw new Error(
+        `${request.name}: lo pide una persona de Slack que no está en slack.users: no se delega`,
+      )
     }
     const task = taskOf(ctx.event.payload)
     if (!task) {
