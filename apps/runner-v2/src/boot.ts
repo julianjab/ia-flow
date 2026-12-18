@@ -79,7 +79,7 @@ import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
 import { WHEN_TEXT_EXPENDABLE } from './intake/payload.js'
 import { inheritedTaskFields, isRawType, taskEventCatalog } from './intake/taskEventCatalog.js'
-import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
+import { readOnlyMcpOf, resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
 import {
   agentConfigValidator,
@@ -477,6 +477,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     mcpServers,
     // `agents:` de un agente: la tool de cada subagente la arma el runner.
     subagents: (request: SubagentRequest) => services.subagents.tool(request),
+    // Un subagente hereda de su padre sólo la variante de lectura de cada MCP.
+    readOnlyMcp: readOnlyMcpOf(cfg.mcp),
     systemPrompts: cfg.systemPrompts,
     // Los eventos de una task y sus campos: un `when` sobre un campo que no existe no carga.
     events: taskEventCatalog(),

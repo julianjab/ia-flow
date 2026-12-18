@@ -28,7 +28,7 @@ import { readOnlyActionsAt, type WorkspaceManager, type WorkspaceSession } from 
 import { z } from 'zod'
 import { DelegateLimits } from './DelegateLimits.js'
 import { assertCanRead, requesterOf, slackAuthorOf } from './delegateAccess.js'
-import { assertPhaseOneParent, droppedForPerson, subagentAgent } from './subagentAgent.js'
+import { assertPhaseOneParent, notInherited, subagentAgent } from './subagentAgent.js'
 
 /** Lo que entrega el subagente (`submit_<salida>.result`). */
 export const SubagentResult = z.strictObject({
@@ -137,10 +137,10 @@ export class SubagentDesk {
   /** La tool de un subagente (`Catalogs.subagents`). Tira, al cargar, si el padre no puede. */
   tool(request: SubagentRequest): Action {
     assertPhaseOneParent(request, this.options.nativeProviders ?? new Set())
-    const dropped = droppedForPerson(request)
+    const dropped = notInherited(request)
     if (dropped.length > 0) {
       this.log.info(
-        `${request.where}: a pedido de una persona el subagente lee sólo la copia del repo, sin ${dropped.join(', ')}`,
+        `${request.where}: el subagente no hereda de "${request.parent.id}" ${dropped.join(', ')} (escriben, o son la consola o delegar)`,
       )
     }
     return new SubagentTool(this, request)
@@ -282,7 +282,6 @@ export class SubagentDesk {
   ): Promise<string> {
     const agent = subagentAgent({
       request,
-      mode: mode.kind,
       diskTools: readOnlyActionsAt(dir),
       maxToolRounds: request.maxToolRounds ?? DEFAULTS.maxToolRounds,
       registry: deps.registry,
@@ -297,7 +296,7 @@ export class SubagentDesk {
         by: mode.kind === 'person' ? `, a pedido de @${mode.login}` : '',
         where:
           mode.kind === 'person'
-            ? `NO hay una task ni un issue: trabajás sobre una copia de SOLO LECTURA de la rama por defecto de ${mode.repo.owner}/${mode.repo.repo} (tus tools de disco leen ahí, y no tenés otras). Las variables de una task o de una card que nombre tu prompt no existen en esta corrida.`
+            ? `NO hay una task ni un issue: trabajás sobre una copia de SOLO LECTURA de la rama por defecto de ${mode.repo.owner}/${mode.repo.repo} (tus tools de disco leen ahí). Las variables de una task o de una card que nombre tu prompt no existen en esta corrida.`
             : `Trabajás dentro de la task ${mode.task.id}, sobre su worktree, en SOLO LECTURA.`,
         nonce: randomUUID().slice(0, 8),
         request: asPersonText(input.request),
