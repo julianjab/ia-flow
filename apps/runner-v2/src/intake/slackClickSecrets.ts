@@ -12,6 +12,8 @@
 
 const TTL_MS = 30 * 60_000
 const LIMIT = 500
+/** Cuántos clics recientes se recuerdan por persona: una ráfaga de una no desplaza los de las demás. */
+const PER_USER = 10
 
 export interface SlackClickRef {
   channel: string
@@ -36,6 +38,8 @@ export class SlackClickSecrets {
 
   remember(click: SlackClickRef, secrets: { responseUrl?: string; value?: string }): void {
     if (!secrets.responseUrl && !secrets.value) return
+    const own = [...this.clicks.keys()].filter((key) => key.endsWith(`:${click.user}`))
+    for (const key of own.slice(0, Math.max(0, own.length - PER_USER + 1))) this.clicks.delete(key)
     this.clicks.set(this.key(click), { ...secrets, at: this.now() })
     while (this.clicks.size > LIMIT) {
       const oldest = this.clicks.keys().next().value

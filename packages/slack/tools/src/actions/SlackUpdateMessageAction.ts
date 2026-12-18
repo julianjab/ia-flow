@@ -4,8 +4,14 @@ import { z } from 'zod'
 import { parseBlocks } from './SlackPostMessageAction.js'
 
 const Input = z.strictObject({
-  channel: z.string().min(1).describe('El id del canal del mensaje (ej. C0ABC123).'),
-  ts: z.string().min(1).describe('El `ts` del mensaje del bot a reemplazar.'),
+  channel: z
+    .string()
+    .regex(/^[CDG][A-Z0-9]+$/, 'un id de canal de Slack (C…, D… o G…)')
+    .describe('El id del canal del mensaje (ej. C0ABC123).'),
+  ts: z
+    .string()
+    .regex(/^\d+\.\d{6}$/, 'un ts de Slack (1700000000.123456)')
+    .describe('El `ts` del mensaje del bot a reemplazar.'),
   text: z.string().min(1).describe('El texto nuevo (mrkdwn), p.ej. «Confirmado por <@U123>».'),
   blocks: z
     .union([z.array(z.record(z.string(), z.unknown())), z.string()])

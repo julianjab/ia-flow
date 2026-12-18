@@ -1,9 +1,9 @@
 /**
  * El mensaje de una propuesta en Slack, puro: TODO lo que se ejecuta (cada campo y los textos
  * completos), por qué, quién la pidió, hasta cuándo vale y los botones. Nada ejecutable queda
- * afuera: lo que no entra no se publica. Lo que escribió el modelo (label, motivo, título, comentario) se escapa: en
- * Slack `<…>` es un link, una mención o un `<!channel>`, y un texto propuesto no puede taguear a
- * nadie ni disfrazar un link.
+ * afuera: lo que no entra no se publica. Lo que escribió el modelo (label, motivo, título, labels,
+ * cuerpo, comentario) va en bloques `plain_text`: Slack no le interpreta formato (`*`, `` ` ``,
+ * `_`, `~`), links, menciones ni `<!channel>`, y sus saltos de línea no dibujan campos falsos.
  */
 import { type AssistantProposal, proposalKind } from '@ia-flow/shared'
 
@@ -26,44 +26,39 @@ export function escapeMrkdwn(text: string): string {
 /** La propuesta no entra entera en un mensaje de Slack: no se publica (se confirma en la web). */
 export class ProposalTooLongError extends Error {}
 
-/** `text` ya escapado, en trozos de hasta `SECTION_LIMIT`, sin cortar una entidad (`&amp;`). */
+/** `text` en trozos de hasta `SECTION_LIMIT`. */
 function chunks(text: string): string[] {
   const out: string[] = []
-  let rest = text
-  while (rest.length > SECTION_LIMIT) {
-    let cut = SECTION_LIMIT
-    const amp = rest.lastIndexOf('&', cut)
-    if (amp > cut - 6 && rest.indexOf(';', amp) >= cut) cut = amp
-    out.push(rest.slice(0, cut))
-    rest = rest.slice(cut)
-  }
-  out.push(rest)
-  return out
+  for (let at = 0; at < text.length; at += SECTION_LIMIT)
+    out.push(text.slice(at, at + SECTION_LIMIT))
+  return out.length > 0 ? out : ['']
 }
 
-const list = (values: readonly string[] | undefined) =>
-  values?.length ? values.map((value) => `\`${escapeMrkdwn(value)}\``).join(', ') : undefined
+/** Un valor de un campo en UNA línea: un salto del modelo no dibuja otro campo debajo. */
+const oneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, ' ').trim()
 
-/** Una línea `*Campo:* valor`, o nada si el valor no está. */
+const list = (values: readonly string[] | undefined) =>
+  values?.length ? values.map(oneLine).join(', ') : undefined
+
+/** Una línea `Campo: valor`, o nada si el valor no está. */
 const fact = (name: string, value: string | number | undefined) =>
-  value === undefined || value === '' ? [] : [`*${name}:* ${value}`]
+  value === undefined || value === '' ? [] : [`${name}: ${oneLine(String(value))}`]
 
 /** Los datos que se ejecutan (cada campo, sin recortar) y los textos largos aparte. */
 function executable(proposal: AssistantProposal): {
   facts: string[]
   texts: Array<[string, string]>
 } {
-  const e = (value: string | undefined) => (value === undefined ? undefined : escapeMrkdwn(value))
   switch (proposalKind(proposal)) {
     case 'issue': {
       const issue = proposal as Extract<AssistantProposal, { kind: 'issue' }>
       return {
         facts: [
-          ...fact('Abrir un issue en', e(issue.repo)),
-          ...fact('Título', e(issue.title)),
+          ...fact('Abrir un issue en', issue.repo),
+          ...fact('Título', issue.title),
           ...fact('Labels', list(issue.labels)),
-          ...fact('Board', e(issue.board?.project_id)),
-          ...fact('Columna', e(issue.board ? (issue.board.status ?? 'la de entrada') : undefined)),
+          ...fact('Board', issue.board?.project_id),
+          ...fact('Columna', issue.board ? (issue.board.status ?? 'la de entrada') : undefined),
         ],
         texts: [['Cuerpo', issue.body]],
       }
@@ -72,9 +67,9 @@ function executable(proposal: AssistantProposal): {
       const add = proposal as Extract<AssistantProposal, { kind: 'add_to_board' }>
       return {
         facts: [
-          ...fact('Sumar al board', e(add.issue)),
-          ...fact('Board', e(add.project_id)),
-          ...fact('Columna', e(add.status ?? 'la de entrada')),
+          ...fact('Sumar al board', add.issue),
+          ...fact('Board', add.project_id),
+          ...fact('Columna', add.status ?? 'la de entrada'),
         ],
         texts: [],
       }
@@ -83,9 +78,9 @@ function executable(proposal: AssistantProposal): {
       const move = proposal as Extract<AssistantProposal, { kind: 'move' }>
       return {
         facts: [
-          ...fact('Tarea', e(move.ref)),
-          ...fact('Mover a la columna', e(move.status)),
-          ...fact('Desde', e(move.from)),
+          ...fact('Tarea', move.ref),
+          ...fact('Mover a la columna', move.status),
+          ...fact('Desde', move.from),
         ],
         texts: [],
       }
@@ -94,7 +89,7 @@ function executable(proposal: AssistantProposal): {
       const labels = proposal as Extract<AssistantProposal, { kind: 'labels' }>
       return {
         facts: [
-          ...fact('Tarea', e(labels.ref)),
+          ...fact('Tarea', labels.ref),
           ...fact('Poner', list(labels.add)),
           ...fact('Sacar', list(labels.remove)),
         ],
@@ -105,8 +100,8 @@ function executable(proposal: AssistantProposal): {
       const action = proposal as Extract<AssistantProposal, { action: string }>
       return {
         facts: [
-          ...fact('Tarea', e(action.ref)),
-          ...fact('Acción', `\`${escapeMrkdwn(action.action)}\``),
+          ...fact('Tarea', action.ref),
+          ...fact('Acción', action.action),
           ...fact('PR', action.pr ? `#${action.pr}` : undefined),
         ],
         texts: action.comment ? [['Comentario', action.comment]] : [],
@@ -115,18 +110,21 @@ function executable(proposal: AssistantProposal): {
   }
 }
 
+/** Un bloque de texto que Slack muestra TAL CUAL: sin formato, links, menciones ni emojis. */
+const plain = (text: string) => ({ type: 'plain_text', text, emoji: false })
+
 /**
- * Las secciones con TODO lo que se ejecuta: cada campo (repo, columna, labels, acción…) y los
- * textos (cuerpo, comentario) completos, partidos en trozos si hace falta. Lo que no se ve no se
- * confirma: si no entra en un mensaje, tira `ProposalTooLongError` y la propuesta no se publica.
+ * Los bloques con TODO lo que se ejecuta: cada campo (repo, columna, labels, acción…), uno por línea,
+ * y los textos (cuerpo, comentario) completos, partidos en trozos si hace falta. Todo lo que viene
+ * del modelo va como `plain_text`: un `*`, un `` ` `` o un salto no dibujan un campo falso. Lo que no
+ * se ve no se confirma: si no entra en un mensaje, tira `ProposalTooLongError` y no se publica.
  */
-export function proposalSections(proposal: AssistantProposal): string[] {
+export function proposalSections(proposal: AssistantProposal): unknown[] {
   const { facts, texts } = executable(proposal)
-  const sections = [[`*${escapeMrkdwn(proposal.label)}*`, ...facts].join('\n')]
+  const sections: string[] = [[oneLine(proposal.label), ...facts].join('\n')]
   for (const [name, text] of texts) {
-    const parts = chunks(escapeMrkdwn(text))
-    parts.forEach((part, i) => {
-      sections.push(i === 0 ? `*${name}:*\n${part}` : part)
+    chunks(text).forEach((part, i) => {
+      sections.push(i === 0 ? `${name}:\n${part}` : part)
     })
   }
   if (sections.length > MAX_SECTIONS || sections.some((section) => section.length > 3_000)) {
@@ -134,11 +132,10 @@ export function proposalSections(proposal: AssistantProposal): string[] {
       'La propuesta es demasiado larga para mostrarla entera en Slack: no se publicó. Pedile a la persona que la confirme desde la web del runner.',
     )
   }
-  return sections
+  return sections.map((text) => ({ type: 'section', text: plain(text) }))
 }
 
-const sectionBlocks = (proposal: AssistantProposal) =>
-  proposalSections(proposal).map((text) => ({ type: 'section', text: { type: 'mrkdwn', text } }))
+const sectionBlocks = (proposal: AssistantProposal) => proposalSections(proposal)
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
@@ -163,14 +160,14 @@ export function proposalMessage(input: ProposalMessageInput): { text: string; bl
       ? `Sólo <@${requester}> puede confirmarla`
       : 'La confirma quien tenga permiso de escritura en el repo'
   return {
-    text: `Propuesta: ${escapeMrkdwn(proposal.label)}`,
+    text: `Propuesta: ${escapeMrkdwn(oneLine(proposal.label))}`,
     blocks: [
       ...sectionBlocks(proposal),
       ...(proposal.reason.trim()
         ? [
             {
               type: 'context',
-              elements: [{ type: 'mrkdwn', text: escapeMrkdwn(clip(proposal.reason, 300)) }],
+              elements: [plain(oneLine(clip(proposal.reason, 300)))],
             },
           ]
         : []),

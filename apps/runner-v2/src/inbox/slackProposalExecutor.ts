@@ -23,7 +23,8 @@ export interface SlackProposalExecutorDeps {
 
 const OWNER_REPO = /^([\w.-]+)\/([\w.-]+)$/
 
-/** Lo que el runner escribe a nombre de alguien lleva quién lo confirmó: en GitHub el autor es él. */
+/** Lo que el runner escribe a nombre de alguien lleva quién lo confirmó: en GitHub el autor es él.
+ *  El link al mensaje de Slack, sólo en un repo privado (`isPrivate`). */
 export function signedBy(text: string, login: string, link?: string): string {
   const where = link ? `[desde Slack](${link})` : 'desde Slack'
   return `${text.trimEnd()}\n\n_Confirmado ${where} por @${login}._`
@@ -42,6 +43,14 @@ export function repoOfProposal(proposal: AssistantProposal): { owner: string; re
     default:
       return parseRef((proposal as { ref: string }).ref)
   }
+}
+
+/** Si GitHub dice que el repo es privado. Ante cualquier duda (no contesta, otra cosa), no. */
+async function isPrivate(client: GithubClient, owner: string, repo: string): Promise<boolean> {
+  const data = await client
+    .requestJson<{ private?: unknown }>(`/repos/${owner}/${repo}`)
+    .catch(() => undefined)
+  return data?.private === true
 }
 
 /** Abre el issue con el cliente del runner (el autor en GitHub es el runner). */
@@ -129,13 +138,16 @@ export function slackProposalExecutor(deps: SlackProposalExecutorDeps): SlackPro
     repoOf: repoOfProposal,
     assertCanPush: (target, login) =>
       assertLoginCanPush(deps.githubForRepo(target.owner, target.repo), target, login),
-    execute(proposal, { login, link }) {
+    async execute(proposal, { login, link }) {
       const { owner, repo } = repoOfProposal(proposal)
+      const client = deps.githubForRepo(owner, repo)
+      // El link dice el workspace, el canal y el mensaje: en un repo público (o si no se sabe) no va.
+      const linked = link && (await isPrivate(client, owner, repo)) ? link : undefined
       return executeProposal(deps, proposal, {
-        client: deps.githubForRepo(owner, repo),
+        client,
         login,
         onBehalfOf: true,
-        ...(link ? { link } : {}),
+        ...(linked ? { link: linked } : {}),
       })
     },
   }

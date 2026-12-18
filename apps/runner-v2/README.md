@@ -339,7 +339,8 @@ Las **propuestas del asistente** (`assistant_propose_action`, `assistant_propose
 rechazan cuando el pedido vino de una persona por Slack (un DM, una mención, o un comentario que
 llegó por un hilo). El runner las valida como siempre y las guarda en `slack_proposal` (sqlite:
 sobreviven a un reinicio). Después las publica en ese hilo con **Confirmar** y **Cancelar**. El
-mensaje muestra **todo lo que se ejecuta**: el repo, la tarea, la acción, la columna, los labels y
+mensaje muestra **todo lo que se ejecuta**, como texto plano (un `*`, un `` ` `` o un salto de línea
+del modelo no dibujan campos falsos): el repo, la tarea, la acción, la columna, los labels y
 el cuerpo o el comentario completos, partidos en secciones si hace falta. Lo que no entra entero en
 un mensaje no se publica: el modelo recibe un error que le dice que la persona la confirme desde la
 web. Hay que agregar una pipeline que atienda los clics:
@@ -365,7 +366,9 @@ Qué se revisa en cada clic, en orden (lo primero que falla corta, y nada se eje
    sirve.
 3. La propuesta no venció (`slack.proposals.ttlMinutes`, 15 por default) y sigue pendiente.
 4. Quien hizo clic es del workspace del bot (`teamId` contra `auth.test`: alguien de otro workspace
-   en un canal compartido no decide) y tiene login de GitHub en `slack.users`. Con
+   en un canal compartido no decide; en Enterprise Grid el `team_id` de una persona puede ser el
+   de su workspace y no el del bot, y entonces no puede confirmar) y tiene login de GitHub en
+   `slack.users`. Con
    `confirmBy: requester` (el default),
    además es quien la pidió. Con `confirmBy: writer`, puede ser cualquiera con permiso.
 5. GitHub dice que ese login puede escribir en el repo (`collaborators/{login}/permission`, con la
@@ -389,7 +392,7 @@ ni se contestan. Cada persona puede tener hasta 5 propuestas pendientes y cada c
 > hizo clic. El permiso que cuenta es el de ese login. Su login queda en la fila
 > (`decided_by`, `decided_slack`), en el log y la traza, y en el mensaje de Slack. El comentario o
 > el issue que se escribe lleva al final «Confirmado desde Slack por @login», con el link al mensaje
-> donde se confirmó. En GitHub, en cambio,
+> donde se confirmó sólo si el repo es privado (el link dice el workspace y el canal). En GitHub, en cambio,
 > **el autor visible es el runner**: un movimiento de columna o un cambio de labels aparece como
 > hecho por el bot.
 
