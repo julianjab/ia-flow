@@ -13,6 +13,7 @@ import {
   passEnvRisk,
   timeoutNote,
 } from '@ia-flow/shell-tools'
+import { gitReadActions } from './GitReadAction.js'
 import type { WorkspaceSession } from './WorkspaceSession.js'
 
 /**
@@ -133,13 +134,14 @@ export function workspaceAction(
 }
 
 /**
- * Las fs_* de SOLO lectura (`fs_read`, `fs_list`, `fs_grep`) sobre un directorio fijo, sin sesión
- * ni task: las de un agente que lee una copia de `createSnapshot`. Contenidas en `dir` como todas.
+ * Las tools de disco de SOLO lectura sobre un directorio fijo, sin sesión ni task: `fs_read`,
+ * `fs_list`, `fs_grep` y las `git_*` (`GitReadAction`). Las de un agente que lee una copia de
+ * `createSnapshot` o el worktree de una task. Contenidas en `dir` como todas.
  */
-export function readOnlyActionsAt(dir: string): WorkspaceToolAction<ToolInputSchema>[] {
+export function readOnlyActionsAt(dir: string): Action[] {
   const fixed = { dirFor: async () => dir, takeNotice: async () => undefined } as Pick<
     WorkspaceSession,
     'dirFor' | 'takeNotice'
   > as WorkspaceSession
-  return [...READ_ONLY].map((name) => workspaceAction(name, fixed))
+  return [...[...READ_ONLY].map((name) => workspaceAction(name, fixed)), ...gitReadActions(fixed)]
 }
