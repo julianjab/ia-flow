@@ -44,7 +44,10 @@ export async function hostMcpServers(
   }
   const out: Record<string, unknown> = {}
   for (const name of names) {
-    const server = (servers as Record<string, unknown>)[name]
+    // `Object.hasOwn`: `toString`, `__proto__` y compañía no son servidores.
+    const server = Object.hasOwn(servers, name)
+      ? (servers as Record<string, unknown>)[name]
+      : undefined
     if (typeof server !== 'object' || server === null || Array.isArray(server)) {
       throw new Error(`hostMcp: "${name}" no está en el mcpServers de ${path}`)
     }

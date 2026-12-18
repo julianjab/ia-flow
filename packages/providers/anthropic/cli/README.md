@@ -68,7 +68,11 @@ providerRegistry.register(
     - Como `rejectProjectMcp`: sólo sale de la config del provider (un agente no la apaga ni la
       amplía) y, con ella, `args` no puede traer `--settings`, `--setting-sources`, `--mcp-config`
       ni `--strict-mcp-config`.
-    - Sin la clave (el runner, los pods) nada cambia.
+    - Sin la clave (el runner, los pods) nada cambia. Un host con identidad (`host.auth: github`)
+      con `claude-cli` y sin `hostMcp` lo avisa al montar.
+    - **Sin verificar todavía con el CLI real:** que `--strict-mcp-config` también deje afuera
+      los MCP de plugins (la doc del CLI dice que ignora toda config de MCP que no venga del
+      `--mcp-config`). Hasta tener esa prueba, no se da por cerrado.
     - **No cubre** lo demás que el repo define en `.claude/settings.json`: `hooks` (como
       `SessionStart`), `statusLine`, `apiKeyHelper` y plugins. Eso corre al aceptar la confianza.
       En la máquina de una persona, un host sólo debería tomar repos de confianza.

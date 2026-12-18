@@ -94,6 +94,10 @@ describe('los MCP del host que ve la sesión (hostMcp)', () => {
       /no tiene un mcpServers/,
     )
     await expect(hostMcpServers(['slak'], await userConfig())).rejects.toThrow(/"slak" no está/)
+    // Lo heredado de Object no es un servidor del host.
+    for (const inherited of ['constructor', '__proto__', 'toString']) {
+      await expect(hostMcpServers([inherited], await userConfig())).rejects.toThrow(/no está/)
+    }
   })
 
   it('un nombre que choca con un MCP de la corrida no se lanza y no deja archivos', async () => {

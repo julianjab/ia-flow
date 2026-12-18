@@ -36,6 +36,7 @@ import { mountInbox } from './inbox/mountInbox.js'
 import { listPriceUsd, pricingTable } from './inbox/pricing.js'
 import { dispatchRaw, replayPullRequest, simulateIssue } from './intake/dispatch.js'
 import { type McpHost, startMcpHost } from './mcp/mcpHost.js'
+import { personalHostMcpWarning } from './providers/hostMcpWarning.js'
 import { hostTelemetryIngest } from './providers/hostTelemetry.js'
 import {
   hostSettings,
@@ -339,6 +340,14 @@ function sweepClosedPrWorktrees(mounted: MountedRunner, log: (line: string) => v
   return () => clearInterval(timer)
 }
 
+/** Un host de persona que le deja a cada corrida todos los MCP de la máquina: se avisa al montar. */
+function warnPersonalHostMcp(cfg: Parameters<typeof personalHostMcpWarning>[0]): void {
+  const warning = personalHostMcpWarning(cfg)
+  if (!warning) return
+  console.log(`→ aviso: ${warning}`)
+  runnerLog.warn(warning)
+}
+
 /** El host: se suscribe al runner y toma tareas hasta que lo apaguen. Sin servidor propio. */
 function startHosting(
   { client, settings, githubAuthMode, worktrees, closedPrs }: MountedHost,
@@ -457,6 +466,7 @@ async function main(): Promise<'serving' | 'done'> {
   }
   if (args.host) {
     console.log(`→ config: ${cfg.runnerPath} — host`)
+    warnPersonalHostMcp(cfg)
     const mountedHost = await mountHost(cfg, {
       ...(process.env.WORKSPACE_DIR ? { workspaceDir: process.env.WORKSPACE_DIR } : {}),
       log,
