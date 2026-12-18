@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
@@ -53,6 +54,15 @@ function setup() {
 }
 
 const repo = { name: 'api', githubOwner: 'acme', githubRepo: 'api' }
+
+/** El espacio de PIDs de este proceso, como lo anota `createSnapshot` (Linux; en otros SO, nada). */
+function ownNamespace(): string | undefined {
+  try {
+    return readlinkSync('/proc/self/ns/pid')
+  } catch {
+    return undefined
+  }
+}
 
 /** Un PID que ningún proceso de esta máquina tiene ahora. */
 function deadPid(): number {
@@ -148,7 +158,7 @@ describe('WorkspaceManager snapshots', () => {
     const gone = deadPid()
     writeFileSync(
       join(owners, 'dead-1.json'),
-      JSON.stringify({ pid: gone, host: hostname(), at: Date.now() }),
+      JSON.stringify({ pid: gone, host: hostname(), ns: ownNamespace(), at: Date.now() }),
     )
     // Uno de otra máquina, de hace dos días.
     writeFileSync(
