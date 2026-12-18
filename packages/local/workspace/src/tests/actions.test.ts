@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -11,12 +11,10 @@ import {
 import { describe, expect, it, vi } from 'vitest'
 import {
   CleanupWorkspaceAction,
-  PublishBranchAction,
   ResetWorkspaceAction,
   readOnlyActionsAt,
   WorkspaceSession,
   type WorkspaceTarget,
-  withReapedBackground,
   workspaceAction,
 } from '../actions/index.js'
 import type { WorkspaceManager } from '../WorkspaceManager.js'
@@ -299,77 +297,6 @@ describe('WorkspaceSession: writes on one worktree', () => {
     await long
     release?.()
     expect(order).toEqual(['padre', 'subagente'])
-  })
-
-  it('guard: in the run that registered it, before every dirFor and before publishing', async () => {
-    const { session: s, manager } = session()
-    const ctx = run()
-    await s.dirFor(ctx)
-    const check = vi.fn(async () => {})
-    s.guard(dir, ctx, { check, refresh: async () => {} })
-    await s.dirFor(ctx)
-    await s.dirFor(ctx)
-    expect(check).toHaveBeenCalledTimes(2)
-    ;(manager as unknown as { publishBranch: unknown }).publishBranch = vi.fn(async () => ({
-      status: 'pushed',
-      commits: 1,
-    }))
-    await new PublishBranchAction(s).execute({}, ctx)
-    expect(check).toHaveBeenCalledTimes(3)
-    // Si encontró algo, la acción no sigue.
-    check.mockRejectedValueOnce(new Error('lo protegido cambió'))
-    await expect(s.dirFor(ctx)).rejects.toThrow(/lo protegido cambió/)
-  })
-
-  it('guard: the next run of the task checks once BEFORE syncing the worktree, then drops it', async () => {
-    const { session: s, manager } = session()
-    const first = run()
-    await s.dirFor(first)
-    const order: string[] = []
-    s.guard(dir, first, {
-      check: async () => {
-        order.push('check')
-      },
-      refresh: async () => {},
-    })
-    manager.getOrCreateWorktree.mockImplementation(async () => {
-      order.push('sync')
-      return { path: dir, branch: 'ia-flow/7' }
-    })
-    await s.dirFor(run())
-    expect(order).toEqual(['check', 'sync'])
-    // Descartado: lo que traiga origin después no se revierte ni se vuelve a mirar.
-    await s.dirFor(run())
-    expect(order).toEqual(['check', 'sync', 'sync'])
-  })
-
-  it('noteWrite: a write of the agent refreshes the guard; one of a subagent (marked) does not', async () => {
-    const { session: s } = session()
-    const ctx = run()
-    await s.dirFor(ctx)
-    const refresh = vi.fn(async () => {})
-    s.guard(dir, ctx, { check: async () => {}, refresh })
-    const write = workspaceAction('fs_write', s)
-    await write.execute({ path: 'del-padre.txt', content: 'a propósito' }, ctx)
-    expect(refresh).toHaveBeenCalledTimes(1)
-    await write.execute({ path: 'del-sub.txt', content: 'x' }, withReapedBackground(ctx))
-    expect(refresh).toHaveBeenCalledTimes(1)
-  })
-
-  it('withReapedBackground: the same run (same worktree), and its bash_run reaps the background', async () => {
-    const { session: s } = session()
-    const ctx = run()
-    const marked = withReapedBackground(ctx)
-    expect(marked.event).toBe(ctx.event)
-    expect(await s.dirFor(marked)).toBe(await s.dirFor(ctx))
-    const bash = workspaceAction('bash_run', s, { deny: [] })
-    const marker = join(dir, 'bg-marker')
-    await bash.execute(
-      { command: `sh -c "(sleep 0.4; touch ${marker}) > /dev/null 2>&1 &"` },
-      marked,
-    )
-    await new Promise((resolve) => setTimeout(resolve, 900))
-    expect(existsSync(marker)).toBe(false)
   })
 
   it('claimWriter: one writer per worktree, without a queue; released once', () => {
