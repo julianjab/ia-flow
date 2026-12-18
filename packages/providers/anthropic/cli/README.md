@@ -18,6 +18,11 @@ providerRegistry.register(
   `tmux`, si el CLI abre con el diálogo de confianza del worktree ("Yes, I trust this folder"),
   el launcher lo acepta solo (`sessions/trustDialog.ts`): `--dangerously-skip-permissions` no lo
   saltea y cada task trae un worktree nuevo.
+  - Sólo si el diálogo pregunta por **el worktree de esa corrida** (la ruta, o su `realpath`). Si
+    pregunta por otra carpeta, no presiona nada: cierra la sesión y la corrida falla con el motivo.
+  - Si abre con "No, exit" marcado (Claude Code 2.1.3xx), baja con ↓ y da Enter recién cuando la
+    pantalla muestra "Yes" marcado. Nunca da Enter con "No" marcado.
+  - Un diálogo con otro texto no se reconoce y no se toca: la corrida espera hasta su timeout.
 - **Servidor local** (`RunServer`, `127.0.0.1`, puerto efímero, un token por corrida):
   - `POST /mcp/<token>` — el MCP `ia-flow`: `tools/list` y `tools/call` sobre el `Tool[]` de la
     corrida (sus actions + `submit_*`/`fail_turn`/`yield_turn`/`wait_for_event`). Se ejecutan en
