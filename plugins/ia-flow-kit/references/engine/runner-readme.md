@@ -160,6 +160,36 @@ agents:
     maxToolRounds: 40      # el tope de vueltas del subagente: su costo
 ```
 
+**Un agente de otra fuente: `ref: <fuente>/<agente>`.** Sin `/`, el `ref` es un agente de la misma
+fuente. Con `/`, es uno de otra fuente de la config: `<fuente>` es el id del proyecto tal como está
+en `sources.projects` (o `runner`, la fuente global), y `<agente>` su id en esa fuente. Sirve, por
+ejemplo, para un asistente GLOBAL que atiende Slack fuera de toda task y necesita al refiner de un
+proyecto: el asistente no puede vivir en el proyecto, porque esa fuente sólo recibe eventos con
+`scope.projectId`.
+
+```yaml
+# sources.agents de runner.yaml (la fuente global)
+id: asistente
+agents:
+  draft_prd:
+    ref: acme-ai-flow/refiner   # el refiner del proyecto acme-ai-flow
+    description: Arma un PRD técnico contra el código de un repo del proyecto
+```
+
+- Del referido sale lo mismo que con un `ref` local —prompt, `brief`, `exits` y sus `systemPrompts`—,
+  **resuelto contra SU fuente**: los `systemPrompts` de su `project.yaml` y sus `{ id }` resuelven
+  allá, y su prompt lleva las notas de repo de su proyecto si las tiene. Lo que puede hacer sigue
+  saliendo del padre, con las mismas reglas de abajo; tampoco cuentan sus condiciones (`when`,
+  `whenText`): un subagente corre porque lo llaman. El repo donde lee sale del catálogo de la
+  fuente del **padre** (la global ve los de todos los proyectos).
+- Vale de cualquier fuente a cualquier otra: global → proyecto, proyecto → proyecto, proyecto →
+  `runner/<agente>`. La otra fuente se lee al armar al padre y sólo sus agentes, así que no importa
+  el orden en que se montan, y no hay ciclos (el referido no delega: profundidad 1). Si la otra
+  fuente cambia, la del padre se vuelve a armar. Los ámbitos de la App no se pueden nombrar así.
+- Al cargar, además: `la fuente "X" no existe — hay: …` y `no hay un agente "Y" en la fuente "X" —
+  hay: …`, con el archivo y la entrada del padre (`…/asistente.yaml: agents.draft_prd`). Una
+  fuente referida que no carga rompe también la del padre, diciendo por qué.
+
 **Qué hereda el subagente** (fase 1):
 
 - `fs_read`/`fs_list`/`fs_grep` y las `git_*` de lectura (abajo) sobre el directorio de la corrida, las tenga o no el padre;

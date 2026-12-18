@@ -204,3 +204,189 @@ describe('agents: subagents of an agent', () => {
     expect(source).toThrow(/esta app no corre subagentes/)
   })
 })
+
+describe('agents: a ref to an agent of another source (<source>/<agent>)', () => {
+  /** La fuente de un proyecto: su refiner tiene system prompts de la fuente y sus propias actions,
+   *  MCP y condiciones, que un padre de otra fuente no hereda. */
+  const project = () =>
+    new MemorySource({
+      id: 'acme-ai-flow',
+      source: {
+        path: 'mem:acme/source',
+        doc: { systemPrompts: [{ id: 'house', text: 'las reglas del proyecto' }] },
+      },
+      agents: [
+        agentDoc({
+          id: 'refiner',
+          prompt: 'soy el refiner del proyecto',
+          systemPrompts: [{ id: 'house' }, { text: 'lo del refiner' }],
+          mcpServers: ['jira-mcp'],
+          actions: ['read_thread'],
+          when: [{ field: 'scope.projectId', op: 'eq', value: 'acme-ai-flow' }],
+          exits: { done: { description: 'Terminé el PRD' } },
+        }),
+        agentDoc({
+          id: 'lead',
+          agents: { sub: { ref: 'refiner', description: 'Un PRD del repo' } },
+        }),
+      ],
+      pipelines: [],
+    })
+
+  /** Una fuente global con un asistente (el padre) y las fuentes de la app por id. */
+  function global(assistant: Record<string, unknown>, others = { 'acme-ai-flow': project() }) {
+    const requests: SubagentRequest[] = []
+    const directory: Record<string, MemorySource> = others
+    const make = () =>
+      new DefinitionPipelineSource(
+        new MemorySource({
+          id: 'runner',
+          agents: [
+            agentDoc({ id: 'assistant', mcpServers: ['github-mcp-readonly'], ...assistant }),
+            agentDoc({ id: 'refiner', prompt: 'soy el refiner global' }),
+          ],
+          pipelines: [
+            pipelineDoc({ id: 'slack', on: ['slack.message'], do: [{ agent: 'assistant' }] }),
+          ],
+        }),
+        {
+          providers,
+          mcpServers: MCP,
+          readOnlyMcp: (id) => READ_ONLY[id],
+          actions: { read_board: tool('read_board'), read_thread: tool('read_thread') },
+          sources: { ids: () => ['runner', ...Object.keys(directory)], get: (id) => directory[id] },
+          subagents: (request) => {
+            requests.push(request)
+            return tool(request.name)
+          },
+        },
+      )
+    return { make, requests }
+  }
+
+  const CROSS = {
+    ref: 'acme-ai-flow/refiner',
+    description: 'Arma un PRD contra el código del proyecto',
+    brief: 'Sin issue: entregá el PRD.',
+  }
+
+  it('a ref without / stays in the same source, as before', () => {
+    const { make, requests } = global({ agents: { prd: { ...CROSS, ref: 'refiner' } } })
+    make().list()
+    expect(requests[0]?.agent.definition.prompt).toBe(
+      'Sin issue: entregá el PRD.\n\nsoy el refiner global',
+    )
+  })
+
+  it('mounts: the prompt, brief, exits and systemPrompts of the ref resolve against ITS source', () => {
+    const { make, requests } = global({ actions: ['read_board'], agents: { prd: CROSS } })
+    make().list()
+    const [request] = requests
+    expect(request?.sourceId).toBe('runner')
+    expect(request?.agent.id).toBe('refiner')
+    expect(request?.agent.definition.prompt).toBe(
+      'Sin issue: entregá el PRD.\n\nsoy el refiner del proyecto',
+    )
+    // Los de la fuente del proyecto, más los suyos con su `{ id: house }` resuelto allá (como un
+    // ref local: los de la fuente van primero).
+    expect(request?.agent.definition.systemPrompts?.map((ref) => ref.text)).toEqual([
+      'las reglas del proyecto',
+      'las reglas del proyecto',
+      'lo del refiner',
+    ])
+    expect(Object.keys(request?.agent.definition.routes ?? {})).toContain('done')
+  })
+
+  it('inherits nothing from the ref: actions and MCP come from the parent', () => {
+    const { make, requests } = global({ actions: ['read_board'], agents: { prd: CROSS } })
+    make().list()
+    const [request] = requests
+    expect(request?.parent).toMatchObject({ id: 'assistant', providers: [{ id: 'fake' }] })
+    // read_thread y jira-mcp son del refiner del proyecto: no llegan.
+    expect(request?.parent.actions.map((a) => ('action' in a ? a.action : a).id)).toEqual([
+      'read_board',
+    ])
+    expect(request?.mcpServers).toEqual([MCP['github-mcp-readonly']])
+  })
+
+  it('a project can point to another project, and to the global source by its id', () => {
+    const requests: SubagentRequest[] = []
+    const other = new MemorySource({
+      id: 'beta',
+      agents: [
+        agentDoc({ id: 'asker', agents: { prd: { ...CROSS } } }),
+        agentDoc({
+          id: 'asker2',
+          agents: { prd: { ref: 'runner/helper', description: 'Uno de la fuente global' } },
+        }),
+      ],
+      pipelines: [
+        pipelineDoc({ id: 'p', on: ['x'], do: [{ agent: 'asker' }, { agent: 'asker2' }] }),
+      ],
+    })
+    const runner = new MemorySource({
+      id: 'runner',
+      agents: [agentDoc({ id: 'helper' })],
+      pipelines: [],
+    })
+    const directory: Record<string, MemorySource> = {
+      runner,
+      beta: other,
+      'acme-ai-flow': project(),
+    }
+    new DefinitionPipelineSource(other, {
+      providers,
+      actions: { read_thread: tool('read_thread') },
+      sources: { ids: () => Object.keys(directory), get: (id) => directory[id] },
+      subagents: (request) => {
+        requests.push(request)
+        return tool(request.name)
+      },
+    }).list()
+    expect(requests.map((r) => r.agent.definition.prompt)).toEqual([
+      'Sin issue: entregá el PRD.\n\nsoy el refiner del proyecto',
+      'soy helper',
+    ])
+  })
+
+  it('refuses a source that does not exist, or an agent that is not in it, saying where', () => {
+    const fails = (ref: string) => () => global({ agents: { prd: { ...CROSS, ref } } }).make()
+    expect(fails('nope/refiner')).toThrow(
+      'mem:agents/assistant: agents.prd: ref "nope/refiner": la fuente "nope" no existe — hay: acme-ai-flow',
+    )
+    expect(fails('acme-ai-flow/nobody')).toThrow(
+      'mem:agents/assistant: agents.prd: no hay un agente "nobody" en la fuente "acme-ai-flow" — hay: refiner, lead',
+    )
+    expect(fails('acme-ai-flow/lead')).toThrow(
+      /"acme-ai-flow\/lead" declara sus propios subagentes/,
+    )
+    expect(fails('/refiner')).toThrow(/es <agente> o <fuente>\/<agente>/)
+  })
+
+  it('without the sources of the app, a ref to another source does not load', () => {
+    const source = () =>
+      new DefinitionPipelineSource(
+        new MemorySource({
+          id: 'runner',
+          agents: [agentDoc({ id: 'assistant', agents: { prd: CROSS } })],
+          pipelines: [pipelineDoc({ id: 'p', on: ['x'], do: [{ agent: 'assistant' }] })],
+        }),
+        { providers, subagents: (request) => tool(request.name) },
+      )
+    expect(source).toThrow(/la fuente "acme-ai-flow" no existe — hay: ninguna otra/)
+  })
+
+  it('a change in the other source rebuilds the parent with the new prompt', () => {
+    const other = project()
+    const { make, requests } = global({ agents: { prd: CROSS } }, { 'acme-ai-flow': other })
+    const source = make()
+    source.list()
+    other.set({
+      agents: [agentDoc({ id: 'refiner', prompt: 'el prompt nuevo' })],
+    })
+    source.list()
+    expect(requests.at(-1)?.agent.definition.prompt).toBe(
+      'Sin issue: entregá el PRD.\n\nel prompt nuevo',
+    )
+  })
+})

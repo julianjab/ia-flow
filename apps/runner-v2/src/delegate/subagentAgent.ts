@@ -11,7 +11,7 @@
  * - los MCP del padre en su variante de lectura (los resuelve la fuente con `readOnlyMcp`).
  *
  * No hereda lo que escribe, ni `bash_run` (su env trae credenciales y red), ni nada del referido.
- * Siempre: sin `onStart`, `injects`, `waits` ni reportes; sus salidas las resuelve `runForResult`
+ * Siempre: sin `onStart`, `injects`, `waits`, condiciones (`when`/`whenText`) ni reportes; sus salidas las resuelve `runForResult`
  * a un resultado; `maxToolRounds` acotado; y con el provider del padre (el del referido se ignora).
  */
 import {
@@ -136,6 +136,10 @@ export function subagentAgent(build: SubagentBuild): Agent {
     provider: _provider,
     providers: _providers,
     providerConfig: _providerConfig,
+    // Sus condiciones son de su fuente (p.ej. un `scope.projectId`): un subagente corre porque lo
+    // llaman, no por el evento.
+    when: _when,
+    whenText: _whenText,
     ...rest
   } = def
   const definition: AgentDefinitionProps = {

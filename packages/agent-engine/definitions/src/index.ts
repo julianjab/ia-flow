@@ -3,6 +3,7 @@ export type {
   ActionRequest,
   Catalogs,
   HttpConnection,
+  SourceDirectory,
   SubagentProvider,
   SubagentRequest,
   ToolLookup,
