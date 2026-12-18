@@ -32,6 +32,7 @@ import { createLogger } from '@ia-flow/telemetry'
 import { z } from 'zod'
 import { type Catalogs, lookup, type ToolLookup } from './Catalogs.js'
 import { resolveConditionRefs } from './conditionRefs.js'
+import { conversationalAgents } from './conversational.js'
 import type { EventCatalog } from './EventCatalog.js'
 import { located } from './located.js'
 import type { AgentVariant, StepBuildContext } from './StepFactory.js'
@@ -102,6 +103,8 @@ export class SourceBuilder {
   private readonly agentDocs = new Map<string, Located<AgentDoc>>()
   private readonly agents = new Map<string, Agent>()
   private readonly building = new Set<string>()
+  /** Los agentes conversacionales (`conversationalAgents`): no admiten subagentes que escriben. */
+  private conversational = new Map<string, string[]>()
   /** El catálogo de la app más los eventos de la fuente; sin ninguno, no se validan campos. */
   private events?: EventCatalog
   /** Dónde la fuente usa la forma vieja `routes` (core v3: `exits`/`outcomes`), sin repetir: un
@@ -130,6 +133,7 @@ export class SourceBuilder {
       }
       this.agentDocs.set(located.doc.id, located)
     }
+    this.conversational = conversationalAgents(docs)
     this.events = sourceEventCatalog(docs, this.catalogs)
     this.unknownTriggers = unknownTriggers(docs, this.events, this.catalogs.publishedOutside)
     if (this.unknownTriggers.length > 0) {
@@ -808,6 +812,7 @@ export class SourceBuilder {
               : [],
           actions: this.inherited(actions ?? [], node.withoutActions ?? [], where(name)),
         },
+        writes: this.subagentWrites(doc.id, actions ?? [], node.allowWrite ?? [], where(name)),
         name,
         description: node.description,
         agent: this.agent(ref, {
@@ -841,6 +846,43 @@ export class SourceBuilder {
       )
     }
     return actions.filter((entry) => !without.includes(idOf(entry)))
+  }
+
+  /** Las tools de disco del padre con las que un subagente escribe (`allowWrite`): sólo
+   *  `fs_write` y `fs_edit`, que el padre tenga, y nunca en un padre conversacional. */
+  private subagentWrites(
+    parentId: string,
+    actions: Array<Action | AllowedAction>,
+    allow: string[],
+    where: string,
+  ): Array<Action | AllowedAction> {
+    if (allow.length === 0) return []
+    if (allow.includes('bash_run')) {
+      throw new Error(
+        `${where}: allowWrite: bash_run todavía no: necesita contener los procesos que deje (un sandbox que mate el árbol entero), y va en otro cambio. Por ahora, fs_write y fs_edit`,
+      )
+    }
+    const notDisk = allow.filter((id) => !SUBAGENT_WRITES.has(id))
+    if (notDisk.length > 0) {
+      throw new Error(
+        `${where}: allowWrite: ${notDisk.join(', ')} no es una tool de disco (${[...SUBAGENT_WRITES].join(', ')}): publicar, comentar o mover lo hace el agente que lo llama`,
+      )
+    }
+    const conversational = this.conversational.get(parentId)
+    if (conversational) {
+      throw new Error(
+        `${where}: allowWrite: "${parentId}" recibe pedidos de personas (${conversational.join('; ')}): sus subagentes sólo leen`,
+      )
+    }
+    const idOf = (entry: Action | AllowedAction) =>
+      entry instanceof AllowedAction ? entry.action.id : entry.id
+    const missing = allow.filter((id) => !actions.some((entry) => idOf(entry) === id))
+    if (missing.length > 0) {
+      throw new Error(
+        `${where}: allowWrite: ${missing.join(', ')}, que el agente que lo llama no tiene`,
+      )
+    }
+    return actions.filter((entry) => allow.includes(idOf(entry)))
   }
 
   /** Los MCP de un subagente: los del padre, cada uno en su variante de lectura del catálogo
@@ -1163,3 +1205,6 @@ function withEmitDefaults(doc: PipelineDoc): PipelineDoc {
   const { emitDefaults: _, ...pipeline } = doc
   return apply(pipeline) as PipelineDoc
 }
+
+/** Lo único con lo que un subagente puede escribir (`agents.<n>.allowWrite`): disco. */
+const SUBAGENT_WRITES: ReadonlySet<string> = new Set(['fs_write', 'fs_edit'])

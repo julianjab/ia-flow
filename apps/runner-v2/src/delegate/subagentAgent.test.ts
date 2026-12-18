@@ -8,6 +8,7 @@ import {
   notInherited,
   SUBAGENT_BRIEF,
   subagentAgent,
+  subagentLimits,
 } from './subagentAgent.js'
 
 const Free = z.object({}).passthrough()
@@ -71,6 +72,7 @@ const request = (over: Partial<SubagentRequest> = {}): SubagentRequest => ({
   description: 'Arma un PRD contra el código',
   agent: refiner,
   mcpServers: [MAPPED],
+  writes: [],
   where: 'acme (assistant) → prd',
   ...over,
 })
@@ -127,6 +129,30 @@ describe('subagentAgent', () => {
         registry,
       }),
     ).toThrow(/sólo recibe las tools de disco de solo lectura/)
+  })
+
+  it('with writeTools: the parent disk tools are added, anything else is refused', () => {
+    const agent = subagentAgent({
+      request: request(),
+      diskTools: DISK,
+      writeTools: [action('fs_write', 'write').allowWrite()],
+      maxToolRounds: 40,
+      registry,
+    })
+    expect(ids(agent)).toContain('fs_write')
+    expect(() =>
+      subagentAgent({
+        request: request(),
+        diskTools: DISK,
+        writeTools: [action('post_comment', 'write').allowWrite()],
+        maxToolRounds: 40,
+        registry,
+      }),
+    ).toThrow(/sólo escribe con fs_write o fs_edit/)
+    expect(subagentLimits([])).toContain('No podés escribir')
+    expect(subagentLimits(['fs_write'])).toContain(
+      'Podés escribir en el worktree de la task con fs_write',
+    )
   })
 
   it('says what it does not inherit from the parent', () => {

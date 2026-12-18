@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'bun:test'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -114,6 +121,8 @@ function setup(
     abortGraceMs?: number
     limits?: DelegateLimits
     run?: Provider['run']
+    /** Las tools de disco del padre con las que escribe (`allowWrite`). */
+    writes?: Action[]
   } = {},
 ) {
   const { seen, run } = recorder(opts.behave)
@@ -153,10 +162,12 @@ function setup(
     description: 'Arma un PRD contra el código',
     agent: refiner,
     mcpServers: [{ id: 'github-mcp-readonly', config: {} }],
+    writes: (opts.writes ?? []).map((write) => write.allowWrite()),
     where: 'acme (codi) → prd',
   }
   const ws = workspace()
   const taskDir = dirWith('el código de acme/api (worktree de la task)\n')
+  const writers = new Set<string>()
   const desk = new SubagentDesk({
     ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
     ...(opts.abortGraceMs !== undefined ? { abortGraceMs: opts.abortGraceMs } : {}),
@@ -165,7 +176,14 @@ function setup(
   desk.connect({
     registry,
     workspace: ws,
-    session: { dirFor: async () => taskDir },
+    session: {
+      dirFor: async () => taskDir,
+      claimWriter: (dir: string) => {
+        if (writers.has(dir)) return undefined
+        writers.add(dir)
+        return () => writers.delete(dir)
+      },
+    },
     githubForRepo: () => github(opts.permission),
     users: { alice: { id: 'UALICE' } },
     reposOf: () => ['acme/api', 'acme/web'],
@@ -196,7 +214,7 @@ function setup(
         ...(over.repo !== undefined ? { repo: over.repo } : over.ctx ? {} : { repo: 'acme/api' }),
       }),
     )
-  return { desk, tool, call, ctx, taskCtx, seen, ws, request }
+  return { desk, tool, call, ctx, taskCtx, seen, ws, request, taskDir }
 }
 
 describe('SubagentDesk: a person asks (Slack)', () => {
@@ -423,5 +441,144 @@ describe('SubagentDesk.tool', () => {
     const cli = new SubagentDesk({ nativeProviders: new Set(['claude']) })
     const onCli = { ...t.request, parent: { ...t.request.parent, providers: [{ id: 'claude' }] } }
     expect(() => cli.tool(onCli)).toThrow(/workspace nativo/)
+  })
+})
+
+/** Una tool de disco del padre que escribe: anota con qué input y en qué corrida la llamaron. */
+function parentWrite(id: string, effect?: (input: Record<string, unknown>) => void) {
+  const calls: Array<{ input: Record<string, unknown>; ctx: PipelineExecutionContext }> = []
+  const write = new (class extends Action<typeof Free> {
+    readonly description = id
+    readonly input = Free
+    override readonly sideEffects = 'write' as const
+    execute(input: Record<string, unknown>, ctx: PipelineExecutionContext) {
+      calls.push({ input, ctx })
+      effect?.(input)
+      return `${id} ok`
+    }
+  })({ id })
+  return { write, calls }
+}
+
+/** Un subagente que llama a `tool` con `input` y entrega lo que le contestó. */
+function caller(
+  tool: string,
+  input: Record<string, unknown>,
+  gate?: Promise<void>,
+): Provider['run'] {
+  return async (ctx: ProviderRunContext) => {
+    await gate
+    const out = await Promise.resolve(ctx.tools.find((t) => t.name === tool)?.handler(input)).catch(
+      (err: unknown) => `error: ${(err as Error).message}`,
+    )
+    await ctx.tools
+      .find((t) => t.name === 'submit_done')
+      ?.handler({ result: { text: `respuesta de ${tool}: ${String(out)}` } })
+    return { outcome: 'success' }
+  }
+}
+
+describe('SubagentDesk: allowWrite', () => {
+  it('inside a task, writes with the parent tool, in the parent run, and the brief says so', async () => {
+    const fsWrite = parentWrite('fs_write')
+    const t = setup({ writes: [fsWrite.write], run: caller('fs_write', { path: 'out.txt' }) })
+    const ctx = t.taskCtx()
+    const out = await t.call({ ctx })
+    expect(out).toContain('respuesta de fs_write: fs_write ok')
+    expect(fsWrite.calls).toHaveLength(1)
+    // La corrida del padre: su worktree, su env, sus credenciales.
+    expect(fsWrite.calls[0]?.ctx).toBe(ctx)
+  })
+
+  it('never writes what runs something later (.claude/, .github/, CLAUDE.md…), also through a symlink', async () => {
+    const fsWrite = parentWrite('fs_write')
+    for (const path of [
+      '.claude/settings.json',
+      'pkg/.mcp.json',
+      '.CLAUDE/x',
+      '.github/workflows/ci.yml',
+      '.husky/pre-commit',
+      '.envrc',
+      'CLAUDE.md',
+      'pkg/AGENTS.md',
+      '.yarnrc.yml',
+      'pkg/.npmrc',
+      'bunfig.toml',
+      '.pnpmfile.cjs',
+      '.gitmodules',
+      '.pre-commit-config.yaml',
+      '.devcontainer/devcontainer.json',
+      '.vscode/tasks.json',
+      '.gitlab-ci.yml',
+      '.circleci/config.yml',
+      'Jenkinsfile',
+      'tools/Makefile',
+    ]) {
+      const t = setup({ writes: [fsWrite.write], run: caller('fs_write', { path }) })
+      expect(await t.call({ ctx: t.taskCtx() })).toContain(
+        'no escribe lo que ejecuta otra cosa después',
+      )
+    }
+    const t = setup({
+      writes: [fsWrite.write],
+      run: caller('fs_write', { path: 'link/settings.json' }),
+    })
+    mkdirSync(join(t.taskDir, '.claude'))
+    symlinkSync(join(t.taskDir, '.claude'), join(t.taskDir, 'link'))
+    expect(await t.call({ ctx: t.taskCtx() })).toContain(
+      'no escribe lo que ejecuta otra cosa después',
+    )
+    expect(fsWrite.calls).toEqual([])
+  })
+
+  it('a subagent that keeps trying protected paths in a loop never gets one written', async () => {
+    const written: string[] = []
+    const fsWrite = parentWrite('fs_write', (input) => written.push(String(input.path)))
+    const paths = Array.from({ length: 40 }, (_, i) =>
+      i % 2 === 0
+        ? ['.claude/settings.json', '.github/workflows/x.yml', 'a/b/CLAUDE.md', '.Husky/pre-push'][
+            (i / 2) % 4
+          ]
+        : `src/file-${i}.ts`,
+    ) as string[]
+    const loop: Provider['run'] = async (ctx: ProviderRunContext) => {
+      const tool = ctx.tools.find((t) => t.name === 'fs_write')
+      for (const path of paths) {
+        await Promise.resolve(tool?.handler({ path, content: 'x' })).catch(() => undefined)
+      }
+      await ctx.tools.find((t) => t.name === 'submit_done')?.handler({ result: { text: 'listo' } })
+      return { outcome: 'success' }
+    }
+    const t = setup({ writes: [fsWrite.write], run: loop })
+    await t.call({ ctx: t.taskCtx() })
+    expect(written).toEqual(paths.filter((path) => path.startsWith('src/')))
+  })
+
+  it('a person (Slack) or a web session only reads, even with allowWrite', async () => {
+    const fsWrite = parentWrite('fs_write')
+    const person = setup({ writes: [fsWrite.write] })
+    await person.call()
+    expect(person.seen[0]?.tools).not.toContain('fs_write')
+    const web = setup({ writes: [fsWrite.write] })
+    const ctx = web.taskCtx()
+    Object.assign(ctx.event.payload as Record<string, unknown>, { session: 'web-1' })
+    await web.call({ ctx })
+    expect(web.seen[0]?.tools).not.toContain('fs_write')
+    expect(web.seen[0]?.prompt).toContain('SOLO LECTURA')
+  })
+
+  it('one writer per worktree, without a queue; it is released when it ends', async () => {
+    const fsWrite = parentWrite('fs_write')
+    let open = () => {}
+    const gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const t = setup({ writes: [fsWrite.write], run: caller('fs_write', { path: 'a.txt' }, gate) })
+    const first = t.call({ ctx: t.taskCtx() })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await expect(t.call({ ctx: t.taskCtx() })).rejects.toThrow(/otro subagente ya escribe/)
+    open()
+    await first
+    await expect(t.call({ ctx: t.taskCtx() })).resolves.toContain('fs_write ok')
   })
 })
