@@ -83,8 +83,24 @@ interface DownState {
   accepted: boolean
   /** La última pantalla mostraba el diálogo de confianza (con cualquiera de las dos marcada). */
   onDialog: boolean
+  /** Capturas seguidas con "Yes" marcado desde la última que no lo mostraba. */
+  yesStreak: number
   /** Ms de mirada en la vuelta actual. */
   waited: number
+}
+
+/** El CLI ya espera input: el pie del prompt (con `--dangerously-skip-permissions`, o el de
+ *  siempre). Desde acá lo que muestre el panel es del agente: no se mira más. */
+const CLI_READY = /bypass permissions on|\? for shortcuts/
+
+/** Si `screen` es el CLI listo, sin ningún diálogo encima. */
+export function isCliReady(screen: string): boolean {
+  return (
+    CLI_READY.test(screen) &&
+    !TRUST_PROMPT.test(screen) &&
+    !MCP_DIALOG_TITLE.test(screen) &&
+    !MCP_DIALOG_FOOTER.test(screen)
+  )
 }
 
 export interface TrustWatch {
@@ -122,9 +138,12 @@ export interface TrustWatch {
  * aceptó. Nunca tira: una sesión que ya murió, o que no se pudo leer, sólo deja de mirarse.
  * Si abre con "No, exit" marcado, baja y sólo da Enter cuando la pantalla muestra "Yes" marcado:
  * nunca con "No". Una ↓ que no se redibuja en `downRetryMs` se repite, hasta `MAX_DOWNS` en toda
- * la mirada. Con `expectedPath`, antes de tocar nada verifica que el diálogo sea por esa carpeta;
- * si no, no presiona nada y llama a `refuse`. Si al vencer `timeoutMs` el diálogo sigue en
- * pantalla, también `refuse`. Un diálogo con otro texto no se reconoce y no se toca.
+ * la mirada. Después de una ↓, el Enter espera `downRetryMs` desde la última y "Yes" en dos
+ * capturas seguidas: una ↓ que llegó tarde y sigue en cola no puede volver a "No" detrás del Enter.
+ * Con `expectedPath`, antes de tocar nada verifica que el diálogo sea por esa carpeta; si no, no
+ * presiona nada y llama a `refuse`. Si al vencer `timeoutMs` el diálogo sigue en pantalla, también
+ * `refuse`. En cuanto el CLI muestra su prompt listo, deja de mirar: lo que siga es del agente.
+ * Un diálogo con otro texto no se reconoce y no se toca.
  */
 export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
   const timeoutMs = watch.timeoutMs ?? 30_000
@@ -132,7 +151,7 @@ export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
   const sleep =
     watch.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.()))
-  const state: DownState = { downs: 0, accepted: false, onDialog: false, waited: 0 }
+  const state: DownState = { downs: 0, accepted: false, onDialog: false, yesStreak: 0, waited: 0 }
   for (let waited = 0; waited <= timeoutMs; waited += pollMs) {
     if (watch.signal?.aborted) return state.accepted
     state.waited = waited
@@ -142,7 +161,7 @@ export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
   }
   if (!state.accepted && state.onDialog && !watch.signal?.aborted) {
     const reason = `el diálogo de confianza del CLI sigue abierto después de ${Math.round(timeoutMs / 1000)} s (${state.downs} ↓ mandadas): no avanzó solo`
-    watch.log?.(`confianza: ${reason}`)
+    watch.log?.(`confianza: sigue abierto al vencer la mirada (${state.downs} ↓): cierro la sesión`)
     await watch.refuse?.(reason)
   }
   return state.accepted
@@ -154,6 +173,11 @@ export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
 async function nextStep(watch: TrustWatch, state: DownState): Promise<boolean | undefined> {
   try {
     const screen = await watch.capture()
+    if (isCliReady(screen)) {
+      watch.log?.(`confianza: el CLI ya espera input (a los ${state.waited} ms): dejo de mirar`)
+      state.onDialog = false
+      return state.accepted
+    }
     const step = state.accepted
       ? await onMcpOnly(screen, watch)
       : await onScreen(screen, watch, state)
@@ -173,7 +197,7 @@ async function onMcpOnly(screen: string, watch: TrustWatch): Promise<'refused' |
   if (!isProjectMcpDialog(screen)) return 'watching'
   const reason =
     'el CLI pide aprobar un servidor MCP del .mcp.json del repo y este host no los acepta (rejectProjectMcp): no lo acepté'
-  watch.log?.(`confianza: ${reason}`)
+  watch.log?.('confianza: el CLI pide aprobar un MCP del repo (rejectProjectMcp): cierro la sesión')
   await watch.refuse?.(reason)
   return 'refused'
 }
@@ -188,27 +212,57 @@ async function onScreen(
   if (watch.rejectProjectMcp && (await onMcpOnly(screen, watch)) === 'refused') return 'refused'
   const onYes = isTrustDialog(screen)
   const onNo = isTrustDialogOnNo(screen)
-  if (!state.onDialog && (onYes || onNo))
-    watch.log?.(
-      `confianza: el CLI muestra el diálogo con "${onYes ? 'Yes' : 'No'}" marcado (a los ${state.waited} ms)`,
-    )
-  state.onDialog = onYes || onNo
+  noteDialog(onYes, onNo, watch, state)
   if (!onYes && !onNo) return 'watching'
   if (watch.expectedPath !== undefined && !isDialogFor(screen, watch.expectedPath)) {
-    const shown = dialogPath(screen) ?? 'una carpeta que no muestra'
-    const expected = [watch.expectedPath].flat()[0]
-    const reason = `el diálogo de confianza del CLI pregunta por ${shown} y no por el worktree de la corrida (${expected}): no lo acepté`
-    watch.log?.(`confianza: ${reason}`)
-    await watch.refuse?.(reason)
+    await refuseOtherFolder(screen, watch.expectedPath, watch)
     return 'refused'
   }
   if (onYes) {
+    if (!yesSettled(watch, state)) return 'watching'
     await watch.confirm()
     watch.log?.(`confianza: Enter con "Yes" marcado (${state.downs} ↓ antes)`)
     return 'accepted'
   }
   await downFromNo(screen, watch, state)
   return 'watching'
+}
+
+/** Lo que muestra esta captura: si está el diálogo (y lo loguea la primera vez) y cuántas
+ *  seguidas van con "Yes" marcado. */
+function noteDialog(onYes: boolean, onNo: boolean, watch: TrustWatch, state: DownState): void {
+  if (!state.onDialog && (onYes || onNo)) {
+    const mark = onYes ? 'Yes' : 'No'
+    watch.log?.(
+      `confianza: el CLI muestra el diálogo con "${mark}" marcado (a los ${state.waited} ms)`,
+    )
+  }
+  state.onDialog = onYes || onNo
+  state.yesStreak = onYes ? state.yesStreak + 1 : 0
+}
+
+/** Un diálogo por otra carpeta (o que no dice cuál). El motivo de la corrida nombra las dos
+ *  carpetas; el log, ninguna. */
+async function refuseOtherFolder(
+  screen: string,
+  expectedPath: string | string[],
+  watch: TrustWatch,
+): Promise<void> {
+  const shown = dialogPath(screen)
+  const expected = [expectedPath].flat()[0]
+  const what = shown === undefined ? 'no muestra la carpeta' : 'es por otra carpeta'
+  watch.log?.(`confianza: el diálogo ${what}: cierro la sesión`)
+  await watch.refuse?.(
+    `el diálogo de confianza del CLI pregunta por ${shown ?? 'una carpeta que no muestra'} y no por el worktree de la corrida (${expected}): no lo acepté`,
+  )
+}
+
+/** Si el Enter puede salir: sin ↓ mandadas, ya; después de alguna, con "Yes" en dos capturas
+ *  seguidas y `downRetryMs` desde la última ↓ (una que llegó tarde ya se procesó). */
+function yesSettled(watch: TrustWatch, state: DownState): boolean {
+  if (state.downs === 0) return true
+  const retryMs = watch.downRetryMs ?? 1_000
+  return state.yesStreak >= 2 && state.waited - (state.lastDownAt ?? 0) >= retryMs
 }
 
 /** Con "No" marcado en ESTA captura, ↓. Después de una se espera a que el panel la redibuje: otra
