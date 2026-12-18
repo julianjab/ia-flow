@@ -4,8 +4,13 @@ import type { ToolInputSchema } from '../../agent/SchemaTool.js'
 import { type PipelineExecutionContext, Runnable, type RunnableProps } from '../Runnable.js'
 import { ActionTool } from './ActionTool.js'
 
-/** `none`: sólo lee. `write`: cambia algo afuera (un issue, un POST, un archivo). */
-export type SideEffects = 'none' | 'write'
+/**
+ * `none`: sólo lee. `propose`: deja una propuesta que una persona confirma (una card en la bandeja,
+ * un mensaje con botones); no cambia nada afuera sin ella, así que un agente la recibe sin
+ * `allowWrite`, pero no cuenta como lectura (un subagente no la hereda). `write`: cambia algo
+ * afuera (un issue, un POST, un archivo).
+ */
+export type SideEffects = 'none' | 'propose' | 'write'
 
 export interface ActionProps extends RunnableProps {
   /** Obligatorio, a diferencia de un `Runnable` genérico: es el nombre de la tool cuando la
