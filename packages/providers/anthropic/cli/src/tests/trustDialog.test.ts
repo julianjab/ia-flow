@@ -157,7 +157,39 @@ describe('the trust dialog that opens on "No, exit" (Claude Code 2.1.3xx)', () =
   it('never presses Enter while "No" is selected (the key did nothing)', async () => {
     const { sent, watch } = keys([ON_NO])
     expect(await acceptTrustDialog(watch)).toBe(false)
+    // Una sola ↓: la pantalla no cambió, así que no se manda otra (podría dar la vuelta al menú).
+    expect(sent).toEqual(['Down'])
+  })
+
+  it('waits for the redraw after a Down before sending another one', async () => {
+    const { sent, watch } = keys([ON_NO, ON_NO, ON_NO, ON_YES])
+    expect(await acceptTrustDialog(watch)).toBe(true)
+    expect(sent).toEqual(['Down', 'Enter'])
+  })
+
+  it('a second Down only after the screen changed, and never more than two', async () => {
+    const redrawn = `${ON_NO}\n`
+    const { sent, watch } = keys([ON_NO, redrawn, `${redrawn}\n`, `${redrawn}\n\n`])
+    expect(await acceptTrustDialog(watch)).toBe(false)
     expect(sent).toEqual(['Down', 'Down'])
+  })
+
+  it('takes the folder from inside the dialog, not from shell noise above it', async () => {
+    const noisy = `/Users/alice/.zshrc:12: command not found: nvm\n${ON_NO}`
+    expect(dialogPath(noisy)).toBe(WORKTREE)
+    const { sent, refused, watch } = keys([noisy, `/Users/alice/.zshrc:12: x\n${ON_YES}`])
+    expect(await acceptTrustDialog(watch)).toBe(true)
+    expect(sent).toEqual(['Down', 'Enter'])
+    expect(refused).toEqual([])
+  })
+
+  it('a dialog without a folder after its title is refused, not accepted', async () => {
+    const noFolder = ON_YES.replace(/ \/Users[^\n]*\n eb[^\n]*\n/, '')
+    expect(dialogPath(noFolder)).toBeUndefined()
+    const { sent, refused, watch } = keys([noFolder])
+    expect(await acceptTrustDialog(watch)).toBe(false)
+    expect(sent).toEqual([])
+    expect(refused[0]).toMatch(/una carpeta que no muestra/)
   })
 
   it('without a way to go down, it leaves the dialog alone', async () => {
