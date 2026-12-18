@@ -221,6 +221,22 @@ describe('SubagentDesk: a person asks (Slack)', () => {
     expect(t.seen[0]?.mcp).toEqual([])
   })
 
+  it('refuses a Slack person outside slack.users, even in the thread of a task', async () => {
+    const t = setup()
+    await expect(
+      t.call({
+        ctx: t.ctx('issue_comment', {
+          author: undefined,
+          owner: 'acme',
+          repo: 'api',
+          task: { id: 'acme/api#7' },
+          slack: { author: 'UMALLORY', channel: 'C7' },
+        }),
+      }),
+    ).rejects.toThrow(/no está en slack.users/)
+    expect(t.seen).toEqual([])
+  })
+
   it('refuses a repo outside the catalog, and one the person cannot read (fail closed)', async () => {
     const t = setup()
     await expect(t.call({ repo: 'evil/secret' })).rejects.toThrow(/no es un repo de este proyecto/)
