@@ -172,15 +172,18 @@ agents:
       readOnlyAs: github-mcp-readonly   # un subagente cuyo padre declara github-mcp recibe éste
     - id: github-mcp-readonly
       config: { type: http, url: https://api.githubcopilot.com/mcp/readonly, authorizationToken: ${GITHUB_TOKEN} }
-      readOnly: true                    # lo hereda tal cual
+      assumeReadOnly: true              # lo hereda tal cual
   ```
 
-  `readOnly: true` es una **afirmación de quien escribe la config**: el runner no la comprueba.
-  Verificala contra el `tools/list` del servidor (todas las tools con `readOnlyHint: true`) antes de
-  marcarlo. `readOnlyAs` tiene que apuntar a una entrada con `readOnly: true`; si no, no carga.
+  `assumeReadOnly: true` es una **afirmación de quien escribe la config y no filtra nada**: el
+  runner no la comprueba. No confundir con `proxy.readOnly`, que sí filtra las tools en cada
+  corrida (abajo). Verificala contra el `tools/list` del servidor (todas las tools con
+  `readOnlyHint: true`) antes de ponerla. `readOnlyAs` tiene que apuntar a una entrada con
+  `assumeReadOnly: true`; si no, no carga.
 
-**Qué NO hereda nunca:** lo que escribe (una action con `sideEffects` distinto de `none` o con
-`allowWrite`), `bash_run` (su `env` trae credenciales y red), `run_agent`, otro subagente
+**Qué NO hereda nunca:** lo que escribe o propone (una action con `sideEffects` distinto de `none`
+—`write`, o `propose` como las `assistant_propose_*`, que dejan una card en la bandeja o en el chat
+de una persona— o con `allowWrite`), `bash_run` (su `env` trae credenciales y red), `run_agent`, otro subagente
 (profundidad 1), un MCP sin marca de lectura, y nada del `ref` (sus actions ni sus MCP). Lo que el
 padre tiene y el subagente no recibe se loguea al cargar.
 
@@ -195,12 +198,16 @@ fase el padre tiene que correr con providers del runner (`anthropic-api`): uno e
 **quién pide**, no la forma del evento:
 
 1. **Una persona por Slack** (un `slack.message`, o un comentario que llegó por un hilo), haya task
-   o no. Su usuario tiene que estar en `slack.users`: una persona sin mapear no delega.
+   o no. Su usuario tiene que estar en `slack.users`: una persona sin mapear no delega. **No es un
+   modo estricto:** el subagente hereda lo que lee el padre (sus actions y MCP de lectura, que
+   pueden leer otros repos con la identidad del runner), igual que lo tendría el padre a pedido de
+   esa persona. Lo que cambia es dónde lee el disco:
    - El repo (`repo` de la tool) tiene que estar en el catálogo de la fuente, y esa persona tiene
      que poder leerlo (`collaborators/{login}/permission`, de `read` para arriba, con la identidad
      del runner; si GitHub no contesta, no corre).
    - Lee una **copia de solo lectura** de la rama por defecto (`<worktreeBase>/snapshots/<id>`, la
-     carpeta 0700), que se suelta siempre.
+     carpeta 0700), que se suelta siempre. El permiso de la persona se mira para esa copia, no
+     para lo que hereda del padre.
 2. **Sin persona, dentro de una task** (la pipeline de la task): lee el **worktree de la task**.
    Corre con el evento del padre: sus `{{task.*}}` se rellenan.
 3. **Sin persona y sin task**, no corre.
