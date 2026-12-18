@@ -186,7 +186,8 @@ Qué se revisa en cada pedido, en orden (lo primero que falla corta y no corre n
    como transiciones.
 7. **Sólo providers del runner.** Un agente en el CLI (`type: claude-cli`: trae sus propias tools
    de disco y shell, que correrían en otro directorio) o en un host remoto (`remote:*`: las tools
-   corren en otra máquina) no se puede delegar: rompe `mountRunner` diciéndolo.
+   corren en otra máquina) no se puede delegar: rompe `mountRunner` diciéndolo. Esto se sabe por
+   `Provider.workspace`: un provider nuevo que trae tools propias tiene que declarar `native`.
 8. **El pedido es un dato.** Antes del prompt del agente va un brief: que no hay task, dónde lee, y
    el pedido de la persona entre marcas con un nonce de la corrida, sin caracteres invisibles y con
    `<`, `>`, `[` y `]` cambiados por sus parecidos, así no cierra el bloque ni arma una etiqueta.
@@ -194,9 +195,11 @@ Qué se revisa en cada pedido, en orden (lo primero que falla corta y no corre n
    prompt propio para delegar, `{{delegate.request}}`, `{{delegate.repo}}` y `{{delegate.by}}`.
 9. **El resultado también es un dato** para quien llama: llega como resultado de una tool,
    marcado como producido por otro agente que leyó el repo. No se sigue como instrucciones.
-10. **El plazo.** Al vencer se le avisa al provider (`signal`) y quien llama sigue en el acto, con
-    la copia y el lugar ya sueltos, aunque el provider no lo mire a tiempo (un pedido en curso a la
-    API).
+10. **El plazo.** Al vencer se le avisa al provider (`signal`: `anthropic-api` corta el pedido en
+    curso desde #537, que entra antes que esto) y quien llama sigue en el acto, con la copia ya
+    suelta. El lugar en los topes, en cambio, se sigue contando hasta que la corrida termina de
+    verdad o, como mucho, un minuto más: repetir vencimientos no supera el tope de corridas a la vez
+    con corridas que todavía cuestan.
 
 La corrida delegada no es una ejecución propia: corre dentro de la tool de quien llama, así que
 aparece en su traza y su costo se suma al de su ejecución. Todavía no hay modo asíncrono (devolver

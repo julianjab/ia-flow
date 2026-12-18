@@ -111,6 +111,9 @@ export class DelegateDesk {
       limits?: DelegateLimits
       /** El plazo en ms, en vez de `timeoutMinutes` (para los tests). */
       timeoutMs?: number
+      /** Cuánto se sigue contando una corrida vencida que todavía no terminó (ver `run`).
+       *  Default 60 s. */
+      abortGraceMs?: number
     } = {},
   ) {
     this.limits = options.limits ?? new DelegateLimits()
@@ -199,11 +202,18 @@ export class DelegateDesk {
     const caller = ctx.execution?.id ?? ctx.event.id
     const release = this.limits.acquire(caller, declaration.options.maxConcurrent, login, channel)
     if (typeof release === 'string') throw new Error(`delegate_agent: ${release}`)
+    // Una corrida vencida sigue contando para los topes hasta que termina de verdad (el provider
+    // vio el abort) o, como mucho, `abortGraceMs` más: si no, repetir vencimientos superaría el
+    // tope de corridas a la vez con corridas que todavía cuestan.
+    const background: { running?: Promise<unknown> } = {}
     try {
       await assertCanRead(deps.githubForRepo(repo.owner, repo.repo), repo, login)
-      return await this.inSnapshot(deps, repo, (dir) => this.runIn(call, dir, repo, login))
+      return await this.inSnapshot(deps, repo, (dir) =>
+        this.runIn(call, dir, repo, login, background),
+      )
     } finally {
-      release()
+      if (background.running) this.releaseWhenDone(background.running, release)
+      else release()
     }
   }
 
@@ -240,11 +250,25 @@ export class DelegateDesk {
     }
   }
 
+  /** Suelta el lugar cuando `running` termina, o pasado `abortGraceMs`: lo primero que pase. */
+  private releaseWhenDone(running: Promise<unknown>, release: () => void): void {
+    const grace = this.options.abortGraceMs ?? 60_000
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, grace)
+    })
+    void Promise.race([running.then(noop, noop), waited]).then(() => {
+      clearTimeout(timer)
+      release()
+    })
+  }
+
   private async runIn(
     call: DelegateCall,
     dir: string,
     repo: { owner: string; repo: string },
     login: string,
+    background: { running?: Promise<unknown> },
   ): Promise<string> {
     const { declaration, target, ctx } = call
     const agent = this.build(declaration, call.agentId, readOnlyActionsAt(dir))
@@ -305,7 +329,11 @@ export class DelegateDesk {
         if (controller.signal.aborted)
           this.log.info(`delegación vencida terminó: ${describeError(err)}`)
       })
-      const raw = await Promise.race([deadline, running])
+      const raw = await Promise.race([deadline, running]).catch((err: unknown) => {
+        // Venció con la corrida en curso: `run` la sigue contando hasta que termine.
+        if (controller.signal.aborted) background.running = running
+        throw err
+      })
       const result = DelegateResult.parse(raw)
       return asCallerResult(target.as, call.agentId, result)
     } finally {
@@ -313,6 +341,8 @@ export class DelegateDesk {
     }
   }
 }
+
+const noop = () => undefined
 
 /** El tipo del evento con que corre un delegado (y por el que se sabe que no puede delegar). */
 export const DELEGATE_EVENT = 'agent.delegate'
