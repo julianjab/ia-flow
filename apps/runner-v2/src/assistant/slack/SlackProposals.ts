@@ -44,12 +44,16 @@ export interface SlackProposalExecutor {
   repoOf(proposal: AssistantProposal): { owner: string; repo: string }
   /** Que `login` pueda escribir en el repo; tira si no o si no se puede saber (falla cerrado). */
   assertCanPush(target: { owner: string; repo: string }, login: string): Promise<void>
-  /** Lo ejecuta a nombre de `login`, revalidando la tarea; devuelve qué pasó o tira por qué no. */
-  execute(proposal: AssistantProposal, login: string): Promise<string>
+  /** Lo ejecuta a nombre de `by.login`, revalidando la tarea; devuelve qué pasó o tira por qué no.
+   *  `by.link` es el mensaje de Slack donde se confirmó: va al pie de lo que se escribe. */
+  execute(proposal: AssistantProposal, by: { login: string; link?: string }): Promise<string>
 }
 
 export interface SlackProposalsOptions {
-  slack: Pick<SlackClient, 'enabled' | 'postMessage' | 'updateMessage' | 'postEphemeral'>
+  slack: Pick<
+    SlackClient,
+    'enabled' | 'postMessage' | 'updateMessage' | 'postEphemeral' | 'permalink'
+  >
   users: SlackUserDirectory
   settings: SlackProposalSettings
   /** El firmante de los botones; una función para cargar la clave recién al primer uso. */
@@ -246,7 +250,10 @@ export class SlackProposals {
       ...(row.ref ? { 'ia.issue': row.ref } : {}),
     })
     try {
-      const result = await executor.execute(proposal, login)
+      const link = await this.options.slack
+        .permalink(row.channel, row.message_ts as string)
+        .catch(() => undefined)
+      const result = await executor.execute(proposal, { login, ...(link ? { link } : {}) })
       store.finish(row.id, 'done', result)
       await this.replace(
         row,

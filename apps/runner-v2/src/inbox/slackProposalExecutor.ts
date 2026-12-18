@@ -24,8 +24,9 @@ export interface SlackProposalExecutorDeps {
 const OWNER_REPO = /^([\w.-]+)\/([\w.-]+)$/
 
 /** Lo que el runner escribe a nombre de alguien lleva quién lo confirmó: en GitHub el autor es él. */
-export function signedBy(text: string, login: string): string {
-  return `${text.trimEnd()}\n\n_Confirmado desde Slack por @${login}._`
+export function signedBy(text: string, login: string, link?: string): string {
+  const where = link ? `[desde Slack](${link})` : 'desde Slack'
+  return `${text.trimEnd()}\n\n_Confirmado ${where} por @${login}._`
 }
 
 /** El repo de una propuesta: el de su tarea, el del issue a sumar o donde se abre el nuevo. */
@@ -60,7 +61,7 @@ async function openIssue(client: GithubClient, request: CreateIssueRequest): Pro
 }
 
 type Proposal<K> = Extract<AssistantProposal, K>
-type OnBehalf = Extract<GithubActor, { onBehalfOf: true }>
+type OnBehalf = Extract<GithubActor, { onBehalfOf: true }> & { link?: string }
 
 /** Abre el issue a nombre de `as` y, si se pidió, lo suma al board. */
 async function executeIssue(
@@ -69,7 +70,10 @@ async function executeIssue(
   as: OnBehalf,
 ): Promise<string> {
   await assertLoginCanPush(as.client, repoOfProposal(issue), as.login)
-  const number = await openIssue(as.client, { ...issue, body: signedBy(issue.body, as.login) })
+  const number = await openIssue(as.client, {
+    ...issue,
+    body: signedBy(issue.body, as.login, as.link),
+  })
   const ref = `${issue.repo}#${number}`
   if (!issue.board) return `${ref} abierto`
   try {
@@ -112,7 +116,7 @@ async function executeProposal(
       const { ref, action, comment, pr } = proposal as Proposal<{ action: string }>
       const request = {
         action,
-        ...(comment ? { comment: signedBy(comment, as.login) } : {}),
+        ...(comment ? { comment: signedBy(comment, as.login, as.link) } : {}),
         ...(pr ? { pr } : {}),
       }
       return (await deps.actions.run(ref, request, as)).message
@@ -125,12 +129,13 @@ export function slackProposalExecutor(deps: SlackProposalExecutorDeps): SlackPro
     repoOf: repoOfProposal,
     assertCanPush: (target, login) =>
       assertLoginCanPush(deps.githubForRepo(target.owner, target.repo), target, login),
-    execute(proposal, login) {
+    execute(proposal, { login, link }) {
       const { owner, repo } = repoOfProposal(proposal)
       return executeProposal(deps, proposal, {
         client: deps.githubForRepo(owner, repo),
         login,
         onBehalfOf: true,
+        ...(link ? { link } : {}),
       })
     },
   }

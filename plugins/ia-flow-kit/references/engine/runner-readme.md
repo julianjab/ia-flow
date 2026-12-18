@@ -380,7 +380,8 @@ ni se contestan. Cada persona puede tener hasta 5 propuestas pendientes y cada c
 > persona: ejecuta con **su propia identidad** (la App o el token del runner) **a nombre de** quien
 > hizo clic. El permiso que cuenta es el de ese login. Su login queda en la fila
 > (`decided_by`, `decided_slack`), en el log y la traza, y en el mensaje de Slack. El comentario o
-> el issue que se escribe lleva al final «Confirmado desde Slack por @login». En GitHub, en cambio,
+> el issue que se escribe lleva al final «Confirmado desde Slack por @login», con el link al mensaje
+> donde se confirmó. En GitHub, en cambio,
 > **el autor visible es el runner**: un movimiento de columna o un cambio de labels aparece como
 > hecho por el bot.
 
