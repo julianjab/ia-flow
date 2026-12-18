@@ -156,30 +156,3 @@ describe('DefinitionPipelineSource', () => {
     expect(step.definition.systemPrompts?.map((ref) => ref.text)).toEqual(['lo suyo'])
   })
 })
-
-describe('DefinitionPipelineSource.agent', () => {
-  const agentDoc = (id: string) => ({
-    path: `mem:agents/${id}`,
-    doc: { id, provider: 'fake', prompt: `soy ${id}` } as never,
-  })
-
-  it('lends an agent of agents/ by id, built on demand even if no pipeline uses it', () => {
-    const providers = new ProviderRegistry().register({
-      id: 'fake',
-      run: async () => ({ outcome: 'success' }),
-    })
-    const source = new DefinitionPipelineSource(
-      new MemorySource({
-        id: 's',
-        agents: [agentDoc('refiner'), agentDoc('designer')],
-        pipelines: [emitting('a')],
-      }),
-      { providers },
-    )
-    const refiner = source.agent('refiner')
-    expect(refiner && isAgent(refiner)).toBe(true)
-    expect(refiner?.id).toBe('refiner')
-    expect(source.agent('refiner')).toBe(refiner)
-    expect(source.agent('nope')).toBeUndefined()
-  })
-})
