@@ -89,4 +89,20 @@ describe('un host que avisa que su máquina está cargada (`availability`)', () 
     await expect(running).resolves.toMatchObject({ outcome: 'success' })
     expect(hub.list()[0]?.running).toBe(0)
   })
+
+  it('el motivo llega saneado: sin saltos de línea ni escapes que inyecten líneas en el log', async () => {
+    const { hub, registry } = makeHub()
+    host(hub, () => ({
+      accepting: false,
+      reason: `carga alta\n[engine] corrida r1 ok\r\u001b[31mrojo\u001b[0m${'x'.repeat(300)}`,
+    }))
+    await until(() => hub.list()[0]?.availability?.accepting === false)
+    const reason = hub.list()[0]?.availability?.reason ?? ''
+    expect(reason).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/)
+    expect(reason.startsWith('carga alta [engine] corrida r1 ok [31mrojo [0m')).toBe(true)
+    expect(reason.length).toBeLessThanOrEqual(200)
+    const provider = registry.resolve('remote:laptop') as Provider
+    const admission = await provider.canAccept?.({ agentId: 'implementer', ctx: runContext().ctx })
+    expect(admission?.reason).not.toMatch(/\n/)
+  })
 })
