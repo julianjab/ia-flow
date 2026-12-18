@@ -12,10 +12,56 @@ const TRUST_PROMPT = /trust (?:this folder|the files in this folder)/i
 
 /** La opción marcada (`❯`) es la de aceptar: Enter elige ésa y no "No, exit". */
 const YES_SELECTED = /❯\s*(?:\d+\.\s*)?Yes\b/
+/** La marcada es "No, exit": así abre el diálogo desde Claude Code 2.1.3xx. */
+const NO_SELECTED = /❯\s*(?:\d+\.\s*)?No\b/
 
 /** Si `screen` (lo que muestra el panel) es el diálogo de confianza con "Yes" elegido. */
 export function isTrustDialog(screen: string): boolean {
   return TRUST_PROMPT.test(screen) && YES_SELECTED.test(screen)
+}
+
+/** El título del diálogo, en sus dos versiones: la carpeta viene después. */
+const DIALOG_TITLE = /^(?:Accessing workspace:|Do you trust the files in this folder\?)/
+
+/**
+ * La carpeta que muestra el diálogo: la primera línea que empieza con `/` DESPUÉS del título (no
+ * cualquiera: un error del shell como `/Users/x/.zshrc:12: …` puede estar arriba), y las que la
+ * siguen sin una línea vacía en medio (el panel la corta al ancho de la terminal), unidas sin
+ * espacios. `undefined` si no hay título o no muestra ninguna.
+ */
+export function dialogPath(screen: string): string | undefined {
+  const lines = screen.split('\n').map((line) => line.trim())
+  const title = lines.findIndex((line) => DIALOG_TITLE.test(line))
+  if (title < 0) return undefined
+  const start = lines.findIndex((line, i) => i > title && line.startsWith('/'))
+  if (start < 0) return undefined
+  const parts: string[] = []
+  for (const line of lines.slice(start)) {
+    if (!line) break
+    parts.push(line)
+  }
+  return parts.join('')
+}
+
+export function isDialogFor(screen: string, expected: string | string[]): boolean {
+  const shown = dialogPath(screen)
+  if (shown === undefined) return false
+  const norm = (path: string) => path.replace(/\s+/g, '').replace(/\/+$/, '')
+  return [expected].flat().some((path) => norm(path) === norm(shown))
+}
+
+/** Si `screen` es el diálogo de confianza con "No, exit" elegido: hay que bajar a "Yes". */
+export function isTrustDialogOnNo(screen: string): boolean {
+  return TRUST_PROMPT.test(screen) && NO_SELECTED.test(screen)
+}
+
+/** Cuántas veces se baja como mucho: el diálogo tiene dos opciones. */
+const MAX_DOWNS = 2
+
+/** Las ↓ mandadas y la pantalla sobre la que se mandó la última. */
+interface DownState {
+  downs: number
+  lastDown?: string
 }
 
 export interface TrustWatch {
@@ -23,6 +69,14 @@ export interface TrustWatch {
   capture(): Promise<string>
   /** Manda Enter al panel. */
   confirm(): Promise<void>
+  /** Baja una opción (↓). Sin esto, un diálogo con "No" marcado sólo se deja: nunca se le da
+   *  Enter, que elegiría salir. */
+  down?(): Promise<void>
+  /** La carpeta por la que tiene que preguntar (el worktree de la corrida). Con esto, un diálogo
+   *  por otra carpeta no se toca: se llama a `refuse` y se deja de mirar. */
+  expectedPath?: string | string[]
+  /** Un diálogo por otra carpeta (o que no dice cuál): la sesión no tiene que seguir. */
+  refuse?(reason: string): Promise<void>
   /** Cuánto se mira desde el arranque. Default: 30 s. */
   timeoutMs?: number
   /** Cada cuánto. Default: 500 ms. */
@@ -35,6 +89,10 @@ export interface TrustWatch {
 /**
  * Mira el panel hasta `timeoutMs` y, si aparece el diálogo, lo acepta UNA vez. Devuelve si lo
  * aceptó. Nunca tira: una sesión que ya murió, o que no se pudo leer, sólo deja de mirarse.
+ * Si abre con "No, exit" marcado, baja (a lo sumo dos veces en toda la mirada) y sólo da Enter
+ * cuando la pantalla muestra "Yes" marcado: nunca con "No". Con `expectedPath`, antes de tocar
+ * nada verifica que el diálogo sea por esa carpeta; si no, no presiona nada y llama a `refuse`.
+ * Un diálogo con otro texto no se reconoce y no se toca.
  */
 export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
   const timeoutMs = watch.timeoutMs ?? 30_000
@@ -42,17 +100,48 @@ export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
   const sleep =
     watch.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.()))
+  const state: DownState = { downs: 0 }
   for (let waited = 0; waited <= timeoutMs; waited += pollMs) {
     if (watch.signal?.aborted) return false
     try {
-      if (isTrustDialog(await watch.capture())) {
-        await watch.confirm()
-        return true
-      }
+      const step = await onScreen(await watch.capture(), watch, state)
+      if (step !== 'watching') return step === 'accepted'
     } catch {
       return false
     }
     await sleep(pollMs)
   }
   return false
+}
+
+/** Qué hacer con lo que muestra el panel ahora: aceptar, negarse, o seguir mirando (tras bajar
+ *  de "No" a "Yes", si hacía falta). */
+async function onScreen(
+  screen: string,
+  watch: TrustWatch,
+  state: DownState,
+): Promise<'accepted' | 'refused' | 'watching'> {
+  const onYes = isTrustDialog(screen)
+  const onNo = isTrustDialogOnNo(screen)
+  if (!onYes && !onNo) return 'watching'
+  if (watch.expectedPath !== undefined && !isDialogFor(screen, watch.expectedPath)) {
+    const shown = dialogPath(screen) ?? 'una carpeta que no muestra'
+    const expected = [watch.expectedPath].flat()[0]
+    await watch.refuse?.(
+      `el diálogo de confianza del CLI pregunta por ${shown} y no por el worktree de la corrida (${expected}): no lo acepté`,
+    )
+    return 'refused'
+  }
+  if (onYes) {
+    await watch.confirm()
+    return 'accepted'
+  }
+  // Después de una ↓ se espera a que el panel la redibuje: otra sobre la misma pantalla podría
+  // dar la vuelta al menú y volver a "No".
+  if (watch.down && state.downs < MAX_DOWNS && screen !== state.lastDown) {
+    await watch.down()
+    state.downs++
+    state.lastDown = screen
+  }
+  return 'watching'
 }

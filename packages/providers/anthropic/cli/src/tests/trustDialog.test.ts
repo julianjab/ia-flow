@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { acceptTrustDialog, isTrustDialog } from '../sessions/trustDialog.js'
+import {
+  acceptTrustDialog,
+  dialogPath,
+  isDialogFor,
+  isTrustDialog,
+  isTrustDialogOnNo,
+} from '../sessions/trustDialog.js'
 
 /** Lo que mostraba una sesión colgada (Claude Code 2.x) en el worktree de una task. */
 const DIALOG = `Accessing workspace:
@@ -79,5 +85,147 @@ describe('the trust dialog', () => {
     const { sent, watch: w } = watch([DIALOG])
     expect(await acceptTrustDialog({ ...w, signal: closed.signal })).toBe(false)
     expect(sent).toEqual([])
+  })
+})
+
+/** Claude Code 2.1.311: abre con "No, exit" marcado, y el panel corta la ruta al ancho. */
+const WORKTREE =
+  '/Users/alice/.local/state/ia-flow/host/host-workspaces/worktrees/shop-web/.worktrees/task-5172'
+const ON_NO = `────────────────────────────────────────────────────────────────────────────────
+ Accessing workspace:
+
+ /Users/alice/.local/state/ia-flow/host/host-workspaces/worktrees/shop-w
+ eb/.worktrees/task-5172
+
+ Quick safety check: Is this a project you created or one you trust? (Like your
+ own code, a well-known open source project, or work from your team). If not,
+ take a moment to review what's in this folder first.
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Security guide
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ Enter to confirm · Esc to cancel`
+const ON_YES = ON_NO.replace(' ❯ No, exit\n   Yes', '   No, exit\n ❯ Yes')
+
+describe('the trust dialog that opens on "No, exit" (Claude Code 2.1.3xx)', () => {
+  const keys = (screens: string[], extra: Record<string, unknown> = {}) => {
+    let i = 0
+    const sent: string[] = []
+    const refused: string[] = []
+    return {
+      sent,
+      refused,
+      watch: {
+        capture: async () => screens[Math.min(i++, screens.length - 1)] as string,
+        confirm: async () => {
+          sent.push('Enter')
+        },
+        down: async () => {
+          sent.push('Down')
+        },
+        refuse: async (reason: string) => {
+          refused.push(reason)
+        },
+        expectedPath: WORKTREE as string | string[],
+        pollMs: 10,
+        timeoutMs: 100,
+        sleep: async () => {},
+        ...extra,
+      },
+    }
+  }
+
+  it('reads the folder even when the panel wraps it', () => {
+    expect(dialogPath(ON_NO)).toBe(WORKTREE)
+    expect(isTrustDialogOnNo(ON_NO)).toBe(true)
+    expect(isTrustDialog(ON_NO)).toBe(false)
+    expect(isDialogFor(ON_NO, WORKTREE)).toBe(true)
+    expect(isDialogFor(ON_NO, `${WORKTREE}/`)).toBe(true)
+  })
+
+  it('goes down to "Yes" and only then presses Enter', async () => {
+    const { sent, refused, watch } = keys([ON_NO, ON_YES])
+    expect(await acceptTrustDialog(watch)).toBe(true)
+    expect(sent).toEqual(['Down', 'Enter'])
+    expect(refused).toEqual([])
+  })
+
+  it('never presses Enter while "No" is selected (the key did nothing)', async () => {
+    const { sent, watch } = keys([ON_NO])
+    expect(await acceptTrustDialog(watch)).toBe(false)
+    // Una sola ↓: la pantalla no cambió, así que no se manda otra (podría dar la vuelta al menú).
+    expect(sent).toEqual(['Down'])
+  })
+
+  it('waits for the redraw after a Down before sending another one', async () => {
+    const { sent, watch } = keys([ON_NO, ON_NO, ON_NO, ON_YES])
+    expect(await acceptTrustDialog(watch)).toBe(true)
+    expect(sent).toEqual(['Down', 'Enter'])
+  })
+
+  it('a second Down only after the screen changed, and never more than two', async () => {
+    const redrawn = `${ON_NO}\n`
+    const { sent, watch } = keys([ON_NO, redrawn, `${redrawn}\n`, `${redrawn}\n\n`])
+    expect(await acceptTrustDialog(watch)).toBe(false)
+    expect(sent).toEqual(['Down', 'Down'])
+  })
+
+  it('takes the folder from inside the dialog, not from shell noise above it', async () => {
+    const noisy = `/Users/alice/.zshrc:12: command not found: nvm\n${ON_NO}`
+    expect(dialogPath(noisy)).toBe(WORKTREE)
+    const { sent, refused, watch } = keys([noisy, `/Users/alice/.zshrc:12: x\n${ON_YES}`])
+    expect(await acceptTrustDialog(watch)).toBe(true)
+    expect(sent).toEqual(['Down', 'Enter'])
+    expect(refused).toEqual([])
+  })
+
+  it('a dialog without a folder after its title is refused, not accepted', async () => {
+    const noFolder = ON_YES.replace(/ \/Users[^\n]*\n eb[^\n]*\n/, '')
+    expect(dialogPath(noFolder)).toBeUndefined()
+    const { sent, refused, watch } = keys([noFolder])
+    expect(await acceptTrustDialog(watch)).toBe(false)
+    expect(sent).toEqual([])
+    expect(refused[0]).toMatch(/una carpeta que no muestra/)
+  })
+
+  it('without a way to go down, it leaves the dialog alone', async () => {
+    const { sent, watch } = keys([ON_NO], { down: undefined })
+    expect(await acceptTrustDialog(watch)).toBe(false)
+    expect(sent).toEqual([])
+  })
+
+  it('a dialog for another folder is not touched: the run is refused with the reason', async () => {
+    const { sent, refused, watch } = keys([ON_NO.replace('task-5172', 'task-9999'), ON_YES])
+    expect(await acceptTrustDialog(watch)).toBe(false)
+    expect(sent).toEqual([])
+    expect(refused[0]).toMatch(/task-9999 y no por el worktree de la corrida/)
+  })
+
+  it('also with "Yes" already selected: another folder is refused', async () => {
+    const { sent, refused, watch } = keys([ON_YES.replace('shop-w', 'evil-w')])
+    expect(await acceptTrustDialog(watch)).toBe(false)
+    expect(sent).toEqual([])
+    expect(refused).toHaveLength(1)
+  })
+
+  it('accepts the real path when the worktree is behind a symlink', async () => {
+    const { sent, watch } = keys([ON_YES], { expectedPath: ['/var/x/task-5172', WORKTREE] })
+    expect(await acceptTrustDialog(watch)).toBe(true)
+    expect(sent).toEqual(['Enter'])
+  })
+
+  it('a dialog with another wording is not recognised and not touched', async () => {
+    const unknown = ON_NO.replace('Yes, I trust this folder', 'Allow access').replace(
+      'No, exit',
+      'Deny',
+    )
+    const { sent, refused, watch } = keys([unknown])
+    expect(await acceptTrustDialog(watch)).toBe(false)
+    expect(sent).toEqual([])
+    expect(refused).toEqual([])
   })
 })
