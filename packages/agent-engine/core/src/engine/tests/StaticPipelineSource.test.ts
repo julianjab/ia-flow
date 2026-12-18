@@ -106,3 +106,13 @@ describe('StaticPipelineSource', () => {
     expect(ran).toEqual(['p'])
   })
 })
+
+describe('StaticPipelineSource.agent', () => {
+  it('lends the agent its builder resolves, and nothing without one', () => {
+    const step = new FunctionAction({ id: 'x', fn: () => undefined })
+    const lending = new StaticPipelineSource([], { agent: (id) => (id === 'x' ? step : undefined) })
+    expect(lending.agent('x')).toBe(step)
+    expect(lending.agent('y')).toBeUndefined()
+    expect(new StaticPipelineSource([]).agent('x')).toBeUndefined()
+  })
+})
