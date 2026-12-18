@@ -109,4 +109,14 @@ describe('un host que avisa que su máquina está cargada (`availability`)', () 
     const admission = await provider.canAccept?.({ agentId: 'implementer', ctx: runContext().ctx })
     expect(admission && 'reason' in admission ? admission.reason : '').not.toMatch(/\n/)
   })
+
+  it('también saca los separadores de línea, los bidi y los zero-width', async () => {
+    const { hub } = makeHub()
+    host(hub, () => ({
+      accepting: false,
+      reason: 'a\u2028b\u2029c\u202Ed\u200Be\u2066f\uFEFFg',
+    }))
+    await until(() => hub.list()[0]?.availability?.accepting === false)
+    expect(hub.list()[0]?.availability?.reason).toBe('a b c d e f g')
+  })
 })
