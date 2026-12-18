@@ -83,6 +83,10 @@ providerRegistry.register(
       Con el mismo `--settings` que genera el código, también quedan negadas
       `ReadMcpResourceTool` sobre el servidor de más y la tool del servidor de más llamada desde un
       subagente (Task): el transcript del subagente sólo tiene el error del hook.
+    - Los prompts de un MCP se exponen como `/mcp__<servidor>__<prompt>`. El hook niega
+      `SlashCommand`, la tool que los invocaría. Con 2.1.352 en `-p` el modelo no tiene ninguna
+      tool para invocarlos: lo intentó, no encontró ninguna y el servidor no recibió ningún
+      `prompts/get`.
     - Supuesto: un servidor cuyo nombre empiece con `<permitido>__` pasaría la negación. Con
       `--strict-mcp-config` sólo se cargan los del `--mcp-config`, que arma el runner.
     - Además, para que no se carguen, la sesión va con `--no-chrome` y el `--settings` apaga
@@ -101,6 +105,9 @@ providerRegistry.register(
         plugin.
     - Con otra versión del CLI, el host lo avisa al montar (`HOST_MCP_TESTED_CLI`): la lista
       sigue negando lo que sobre, pero hay que repetir la prueba de `/mcp`.
+      La versión se lee del `claude` que resuelve el `PATH` del host (`resolveBin`). Con el
+      mismo usuario, ese chequeo no agrega ni quita seguridad: es el mismo binario que lanza
+      cada corrida. Sólo avisa si cambió la versión.
     - Con `hostMcp`, `args` tampoco puede traer `--chrome`, `--ide` ni `--plugin-dir`, y `env`
       no puede traer `ENABLE_CLAUDEAI_MCP_SERVERS`.
     - **No cubre** lo demás que el repo define en `.claude/settings.json`: `hooks` (como

@@ -166,6 +166,8 @@ describe('la lista de permitidos de MCP (PreToolUse, falla cerrado)', () => {
       // Leen recursos de cualquier servidor cargado y no empiezan por `mcp__`.
       'ListMcpResourcesTool',
       'ReadMcpResourceTool',
+      // Invoca los prompts de un servidor (`/mcp__<servidor>__<prompt>`).
+      'SlashCommand',
     ]) {
       expect(matches(tool), tool).toBe(true)
     }
@@ -217,7 +219,7 @@ describe('la lista de permitidos de MCP (PreToolUse, falla cerrado)', () => {
     const pre = JSON.parse(await readFile(settingsPath, 'utf8')).hooks.PreToolUse
     expect(pre).toHaveLength(2)
     expect(pre[0].matcher).toBe(
-      '^(?:mcp__(?!(?:ia-flow|github-mcp|github-actions-mcp)__).*|ListMcpResourcesTool|ReadMcpResourceTool)$',
+      '^(?:mcp__(?!(?:ia-flow|github-mcp|github-actions-mcp)__).*|ListMcpResourcesTool|ReadMcpResourceTool|SlashCommand)$',
     )
     expect(pre[1].matcher).toBe('.*')
     await files.cleanup()

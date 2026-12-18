@@ -170,9 +170,10 @@ export function mcpToolPrefix(server: string): string {
 export function mcpAllowlistHook(allowed: string[]): Record<string, unknown> {
   // `[A-Za-z0-9_-]` no tiene nada que escapar en una regex (ni con la flag `u`).
   const names = allowed.map(mcpToolPrefix)
-  // Las tools de recursos del CLI leen de CUALQUIER servidor cargado y no empiezan por `mcp__`:
-  // con `hostMcp` se niegan siempre (una corrida no las usa).
-  const matcher = `^(?:mcp__(?!(?:${names.join('|')})__).*|${MCP_RESOURCE_TOOLS.join('|')})$`
+  // Las tools del CLI que llegan a CUALQUIER servidor cargado y no empiezan por `mcp__` (los
+  // recursos, y `SlashCommand`, que invoca los prompts `/mcp__<servidor>__<prompt>`): con `hostMcp`
+  // se niegan siempre (una corrida no las usa).
+  const matcher = `^(?:mcp__(?!(?:${names.join('|')})__).*|${MCP_ANY_SERVER_TOOLS.join('|')})$`
   const reason =
     'Este MCP no es de la corrida: en este host la sesión sólo puede usar los MCP de la corrida y los que el host presta (hostMcp).'
   const deny = {
@@ -188,8 +189,9 @@ export function mcpAllowlistHook(allowed: string[]): Record<string, unknown> {
   return { matcher, hooks: [{ type: 'command', command }] }
 }
 
-/** Las tools del CLI que leen recursos de cualquier MCP cargado. */
-export const MCP_RESOURCE_TOOLS = ['ListMcpResourcesTool', 'ReadMcpResourceTool']
+/** Las tools del CLI que llegan a cualquier MCP cargado: leer sus recursos e invocar sus prompts
+ *  (`SlashCommand` con `/mcp__<servidor>__<prompt>`). */
+export const MCP_ANY_SERVER_TOOLS = ['ListMcpResourcesTool', 'ReadMcpResourceTool', 'SlashCommand']
 
 /** El MCP de la corrida y los externos que tienen URL (el CLI no recibe uno sin transporte
  *  remoto desde acá). Uno con token renovable (una función) va por el servidor local, que le pone
