@@ -11,6 +11,7 @@ import {
   type Provider,
   ProviderRegistry,
   type ProviderRunContext,
+  type SideEffects,
 } from '@ia-flow/agent-engine'
 import type { SubagentRequest } from '@ia-flow/agent-engine-definitions'
 import { GithubClient } from '@ia-flow/github-api'
@@ -20,7 +21,7 @@ import { DelegateLimits } from './DelegateLimits.js'
 import { SUBAGENT_EVENT, SubagentDesk } from './SubagentDesk.js'
 
 const Free = z.object({}).passthrough()
-const action = (id: string, sideEffects: 'none' | 'write') =>
+const action = (id: string, sideEffects: SideEffects) =>
   new (class extends Action<typeof Free> {
     readonly description = id
     readonly input = Free
@@ -144,6 +145,7 @@ function setup(
       actions: [
         action('read_board', 'none'),
         action('slack_post_message', 'write'),
+        action('assistant_propose_move', 'propose'),
         action('bash_run', 'write').allowWrite(),
       ],
     },
@@ -287,6 +289,18 @@ describe('SubagentDesk: inside a task, without a person', () => {
     expect(seen?.prompt).toContain('Refiná Login con SSO')
     expect(seen?.prompt).toContain('dentro de la task acme/api#7')
     expect(t.ws.created).toEqual([])
+  })
+
+  it('a web session inside a task: the parent proposals do not reach the subagent', async () => {
+    const t = setup()
+    const ctx = t.taskCtx()
+    Object.assign(ctx.event.payload as Record<string, unknown>, { session: 'web-1' })
+    await t.call({ ctx })
+    const [seen] = t.seen
+    expect(seen?.read).toContain('(worktree de la task)')
+    // Lo que propone deja una card en el chat de la persona: no lo hereda.
+    expect(seen?.tools).not.toContain('assistant_propose_move')
+    expect(seen?.tools).toContain('read_board')
   })
 
   it('inside a task it reads only that repo', async () => {
