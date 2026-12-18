@@ -213,12 +213,20 @@ agents:
   cualquier paso) o que la fuente nombra en `capabilities`. Al correr, con una persona de por medio
   (un comentario que llegó por Slack, una sesión de la web) o sin task, el subagente sólo lee.
 - El worktree, en exclusiva: un subagente que escribe a la vez (sin cola: el segundo se rechaza),
-  `maxConcurrent` 1, y cada escritura de a una con las del padre (aunque el modelo las pida en
-  paralelo). Si falla a mitad, el worktree queda como lo dejó: el resultado lo dice y el padre
+  `maxConcurrent` 1, y mientras corre, cada escritura de a una con las del padre (aunque el modelo
+  las pida en paralelo). Sin un subagente escritor, las escrituras de un agente no se esperan
+  (como siempre). Si falla a mitad, el worktree queda como lo dejó: el resultado lo dice y el padre
   revisa con `git_diff`/`fs_*` antes de seguir.
-- **`.claude/` y `.mcp.json` no se tocan**, aunque el padre pueda (los ejecutaría un `claude`
-  posterior sobre ese árbol): `fs_write`/`fs_edit` los rechazan (también por un symlink), y lo que
-  `bash_run` deje ahí se deshace al terminar (versionado o ignorado por git).
+- **Lo que ejecuta otra cosa después no se toca**, aunque el padre pueda: `.claude/`, `.mcp.json`,
+  `CLAUDE.md` y `AGENTS.md` (un `claude` posterior), `.github/` (el CI con sus secretos cuando el
+  padre publique), `.husky/` y `.envrc`, en cualquier nivel. `fs_write`/`fs_edit` los rechazan
+  (también por un symlink); lo que `bash_run` deje ahí se deshace al terminar (versionado o ignorado
+  por git) y **otra vez** antes de que otra corrida use ese worktree (un CLI, otro agente) o de
+  `publish_branch`. Lo que un `bash_run` del subagente deja de fondo muere cuando el comando
+  termina; un proceso que se va a otra sesión (`setsid`) escapa, y por eso la segunda verificación.
+- **El padre revisa el diff antes de publicar.** Los scripts de `package.json` y el resto del
+  código no se protegen (un subagente que arregla tests los toca de verdad): el brief le pide al
+  subagente la lista de archivos que cambió.
 
 **Al cargar** (rompe `mountRunner`, diciendo dónde): el `ref` existe, no es el mismo agente ni
 declara sus propios `agents:` (profundidad 1), no hay dos entradas al mismo agente, el nombre es de

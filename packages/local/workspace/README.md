@@ -14,9 +14,12 @@ enchufan a [`@ia-flow/agent-engine`](../../agent-engine/core).
   - `workspaceAction(name, session, policy?)` — `fs_read`/`fs_list`/`fs_grep`/`fs_write`/
     `fs_edit`/`bash_run` como `Action` sobre ese worktree. Se le dan a un agente como cualquier
     otra acción; sacarla del agente es sacarla de su lista.
-  - Escrituras de un worktree: `WorkspaceSession.withWriteLock` (las tools que escriben van de a
-    una por worktree, aunque el modelo las pida en paralelo) y `claimWriter` (un solo subagente
-    escritor por worktree, sin cola; no toma `withWriteLock`, así no hay ciclo).
+  - Escrituras de un worktree: `claimWriter` (un solo subagente escritor por worktree, sin cola) y
+    `withWriteLock` (mientras hay un escritor, las tools que escriben van de a una, también las que
+    ya estaban corriendo; sin escritor, no esperan, como siempre). `claimWriter` no toma
+    `withWriteLock`: no hay ciclo. `guard`/`verify`: lo que se re-verifica antes de que una corrida
+    nueva use el worktree (`create`) y antes de `publish_branch`. `withReapedBackground(ctx)`: la
+    misma corrida, con sus `bash_run` matando lo que dejen de fondo (`reapOnExit`).
   - `GitReadAction` (`git_log`, `git_show`, `git_diff`, `git_blame`, `git_ls_files`) — git de
     solo lectura sobre el directorio de la corrida, para quien no tiene `bash_run` (un subagente).
     Ver «Las `git_*`» abajo.
