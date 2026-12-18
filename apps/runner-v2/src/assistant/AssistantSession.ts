@@ -6,12 +6,14 @@
  *
  * Con `origin`, la sesión es la de un agente que corre en la pipeline de una tarea (la
  * retrospectiva, al mergear su PR): nadie mira, así que un issue propuesto queda en la bandeja
- * (`ImprovementStore`) en vez de mostrarse.
+ * (`ImprovementStore`) en vez de mostrarse. Si el pedido vino de Slack (`origin.slack`), una
+ * propuesta se publica ahí con Confirmar y Cancelar (`SlackProposals`) en vez de rechazarse.
  *
  * La tarea del contexto se lee aunque ya no esté en el board (su issue se cierra con el merge): la
  * retrospectiva la mira al mergearse, y una persona pregunta después por qué propuso lo que propuso.
  */
 import type {
+  AssistantProposal,
   AssistantScope,
   AssistantStreamEvent,
   ConfigSummary,
@@ -27,6 +29,7 @@ import { BoardProposals } from './BoardProposals.js'
 import { type BoardQuery, boardView } from './boardView.js'
 import type { ImprovementStore } from './ImprovementStore.js'
 import { isLive, withLiveness } from './liveness.js'
+import type { SlackProposals, SlackRequester } from './slack/SlackProposals.js'
 import type { TraceInsight } from './TraceInsight.js'
 import {
   DEFAULT_TRACE_FIELDS,
@@ -51,6 +54,8 @@ export interface AssistantBackend {
   traces?: TraceInsight
   /** La hora del runner (para decir cuánto hace de algo); default, el reloj del sistema. */
   now?: () => Date
+  /** Donde se publican las propuestas de un pedido que vino de Slack; sin esto, se rechazan. */
+  slackProposals?: Pick<SlackProposals, 'available' | 'publish'>
 }
 
 /** De dónde viene una sesión que no es un pedido de la web: el agente de una pipeline. */
@@ -59,6 +64,8 @@ export interface SessionOrigin {
   execution_id?: string
   /** El PR que la disparó. */
   pr_url?: string
+  /** El pedido vino de Slack: dónde y quién. Las propuestas se publican ahí, con botones. */
+  slack?: SlackRequester
 }
 
 /** Las acciones que trae el runner; un proyecto suma las suyas (`taskActions`) en `item.action_defs`. */
@@ -604,7 +611,8 @@ export class AssistantSession {
     comment?: unknown
     pr?: unknown
   }) {
-    if (this.origin) {
+    const publish = this.slackPublisher()
+    if (this.origin && !publish) {
       throw new Error('Fuera de una conversación no se proponen acciones sobre una tarea')
     }
     const item = await this.task(input.ref)
@@ -629,26 +637,35 @@ export class AssistantSession {
     if (needsComment && !comment) {
       throw new Error(`${action} necesita el comentario`)
     }
-    this.emit({
-      type: 'proposal',
-      proposal: {
-        id: globalThis.crypto.randomUUID(),
-        ref: item.ref,
-        action,
-        label: pr ? `${label} #${pr}` : label,
-        reason: String(input.reason ?? ''),
-        ...(comment ? { comment } : {}),
-        ...(pr ? { pr } : {}),
-      },
-    })
+    const proposal = {
+      id: globalThis.crypto.randomUUID(),
+      ref: item.ref,
+      action,
+      label: pr ? `${label} #${pr}` : label,
+      reason: String(input.reason ?? ''),
+      ...(comment ? { comment } : {}),
+      ...(pr ? { pr } : {}),
+    }
+    if (publish) return publish(proposal)
+    this.emit({ type: 'proposal', proposal })
     return 'Propuesta mostrada. NO está ejecutada: la persona decide.'
+  }
+
+  /** Con un pedido de Slack y donde publicar, lo que publica la propuesta con botones. */
+  private slackPublisher(): ((proposal: AssistantProposal) => Promise<string>) | undefined {
+    const requester = this.origin?.slack
+    const proposals = this.backend.slackProposals
+    if (!requester || !proposals?.available) return undefined
+    return (proposal) => proposals.publish(proposal, requester)
   }
 
   /** Proponer mover una card, sumar un issue al board o cambiarle labels (`BoardProposals`). */
   get board(): BoardProposals {
+    const publish = this.slackPublisher()
     return new BoardProposals({
       scope: this.scope,
       unattended: this.origin !== undefined,
+      ...(publish ? { publish } : {}),
       task: (ref) => this.task(ref),
       inbox: this.backend.inbox,
       emit: (proposal) => this.emit({ type: 'proposal', proposal }),

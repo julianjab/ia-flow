@@ -23,6 +23,7 @@ import type { TraceRecord } from '@ia-flow/telemetry'
 import { trace } from '@opentelemetry/api'
 import type { ConversationStore } from '../assistant/ConversationStore.js'
 import type { ImprovementStore } from '../assistant/ImprovementStore.js'
+import type { SlackProposalStore } from '../assistant/slack/SlackProposalStore.js'
 import type { TraceInsight } from '../assistant/TraceInsight.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
 import { summarizeEvent } from '../inbox/eventSummary.js'
@@ -30,6 +31,7 @@ import { pricingTable } from '../inbox/pricing.js'
 import { SqliteActivity } from '../inbox/SqliteActivity.js'
 import { SqliteConversationStore } from './SqliteConversationStore.js'
 import { SqliteImprovementStore } from './SqliteImprovementStore.js'
+import { SqliteSlackProposals } from './SqliteSlackProposals.js'
 import { SqliteTraceInsight } from './SqliteTraceInsight.js'
 
 const DAY_MS = 86_400_000
@@ -40,6 +42,8 @@ export interface ActivityStore {
   conversations: ConversationStore
   /** Las mejoras que propuso un agente, esperando a una persona. */
   improvements: ImprovementStore
+  /** Las propuestas publicadas en Slack, esperando un clic. */
+  slackProposals: SlackProposalStore
   /** Búsquedas sobre las trazas de todas las ejecuciones, y cada agente de una por separado. */
   traceInsight: TraceInsight
   /** El journal del engine: anota y avisa. */
@@ -96,6 +100,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
 
   const conversations = new SqliteConversationStore(database)
   const improvements = new SqliteImprovementStore(database)
+  const slackProposals = new SqliteSlackProposals(database)
 
   // Hasta dónde llegó el vaciado de los payloads skipped, entre corridas de la poda.
   const skippedCursor: { at?: EventCursor } = {}
@@ -107,6 +112,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
     ),
     conversations,
     improvements,
+    slackProposals,
     traceInsight: new SqliteTraceInsight(database),
     dispatchJournal: {
       record: (entry) => {
@@ -124,7 +130,8 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
       traceListeners.add(listener)
       return () => traceListeners.delete(listener)
     },
-    pruneSteps: () => pruneSteps(cfg, database, improvements, conversations, skippedCursor),
+    pruneSteps: () =>
+      pruneSteps(cfg, database, [improvements, slackProposals], conversations, skippedCursor),
     close: () => database.close(),
   }
 }
@@ -138,7 +145,8 @@ const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS).toISOStri
 function* pruneSteps(
   cfg: RunnerConfig,
   database: Database,
-  improvements: { prune(cutoff: string): void },
+  /** Las mejoras y las propuestas de Slack: se podan con los eventos. */
+  proposals: Array<{ prune(cutoff: string): void }>,
   conversations: { prune(cutoff: string): void },
   skipped: { at?: EventCursor },
 ): Generator<unknown> {
@@ -156,7 +164,7 @@ function* pruneSteps(
     }
   }
   yield* reader.pruneSteps({ events, traces })
-  improvements.prune(events)
+  for (const store of proposals) store.prune(events)
   yield
   conversations.prune(daysAgo(cfg.inbox.conversationRetentionDays))
   yield

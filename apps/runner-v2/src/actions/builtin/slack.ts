@@ -13,10 +13,12 @@ import {
   SlackPublishHomeAction,
   SlackReadThreadAction,
   SlackSetStatusAction,
+  SlackUpdateMessageAction,
   SlackWorkingMarks,
 } from '@ia-flow/slack-tools'
 import { defineAction, SlackReviewSchema } from '../defineAction.js'
 import { RequestSlackReviewAction } from '../RequestSlackReviewAction.js'
+import { SlackConfirmProposalAction } from '../SlackConfirmProposalAction.js'
 import { projectOf } from './project.js'
 
 /** Las 👀 de «estoy trabajando» que puso `slack_set_status`, para que `slack_post_message` las saque
@@ -41,6 +43,25 @@ export default [
         marks: workingMarks,
         ...(ctx.options.onlyOrigin === true ? { origin: (run) => slackOriginOf(run.event) } : {}),
       }),
+  }),
+  // Reemplaza un mensaje del bot (`chat.update`): sacarle los botones después de un clic. Con
+  // `onlyOrigin: true`, sólo el mensaje del botón que despertó la pipeline (`slack.action`).
+  defineAction({
+    id: 'slack_update_message',
+    create: (ctx) =>
+      new SlackUpdateMessageAction(ctx.services.slack, {
+        // El mensaje de una propuesta lo edita sólo el runner, al decidirla.
+        protectedMessage: (channel, ts) => ctx.services.slackProposals.holdsMessage(channel, ts),
+        ...(ctx.options.onlyOrigin === true
+          ? { origin: (run) => clickedMessageOf(run.event) }
+          : {}),
+      }),
+  }),
+  // El paso que decide las propuestas del asistente publicadas con botones (`on: [slack.action]`).
+  defineAction({
+    id: 'slack_confirm_proposal',
+    create: (ctx) =>
+      new SlackConfirmProposalAction(ctx.services.slackProposals, ctx.services.slackClickSecrets),
   }),
   // «Está pensando…» en el hilo (`assistant.threads.setStatus`), o 👀 si Slack no lo acepta; sale
   // al contestar con `slack_post_message`, o con `status: ''`.
@@ -86,7 +107,8 @@ export function slackOriginOf(event: DomainEvent): SlackOrigin | undefined {
   const payload = (event.payload ?? {}) as Record<string, unknown>
   if (event.type.startsWith('slack.')) {
     const channel = str(payload.channel)
-    const threadTs = str(payload.threadTs) ?? str(payload.ts)
+    // Un clic (`slack.action`) no trae `ts`: se contesta en el hilo de su mensaje.
+    const threadTs = str(payload.threadTs) ?? str(payload.ts) ?? str(payload.messageTs)
     return channel
       ? { channel, ...(threadTs ? { threadTs } : {}), isDm: payload.isDm === true }
       : undefined
@@ -96,4 +118,13 @@ export function slackOriginOf(event: DomainEvent): SlackOrigin | undefined {
   if (!channel) return undefined
   const threadTs = str(slack?.threadTs) ?? str(slack?.ts)
   return { channel, ...(threadTs ? { threadTs } : {}) }
+}
+
+/** El mensaje del botón de un `slack.action`; `undefined` si el evento no es un clic. */
+export function clickedMessageOf(event: DomainEvent): { channel: string; ts: string } | undefined {
+  if (event.type !== 'slack.action') return undefined
+  const payload = (event.payload ?? {}) as Record<string, unknown>
+  const channel = str(payload.channel)
+  const ts = str(payload.messageTs)
+  return channel && ts ? { channel, ts } : undefined
 }

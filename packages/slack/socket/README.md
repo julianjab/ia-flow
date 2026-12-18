@@ -19,6 +19,8 @@ const socket = new SlackSocketClient({
   },
   // Opcional: alguien abrió la pestaña Home de la app (para publicarle su vista).
   onHomeOpened: async ({ user }) => console.log(`home de ${user}`),
+  // Opcional: un clic en un botón o un menú de un mensaje (`block_actions`).
+  onAction: async ({ actionId, value, user, channel, messageTs }) => console.log(actionId, value),
   log: console.log,
 })
 if (socket.enabled) await socket.start() // resuelve con el `hello` de Slack
@@ -41,7 +43,14 @@ socket.stop()
 - **Las pestañas de la app**: cada `app_home_opened` va a `onHomeOpened` (una vez por evento) con
   su `tab` (`home` o `messages`, que también lo dispara); cuál le interesa lo decide quien lo
   recibe. Sin `onHomeOpened`, nada.
-- Un `onEvent` o un `onHomeOpened` que tira se loguea y no corta la conexión.
+- **Los clics**: cada sobre `interactive` de tipo `block_actions` sobre un MENSAJE (`button` o
+  `static_select`, `parseSlackBlockActions`) va a `onAction` una vez por clic (dedupe por usuario,
+  `action_id` y `action_ts`: Slack repite el sobre si el ack no llega a tiempo). Trae `actionId`,
+  `value` (el del botón o el de la opción elegida), `user`, `channel`, `messageTs`, `threadTs`,
+  `actionTs`, `isDm`, `responseUrl` y `triggerId`. El `responseUrl` es un secreto de un solo uso:
+  no lo loguees. Los clics del propio bot y los de un modal o de la Home se descartan. Sin
+  `onAction`, el sobre recibe el ack y nada más.
+- Un `onEvent`, `onHomeOpened` u `onAction` que tira se loguea y no corta la conexión.
 
 ## Configuración en Slack
 
@@ -49,7 +58,9 @@ socket.stop()
 2. Eventos suscritos: `app_mention`, y `message.channels` / `message.groups` para las respuestas
    dentro de un hilo. Para los DMs, `message.im` (scope `im:history`) y la pestaña Mensajes
    habilitada; para la Home, `app_home_opened` y la pestaña Home habilitada.
-3. El bot invitado al canal.
+3. Para los botones, *Interactivity & Shortcuts* prendido: con Socket Mode no pide Request URL y
+   los clics llegan por la misma conexión.
+4. El bot invitado al canal.
 
 Publicar sigue siendo del bot token: `@ia-flow/slack-api`.
 

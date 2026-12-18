@@ -1,5 +1,7 @@
 export { SlackChannelHistoryAction } from './actions/SlackChannelHistoryAction.js'
 export {
+  parseBlocks,
+  RESERVED_ACTION_PREFIX,
   type SlackOrigin,
   SlackPostMessageAction,
   type SlackPostMessageOptions,
@@ -11,4 +13,9 @@ export {
   SlackWorkingMarks,
   WORKING_REACTION,
 } from './actions/SlackSetStatusAction.js'
+export {
+  type SlackClickedMessage,
+  SlackUpdateMessageAction,
+  type SlackUpdateMessageOptions,
+} from './actions/SlackUpdateMessageAction.js'
 export { transcript } from './actions/transcript.js'

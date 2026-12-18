@@ -5,8 +5,7 @@
  * queda a su nombre en el board — y sólo si la bandeja dice que la acción aplica a la tarea.
  */
 import type { Action, PipelineExecutionContext } from '@ia-flow/agent-engine'
-import { GithubClient } from '@ia-flow/github-api'
-import { GithubTokenAuth } from '@ia-flow/github-auth'
+import type { GithubClient } from '@ia-flow/github-api'
 import {
   type BoardWriter,
   closesIssue,
@@ -18,7 +17,13 @@ import { createLogger } from '@ia-flow/telemetry'
 import type { Boards } from '../board/Boards.js'
 import type { InboxSettings } from './InboxSection.js'
 import type { InboxService } from './InboxService.js'
-import { assertCanPush, type IssueTarget, parseRef } from './pushAccess.js'
+import {
+  actorClient,
+  assertActorCanPush,
+  type GithubActor,
+  type IssueTarget,
+  parseRef,
+} from './pushAccess.js'
 import type { TaskActionDef, TaskActionDefs } from './TaskActionDef.js'
 import { TaskActionError } from './TaskActionError.js'
 import { runTaskAction, type TaskFacts } from './TaskActionRunner.js'
@@ -129,7 +134,7 @@ export class TaskActions {
   async run(
     ref: string,
     request: TaskActionRequest,
-    github: { token: string; login: string },
+    github: GithubActor,
   ): Promise<TaskActionResult> {
     const item = await this.options.inbox.item(ref)
     if (!item) throw new TaskActionError(`${ref} no está en ningún board de este runner`, 404)
@@ -139,10 +144,7 @@ export class TaskActions {
         409,
       )
     }
-    const client = new GithubClient({
-      auth: new GithubTokenAuth(github.token),
-      ...(this.options.fetchImpl ? { fetchImpl: this.options.fetchImpl } : {}),
-    })
+    const client = actorClient(github, this.options.fetchImpl)
     // Lo que se puede rechazar sin preguntarle nada a GitHub, antes.
     if (
       (request.action === 'answer_and_unblock' || request.action === 'comment') &&
@@ -154,7 +156,7 @@ export class TaskActions {
     if (declared?.input?.comment === 'required' && !request.comment?.trim()) {
       throw new TaskActionError('esta acción necesita el comentario', 400)
     }
-    await assertCanPush(client, parseRef(ref), github.login)
+    await assertActorCanPush(client, parseRef(ref), github)
     const message = declared
       ? await this.runDeclared(request.action, declared, ref, request, client, {
           projectId: item.project_id,
