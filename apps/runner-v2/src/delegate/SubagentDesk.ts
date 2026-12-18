@@ -35,7 +35,7 @@ import {
   subagentAgent,
   subagentLimits,
 } from './subagentAgent.js'
-import { type ProtectedRestore, parentWrites } from './subagentWrites.js'
+import { type ProtectedRestore, type ProtectedSnapshot, parentWrites } from './subagentWrites.js'
 
 /** Lo que entrega el subagente (`submit_<salida>.result`). */
 export const SubagentResult = z.strictObject({
@@ -235,24 +235,13 @@ export class SubagentDesk {
     }
     const guard = deps.protectedRestore ?? diskProtectedRestore
     const before = writeIds(request).includes('bash_run') ? await guard.capture(dir) : undefined
-    if (before) {
-      // Lo que un proceso escapado (`setsid`) toque después, antes de que otra corrida use el
-      // worktree o el padre lo publique.
-      deps.session.guard(dir, async () => {
-        const touched = await guard.restore(dir, before)
-        if (touched.length > 0) {
-          this.log.warn(
-            `${dir}: lo protegido cambió después del subagente (${touched.join(', ')}): deshecho`,
-          )
-        }
-      })
-    }
     const finish = async (): Promise<string[]> => {
       try {
         const touched = before ? await guard.restore(dir, before) : []
         if (touched.length > 0) {
           this.log.warn(`${request.where}: el subagente tocó ${touched.join(', ')}: deshecho`)
         }
+        if (before) this.watchProtected(deps, ctx, dir, guard, request.where)
         return touched
       } finally {
         release()
@@ -279,6 +268,43 @@ export class SubagentDesk {
     return touched.length > 0
       ? `${out}\n\n[El runner deshizo lo que el subagente dejó en ${touched.join(', ')}: un subagente no toca .claude/, .github/, .husky/, .mcp.json, .envrc, CLAUDE.md ni AGENTS.md.]`
       : out
+  }
+
+  /**
+   * Después de un subagente con `bash_run`: lo protegido, tal como quedó (`after`), es la referencia
+   * para el resto de la corrida del padre. Lo que un proceso escapado (`setsid`) cambie después se
+   * detecta antes de cada uso del worktree y de publicar: se deshace y esa acción falla. Lo que el
+   * padre escribe por sus tools actualiza la referencia (`refresh`).
+   */
+  private watchProtected(
+    deps: SubagentDeskDeps,
+    ctx: PipelineExecutionContext,
+    dir: string,
+    guard: ProtectedRestore,
+    where: string,
+  ): void {
+    let after: ProtectedSnapshot | undefined
+    const ready = guard.capture(dir).then((snapshot) => {
+      after = snapshot
+    })
+    deps.session.guard(dir, ctx, {
+      check: async () => {
+        await ready
+        if (!after) return
+        const touched = await guard.restore(dir, after)
+        if (touched.length === 0) return
+        this.log.warn(
+          `${where}: lo protegido cambió sin que nadie lo escribiera (${touched.join(', ')}): deshecho`,
+        )
+        throw new Error(
+          `lo protegido del worktree cambió después del subagente sin que nadie lo escribiera (${touched.join(', ')}): se deshizo, y esta acción no sigue`,
+        )
+      },
+      refresh: async () => {
+        await ready
+        after = await guard.capture(dir)
+      },
+    })
   }
 
   /** Quién pide manda: una persona por Slack → su modo estricto, aunque haya task. */
