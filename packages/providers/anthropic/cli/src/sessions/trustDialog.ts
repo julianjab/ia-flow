@@ -68,15 +68,23 @@ export function isTrustDialogOnNo(screen: string): boolean {
   return TRUST_PROMPT.test(screen) && NO_SELECTED.test(screen)
 }
 
-/** Cuántas veces se baja como mucho: el diálogo tiene dos opciones. */
-const MAX_DOWNS = 2
+/** Cuántas ↓ como mucho en toda la mirada. El diálogo tiene dos opciones, pero una ↓ que llega
+ *  antes de que el CLI lea el teclado se pierde sin redibujar nada: hace falta repetirla. Si el
+ *  menú da la vuelta, una ↓ de más vuelve a "No" y la siguiente lo baja otra vez; con "No"
+ *  marcado nunca se da Enter, así que el tope sólo acota las teclas. */
+const MAX_DOWNS = 4
 
-/** Las ↓ mandadas y la pantalla sobre la que se mandó la última. */
+/** Las ↓ mandadas, la pantalla sobre la que se mandó la última y cuándo (ms de mirada). */
 interface DownState {
   downs: number
   lastDown?: string
+  lastDownAt?: number
   /** Ya se aceptó la confianza (con `rejectProjectMcp` se sigue mirando por un MCP del repo). */
   accepted: boolean
+  /** La última pantalla mostraba el diálogo de confianza (con cualquiera de las dos marcada). */
+  onDialog: boolean
+  /** Ms de mirada en la vuelta actual. */
+  waited: number
 }
 
 export interface TrustWatch {
@@ -94,10 +102,16 @@ export interface TrustWatch {
   refuse?(reason: string): Promise<void>
   /** Los MCP del repo no se aceptan (`rejectProjectMcp`): si el CLI pregunta por uno, `refuse`. */
   rejectProjectMcp?: boolean
-  /** Cuánto se mira desde el arranque. Default: 30 s. */
+  /** Cuánto se mira desde el arranque. Default: 30 s. Si al final el diálogo sigue en pantalla,
+   *  se llama a `refuse`: una sesión colgada ahí no avanza sola. */
   timeoutMs?: number
   /** Cada cuánto. Default: 500 ms. */
   pollMs?: number
+  /** Cuánto se espera el redibujo de una ↓ antes de mandar otra con "No" todavía marcado.
+   *  Default: 1 s. */
+  downRetryMs?: number
+  /** Qué vio y qué hizo: el estado del diálogo, cada tecla y por qué se negó. Nunca la pantalla. */
+  log?(message: string): void
   /** Para de mirar (la sesión se cerró). */
   signal?: AbortSignal
   sleep?: (ms: number) => Promise<void>
@@ -106,10 +120,11 @@ export interface TrustWatch {
 /**
  * Mira el panel hasta `timeoutMs` y, si aparece el diálogo, lo acepta UNA vez. Devuelve si lo
  * aceptó. Nunca tira: una sesión que ya murió, o que no se pudo leer, sólo deja de mirarse.
- * Si abre con "No, exit" marcado, baja (a lo sumo dos veces en toda la mirada) y sólo da Enter
- * cuando la pantalla muestra "Yes" marcado: nunca con "No". Con `expectedPath`, antes de tocar
- * nada verifica que el diálogo sea por esa carpeta; si no, no presiona nada y llama a `refuse`.
- * Un diálogo con otro texto no se reconoce y no se toca.
+ * Si abre con "No, exit" marcado, baja y sólo da Enter cuando la pantalla muestra "Yes" marcado:
+ * nunca con "No". Una ↓ que no se redibuja en `downRetryMs` se repite, hasta `MAX_DOWNS` en toda
+ * la mirada. Con `expectedPath`, antes de tocar nada verifica que el diálogo sea por esa carpeta;
+ * si no, no presiona nada y llama a `refuse`. Si al vencer `timeoutMs` el diálogo sigue en
+ * pantalla, también `refuse`. Un diálogo con otro texto no se reconoce y no se toca.
  */
 export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
   const timeoutMs = watch.timeoutMs ?? 30_000
@@ -117,12 +132,18 @@ export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
   const sleep =
     watch.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.()))
-  const state: DownState = { downs: 0, accepted: false }
+  const state: DownState = { downs: 0, accepted: false, onDialog: false, waited: 0 }
   for (let waited = 0; waited <= timeoutMs; waited += pollMs) {
     if (watch.signal?.aborted) return state.accepted
+    state.waited = waited
     const done = await nextStep(watch, state)
     if (done !== undefined) return done
     await sleep(pollMs)
+  }
+  if (!state.accepted && state.onDialog && !watch.signal?.aborted) {
+    const reason = `el diálogo de confianza del CLI sigue abierto después de ${Math.round(timeoutMs / 1000)} s (${state.downs} ↓ mandadas): no avanzó solo`
+    watch.log?.(`confianza: ${reason}`)
+    await watch.refuse?.(reason)
   }
   return state.accepted
 }
@@ -150,9 +171,10 @@ async function nextStep(watch: TrustWatch, state: DownState): Promise<boolean | 
 /** Ya aceptada la confianza: sólo queda negarse si el CLI pregunta por un MCP del repo. */
 async function onMcpOnly(screen: string, watch: TrustWatch): Promise<'refused' | 'watching'> {
   if (!isProjectMcpDialog(screen)) return 'watching'
-  await watch.refuse?.(
-    'el CLI pide aprobar un servidor MCP del .mcp.json del repo y este host no los acepta (rejectProjectMcp): no lo acepté',
-  )
+  const reason =
+    'el CLI pide aprobar un servidor MCP del .mcp.json del repo y este host no los acepta (rejectProjectMcp): no lo acepté'
+  watch.log?.(`confianza: ${reason}`)
+  await watch.refuse?.(reason)
   return 'refused'
 }
 
@@ -166,25 +188,42 @@ async function onScreen(
   if (watch.rejectProjectMcp && (await onMcpOnly(screen, watch)) === 'refused') return 'refused'
   const onYes = isTrustDialog(screen)
   const onNo = isTrustDialogOnNo(screen)
+  if (!state.onDialog && (onYes || onNo))
+    watch.log?.(
+      `confianza: el CLI muestra el diálogo con "${onYes ? 'Yes' : 'No'}" marcado (a los ${state.waited} ms)`,
+    )
+  state.onDialog = onYes || onNo
   if (!onYes && !onNo) return 'watching'
   if (watch.expectedPath !== undefined && !isDialogFor(screen, watch.expectedPath)) {
     const shown = dialogPath(screen) ?? 'una carpeta que no muestra'
     const expected = [watch.expectedPath].flat()[0]
-    await watch.refuse?.(
-      `el diálogo de confianza del CLI pregunta por ${shown} y no por el worktree de la corrida (${expected}): no lo acepté`,
-    )
+    const reason = `el diálogo de confianza del CLI pregunta por ${shown} y no por el worktree de la corrida (${expected}): no lo acepté`
+    watch.log?.(`confianza: ${reason}`)
+    await watch.refuse?.(reason)
     return 'refused'
   }
   if (onYes) {
     await watch.confirm()
+    watch.log?.(`confianza: Enter con "Yes" marcado (${state.downs} ↓ antes)`)
     return 'accepted'
   }
-  // Después de una ↓ se espera a que el panel la redibuje: otra sobre la misma pantalla podría
-  // dar la vuelta al menú y volver a "No".
-  if (watch.down && state.downs < MAX_DOWNS && screen !== state.lastDown) {
-    await watch.down()
-    state.downs++
-    state.lastDown = screen
-  }
+  await downFromNo(screen, watch, state)
   return 'watching'
+}
+
+/** Con "No" marcado en ESTA captura, ↓. Después de una se espera a que el panel la redibuje: otra
+ *  sobre la misma pantalla podría dar la vuelta al menú. Pero si en `downRetryMs` no cambió nada,
+ *  la ↓ se perdió (llegó antes de que el CLI leyera el teclado) y se repite. */
+async function downFromNo(screen: string, watch: TrustWatch, state: DownState): Promise<void> {
+  if (!watch.down || state.downs >= MAX_DOWNS) return
+  const redrawn = screen !== state.lastDown
+  const retryMs = watch.downRetryMs ?? 1_000
+  const stale = state.lastDownAt !== undefined && state.waited - state.lastDownAt >= retryMs
+  if (!redrawn && !stale) return
+  await watch.down()
+  state.downs++
+  state.lastDown = screen
+  state.lastDownAt = state.waited
+  const lost = redrawn ? '' : ', la anterior no se redibujó'
+  watch.log?.(`confianza: ↓ con "No" marcado (${state.downs}/${MAX_DOWNS}${lost})`)
 }
