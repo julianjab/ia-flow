@@ -67,7 +67,7 @@ export interface SubagentDeskDeps {
   systemPrompts?: SystemPromptCatalog
   workspace: Pick<WorkspaceManager, 'ensureLocalClone' | 'createSnapshot' | 'releaseSnapshot'>
   /** El worktree de la task de una corrida (el del padre), y quién escribe en él. */
-  session: Pick<WorkspaceSession, 'dirFor' | 'claimWriter'>
+  session: Pick<WorkspaceSession, 'dirFor' | 'claimWriter' | 'guard'>
   /** Lo que deshace un subagente con `bash_run` en `.claude/` y `.mcp.json`. Default: disco. */
   protectedRestore?: ProtectedRestore
   githubForRepo(owner: string, repo: string): GithubClient
@@ -235,6 +235,18 @@ export class SubagentDesk {
     }
     const guard = deps.protectedRestore ?? diskProtectedRestore
     const before = writeIds(request).includes('bash_run') ? await guard.capture(dir) : undefined
+    if (before) {
+      // Lo que un proceso escapado (`setsid`) toque después, antes de que otra corrida use el
+      // worktree o el padre lo publique.
+      deps.session.guard(dir, async () => {
+        const touched = await guard.restore(dir, before)
+        if (touched.length > 0) {
+          this.log.warn(
+            `${dir}: lo protegido cambió después del subagente (${touched.join(', ')}): deshecho`,
+          )
+        }
+      })
+    }
     const finish = async (): Promise<string[]> => {
       try {
         const touched = before ? await guard.restore(dir, before) : []
@@ -265,7 +277,7 @@ export class SubagentDesk {
     }
     const touched = await finish()
     return touched.length > 0
-      ? `${out}\n\n[El runner deshizo lo que el subagente dejó en ${touched.join(', ')}: un subagente no toca .claude/ ni .mcp.json.]`
+      ? `${out}\n\n[El runner deshizo lo que el subagente dejó en ${touched.join(', ')}: un subagente no toca .claude/, .github/, .husky/, .mcp.json, .envrc, CLAUDE.md ni AGENTS.md.]`
       : out
   }
 

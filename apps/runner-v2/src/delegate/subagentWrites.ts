@@ -5,10 +5,11 @@
  * credenciales del padre (nunca las del agente referido), y de a una por worktree con las del
  * padre (`WorkspaceSession.withWriteLock`).
  *
- * Dos guardas, aunque el padre pueda: el subagente es el que se dejó llevar por contenido del
- * repo. `fs_write`/`fs_edit` no tocan `.claude/` ni `.mcp.json` (los ejecutaría un `claude`
- * posterior sobre ese árbol); lo que `bash_run` cambie ahí se deshace al terminar
- * (`ProtectedRestore`).
+ * Guardas, aunque el padre pueda: el subagente es el que se dejó llevar por contenido del repo.
+ * `fs_write`/`fs_edit` no tocan lo protegido (`PROTECTED_DIRS`/`PROTECTED_FILES`); lo que
+ * `bash_run` cambie ahí se deshace al terminar (`ProtectedRestore`) y otra vez antes de que otra
+ * corrida use el worktree o se publique (`WorkspaceSession.guard`), y lo que deje de fondo muere
+ * cuando el comando termina (`withReapedBackground`).
  */
 import { realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
@@ -18,17 +19,34 @@ import {
   type PipelineExecutionContext,
   type ToolInputSchema,
 } from '@ia-flow/agent-engine'
+import { withReapedBackground } from '@ia-flow/workspace'
 
 type ActionEntry = NonNullable<AgentDefinitionProps['actions']>[number]
 const actionOf = (entry: ActionEntry) => ('action' in entry ? entry.action : entry)
 
-/** Lo que un subagente nunca escribe, en cualquier nivel del worktree. */
-export const PROTECTED_PATHS = ['.claude', '.mcp.json'] as const
+/**
+ * Lo que un subagente nunca escribe, en cualquier nivel del worktree (sin distinguir mayúsculas):
+ * lo que ejecuta otra cosa después sobre ese árbol. Un `claude` posterior (`.claude/`, `.mcp.json`,
+ * `CLAUDE.md`, `AGENTS.md`), el CI con sus secretos cuando el padre publique (`.github/`), los hooks
+ * de git (`.husky/`) y direnv (`.envrc`). Los scripts de `package.json` no: un subagente que arregla
+ * tests los toca de verdad; el padre revisa el diff antes de publicar.
+ */
+export const PROTECTED_DIRS: ReadonlySet<string> = new Set(['.claude', '.github', '.husky'])
+export const PROTECTED_FILES: ReadonlySet<string> = new Set([
+  '.mcp.json',
+  '.envrc',
+  'claude.md',
+  'agents.md',
+])
+const PROTECTED_LIST = '.claude/, .github/, .husky/, .mcp.json, .envrc, CLAUDE.md ni AGENTS.md'
 
-/** Si `path` (relativo a `dir`) cae en `.claude/` o es un `.mcp.json`, también por un symlink. */
+/** Si `path` (relativo a `dir`) cae en algo protegido, también por un symlink. */
 export async function protectedPath(dir: string, path: string): Promise<boolean> {
   const hits = (rel: string) =>
-    rel.split(sep).some((segment) => PROTECTED_PATHS.includes(segment.toLowerCase() as never))
+    rel.split(sep).some((segment) => {
+      const name = segment.toLowerCase()
+      return PROTECTED_DIRS.has(name) || PROTECTED_FILES.has(name)
+    })
   const target = resolve(dir, path)
   if (hits(relative(dir, target))) return true
   // El tramo que existe, con sus symlinks resueltos: `ln -s .claude x` y después `x/settings.json`.
@@ -70,9 +88,10 @@ class ParentWrite extends Action<ToolInputSchema, unknown> {
       typeof path === 'string' &&
       (await protectedPath(this.dir, path))
     ) {
-      throw new Error(`${this.id}: un subagente no escribe en .claude/ ni en .mcp.json`)
+      throw new Error(`${this.id}: un subagente no escribe en ${PROTECTED_LIST}`)
     }
-    return this.inner.execute(input as never, this.parentCtx)
+    // La corrida del padre, marcada: lo que un `bash_run` deje de fondo muere cuando termina.
+    return this.inner.execute(input as never, withReapedBackground(this.parentCtx))
   }
 }
 
@@ -86,8 +105,8 @@ export function parentWrites(
     const inner = actionOf(entry)
     const note =
       inner.id === 'bash_run'
-        ? 'Corre con el env, la policy y las credenciales del agente que te llamó, en el worktree de la task.'
-        : 'Escribe en el worktree de la task, fuera de .claude/ y .mcp.json.'
+        ? 'Corre con el env, la policy y las credenciales del agente que te llamó, en el worktree de la task; lo que dejes de fondo muere cuando termina.'
+        : `Escribe en el worktree de la task, fuera de ${PROTECTED_LIST}.`
     return new ParentWrite(inner, parentCtx, dir, note).allowWrite()
   })
 }

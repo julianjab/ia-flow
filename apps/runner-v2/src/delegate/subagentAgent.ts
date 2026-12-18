@@ -50,7 +50,7 @@ export const DISK_TOOLS: ReadonlySet<string> = new Set([
 export function subagentLimits(writes: readonly string[]): string {
   return writes.length === 0
     ? 'No podés escribir en el repo, comentar ni mover nada: entregá TODO en tu resultado, también una duda o un prerrequisito.'
-    : `Podés escribir en el worktree de la task con ${writes.join(', ')} (no en .claude/ ni en .mcp.json). No podés comentar, publicar ni mover nada: entregá en tu resultado qué cambiaste y lo que quede pendiente, también una duda o un prerrequisito.`
+    : `Podés escribir en el worktree de la task con ${writes.join(', ')} (no en .claude/, .github/, .husky/, .mcp.json, .envrc, CLAUDE.md ni AGENTS.md). No podés comentar, publicar ni mover nada: entregá en tu resultado la lista de archivos que cambiaste y por qué, y lo que quede pendiente, también una duda o un prerrequisito. Quien te llamó revisa ese diff antes de publicar.`
 }
 
 /** Las tools con las que un subagente puede escribir (`allowWrite`): las de disco del padre. */

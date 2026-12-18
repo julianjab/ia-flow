@@ -1,17 +1,26 @@
 /**
- * `ProtectedRestore` sobre disco: antes de un subagente con `bash_run` se guarda lo que hay en
- * `.claude/` y en cada `.mcp.json` del worktree (en cualquier nivel, versionado o ignorado por git:
+ * `ProtectedRestore` sobre disco: antes de un subagente con `bash_run` se guarda lo protegido del
+ * worktree (`PROTECTED_DIRS`/`PROTECTED_FILES`: `.claude/`, `.github/`, `CLAUDE.md`…) (en cualquier nivel, versionado o ignorado por git:
  * `.claude/settings.local.json` suele estar en `.gitignore`); después, lo que cambió vuelve a como
  * estaba, lo nuevo se borra y lo borrado se recrea. Sin git: que no lo vea git no lo salva. Un
  * symlink se guarda como symlink (su destino), sin seguirlo.
  */
 import { lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
-import type { ProtectedEntry, ProtectedRestore } from './subagentWrites.js'
+import {
+  PROTECTED_DIRS,
+  PROTECTED_FILES,
+  type ProtectedEntry,
+  type ProtectedRestore,
+} from './subagentWrites.js'
 
 /** Lo que no se recorre (fuera de `.claude/`): no lo ejecuta un `claude` y puede ser enorme. */
 const SKIP = new Set(['node_modules', '.git', 'dist', '.turbo', '.cache'])
-const isProtectedName = (name: string) => ['.claude', '.mcp.json'].includes(name.toLowerCase())
+const isProtectedDir = (name: string) => PROTECTED_DIRS.has(name.toLowerCase())
+/** Lo que se guarda fuera de una carpeta protegida: un archivo protegido, o una carpeta protegida
+ *  que es un symlink (no se recorre). */
+const isProtectedEntry = (name: string) =>
+  PROTECTED_FILES.has(name.toLowerCase()) || PROTECTED_DIRS.has(name.toLowerCase())
 
 /** Lo que hay en una ruta protegida: un archivo (su contenido) o un symlink (su destino). */
 async function describe(path: string): Promise<ProtectedEntry | undefined> {
@@ -31,10 +40,10 @@ async function protectedEntries(dir: string): Promise<Map<string, ProtectedEntry
       const path = join(current, entry.name)
       if (entry.isDirectory()) {
         if (!inside && SKIP.has(entry.name)) continue
-        await walk(path, inside || entry.name.toLowerCase() === '.claude')
+        await walk(path, inside || isProtectedDir(entry.name))
         continue
       }
-      if (!inside && !isProtectedName(entry.name)) continue
+      if (!inside && !isProtectedEntry(entry.name)) continue
       const described = await describe(path)
       if (described) found.set(relative(dir, path), described)
     }
