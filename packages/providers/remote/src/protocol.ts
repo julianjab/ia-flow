@@ -93,15 +93,14 @@ export type HostStats = z.infer<typeof HostStats>
  * Un host que no lo manda (o un valor que no cumple esto) acepta, como siempre. Sólo frena
  * trabajo nuevo: lo que ya corre sigue.
  */
-/** Cada carácter de control (C0, DEL y C1: saltos de línea, escapes ANSI) pasa a ser un
- *  espacio, y los espacios seguidos quedan en uno. */
+/** Lo que no se ve o cambia cómo se lee una línea: los de control (Cc: saltos, escapes ANSI),
+ *  los de formato (Cf: bidi como U+202E, zero-width) y los separadores de línea y párrafo. */
+const INVISIBLE = /[\p{Cc}\p{Cf}\u2028\u2029]/gu
+
+/** Cada carácter invisible o de control pasa a ser un espacio, y los espacios seguidos quedan en
+ *  uno. */
 export function withoutControlChars(text: string): string {
-  let out = ''
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0
-    out += code < 0x20 || (code >= 0x7f && code <= 0x9f) ? ' ' : char
-  }
-  return out.replace(/ {2,}/g, ' ')
+  return text.replace(INVISIBLE, ' ').replace(/ {2,}/g, ' ')
 }
 
 export const HostAvailability = z.object({
