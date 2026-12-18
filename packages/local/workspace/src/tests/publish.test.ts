@@ -196,6 +196,7 @@ describe('publish_branch', () => {
   ) =>
     ({
       prepared: () => (prepared ? Promise.resolve(prepared) : undefined),
+      verify: async () => {},
       manager: { publishBranch: async () => result },
     }) as unknown as WorkspaceSession
   const worktree = { path: '/wt/7', branch: 'ia-flow/7' }
@@ -253,6 +254,7 @@ describe('publish_branch', () => {
     ) =>
       ({
         prepared: () => Promise.resolve(worktree),
+        verify: async () => {},
         manager: { commitWip, publishBranch: async () => result },
       }) as unknown as WorkspaceSession
 
