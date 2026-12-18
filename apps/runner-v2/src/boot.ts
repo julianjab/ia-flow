@@ -37,6 +37,7 @@ import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
 import {
   DefinitionPipelineSource,
   type DefinitionSource,
+  type SubagentRequest,
   unknownTriggersWarning,
 } from '@ia-flow/agent-engine-definitions'
 import { GithubClient } from '@ia-flow/github-api'
@@ -62,6 +63,7 @@ import { createBoards } from './board/createBoards.js'
 import { ProjectRegistry } from './config/ProjectRegistry.js'
 import type { ProjectConfig, RunnerConfig } from './config/RunnerConfig.js'
 import { runnerHome } from './config/runnerHome.js'
+import { SubagentDesk } from './delegate/SubagentDesk.js'
 import { commentFeedback } from './engine/commentFeedback.js'
 import { LocalClaims } from './engine/LocalClaims.js'
 import { memoryDriver, mountEngine, type StoreDriver } from './engine/mountEngine.js'
@@ -83,9 +85,13 @@ import { UserCommentLedger } from './intake/heldComments.js'
 import { WHEN_TEXT_EXPENDABLE } from './intake/payload.js'
 import { SlackClickSecrets } from './intake/slackClickSecrets.js'
 import { inheritedTaskFields, isRawType, taskEventCatalog } from './intake/taskEventCatalog.js'
-import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
+import { readOnlyMcpOf, resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
-import { agentConfigValidator, validateProviderDefaults } from './providers/providers.js'
+import {
+  agentConfigValidator,
+  CLAUDE_CLI_TYPE,
+  validateProviderDefaults,
+} from './providers/providers.js'
 import { bunSqliteStoreDriver } from './storage/bunSqliteStoreDriver.js'
 import { mountWorkspace } from './workspace/mountWorkspace.js'
 
@@ -469,6 +475,14 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     slack,
     slackUsers: cfg.slack.users,
     assistant: new AssistantDesk(),
+    // Un padre en el CLI (`type: claude-cli`) no puede tener subagentes todavía (fase 3).
+    subagents: new SubagentDesk({
+      nativeProviders: new Set(
+        Object.entries(cfg.providers)
+          .filter(([, config]) => config.type === CLAUDE_CLI_TYPE)
+          .map(([id]) => id),
+      ),
+    }),
     // La clave de los botones: la del ambiente o una de IA_FLOW_HOME (0600), nunca en el repo.
     slackProposals: new SlackProposals({
       slack,
@@ -498,6 +512,10 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     ...actions.catalogs,
     providers: providerRegistry,
     mcpServers,
+    // `agents:` de un agente: la tool de cada subagente la arma el runner.
+    subagents: (request: SubagentRequest) => services.subagents.tool(request),
+    // Un subagente hereda de su padre sólo la variante de lectura de cada MCP.
+    readOnlyMcp: readOnlyMcpOf(cfg.mcp),
     systemPrompts: cfg.systemPrompts,
     // Los eventos de una task y sus campos: un `when` sobre un campo que no existe no carga.
     events: taskEventCatalog(),
@@ -519,6 +537,25 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
       source: new DefinitionPipelineSource(projectSource(project), catalogs),
     })),
   ]
+
+  // Los subagentes (`agents:`) corren con el workspace, GitHub y Slack del runner.
+  services.subagents.connect({
+    registry: providerRegistry,
+    ...(cfg.systemPrompts ? { systemPrompts: cfg.systemPrompts } : {}),
+    workspace,
+    session,
+    githubForRepo: repos.clientFor,
+    users: cfg.slack.users,
+    reposOf: (sourceId) =>
+      (sourceId === GLOBAL_SOURCE
+        ? projects()
+        : projects().filter((project) => project.id === sourceId)
+      ).flatMap((project) =>
+        project.repos.flatMap((repo) =>
+          repo.githubOwner && repo.githubRepo ? [`${repo.githubOwner}/${repo.githubRepo}`] : [],
+        ),
+      ),
+  })
 
   // Los ámbitos de la App, antes del engine: una pausa suya que se retoma al arrancar ya tiene su
   // fuente.

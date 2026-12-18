@@ -3,6 +3,8 @@ export type {
   ActionRequest,
   Catalogs,
   HttpConnection,
+  SubagentProvider,
+  SubagentRequest,
   ToolLookup,
 } from './Catalogs.js'
 export { conditionCatalog, resolveConditionRefs } from './conditionRefs.js'

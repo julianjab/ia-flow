@@ -609,3 +609,46 @@ describe('runner.yaml mcp proxy', () => {
     ).toThrow()
   })
 })
+
+describe('runner.yaml mcp: the read-only variant a subagent inherits', () => {
+  const load = (mcp: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))
+    writeFileSync(join(dir, 'runner.yaml'), mcp)
+    return loadRunnerConfig(dir)
+  }
+  const GITHUB =
+    'mcp:\n  - id: github-mcp\n    config: { type: http, url: https://x/w }\n    readOnlyAs: github-mcp-readonly\n'
+
+  it('takes assumeReadOnly: true and a readOnlyAs that points to one', () => {
+    const cfg = load(
+      `${GITHUB}  - id: github-mcp-readonly\n    config: { type: http, url: https://x/r }\n    assumeReadOnly: true\n`,
+    )
+    expect(cfg.mcp.map((entry) => [entry.assumeReadOnly, entry.readOnlyAs])).toEqual([
+      [undefined, 'github-mcp-readonly'],
+      [true, undefined],
+    ])
+  })
+
+  it('rejects a readOnlyAs to a missing or unmarked MCP, and one with both', () => {
+    expect(() => load(GITHUB)).toThrow(/no es un MCP de la lista/)
+    expect(() =>
+      load(`${GITHUB}  - id: github-mcp-readonly\n    config: { type: http, url: https://x/r }\n`),
+    ).toThrow(/no está marcado assumeReadOnly: true/)
+    expect(() =>
+      load(
+        'mcp:\n  - id: a\n    config: { type: http, url: https://x }\n    assumeReadOnly: true\n    readOnlyAs: a\n',
+      ),
+    ).toThrow(/no lleva readOnlyAs/)
+  })
+})
+
+describe('runner.yaml mcp: assumeReadOnly is not proxy.readOnly', () => {
+  it('a top-level readOnly does not load: the mark is assumeReadOnly, and it filters nothing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ia-flow-runner-config-'))
+    writeFileSync(
+      join(dir, 'runner.yaml'),
+      'mcp:\n  - id: a\n    config: { type: http, url: https://x }\n    readOnly: true\n',
+    )
+    expect(() => loadRunnerConfig(dir)).toThrow(/renombró a assumeReadOnly/)
+  })
+})

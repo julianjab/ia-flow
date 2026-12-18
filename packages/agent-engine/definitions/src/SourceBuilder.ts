@@ -48,6 +48,7 @@ import {
   type PoliciesDoc,
   type PolicyNode,
   type SourceDoc,
+  SubagentName,
   type WhenTextNode,
 } from './schema.js'
 import { sourceEventCatalog } from './sourceEvents.js'
@@ -200,12 +201,16 @@ export class SourceBuilder {
             ),
             variables: doc.variables,
             tools: doc.tools?.map((name) => this.tool(name)),
-            actions: this.stepActions(
-              doc.actions?.flatMap((entry) =>
-                this.agentActions(entry, doc.id, doc.allowWrites ?? false),
+            actions: this.withSubagents(
+              doc,
+              this.stepActions(
+                doc.actions?.flatMap((entry) =>
+                  this.agentActions(entry, doc.id, doc.allowWrites ?? false),
+                ),
+                variant.withoutActions,
+                doc.id,
               ),
-              variant.withoutActions,
-              doc.id,
+              path,
             ),
             onStart: doc.onStart?.map((node, i) => context.step(node, where(`onStart[${i}]`))),
             injects: doc.injects?.map((filter, i) => ({
@@ -732,6 +737,144 @@ export class SourceBuilder {
 
   /** Las actions del agente sin las que el paso le saca (`withoutActions`). Nombrar una que no
    *  tiene es un error de la config, no algo que se ignora callado. */
+  /**
+   * Las actions del agente más una tool por subagente (`agents:`), que arma la app
+   * (`catalogs.subagents`). Del referido salen el prompt y las salidas; lo que puede hacer, del
+   * padre: sus actions y sus MCP (en su variante de lectura), menos lo que saquen `withoutActions`
+   * y `mcp`. Al cargar se valida lo que el YAML puede decir mal: que el referido exista, no sea él
+   * mismo ni declare subagentes (profundidad 1), que no haya dos entradas al mismo agente, y que
+   * `withoutActions` y `mcp` nombren cosas del padre.
+   */
+  private withSubagents(
+    doc: AgentDoc,
+    actions: Array<Action | AllowedAction> | undefined,
+    path: string,
+  ): Array<Action | AllowedAction> | undefined {
+    const entries = Object.entries(doc.agents ?? {})
+    if (entries.length === 0) return actions
+    const where = (name: string) => `${path}: agents.${name}`
+    const provide = this.catalogs.subagents
+    if (!provide) throw new Error(`${path}: agents: esta app no corre subagentes`)
+    const own = (actions ?? []).map((entry) =>
+      entry instanceof AllowedAction ? entry.action.id : entry.id,
+    )
+    const parentMcp = (doc.mcpServers ?? []).map((ref) => (typeof ref === 'string' ? ref : ref.id))
+    const seen = new Map<string, string>()
+    const tools = entries.map(([name, node]) => {
+      if (!SubagentName.safeParse(name).success) {
+        throw new Error(
+          `${where(name)}: el nombre de un subagente es el de su tool: minúsculas, números y _ (p.ej. draft_prd)`,
+        )
+      }
+      if (node.from) throw new Error(`${where(name)}: from: claude todavía no (fase 2)`)
+      const ref = node.ref
+      if (!ref) throw new Error(`${where(name)}: falta ref (el agente en el que delega)`)
+      if (ref === doc.id) throw new Error(`${where(name)}: un agente no es subagente de sí mismo`)
+      const target = this.agentDocs.get(ref)
+      if (!target) {
+        throw new Error(
+          `${where(name)}: no hay un agente "${ref}" en agents/ — hay: ${[...this.agentDocs.keys()].join(', ')}`,
+        )
+      }
+      if (target.doc.agents && Object.keys(target.doc.agents).length > 0) {
+        throw new Error(
+          `${where(name)}: "${ref}" declara sus propios subagentes: un subagente no delega (profundidad 1)`,
+        )
+      }
+      const twice = seen.get(ref)
+      if (twice) {
+        throw new Error(`${where(name)}: "${ref}" ya es el subagente "${twice}": uno por agente`)
+      }
+      seen.set(ref, name)
+      if (own.includes(name)) {
+        throw new Error(`${where(name)}: "${name}" ya es una action del agente: elegí otro nombre`)
+      }
+      return provide({
+        sourceId: this.sourceId,
+        parent: {
+          id: doc.id,
+          providers: doc.providers
+            ? doc.providers.map((choice) => ({
+                id: choice.id,
+                ...(choice.config ? { config: choice.config } : {}),
+              }))
+            : doc.provider
+              ? [
+                  {
+                    id: doc.provider,
+                    ...(doc.providerConfig ? { config: doc.providerConfig } : {}),
+                  },
+                ]
+              : [],
+          actions: this.inherited(actions ?? [], node.withoutActions ?? [], where(name)),
+        },
+        name,
+        description: node.description,
+        agent: this.agent(ref, {
+          ...(node.brief !== undefined ? { brief: node.brief } : {}),
+          ...(node.exits ? { exits: node.exits } : {}),
+        }),
+        mcpServers: this.subagentMcp(parentMcp, node.mcp ?? {}, where(name)),
+        ...(node.maxConcurrent !== undefined ? { maxConcurrent: node.maxConcurrent } : {}),
+        ...(node.timeoutMinutes !== undefined ? { timeoutMinutes: node.timeoutMinutes } : {}),
+        ...(node.maxToolRounds !== undefined ? { maxToolRounds: node.maxToolRounds } : {}),
+        where: where(name),
+      })
+    })
+    return [...(actions ?? []), ...tools]
+  }
+
+  /** Las actions del padre que un subagente puede heredar: todas menos `withoutActions`, que
+   *  tiene que nombrar actions del padre. */
+  private inherited(
+    actions: Array<Action | AllowedAction>,
+    without: string[],
+    where: string,
+  ): Array<Action | AllowedAction> {
+    const idOf = (entry: Action | AllowedAction) =>
+      entry instanceof AllowedAction ? entry.action.id : entry.id
+    const ids = new Set(actions.map(idOf))
+    const unknown = without.filter((id) => !ids.has(id))
+    if (unknown.length > 0) {
+      throw new Error(
+        `${where}: withoutActions nombra ${unknown.join(', ')}, que el agente que lo llama no tiene`,
+      )
+    }
+    return actions.filter((entry) => !without.includes(idOf(entry)))
+  }
+
+  /** Los MCP de un subagente: los del padre, cada uno en su variante de lectura del catálogo
+   *  (`readOnlyMcp`), menos los que `mcp` saca. Uno sin variante de lectura no llega. */
+  private subagentMcp(
+    parentMcp: string[],
+    without: Record<string, false>,
+    where: string,
+  ): McpServerRef[] {
+    const unknown = Object.keys(without).filter((id) => !parentMcp.includes(id))
+    if (unknown.length > 0) {
+      throw new Error(`${where}: mcp: el agente que lo llama no declara ${unknown.join(', ')}`)
+    }
+    const servers = parentMcp.flatMap((id) => {
+      if (without[id] === false) return []
+      const readId = this.catalogs.readOnlyMcp?.(id)
+      if (!readId) {
+        this.log.info(
+          `${where}: el MCP "${id}" no tiene variante de lectura: el subagente no lo hereda`,
+        )
+        return []
+      }
+      const server = this.catalogs.mcpServers?.[readId]
+      if (!server) {
+        this.log.warn(
+          `${where}: el MCP "${readId}" no está en el catálogo — el subagente corre sin él`,
+        )
+        return []
+      }
+      return [server]
+    })
+    return [...new Map(servers.map((server) => [server.id, server])).values()]
+  }
+
   private stepActions(
     actions: Array<Action | AllowedAction> | undefined,
     without: string[] | undefined,

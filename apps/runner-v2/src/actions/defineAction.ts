@@ -23,6 +23,7 @@ import type { AssistantDesk } from '../assistant/AssistantDesk.js'
 import type { SlackProposals } from '../assistant/slack/SlackProposals.js'
 import type { Boards } from '../board/Boards.js'
 import type { ProjectConfig } from '../config/RunnerConfig.js'
+import type { SubagentDesk } from '../delegate/SubagentDesk.js'
 import type { LocalClaims } from '../engine/LocalClaims.js'
 import type { TaskDesk } from '../inbox/TaskDesk.js'
 import type { UserCommentLedger } from '../intake/heldComments.js'
@@ -73,6 +74,8 @@ export interface RunnerServices {
   slackUsers: SlackUserDirectory
   /** Los pedidos abiertos al asistente de la web: las actions `assistant_*` encuentran el suyo. */
   assistant: AssistantDesk
+  /** Los subagentes de un agente (`agents:`): arma sus tools y las corre. Se conecta al montar. */
+  subagents: SubagentDesk
   /** Las propuestas del asistente publicadas en Slack con botones, y los clics que las deciden
    *  (`slack_confirm_proposal`). Se conecta a la bandeja al servir. */
   slackProposals: SlackProposals

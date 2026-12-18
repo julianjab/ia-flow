@@ -76,8 +76,42 @@ const McpEntrySchema = z.strictObject({
       allowTools: z.array(z.string().min(1)).optional(),
     })
     .optional(),
+  /**
+   * Que sólo lee, según quien escribe la config: un subagente (`agents:`) hereda este MCP de su
+   * padre. NO filtra nada (eso es `proxy.readOnly`): es una afirmación que hay que verificar contra
+   * el `tools/list` del servidor (todas con `readOnlyHint`) antes de ponerla.
+   */
+  assumeReadOnly: z.literal(true).optional(),
+  /** El nombre viejo de `assumeReadOnly`: no carga, y el error dice por qué. */
+  readOnly: z
+    .never({
+      error:
+        'readOnly se renombró a assumeReadOnly (y no filtra nada; el filtro es proxy.readOnly)',
+    })
+    .optional(),
+  /** La variante de lectura de este MCP (el id de otra entrada con `assumeReadOnly: true`): es la
+   *  que hereda un subagente cuyo padre declara éste. */
+  readOnlyAs: z.string().min(1).optional(),
 })
 export type McpEntry = z.infer<typeof McpEntrySchema>
+
+/** `readOnlyAs` apunta a otra entrada, que lee (`assumeReadOnly: true`); una entrada no dice las
+ *  dos. */
+function checkReadOnlyMcp(entries: McpEntry[], ctx: z.RefinementCtx): void {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]))
+  entries.forEach((entry, index) => {
+    if (!entry.readOnlyAs) return
+    const target = byId.get(entry.readOnlyAs)
+    const problem = entry.assumeReadOnly
+      ? 'una entrada con assumeReadOnly: true no lleva readOnlyAs'
+      : !target
+        ? `readOnlyAs: "${entry.readOnlyAs}" no es un MCP de la lista`
+        : target.assumeReadOnly !== true
+          ? `readOnlyAs: "${entry.readOnlyAs}" no está marcado assumeReadOnly: true`
+          : undefined
+    if (problem) ctx.addIssue({ code: 'custom', path: [index, 'readOnlyAs'], message: problem })
+  })
+}
 
 /** Un directorio, un archivo o un glob (relativos al archivo que lo declara), o el documento. */
 const Entry = z.union([z.string().min(1), z.record(z.string(), z.unknown())])
@@ -330,7 +364,7 @@ export const RunnerFileSchema = z.strictObject({
       return new Set(ids).size === ids.length
     }, 'dos system prompts con el mismo id')
     .default([]),
-  mcp: z.array(McpEntrySchema).default([]),
+  mcp: z.array(McpEntrySchema).superRefine(checkReadOnlyMcp).default([]),
   /** Los MCP que levanta el runner y publica en `/mcp/<id>` de su puerto (`mcp/mcpHost.ts`), por
    *  id. Sólo con `--serve`. Para que un agente los use, van también en `mcp` con `hosted: <id>`. */
   mcpHost: z.record(z.string().regex(/^[a-z0-9-]+$/), McpHostEntrySchema).default({}),

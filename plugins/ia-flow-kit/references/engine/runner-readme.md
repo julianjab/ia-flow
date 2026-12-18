@@ -135,6 +135,110 @@ sirve como módulos virtuales (`src/bundle/`), así que la carpeta de la definic
 cualquier lado (`--config` o `RUNNER_CONFIG`): en el bundle, en los tests (el tmp del sistema)
 y en un deploy.
 
+### Subagentes: un agente llama a otro de la config (`agents:`)
+
+Un agente puede declarar `agents:`: otros agentes de la fuente que llama como tools. Cada entrada es
+UNA tool con ese nombre sobre un agente de `agents/` (`ref`). **Del `ref` salen el prompt y las
+salidas** (`brief`, `exits`, como un paso); **lo que puede hacer sale de quien lo llama**, y nunca
+más. El modelo elige qué pedir, nunca a quién.
+
+```yaml
+# agents/asistente.yaml
+id: asistente
+provider: anthropic-api
+mcpServers: [ github-mcp, jira-mcp ]
+actions: [ read_board, slack_post_message ]
+agents:
+  draft_prd:
+    ref: refiner
+    description: Arma un PRD técnico contra el código de un repo, sin issue
+    brief: Sin issue: entregá el PRD en tu resultado.
+    withoutActions: [ read_board ]   # actions del asistente que no hereda
+    mcp: { jira-mcp: false }         # MCP del asistente que no hereda (sólo quita)
+    maxConcurrent: 2       # por ejecución de quien llama
+    timeoutMinutes: 20     # pasado, se corta y quien llama sigue
+    maxToolRounds: 40      # el tope de vueltas del subagente: su costo
+```
+
+**Qué hereda el subagente** (fase 1):
+
+- `fs_read`/`fs_list`/`fs_grep` y las `git_*` de lectura (abajo) sobre el directorio de la corrida, las tenga o no el padre;
+- **las actions del padre que no escriben** (`sideEffects: none`), menos `withoutActions`;
+- **los MCP del padre en su variante de lectura**, menos los que `mcp:` pone en `false`. La variante
+  la dice el catálogo de `runner.yaml`, no el agente:
+
+  ```yaml
+  mcp:
+    - id: github-mcp
+      config: { type: http, url: https://api.githubcopilot.com/mcp/, authorizationToken: ${GITHUB_TOKEN} }
+      readOnlyAs: github-mcp-readonly   # un subagente cuyo padre declara github-mcp recibe éste
+    - id: github-mcp-readonly
+      config: { type: http, url: https://api.githubcopilot.com/mcp/readonly, authorizationToken: ${GITHUB_TOKEN} }
+      assumeReadOnly: true              # lo hereda tal cual
+  ```
+
+  `assumeReadOnly: true` es una **afirmación de quien escribe la config y no filtra nada**: el
+  runner no la comprueba. No confundir con `proxy.readOnly`, que sí filtra las tools en cada
+  corrida (abajo). Verificala contra el `tools/list` del servidor (todas las tools con
+  `readOnlyHint: true`) antes de ponerla. `readOnlyAs` tiene que apuntar a una entrada con
+  `assumeReadOnly: true`; si no, no carga.
+
+**Qué NO hereda nunca:** lo que escribe o propone (una action con `sideEffects` distinto de `none`
+—`write`, o `propose` como las `assistant_propose_*`, que dejan una card en la bandeja o en el chat
+de una persona— o con `allowWrite`), `bash_run` (su `env` trae credenciales y red), `run_agent`, otro subagente
+(profundidad 1), un MCP sin marca de lectura, y nada del `ref` (sus actions ni sus MCP). Lo que el
+padre tiene y el subagente no recibe se loguea al cargar. Todo depende de que cada action declare
+bien su `sideEffects`: las del runner están fijas en un test (`actions/builtin/sideEffects.test.ts`);
+la de una config (`actions/*.ts`) la declara quien la escribe, y si no dice nada es `write` (no se
+hereda).
+
+**Al cargar** (rompe `mountRunner`, diciendo dónde): el `ref` existe, no es el mismo agente ni
+declara sus propios `agents:` (profundidad 1), no hay dos entradas al mismo agente, el nombre es de
+tool y no pisa una action, y `withoutActions` y `mcp` nombran actions y MCP **del padre**. En esta
+fase el padre tiene que correr con providers del runner (`anthropic-api`): uno en el CLI
+(`type: claude-cli`) o en un host remoto (`remote:*`) no puede tener subagentes todavía.
+`from: claude` (los `.claude/agents` del repo) tampoco, todavía.
+
+**El subagente corre con el provider del padre**; el del referido se ignora. Dónde lee lo decide
+**quién pide**, no la forma del evento:
+
+1. **Una persona por Slack** (un `slack.message`, o un comentario que llegó por un hilo), haya task
+   o no. Su usuario tiene que estar en `slack.users`: una persona sin mapear no delega. **No es un
+   modo estricto:** el subagente hereda lo que lee el padre (sus actions y MCP de lectura, que
+   pueden leer otros repos con la identidad del runner), igual que lo tendría el padre a pedido de
+   esa persona. Lo que cambia es dónde lee el disco:
+   - El repo (`repo` de la tool) tiene que estar en el catálogo de la fuente, y esa persona tiene
+     que poder leerlo (`collaborators/{login}/permission`, de `read` para arriba, con la identidad
+     del runner; si GitHub no contesta, no corre).
+   - Lee una **copia de solo lectura** de la rama por defecto (`<worktreeBase>/snapshots/<id>`, la
+     carpeta 0700), que se suelta siempre. El permiso de la persona se mira para esa copia, no
+     para lo que hereda del padre.
+2. **Sin persona, dentro de una task** (la pipeline de la task): lee el **worktree de la task**.
+   Corre con el evento del padre: sus `{{task.*}}` se rellenan.
+3. **Sin persona y sin task**, no corre.
+
+En los dos casos hereda lo mismo (arriba). Siempre sin `onStart`, `injects` ni reportes; todas sus
+salidas (también una duda o un prerrequisito) vuelven como resultado, nunca como transiciones.
+
+**El pedido es un dato.** Antes del prompt del referido va un brief: quién lo llamó, dónde lee, y el
+pedido entre marcas con un nonce de la corrida, sin caracteres invisibles y con `<`, `>`, `[` y `]`
+cambiados por sus parecidos. **El resultado también es un dato** para quien llama: llega como
+resultado de una tool, marcado como producido por otro agente que leyó el repo.
+
+**Topes:** en todo el runner (4 a la vez), por ejecución de quien llama (`maxConcurrent`), por
+persona o task (2) y por canal (3). Uno de más se rechaza en el acto, sin cola. **El plazo:** al
+vencer se le avisa al provider (`signal`: `anthropic-api` corta el pedido en curso desde #537, que
+entra antes que esto) y quien llama sigue en el acto, con la copia ya suelta. El lugar en los topes
+se sigue contando hasta que la corrida termina de verdad o, como mucho, un minuto más; pasado ese
+minuto se libera aunque siga viva, así que **todo provider que corra un subagente tiene que
+respetar `ctx.signal`**. Esto se sabe por `Provider.workspace`: un provider nuevo que trae tools
+propias tiene que declarar `native`. El tope de gasto de cada llamada es `maxToolRounds`.
+
+La corrida no es una ejecución propia: corre dentro de la tool de quien llama, así que aparece en su
+traza y su costo se suma al de su ejecución. Todavía no: el modo asíncrono, `from: claude` y los
+padres en el CLI o en un host remoto. Al servir (`--serve`), las copias que dejó un proceso anterior
+(un crash a mitad de una corrida) se sueltan y su registro en `.git/worktrees` se poda.
+
 ### El board (`board:` de `project.yaml`)
 
 El board de un proyecto es dónde vive el estado de sus tasks —la columna, el tipo, la marca "en
@@ -441,6 +545,7 @@ Lo que el YAML nombra (del runner, salvo las marcadas como del proyecto):
 | `react_to_comment`, `review_pull_request`, `pr_checks`, `create_github_issue`, … | las tools de GitHub del proyecto |
 | `publish_branch` | paso de pipeline: publica los commits locales del worktree de la corrida que el agente no pudo pushear (sin force, nunca un commit `WIP autosalvage`). Por default lo que no publicó lo dice y la ruta sigue (así va en un `onError`); con `with: { required: true }` (la salida `done` de un implementer) tira si no publicó, y lo que seguía —abrir el PR, esperar su CI, mover la card— no corre: el error va al `onError`. Con `with: { wip: true }` (el `onInterrupt` de un agente con worktree) antes commitea lo que quedó sin commitear como `wip: interrumpido por <motivo>`; nunca tira, y lo que hizo se suma a `steps.interruption.progress`. Una corrida en un host remoto que cede su turno hace lo mismo al cerrar, sin el motivo |
 | `approve_pull_request`, `request_changes_pull_request`, `dismiss_pull_request_approval` | pasos de pipeline (no tools del modelo): el veredicto formal de la App fijado al commit que vio el gate —APPROVE (no aprueba si el PR avanzó) o REQUEST_CHANGES, `with.body`; un PR de la propia App se informa sin tirar— y el retiro de esos veredictos (marca `<!-- ia-flow:approval -->`) al empezar otra revisión |
+| `git_log`, `git_show`, `git_diff`, `git_blame`, `git_ls_files` | git de solo lectura sobre el worktree de la task (sin `options`): revs `HEAD`, `origin/<rama>` o un hash, rutas literales; lee objetos, nunca el worktree ni el índice. Ver `@ia-flow/workspace` |
 | `fs_read`, `fs_list`, `fs_grep`, `fs_write`, `fs_edit`, `bash_run` | disco sobre el worktree de la task; `bash_run` con `options` (`allow`, `deny`, `githubAuth`, `timeout`, `maxTimeout`, `maxMemoryMb`, `env`: las vars del entorno del runner que reciben sus comandos además de PATH/HOME/…, por nombre exacto) |
 | `issue_body` | del proyecto: las tools del body del issue que el agente puede tocar (`options: { write, check }`) |
 | `blockedReport` | del proyecto: el reporte de una corrida que falló (el `onError` del proyecto) |
@@ -908,6 +1013,35 @@ host:
     - { field: repo, op: in, value: [ subscriptions, eks ] }
     - { field: agentId, op: neq, value: reviewer }
 ```
+
+**Que la máquina no se ahogue (`host.pauseWhen`).** Un host toma trabajo mientras tenga lugar
+(`maxConcurrent`), aunque la máquina esté ocupada con otra cosa. Con `pauseWhen`, deja de aceptar
+trabajo nuevo mientras esté cargada:
+
+```yaml
+# runner.yaml de la máquina que presta
+host:
+  pauseWhen:
+    loadPerCpu: 0.8          # la carga del último minuto, dividida por las CPUs
+    freeMemoryMb: 4096       # la memoria disponible (la que el sistema da sin swap)
+    resumeAfterSeconds: 120  # cuánto tiene que sostenerse por debajo para volver (default 120)
+```
+
+- **Lo anuncia en sus stats** (`availability: { accepting, reason }`), cada 10 s mientras tenga
+  `pauseWhen`. El runner lo trata como al tope: la corrida pasa al siguiente candidato y el motivo
+  queda en el selector («`remote:<name>` en pausa: carga 1.40 por CPU > 0.8»).
+- **Sólo frena trabajo nuevo.** Lo que ya corre en esa máquina sigue y entrega su resultado.
+- **Histéresis:** vuelve recién cuando la carga baja al 80 % del umbral y la memoria sube al 120 %,
+  y se sostiene `resumeAfterSeconds`. Un pico en medio reinicia la cuenta.
+- **La memoria disponible** se lee del cgroup en un contenedor con tope, de `MemAvailable` en
+  Linux y de `/usr/bin/vm_stat` en macOS, por ruta absoluta y sin bloquear (libres, inactivas,
+  especulativas y purgables). Si no se puede leer, no pausa por memoria: `os.freemem()` no sirve de
+  respaldo, porque en macOS no cuenta la caché y dejaría al host en pausa siempre.
+- **El motivo llega saneado** al runner, sin saltos de línea ni caracteres de control y con a lo
+  sumo 200 caracteres: un host no puede inyectar líneas en su log.
+- **La calcula el proceso del host** con lo que lee del sistema: no hay un archivo que un agente
+  pueda escribir. Un host que no manda `availability` (uno anterior), o que manda algo que no
+  cumple el contrato, acepta como siempre. Sin `pauseWhen`, nada cambia.
 
 **El runner** no declara hosts: con `IA_FLOW_HOST_TOKEN` en su ambiente (el mismo que presenta el
 host), `--serve` monta la API de hosts en el puerto de los webhooks (`/v1/hosts/*`, `/v1/runs/*`) y

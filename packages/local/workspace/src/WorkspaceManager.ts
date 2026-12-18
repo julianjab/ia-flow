@@ -25,6 +25,9 @@
 //     from the repo's resolved base branch (`origin/HEAD`). El `<name>` es
 //     legible (`task-<issue>`) y lo decide `layout.ts` — la MISMA convención
 //     que usan todos los provisioners, no una privada de esta clase.
+//   • Read-only copies without a task (`createSnapshot`): a detached worktree of
+//     the default branch under <worktreeBase>/snapshots/<id> — only here, not in ia-flow.
+//     `sweepSnapshots` drops the ones a previous process left behind (and prunes their clone).
 //   • Handle reuse safely: autosalvage dirty state, fast-forward when possible,
 //     warn (never rebase automatically) on real divergence.
 //   • Compute { readPaths, writePaths } scopes given a task + agent capability.
@@ -42,7 +45,19 @@
 //     ia-flow config dir; the worktree base is `/tmp/ia-flow` by default and
 //     is overridable via the constructor.
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { hostname } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import {
   branchNameFor,
@@ -90,6 +105,9 @@ function canonicalPath(path: string): string {
 }
 
 /** ¿`a` y `b` nombran el MISMO directorio? Ver `canonicalPath`. */
+/** El id de una copia de `createSnapshot`: un segmento de path, sin `..` ni separadores. */
+const SNAPSHOT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/
+
 function samePath(a: string, b: string): boolean {
   return a === b || canonicalPath(a) === canonicalPath(b)
 }
@@ -744,6 +762,89 @@ export class WorkspaceManager {
     return this.#withRepoLock(repoBasePath, () =>
       this.#doRemove(source, repoBasePath, branch, explicitPath),
     )
+  }
+
+  /**
+   * Una copia para LEER el repo sin task: un worktree desacoplado (`--detach`) de la rama por
+   * defecto (`origin/HEAD`, recién traída) en `<worktreeBase>/snapshots/<id>`. No tiene branch
+   * propia ni nada que publicar; quien la pide la suelta con `releaseSnapshot`. `id` es de quien
+   * llama (letras, números, `-` y `_`), uno por copia.
+   */
+  async createSnapshot(repoBasePath: string, id: string): Promise<{ path: string; ref: string }> {
+    if (!SNAPSHOT_ID.test(id)) throw new Error(`snapshot: id inválido "${id}"`)
+    const path = join(this.#base, 'snapshots', id)
+    return this.#withRepoLock(repoBasePath, async () => {
+      if (existsSync(path)) throw new Error(`snapshot: ya existe "${path}"`)
+      await this.#gitFetch(repoBasePath)
+      const ref = `origin/${await this.#resolveBaseBranch(repoBasePath)}`
+      // Sólo el dueño entra: la copia de un repo privado no la lee otro usuario de la máquina.
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+      chmodSync(dirname(path), 0o700)
+      const r = await this.#shell.run(
+        ['git', 'worktree', 'add', '--detach', path, ref],
+        repoBasePath,
+      )
+      if (r.exitCode !== 0) {
+        // Lo que haya dejado a medias (la carpeta, el registro en `worktrees/` del clone), fuera.
+        rmSync(path, { recursive: true, force: true })
+        await this.#shell.run(['git', 'worktree', 'prune'], repoBasePath)
+        throw new Error(`snapshot de ${ref} en "${path}": ${(r.stderr || r.stdout).trim()}`)
+      }
+      // Quién la usa: `sweepSnapshots` de otro proceso no la toca mientras este siga vivo.
+      mkdirSync(join(this.#base, 'snapshots', OWNERS), { recursive: true, mode: 0o700 })
+      writeFileSync(
+        ownerFile(this.#base, id),
+        JSON.stringify({ pid: process.pid, host: hostname(), ns: pidNamespace(), at: Date.now() }),
+      )
+      this.#log.info({ worktree: path, ref }, 'snapshot worktree')
+      return { path, ref }
+    })
+  }
+
+  /** Suelta una copia de `createSnapshot`: el worktree y su carpeta. Una que ya no está no es error. */
+  async releaseSnapshot(repoBasePath: string, path: string): Promise<void> {
+    if (!samePath(dirname(path), join(this.#base, 'snapshots'))) {
+      throw new Error(`snapshot: "${path}" no es una copia de snapshots/`)
+    }
+    await this.#withRepoLock(repoBasePath, async () => {
+      await this.#shell.run(['git', 'worktree', 'remove', '--force', path], repoBasePath)
+      await this.#shell.run(['git', 'worktree', 'prune'], repoBasePath)
+      rmSync(path, { recursive: true, force: true })
+      rmSync(ownerFile(this.#base, basename(path)), { force: true })
+    })
+  }
+
+  /**
+   * Las copias de `createSnapshot` que dejó un proceso que ya no está (un crash, un deploy a mitad
+   * de una corrida): cada una, fuera, y `git worktree prune` en su clone, para que `.git/worktrees`
+   * no acumule registros colgados. Otro proceso puede usar el mismo `snapshots/` (otra réplica, un
+   * `--event` a mano): sólo se suelta una cuyo dueño es de esta máquina y ya no vive, o que tiene
+   * más de `maxAgeMs` (24 h; una copia vive lo que un subagente, minutos). Devuelve cuántas soltó.
+   */
+  async sweepSnapshots(maxAgeMs = 24 * 60 * 60 * 1000): Promise<number> {
+    const root = join(this.#base, 'snapshots')
+    if (!existsSync(root)) return 0
+    const clones = new Set<string>()
+    let swept = 0
+    for (const name of readdirSync(root)) {
+      if (name === OWNERS) continue
+      const path = join(root, name)
+      if (!orphaned(ownerFile(this.#base, name), path, maxAgeMs)) continue
+      const gitdir = existsSync(join(path, '.git'))
+        ? /^gitdir:\s*(.+)$/m.exec(readFileSync(join(path, '.git'), 'utf8'))?.[1]?.trim()
+        : undefined
+      // <clone>/.git/worktrees/<nombre> → <clone>
+      if (gitdir) clones.add(dirname(dirname(dirname(gitdir))))
+      rmSync(path, { recursive: true, force: true })
+      rmSync(ownerFile(this.#base, name), { force: true })
+      swept++
+    }
+    for (const clone of clones) {
+      if (!existsSync(join(clone, '.git'))) continue
+      await this.#withRepoLock(clone, () => this.#shell.run(['git', 'worktree', 'prune'], clone))
+    }
+    if (swept > 0) this.#log.info({ swept }, 'snapshots huérfanos soltados')
+    return swept
   }
 
   /** Publica en `origin/<branch>` los commits locales del worktree que el remoto no tiene, con la
@@ -1527,5 +1628,42 @@ function readRunMarker(worktree: string): string | undefined {
     return readFileSync(marker, 'utf8').trim() || undefined
   } catch {
     return undefined
+  }
+}
+
+/** Dónde se anota quién usa cada copia de `snapshots/`. */
+const OWNERS = '.owners'
+const ownerFile = (base: string, id: string) => join(base, 'snapshots', OWNERS, `${id}.json`)
+
+/** El espacio de PIDs de este proceso (Linux: `/proc/self/ns/pid`); en otros SO, ninguno. Dos
+ *  contenedores con el mismo hostname y distinto espacio no pueden mirar sus PIDs. */
+function pidNamespace(): string | undefined {
+  try {
+    return readlinkSync('/proc/self/ns/pid')
+  } catch {
+    return undefined
+  }
+}
+
+/** Una copia sin dueño vivo: su proceso era de esta máquina (mismo host y espacio de PIDs) y ya no
+ *  está, o pasó `maxAgeMs` (también la de otra máquina u otro contenedor, o una sin dueño). */
+function orphaned(owner: string, path: string, maxAgeMs: number): boolean {
+  let info: { pid?: number; host?: string; ns?: string; at?: number } = {}
+  try {
+    info = JSON.parse(readFileSync(owner, 'utf8'))
+  } catch {
+    // sin dueño anotado: sólo cuenta la edad
+  }
+  const at = typeof info.at === 'number' ? info.at : statSync(path).mtimeMs
+  if (Date.now() - at > maxAgeMs) return true
+  if (info.host !== hostname() || info.ns !== pidNamespace() || typeof info.pid !== 'number') {
+    return false
+  }
+  try {
+    process.kill(info.pid, 0)
+    return false
+  } catch (err) {
+    // EPERM: vive, de otro usuario.
+    return (err as NodeJS.ErrnoException).code === 'ESRCH'
   }
 }

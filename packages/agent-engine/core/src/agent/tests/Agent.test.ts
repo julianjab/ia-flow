@@ -592,3 +592,18 @@ describe('Agent', () => {
     expect(seen).toEqual([['comentario nuevo'], undefined])
   })
 })
+
+describe('Agent signal', () => {
+  it('passes the signal of its context to the provider, so whoever runs it can cut it', async () => {
+    const seen: Array<AbortSignal | undefined> = []
+    const registry = registerFakeProvider('fake', async (ctx: ProviderRunContext) => {
+      seen.push(ctx.signal)
+      return { outcome: 'success' }
+    })
+    const agent = new Agent({ id: 'a', provider: 'fake', prompt: 'p' }, registry)
+    const controller = new AbortController()
+    await agent.run({ ...ctxFor(), signal: controller.signal })
+    await agent.run(ctxFor())
+    expect(seen).toEqual([controller.signal, undefined])
+  })
+})

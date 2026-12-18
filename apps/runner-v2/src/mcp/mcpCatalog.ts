@@ -7,6 +7,16 @@ import type { McpServerRef } from '@ia-flow/agent-engine'
 import type { GithubAuth } from '@ia-flow/github-auth'
 import type { McpEntry } from '../config/RunnerConfig.js'
 
+/** La variante de lectura de cada MCP (`assumeReadOnly: true` → él mismo; `readOnlyAs` → ésa): lo único
+ *  que un subagente hereda de su padre (`Catalogs.readOnlyMcp`). */
+export function readOnlyMcpOf(entries: McpEntry[]): (id: string) => string | undefined {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]))
+  return (id) => {
+    const entry = byId.get(id)
+    return entry?.assumeReadOnly ? entry.id : entry?.readOnlyAs
+  }
+}
+
 export async function interpolate(value: string, resolveSecret: (name: string) => Promise<string>) {
   let out = value
   for (const match of value.matchAll(/\$\{([A-Z0-9_]+)\}/g)) {

@@ -1,0 +1,206 @@
+import { Action, isAgent, type McpServerRef, ProviderRegistry } from '@ia-flow/agent-engine'
+import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import type { SubagentRequest } from '../Catalogs.js'
+import { DefinitionPipelineSource } from '../DefinitionSource.js'
+import { MemorySource, pipelineDoc } from './memory.js'
+
+const Free = z.object({}).passthrough()
+const tool = (id: string) =>
+  new (class extends Action<typeof Free> {
+    readonly description = id
+    readonly input = Free
+    override readonly sideEffects = 'none' as const
+    execute() {
+      return id
+    }
+  })({ id })
+
+const providers = new ProviderRegistry().register({
+  id: 'fake',
+  run: async () => ({ outcome: 'success' }),
+})
+
+const MCP: Record<string, McpServerRef> = {
+  'github-mcp': { id: 'github-mcp', config: { url: 'write' } },
+  'github-mcp-readonly': { id: 'github-mcp-readonly', config: { url: 'read' } },
+  'jira-mcp': { id: 'jira-mcp', config: { url: 'jira' } },
+}
+
+/** La variante de lectura de cada MCP: `github-mcp` → la readonly; `jira-mcp` no tiene. */
+const READ_ONLY: Record<string, string> = {
+  'github-mcp': 'github-mcp-readonly',
+  'github-mcp-readonly': 'github-mcp-readonly',
+}
+
+const agentDoc = (doc: Record<string, unknown>) => ({
+  path: `mem:agents/${doc.id}`,
+  doc: { provider: 'fake', prompt: `soy ${doc.id}`, ...doc } as never,
+})
+
+/** Una fuente con un asistente (el padre, usado por una pipeline) y sus subagentes posibles. */
+function build(assistant: Record<string, unknown>, others: Record<string, unknown>[] = []) {
+  const requests: SubagentRequest[] = []
+  const source = () =>
+    new DefinitionPipelineSource(
+      new MemorySource({
+        id: 'acme',
+        agents: [
+          agentDoc({ id: 'assistant', mcpServers: ['github-mcp-readonly'], ...assistant }),
+          agentDoc({ id: 'refiner', mcpServers: ['jira-mcp'], actions: ['read_thread'] }),
+          agentDoc({ id: 'designer' }),
+          ...others.map(agentDoc),
+        ],
+        pipelines: [
+          pipelineDoc({ id: 'slack', on: ['slack.message'], do: [{ agent: 'assistant' }] }),
+        ],
+      }),
+      {
+        providers,
+        mcpServers: MCP,
+        readOnlyMcp: (id) => READ_ONLY[id],
+        actions: { read_board: tool('read_board'), read_thread: tool('read_thread') },
+        subagents: (request) => {
+          requests.push(request)
+          return tool(request.name)
+        },
+      },
+    )
+  return { source, requests }
+}
+
+const PRD = {
+  ref: 'refiner',
+  description: 'Arma un PRD contra el código',
+  brief: 'Sin issue: entregá el PRD.',
+}
+
+describe('agents: subagents of an agent', () => {
+  it('gives the agent one tool per subagent: the prompt of the referred agent, the actions and MCP of the parent', () => {
+    const { source, requests } = build({ actions: ['read_board'], agents: { prd: PRD } })
+    const assistant = source().list()[0]?.do[0]
+    if (!assistant || !isAgent(assistant)) throw new Error('sin asistente')
+    const names = (assistant.definition.actions ?? []).map((a) => ('action' in a ? a.action : a).id)
+    expect(names).toEqual(['read_board', 'prd'])
+    const [request] = requests
+    expect(request).toMatchObject({
+      sourceId: 'acme',
+      name: 'prd',
+      description: 'Arma un PRD contra el código',
+      parent: { id: 'assistant', providers: [{ id: 'fake' }] },
+      mcpServers: [MCP['github-mcp-readonly']],
+    })
+    // Las del padre, sin la tool del propio subagente; read_thread (del referido) no llega.
+    expect(request?.parent.actions.map((a) => ('action' in a ? a.action : a).id)).toEqual([
+      'read_board',
+    ])
+    expect(request?.agent.id).toBe('refiner')
+    expect(request?.agent.definition.prompt.startsWith('Sin issue: entregá el PRD.')).toBe(true)
+  })
+
+  it('a MCP of the parent goes in its read-only variant; one without a variant does not reach the subagent', () => {
+    const { source, requests } = build({
+      mcpServers: ['github-mcp', 'jira-mcp'],
+      agents: { prd: PRD },
+    })
+    source()
+    expect(requests[0]?.mcpServers).toEqual([MCP['github-mcp-readonly']])
+  })
+
+  it('mcp: <id>: false takes a MCP of the parent away; withoutActions takes an action away', () => {
+    const { source, requests } = build({
+      actions: ['read_board'],
+      agents: {
+        prd: { ...PRD, mcp: { 'github-mcp-readonly': false }, withoutActions: ['read_board'] },
+      },
+    })
+    source()
+    expect(requests[0]?.mcpServers).toEqual([])
+    expect(requests[0]?.parent.actions).toEqual([])
+  })
+
+  const broken =
+    (assistant: Record<string, unknown>, others: Record<string, unknown>[] = []) =>
+    () =>
+      build(assistant, others).source()
+
+  it('mcp and withoutActions only name what the parent has: anything else does not load', () => {
+    expect(broken({ agents: { prd: { ...PRD, mcp: { 'jira-mcp': false } } } })).toThrow(
+      /mcp: el agente que lo llama no declara jira-mcp/,
+    )
+    expect(broken({ agents: { prd: { ...PRD, mcp: { 'jira-mcp': 'github-mcp' } } } })).toThrow()
+    expect(
+      broken({
+        actions: ['read_board'],
+        agents: { prd: { ...PRD, withoutActions: ['read_thread'] } },
+      }),
+    ).toThrow(/withoutActions nombra read_thread, que el agente que lo llama no tiene/)
+  })
+
+  it('without readOnlyMcp in the app, no MCP reaches a subagent', () => {
+    const requests: SubagentRequest[] = []
+    new DefinitionPipelineSource(
+      new MemorySource({
+        id: 'acme',
+        agents: [
+          agentDoc({ id: 'assistant', mcpServers: ['github-mcp-readonly'], agents: { prd: PRD } }),
+          agentDoc({ id: 'refiner' }),
+        ],
+        pipelines: [pipelineDoc({ id: 'p', on: ['x'], do: [{ agent: 'assistant' }] })],
+      }),
+      {
+        providers,
+        mcpServers: MCP,
+        subagents: (request) => {
+          requests.push(request)
+          return tool(request.name)
+        },
+      },
+    ).list()
+    expect(requests[0]?.mcpServers).toEqual([])
+  })
+
+  it('refuses what the YAML can say wrong: no ref, itself, a missing agent, depth > 1, the same agent twice', () => {
+    expect(broken({ agents: { prd: { description: 'Arma un PRD contra el código' } } })).toThrow(
+      /falta ref/,
+    )
+    expect(broken({ agents: { myself: { ...PRD, ref: 'assistant' } } })).toThrow(/sí mismo/)
+    expect(broken({ agents: { prd: { ...PRD, ref: 'nobody' } } })).toThrow(
+      /no hay un agente "nobody"/,
+    )
+    expect(
+      broken({ agents: { lead: { ref: 'lead', description: 'Delega en otro agente' } } }, [
+        { id: 'lead', agents: { sub: { ref: 'designer', description: 'Propone una pantalla' } } },
+      ]),
+    ).toThrow(/profundidad 1/)
+    expect(
+      broken({ agents: { prd: PRD, prd2: { ...PRD, brief: 'otro brief más permisivo' } } }),
+    ).toThrow(/ya es el subagente "prd"/)
+  })
+
+  it('refuses a name that is not a tool name or that is already an action, and from: claude (phase 2)', () => {
+    expect(broken({ agents: { 'Draft PRD': PRD } })).toThrow(/nombre de un subagente/)
+    expect(broken({ actions: ['read_board'], agents: { read_board: PRD } })).toThrow(
+      /ya es una action del agente/,
+    )
+    expect(
+      broken({ agents: { repo: { from: 'claude', description: 'Los agentes del repo' } } }),
+    ).toThrow(/fase 2/)
+  })
+
+  it('without an app that runs subagents, an agent that declares them does not load', () => {
+    const source = () =>
+      new DefinitionPipelineSource(
+        new MemorySource({
+          id: 'acme',
+          agents: [
+            agentDoc({ id: 'assistant', agents: { prd: PRD } }),
+            agentDoc({ id: 'refiner' }),
+          ],
+          pipelines: [pipelineDoc({ id: 'p', on: ['x'], do: [{ agent: 'assistant' }] })],
+        }),
+        { providers },
+      )
+    expect(source).toThrow(/esta app no corre subagentes/)
+  })
+})
