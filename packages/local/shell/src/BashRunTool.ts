@@ -36,6 +36,13 @@ export interface BashRunToolOptions {
   maxMemoryBytes?: number
   /** Cómo se mide la memoria del grupo de procesos — inyectable para los tests. */
   memorySampler?: GroupMemorySampler
+  /**
+   * Matar el grupo de procesos en cuanto el comando termina, no sólo por tiempo, salida o
+   * memoria: nada que el comando dejó corriendo de fondo (`(sleep 30; cp x y) &`) sigue vivo
+   * después. Lo usa un subagente que escribe. Un proceso que se fue a otra sesión (`setsid`,
+   * `nohup` + doble fork) ya no es del grupo y escapa: es el límite. No aplica en Windows.
+   */
+  reapOnExit?: boolean
   /** Env del proceso hijo. Default: un subset mínimo de `process.env` (ver
    *  `DEFAULT_SAFE_ENV_KEYS`) — NUNCA el entorno completo. Pasá esto explícito si el comando
    *  necesita algo puntual del entorno (una API key, un flag de build). */
@@ -367,6 +374,9 @@ export class BashRunTool extends SchemaTool<typeof BashRunInput> {
         timedOut = true
         killGroup()
       }, timeoutMs)
+      // Terminó el comando: lo que dejó de fondo en su grupo, también (sin esperar a que cierren
+      // los pipes, que un hijo de fondo puede tener abiertos).
+      if (this.options.reapOnExit) child.on('exit', killGroup)
 
       const maxMemoryBytes = this.options.maxMemoryBytes ?? DEFAULT_MAX_MEMORY_BYTES
       const stopMemoryWatch =
