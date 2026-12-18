@@ -3,13 +3,16 @@ import type { DomainEvent } from '@ia-flow/agent-engine'
 import type { SlackSocketEvent } from '@ia-flow/slack-socket'
 import { listenedTypes } from './listening.js'
 import {
+  SLACK_ACTION_FIELDS,
   SLACK_HOME_OPENED_FIELDS,
   SLACK_MESSAGE_FIELDS,
+  slackActionEvent,
   slackHomeOpenedEvent,
   slackMessageEvent,
   slackScope,
   startSlackIngress,
 } from './slackIngress.js'
+import { SlackResponseUrls } from './slackResponseUrls.js'
 
 /** Reintenta `check` hasta que no tire (o vence): lo que `vi.waitFor` hace en vitest. */
 async function waitFor(check: () => unknown, timeoutMs = 1_000): Promise<void> {
@@ -138,6 +141,7 @@ function ingress(
     token?: string | undefined
     botUserId?: () => Promise<string>
     replies?: (ref: { channel: string; ts: string }) => Promise<unknown[]>
+    responseUrls?: SlackResponseUrls
   } = {},
 ) {
   FakeSocket.all = []
@@ -168,6 +172,7 @@ function ingress(
     startSlackIngress(mounted as never, slack, {
       appToken: () => ('token' in opts ? opts.token : 'xapp-1'),
       log: (line) => logs.push(line),
+      ...(opts.responseUrls ? { responseUrls: opts.responseUrls } : {}),
       socket: {
         fetchImpl: (async () =>
           new Response(
@@ -357,5 +362,75 @@ describe('SLACK_HOME_OPENED_FIELDS', () => {
     expect(Object.keys(event.payload).sort()).toEqual(
       SLACK_HOME_OPENED_FIELDS.map((field) => field.path).sort(),
     )
+  })
+})
+
+const CLICK = {
+  kind: 'block_action' as const,
+  actionId: 'ia-flow.proposal.confirm',
+  value: 'v',
+  element: 'button' as const,
+  user: 'U1',
+  channel: 'C1',
+  messageTs: '5.5',
+  threadTs: '4.4',
+  actionTs: '9.9',
+  isDm: false,
+  triggerId: 'tr',
+  responseUrl: 'https://hooks.slack.com/actions/T/1/secret',
+}
+
+describe('slackActionEvent', () => {
+  it('carries the click without the response_url (a one-time secret the journal would keep)', () => {
+    const event = slackActionEvent(CLICK)
+    expect(event.type).toBe('slack.action')
+    expect(JSON.stringify(event.payload)).not.toContain('hooks.slack.com')
+    expect(event.scope).toEqual({ source: 'slack', channel: 'C1', user: 'U1', thread: 'C1:4.4' })
+  })
+
+  it('declares exactly what the slack.action carries', () => {
+    expect(
+      Object.keys(slackActionEvent({ ...CLICK, blockId: 'b', teamId: 'T' }).payload).sort(),
+    ).toEqual(SLACK_ACTION_FIELDS.map((field) => field.path).sort())
+  })
+})
+
+describe('startSlackIngress: clicks', () => {
+  const interactive = {
+    type: 'interactive',
+    envelope_id: 'i1',
+    payload: {
+      type: 'block_actions',
+      user: { id: 'U1' },
+      response_url: 'https://hooks.slack.com/actions/T/1/secret',
+      container: { type: 'message', channel_id: 'C1', message_ts: '5.5' },
+      actions: [
+        { type: 'button', action_id: 'ia-flow.proposal.confirm', value: 'v', action_ts: '9.9' },
+      ],
+    },
+  }
+
+  it('dispatches a click as slack.action and keeps its response_url aside, once', async () => {
+    const responseUrls = new SlackResponseUrls()
+    const i = ingress({ on: ['slack.action'], responseUrls })
+    const { socket } = await started(i)
+    socket.receive(interactive)
+    await waitFor(() => expect(i.dispatched).toHaveLength(1))
+    expect(i.dispatched[0]?.payload).toMatchObject({
+      actionId: 'ia-flow.proposal.confirm',
+      user: 'U1',
+    })
+    const click = { channel: 'C1', actionTs: '9.9', user: 'U1' }
+    expect(responseUrls.take(click)).toBe('https://hooks.slack.com/actions/T/1/secret')
+    expect(responseUrls.take(click)).toBeUndefined()
+  })
+
+  it('drops clicks silently when no pipeline listens to slack.action', async () => {
+    const i = ingress()
+    const { socket } = await started(i)
+    socket.receive(interactive)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(i.dispatched).toEqual([])
+    expect(socket.sent).toContainEqual({ envelope_id: 'i1' })
   })
 })
