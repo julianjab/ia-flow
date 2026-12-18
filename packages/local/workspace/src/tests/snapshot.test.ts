@@ -2,7 +2,7 @@
  * `createSnapshot` / `releaseSnapshot` con git REAL contra un repo bare local: la copia para leer
  * un repo sin task (la de un agente delegado).
  */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   existsSync,
   mkdtempSync,
@@ -11,7 +11,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { NodeShellRunner } from '../shell.js'
@@ -111,20 +111,46 @@ describe('WorkspaceManager snapshots', () => {
     expect(git(clone, 'worktree', 'list')).not.toContain('broken')
   })
 
-  it('sweepSnapshots drops the copies a previous process left and prunes their registration', async () => {
+  it('sweepSnapshots leaves the copies of a live process alone, even from another manager', async () => {
     const { wm, root } = setup()
     const clone = await wm.ensureLocalClone(repo)
-    await wm.createSnapshot(clone, 'orphan-1')
-    await wm.createSnapshot(clone, 'orphan-2')
-    // Un proceso nuevo sobre la misma base: no sabe de esas copias.
-    const fresh = new WorkspaceManager(new NodeShellRunner(), {
+    const live = await wm.createSnapshot(clone, 'live-1')
+    // Otro proceso (otra réplica, un `--event` a mano) sobre la misma base: su dueño sigue vivo.
+    const other = new WorkspaceManager(new NodeShellRunner(), {
       reposBase: join(root, 'repos'),
       worktreeBase: join(root, 'worktrees'),
     })
-    expect(await fresh.sweepSnapshots()).toBe(2)
-    expect(readdirSync(join(root, 'worktrees', 'snapshots'))).toEqual([])
-    const registered = join(clone, '.git', 'worktrees')
-    expect(existsSync(registered) ? readdirSync(registered) : []).toEqual([])
-    expect(await fresh.sweepSnapshots()).toBe(0)
+    expect(await other.sweepSnapshots()).toBe(0)
+    expect(existsSync(live.path)).toBe(true)
+  })
+
+  it('sweepSnapshots drops the copies of a dead process, and old ones, and prunes their registration', async () => {
+    const { wm, root } = setup()
+    const clone = await wm.ensureLocalClone(repo)
+    const dead = await wm.createSnapshot(clone, 'dead-1')
+    const old = await wm.createSnapshot(clone, 'old-1')
+    const live = await wm.createSnapshot(clone, 'live-2')
+    const owners = join(root, 'worktrees', 'snapshots', '.owners')
+    // Un proceso de esta máquina que ya terminó.
+    const gone = spawnSync('true').pid
+    writeFileSync(
+      join(owners, 'dead-1.json'),
+      JSON.stringify({ pid: gone, host: hostname(), at: Date.now() }),
+    )
+    // Uno de otra máquina, de hace dos días.
+    writeFileSync(
+      join(owners, 'old-1.json'),
+      JSON.stringify({ pid: 1, host: 'otra', at: Date.now() - 48 * 3600_000 }),
+    )
+    expect(await wm.sweepSnapshots()).toBe(2)
+    expect([existsSync(dead.path), existsSync(old.path), existsSync(live.path)]).toEqual([
+      false,
+      false,
+      true,
+    ])
+    expect(readdirSync(owners)).toEqual(['live-2.json'])
+    expect(git(clone, 'worktree', 'list')).not.toMatch(/dead-1|old-1/)
+    await wm.releaseSnapshot(clone, live.path)
+    expect(readdirSync(owners)).toEqual([])
   })
 })

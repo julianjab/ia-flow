@@ -10,8 +10,8 @@ import { join } from 'node:path'
 import type { PipelineExecutionContext } from '@ia-flow/agent-engine'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { GitReadAction } from '../actions/GitReadAction.js'
-import { runGitRead } from '../gitProcess.js'
-import { gitVersionOk, parsePath, parseRev } from '../gitRead.js'
+import { runGitRead, systemGit } from '../gitProcess.js'
+import { gitVersionOk, parsePath, parseRev, scrubStderr } from '../gitRead.js'
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
@@ -25,6 +25,8 @@ interface Fixture {
   markers: string
   first: string
   second: string
+  unpushed: string
+  blob: string
 }
 
 /** El clone (con su `origin`) y la copia: un worktree desacoplado de `origin/main`. */
@@ -78,6 +80,14 @@ function fixture(): Fixture {
     ].join('\n'),
   }).trim()
   git(clone, 'update-ref', 'refs/remotes/origin/signed', signed)
+  // La rama local de OTRA task del mismo clone, sin pushear: su commit no se puede leer.
+  const other = join(root, 'other-task')
+  git(clone, 'worktree', 'add', '-q', '-b', 'ia-flow/9', other, 'origin/main')
+  writeFileSync(join(other, 'secret.txt'), 'de otra task\n')
+  git(other, 'add', '.')
+  git(other, 'commit', '-q', '-m', 'otra task')
+  const unpushed = git(other, 'rev-parse', 'HEAD')
+  const blob = git(clone, 'rev-parse', `${second}:notes.txt`)
   // Lo que el clone podría ejecutar al leer, si algo lo dejara.
   const pwn = (name: string) => {
     const script = join(root, `${name}.sh`)
@@ -99,7 +109,7 @@ function fixture(): Fixture {
     ['gpg.program', pwn('gpg')],
   ]
   for (const [key, value] of config) git(clone, 'config', key, value)
-  return { clone, copy, markers, first, second }
+  return { clone, copy, markers, first, second, unpushed, blob }
 }
 
 const ctx = {} as PipelineExecutionContext
@@ -212,6 +222,37 @@ describe('git_*: the evasion table', () => {
   it('a tag or a ref outside HEAD/origin/<branch>/hash does not resolve through a tool', async () => {
     await expect(run('git_log', f.copy, { rev: 'evil' })).rejects.toThrow(/no es un rev permitido/)
     await expect(run('git_log', f.copy, { rev: 'origin/nope' })).rejects.toThrow(/no existe/)
+  })
+
+  it('a hash of another task branch, unpushed, or of a blob, does not resolve', async () => {
+    await expect(run('git_show', f.copy, { rev: f.unpushed.slice(0, 10) })).rejects.toThrow(
+      /no se llega desde HEAD ni desde una rama de origin/,
+    )
+    await expect(run('git_show', f.copy, { rev: f.unpushed })).rejects.toThrow(/no se llega/)
+    await expect(run('git_show', f.copy, { rev: f.blob })).rejects.toThrow(/no es un commit/)
+    // Uno de origin que HEAD no alcanza, sí.
+    expect(
+      await run('git_log', f.copy, {
+        rev: (
+          await run('git_log', f.copy, { rev: 'origin/signed', max_count: 1, detail: 'oneline' })
+        ).split(' ')[0],
+        max_count: 1,
+      }),
+    ).toContain('firmado')
+  })
+
+  it('git runs by its absolute system path; one the user can write is refused', () => {
+    expect(systemGit()).toMatch(/^\/(usr\/)?bin\/git$|^\/usr\//)
+    const fake = join(f.markers, 'git')
+    writeFileSync(fake, '#!/bin/sh\n')
+    chmodSync(fake, 0o755)
+    expect(() => systemGit([fake])).toThrow(/git del sistema/)
+  })
+
+  it('the stderr that goes back to the model has no runner paths', () => {
+    const text = `fatal: '/tmp/ia-flow/snapshots/x/a' no; see ${f.copy}/b and (/Users/someone/.ia-flow)`
+    const out = scrubStderr(text, [f.copy])
+    expect(out).toBe("fatal: '<ruta>' no; see <copia>/b and (<ruta>)")
   })
 
   it('the runner env does not reach git (GIT_DIR, GIT_CONFIG_PARAMETERS, GIT_SSH_COMMAND…)', async () => {
