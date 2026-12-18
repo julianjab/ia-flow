@@ -1,5 +1,6 @@
 import type {
   Action,
+  Agent,
   FunctionActionProps,
   McpServerRef,
   ProviderRegistry,
@@ -25,6 +26,34 @@ export interface ActionRequest {
  * sólo tienen sentido como tools de un agente.
  */
 export type ActionProvider = (request: ActionRequest) => Action | Action[]
+
+/** Lo que la app recibe para armar la tool de un subagente (`agents.<nombre>` de un agente). */
+export interface SubagentRequest {
+  sourceId: string
+  /** El agente que lo declara (quien lo llama). */
+  parent: {
+    id: string
+    /** Sus providers, en orden: el subagente corre con éstos, no con los del referido. */
+    providers: Array<{ id: string; config?: Record<string, unknown> }>
+    /** Los ids de sus actions: un subagente nunca recibe una que el padre no tiene. */
+    actionIds: string[]
+  }
+  /** El nombre de la tool. */
+  name: string
+  description: string
+  /** El agente referido, ya ajustado (`brief`, `withoutActions`, `exits`). */
+  agent: Agent
+  /** Sus MCP ya mapeados: sólo variantes que el padre declara (los `false`, fuera). */
+  mcpServers: McpServerRef[]
+  maxConcurrent?: number
+  timeoutMinutes?: number
+  maxToolRounds?: number
+  /** Dónde está declarado, para los errores. */
+  where: string
+}
+
+/** Arma la tool de un subagente; la app decide qué puede hacer y dónde corre. */
+export type SubagentProvider = (request: SubagentRequest) => Action
 
 /** Un host al que los pasos `http` le hablan por nombre, con su credencial. */
 export interface HttpConnection {
@@ -54,6 +83,9 @@ export interface Catalogs {
   actions?: Record<string, Action | ActionProvider>
   /** Servidores MCP por id, para `mcpServers:` de un agente. */
   mcpServers?: Record<string, McpServerRef>
+  /** Las tools de los subagentes (`agents:` de un agente). Sin esto, un agente que declara
+   *  subagentes no carga. */
+  subagents?: SubagentProvider
   /** Funciones para `{ function: <nombre> }` (un `FunctionAction`). */
   functions?: Record<string, FunctionActionProps['fn']>
   /** Tools por nombre, para `tools:` de un agente. */

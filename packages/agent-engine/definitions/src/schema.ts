@@ -279,6 +279,46 @@ export const StepExitNode = z.strictObject({
 })
 export type StepExitNode = z.infer<typeof StepExitNode>
 
+/**
+ * Un subagente de un agente (`agents.<nombre>` de su YAML): otro agente de la fuente (`ref`) que el
+ * agente puede llamar como una tool con ese nombre, ajustado como un paso (`brief`,
+ * `withoutActions`, `exits`). Qué puede hacer y dónde corre lo decide la app (`Catalogs.subagents`).
+ */
+export const SubagentNode = z.strictObject({
+  /** El agente de la fuente (`agents/*.yaml`) en el que se delega. */
+  ref: z.string().min(1).optional(),
+  /** `claude`: los `.claude/agents/*.md` del repo (todavía no: fase 2). */
+  from: z.literal('claude').optional(),
+  /** Para qué sirve: lo lee el modelo para decidir cuándo llamarlo. */
+  description: z.string().min(10),
+  /** Se antepone a su prompt: qué se le pide en este rol. */
+  brief: z.string().optional(),
+  /** Ids de sus actions que no recibe como subagente. */
+  withoutActions: z.array(z.string().min(1)).min(1).optional(),
+  /** Las salidas que ofrece como subagente (como las de un paso). */
+  exits: z.record(z.string(), StepExitNode).optional(),
+  /**
+   * Cada MCP que declara el agente referido: a uno que ya declara quien lo llama (su variante de
+   * lectura) o `false` (sin él). Uno sin mapear no carga.
+   */
+  mcp: z.record(z.string().min(1), z.union([z.string().min(1), z.literal(false)])).optional(),
+  /** Cuántas llamadas suyas a la vez desde una misma ejecución. */
+  maxConcurrent: z.number().int().positive().max(8).optional(),
+  /** Cuánto puede tardar: pasado, se corta. */
+  timeoutMinutes: z.number().int().positive().max(120).optional(),
+  /** El tope de vueltas de su modelo: su costo. */
+  maxToolRounds: z.number().int().positive().max(200).optional(),
+})
+export type SubagentNode = z.infer<typeof SubagentNode>
+
+/** El nombre de un subagente: el de su tool. */
+export const SubagentName = z
+  .string()
+  .regex(
+    /^[a-z][a-z0-9_]{2,40}$/,
+    'el nombre de un subagente es el de su tool: minúsculas, números y _',
+  )
+
 export const AgentDoc = z.strictObject({
   id: z.string().min(1),
   /** Un provider con su `providerConfig` — o `providers`, varios candidatos en orden. */
@@ -349,6 +389,8 @@ export const AgentDoc = z.strictObject({
   whenText: WhenTextNode.optional(),
   /** Sus salidas (core v3): ver `ExitNode`. */
   exits: z.record(z.string(), ExitNode).optional(),
+  /** Los agentes de la fuente que puede llamar como tools: ver `SubagentNode`. */
+  agents: z.record(SubagentName, SubagentNode).optional(),
   /** La forma vieja de `exits` (`when`/`to`): se acepta con un aviso. No con las dos. */
   routes: z.record(z.string(), ExitRouteNode).optional(),
   ...Defaults,
