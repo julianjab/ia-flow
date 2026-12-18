@@ -212,14 +212,14 @@ describe('agents: subagents of an agent', () => {
       {
         allowWrites: true,
         actions: ['read_board', 'fs_write', 'bash_run'],
-        agents: { prd: { ...PRD, allowWrite: ['fs_write', 'bash_run'] } },
+        agents: { prd: { ...PRD, allowWrite: ['fs_write'] } },
       },
       [],
       ['item.status_changed'],
     )
     source()
     const ids = requests[0]?.writes.map((a) => ('action' in a ? a.action : a).id)
-    expect(ids).toEqual(['fs_write', 'bash_run'])
+    expect(ids).toEqual(['fs_write'])
     expect(build({ agents: { prd: PRD } }, [], ['item.status_changed']).source).not.toThrow()
   })
 
@@ -230,8 +230,19 @@ describe('agents: subagents of an agent', () => {
       broken2({ ...parent, agents: { prd: { ...PRD, allowWrite: ['post_comment'] } } }, off),
     ).toThrow(/post_comment no es una tool de disco/)
     expect(
-      broken2({ ...parent, agents: { prd: { ...PRD, allowWrite: ['bash_run'] } } }, off),
-    ).toThrow(/bash_run, que el agente que lo llama no tiene/)
+      broken2({ ...parent, agents: { prd: { ...PRD, allowWrite: ['fs_edit'] } } }, off),
+    ).toThrow(/fs_edit, que el agente que lo llama no tiene/)
+    // bash_run, todavía no: necesita un sandbox.
+    expect(
+      broken2(
+        {
+          allowWrites: true,
+          actions: ['bash_run'],
+          agents: { prd: { ...PRD, allowWrite: ['bash_run'] } },
+        },
+        off,
+      ),
+    ).toThrow(/bash_run todavía no: necesita contener los procesos/)
     // Una pipeline de Slack usa al padre: sus subagentes sólo leen.
     expect(
       broken2({ ...parent, agents: { prd: { ...PRD, allowWrite: ['fs_write'] } } }, [
