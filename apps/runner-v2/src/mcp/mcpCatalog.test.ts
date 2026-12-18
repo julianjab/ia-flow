@@ -93,7 +93,7 @@ describe('readOnlyMcpOf: what a subagent inherits from each MCP of its parent', 
   })
   const of = readOnlyMcpOf([
     entry('github-mcp', { readOnlyAs: 'github-mcp-readonly' }),
-    entry('github-mcp-readonly', { readOnly: true as const }),
+    entry('github-mcp-readonly', { assumeReadOnly: true as const }),
     entry('jira-mcp'),
   ])
 
