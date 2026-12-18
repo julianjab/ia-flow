@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.55.0](https://github.com/julianjab/ia-flow/compare/v2.54.1...v2.55.0) (2026-12-18)
+
+
+### Features
+
+* **agent-engine,runner:** subagentes (agents:) de un agente, fase 1 (T381) ([#536](https://github.com/julianjab/ia-flow/issues/536)) ([c1a7862](https://github.com/julianjab/ia-flow/commit/c1a786209c6e1c955f42d712e705bc881f64a3d5))
+* **slack:** las propuestas del asistente se confirman con un clic en Slack (slack.action) (T380) ([#534](https://github.com/julianjab/ia-flow/issues/534)) ([5341736](https://github.com/julianjab/ia-flow/commit/534173637b5cd3c3a70cba2b6dc3e62b06a23fab))
+
 ## [2.54.1](https://github.com/julianjab/ia-flow/compare/v2.54.0...v2.54.1) (2026-12-18)
 
 
