@@ -50,10 +50,6 @@ export class WorkspaceToolAction<S extends ToolInputSchema> extends Action<S, st
     // Las que escriben, de a una por worktree (las del agente y las de su subagente).
     const writes = this.sideEffects === 'write' && typeof this.session.withWriteLock === 'function'
     const out = writes ? await this.session.withWriteLock(dir, run) : await run()
-    // Una escritura del propio agente (no de un subagente): lo que cambió es a propósito.
-    if (writes && !reapsBackground(ctx) && typeof this.session.noteWrite === 'function') {
-      await this.session.noteWrite(dir)
-    }
     // La primera tool de disco de la corrida arma el worktree: ahí se entera de sus dependencias.
     const notice = await this.session.takeNotice(ctx)
     return notice ? `${notice}\n\n${out}` : out
@@ -76,19 +72,6 @@ export const WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
   'fs_edit',
   'bash_run',
 ])
-
-/** Marca de una corrida cuyo `bash_run` no deja nada de fondo (`reapOnExit`): la de un subagente
- *  que escribe con las tools de su padre (`withReapedBackground`). */
-const REAP_BACKGROUND = Symbol('ia-flow.reapBackground')
-
-/** La corrida `ctx`, marcada para que sus `bash_run` maten lo que dejen de fondo al terminar. Es
- *  la misma corrida (mismo evento: mismo worktree), con la marca. */
-export function withReapedBackground(ctx: PipelineExecutionContext): PipelineExecutionContext {
-  return Object.assign(Object.create(Object.getPrototypeOf(ctx)), ctx, { [REAP_BACKGROUND]: true })
-}
-
-const reapsBackground = (ctx?: PipelineExecutionContext) =>
-  (ctx as unknown as Record<symbol, unknown> | undefined)?.[REAP_BACKGROUND] === true
 
 export interface WorkspaceActionOptions {
   /** La credencial que `bash_run` le pasa a los `git` de red (ver `BashRunToolOptions`). Sin
@@ -128,7 +111,6 @@ export function workspaceAction(
         new BashRunTool({
           baseDir: dir,
           policy,
-          ...(reapsBackground(ctx) ? { reapOnExit: true } : {}),
           ...(gitCredential ? { gitCredential: () => gitCredential(ctx) } : {}),
           passEnv,
           ...limits,

@@ -66,8 +66,6 @@ export class PublishBranchAction extends Action<typeof Input, string> {
     if (!pending) {
       return 'Sin worktree de esta corrida en el runner (no tocó disco, o corrió en un host, que publica al cerrar).'
     }
-    // Si un subagente escribió en este worktree, lo protegido se vuelve a verificar antes de publicar.
-    await this.session.verify((await pending).path)
     if (input.wip) return this.publishWip(pending, ctx)
     const { path, branch } = await pending
     const result = await this.session.manager.publishBranch(path, branch)

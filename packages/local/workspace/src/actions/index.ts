@@ -9,7 +9,6 @@ export {
   WorkspaceSession,
   type WorkspaceTarget,
   type WorkspaceTargetResolver,
-  type WorktreeGuard,
 } from './WorkspaceSession.js'
 export {
   passEnvRisk,
@@ -18,6 +17,5 @@ export {
   WORKSPACE_TOOLS,
   type WorkspaceActionOptions,
   WorkspaceToolAction,
-  withReapedBackground,
   workspaceAction,
 } from './WorkspaceToolAction.js'
