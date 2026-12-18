@@ -20,14 +20,20 @@ export function isTrustDialog(screen: string): boolean {
   return TRUST_PROMPT.test(screen) && YES_SELECTED.test(screen)
 }
 
+/** El título del diálogo, en sus dos versiones: la carpeta viene después. */
+const DIALOG_TITLE = /^(?:Accessing workspace:|Do you trust the files in this folder\?)/
+
 /**
- * La carpeta que muestra el diálogo: la primera línea que empieza con `/` y las que la siguen sin
- * una línea vacía en medio (el panel la corta al ancho de la terminal), unidas sin espacios.
- * `undefined` si no muestra ninguna.
+ * La carpeta que muestra el diálogo: la primera línea que empieza con `/` DESPUÉS del título (no
+ * cualquiera: un error del shell como `/Users/x/.zshrc:12: …` puede estar arriba), y las que la
+ * siguen sin una línea vacía en medio (el panel la corta al ancho de la terminal), unidas sin
+ * espacios. `undefined` si no hay título o no muestra ninguna.
  */
 export function dialogPath(screen: string): string | undefined {
   const lines = screen.split('\n').map((line) => line.trim())
-  const start = lines.findIndex((line) => line.startsWith('/'))
+  const title = lines.findIndex((line) => DIALOG_TITLE.test(line))
+  if (title < 0) return undefined
+  const start = lines.findIndex((line, i) => i > title && line.startsWith('/'))
   if (start < 0) return undefined
   const parts: string[] = []
   for (const line of lines.slice(start)) {
@@ -37,8 +43,6 @@ export function dialogPath(screen: string): string | undefined {
   return parts.join('')
 }
 
-/** Si el diálogo es por `expected` (el worktree de la corrida) y no por otra carpeta. Se compara
- *  sin espacios: el corte de línea del panel no los deja saber. */
 export function isDialogFor(screen: string, expected: string | string[]): boolean {
   const shown = dialogPath(screen)
   if (shown === undefined) return false
@@ -53,6 +57,12 @@ export function isTrustDialogOnNo(screen: string): boolean {
 
 /** Cuántas veces se baja como mucho: el diálogo tiene dos opciones. */
 const MAX_DOWNS = 2
+
+/** Las ↓ mandadas y la pantalla sobre la que se mandó la última. */
+interface DownState {
+  downs: number
+  lastDown?: string
+}
 
 export interface TrustWatch {
   /** Lo que muestra el panel ahora; tira si la sesión ya no existe. */
@@ -90,7 +100,7 @@ export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
   const sleep =
     watch.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.()))
-  const state = { downs: 0 }
+  const state: DownState = { downs: 0 }
   for (let waited = 0; waited <= timeoutMs; waited += pollMs) {
     if (watch.signal?.aborted) return false
     try {
@@ -109,7 +119,7 @@ export async function acceptTrustDialog(watch: TrustWatch): Promise<boolean> {
 async function onScreen(
   screen: string,
   watch: TrustWatch,
-  state: { downs: number },
+  state: DownState,
 ): Promise<'accepted' | 'refused' | 'watching'> {
   const onYes = isTrustDialog(screen)
   const onNo = isTrustDialogOnNo(screen)
@@ -126,9 +136,12 @@ async function onScreen(
     await watch.confirm()
     return 'accepted'
   }
-  if (watch.down && state.downs < MAX_DOWNS) {
+  // Después de una ↓ se espera a que el panel la redibuje: otra sobre la misma pantalla podría
+  // dar la vuelta al menú y volver a "No".
+  if (watch.down && state.downs < MAX_DOWNS && screen !== state.lastDown) {
     await watch.down()
     state.downs++
+    state.lastDown = screen
   }
   return 'watching'
 }

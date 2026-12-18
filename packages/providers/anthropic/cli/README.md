@@ -23,6 +23,10 @@ providerRegistry.register(
   - Si abre con "No, exit" marcado (Claude Code 2.1.3xx), baja con ↓ y da Enter recién cuando la
     pantalla muestra "Yes" marcado. Nunca da Enter con "No" marcado.
   - Un diálogo con otro texto no se reconoce y no se toca: la corrida espera hasta su timeout.
+  - **Riesgo conocido:** aceptar la confianza habilita lo que el repo clonado define para el CLI:
+    los hooks de su `.claude/settings.json` (y su `.mcp.json`, si se aprueba), o sea, código del
+    repo que corre al arrancar con el usuario del host. En la máquina de una persona, un host
+    sólo debería tomar repos de confianza.
 - **Servidor local** (`RunServer`, `127.0.0.1`, puerto efímero, un token por corrida):
   - `POST /mcp/<token>` — el MCP `ia-flow`: `tools/list` y `tools/call` sobre el `Tool[]` de la
     corrida (sus actions + `submit_*`/`fail_turn`/`yield_turn`/`wait_for_event`). Se ejecutan en
