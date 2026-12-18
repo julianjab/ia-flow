@@ -20,6 +20,10 @@ export const ClaudeCliConfig = z.strictObject({
   env: z.record(z.string(), z.string()).optional(),
   /** Sólo `tmux`: abrir la sesión en una pestaña de iTerm (macOS). */
   surface: z.boolean().optional(),
+  /** Los servidores MCP que el repo define en un `.mcp.json` (el del worktree y los de las carpetas
+   *  de arriba) no se lanzan ni se pregunta por ellos (`sessions/projectMcp.ts`): siguen los de la
+   *  corrida y los del propio host. Para un host en la máquina de una persona. Default: no. */
+  rejectProjectMcp: z.boolean().optional(),
   /** Cuánto puede durar una corrida antes de cortarla. Default: 120. */
   timeoutMinutes: z.number().int().positive().optional(),
   /** Cuántas veces se le insiste al modelo que cierre con `submit_*` cuando intenta terminar sin
@@ -59,15 +63,21 @@ export function parseClaudeCliConfig(raw: unknown): ClaudeCliConfig {
   return parsed.data
 }
 
-/** La del agente sobre la del provider, clave por clave (`env` y `args` se suman). */
+/** La del agente sobre la del provider, clave por clave (`env` y `args` se suman). Salvo
+ *  `rejectProjectMcp`, que sólo sale de la config del provider (la del host): un agente no la
+ *  puede apagar. */
 export function mergeClaudeCliConfig(
   defaults: ClaudeCliConfig,
   agent: ClaudeCliConfig,
 ): ClaudeCliConfig {
-  return {
+  const { rejectProjectMcp: _ignored, ...fromAgent } = agent
+  const merged: ClaudeCliConfig = {
     ...defaults,
-    ...agent,
+    ...fromAgent,
     env: { ...defaults.env, ...agent.env },
     args: [...(defaults.args ?? []), ...(agent.args ?? [])],
   }
+  if (defaults.rejectProjectMcp === undefined) delete merged.rejectProjectMcp
+  else merged.rejectProjectMcp = defaults.rejectProjectMcp
+  return merged
 }

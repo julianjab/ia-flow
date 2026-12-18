@@ -65,6 +65,15 @@ export class RemoteProvider implements Provider {
     if (!host) {
       return { accept: false, reason: `${this.id} no está suscrito`, retryAfterMs: BUSY_RETRY_MS }
     }
+    // El host avisó que su máquina está cargada (`host.pauseWhen`): como si estuviera al tope,
+    // la corrida pasa al siguiente candidato. Lo que ya corre ahí sigue.
+    if (host.availability?.accepting === false) {
+      return {
+        accept: false,
+        reason: `${this.id} en pausa: ${host.availability.reason ?? 'su máquina está cargada'}`,
+        retryAfterMs: BUSY_RETRY_MS,
+      }
+    }
     const { maxConcurrent } = host.subscription
     if (host.runs.size >= maxConcurrent) {
       return {

@@ -8,6 +8,11 @@ import { RefreshingCache } from './RefreshingCache.js'
  *  frenar a quien pide). */
 const CARDS_TTL_MS = 60_000
 
+/** Lo mínimo entre dos relecturas del board en segundo plano: cada una cuesta ~31 puntos de
+ *  GraphQL por página, y con 700–1100 webhooks por hora una por webhook agota la cuota de la App
+ *  (la-haus/claw-agents#3978). */
+const CARDS_MIN_REFRESH_MS = 60_000
+
 /** Las refs cuya card cambió (o apareció, o se fue) entre dos lecturas. */
 export function changedRefs(previous: BoardCard[], next: BoardCard[]): string[] {
   const before = new Map(previous.map((card) => [card.ref, JSON.stringify(card)]))
@@ -52,6 +57,7 @@ export class Boards implements InboxBoards {
         },
         {
           ttlMs: CARDS_TTL_MS,
+          minRefreshMs: CARDS_MIN_REFRESH_MS,
           ...(this.options.now ? { now: this.options.now } : {}),
           ...(this.options.onError ? { onError: this.options.onError } : {}),
           onRefreshed: (previous, next) => {

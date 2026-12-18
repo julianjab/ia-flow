@@ -4,8 +4,7 @@
  * sólo si puede escribir en el repo del issue. Mover una card es lo mismo que moverla en GitHub: el
  * webhook de ese cambio arranca el pipeline de la columna.
  */
-import { GithubClient } from '@ia-flow/github-api'
-import { GithubTokenAuth } from '@ia-flow/github-auth'
+import type { GithubClient } from '@ia-flow/github-api'
 import type {
   AddToBoardRequest,
   AddToBoardResult,
@@ -16,7 +15,13 @@ import { createLogger } from '@ia-flow/telemetry'
 import type { Board } from '../board/Board.js'
 import type { BoardCard } from './classify.js'
 import type { InboxService } from './InboxService.js'
-import { assertCanPush, type IssueTarget, parseRef } from './pushAccess.js'
+import {
+  actorClient,
+  assertActorCanPush,
+  type GithubActor,
+  type IssueTarget,
+  parseRef,
+} from './pushAccess.js'
 import { TaskActionError } from './TaskActionError.js'
 
 export interface BoardMovesOptions {
@@ -35,11 +40,7 @@ export interface BoardMovesOptions {
   fetchImpl?: typeof fetch
 }
 
-/** Quien pide el cambio: su token y su login de GitHub. */
-export interface GithubActor {
-  token: string
-  login: string
-}
+export type { GithubActor }
 
 const ISSUE_URL = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/(?:issues|pull)\/(\d+)/
 
@@ -58,11 +59,8 @@ export class BoardMoves {
 
   constructor(private readonly options: BoardMovesOptions) {}
 
-  private client(token: string): GithubClient {
-    return new GithubClient({
-      auth: new GithubTokenAuth(token),
-      ...(this.options.fetchImpl ? { fetchImpl: this.options.fetchImpl } : {}),
-    })
+  private client(github: GithubActor): GithubClient {
+    return actorClient(github, this.options.fetchImpl)
   }
 
   /** Que `status` sea una columna del board; un board que no declara columnas acepta cualquiera. */
@@ -84,9 +82,9 @@ export class BoardMoves {
     const board = this.options.board(card.projectId)
     await this.assertColumn(board, status)
     this.assertIdle(ref)
-    const client = this.client(github.token)
+    const client = this.client(github)
     const issue = parseRef(ref)
-    await assertCanPush(client, issue, github.login)
+    await assertActorCanPush(client, issue, github)
     await this.setColumn(board, client, issue, status, '')
     const message = `movida de ${card.status ?? 'sin columna'} a ${status}`
     this.log.info(`${github.login}: ${ref} ${message}`, {
@@ -117,9 +115,9 @@ export class BoardMoves {
     }
     const card = await this.options.inbox.card(ref)
     if (!card) throw new TaskActionError(`${ref} no está en ningún board de este runner`, 404)
-    const client = this.client(github.token)
+    const client = this.client(github)
     const issue = parseRef(ref)
-    await assertCanPush(client, issue, github.login)
+    await assertActorCanPush(client, issue, github)
     const path = `/repos/${issue.owner}/${issue.repo}/issues/${issue.number}/labels`
     try {
       if (add.length > 0) {
@@ -205,7 +203,7 @@ export class BoardMoves {
       )
     }
     await this.assertColumn(board, status)
-    const client = this.client(github.token)
+    const client = this.client(github)
     const res = await client.request(`/repos/${issue.owner}/${issue.repo}/issues/${issue.number}`)
     if (!res.ok) {
       throw new TaskActionError(
@@ -236,7 +234,7 @@ export class BoardMoves {
     // El cache del board puede no tenerla todavía: agregar una que ya está no falla en GitHub y
     // le cambiaría la columna. Al menos nunca a una que un agente está trabajando.
     this.assertIdle(ref)
-    await assertCanPush(client, canonical, github.login)
+    await assertActorCanPush(client, canonical, github)
     await board.adderFor(client).addIssue(raw.node_id)
     try {
       await this.setColumn(board, client, canonical, status, `${ref} quedó en el board, pero `)

@@ -10,8 +10,11 @@ import type { InboxService } from '../inbox/InboxService.js'
 
 export interface BoardProposalsContext {
   scope: AssistantScope
-  /** La sesión es la de una pipeline: nadie mira, así que no se propone nada del board. */
+  /** La sesión es la de una pipeline: nadie mira, así que no se propone nada del board… */
   unattended: boolean
+  /** …salvo que el pedido haya venido de Slack: ahí se publica con botones (`SlackProposals`), y
+   *  lo que devuelve es lo que lee el modelo. */
+  publish?: (proposal: AssistantProposal) => Promise<string>
   /** La tarea, si cae en el contexto (si no, tira con un error que el modelo lee). */
   task(ref: unknown): Promise<InboxItem>
   inbox: Pick<InboxService, 'inbox' | 'item'>
@@ -44,9 +47,16 @@ export class BoardProposals {
   constructor(private readonly ctx: BoardProposalsContext) {}
 
   private assertAttended(): void {
-    if (this.ctx.unattended) {
+    if (this.ctx.unattended && !this.ctx.publish) {
       throw new Error('Fuera de una conversación no se proponen cambios al board')
     }
+  }
+
+  /** Muestra la propuesta (la web) o la publica en Slack; `shown` es lo que lee el modelo. */
+  private async show(proposal: AssistantProposal, shown = SHOWN): Promise<string> {
+    if (this.ctx.publish) return this.ctx.publish(proposal)
+    this.ctx.emit(proposal)
+    return shown
   }
 
   private async projects(): Promise<InboxProject[]> {
@@ -78,7 +88,7 @@ export class BoardProposals {
         `${item.ref} tiene un agente trabajando: no se mueve. Si conviene, proponé primero stop`,
       )
     }
-    this.ctx.emit({
+    return this.show({
       id: globalThis.crypto.randomUUID(),
       kind: 'move',
       ref: item.ref,
@@ -87,7 +97,6 @@ export class BoardProposals {
       label: `Mover a ${status}`,
       reason: String(input.reason ?? ''),
     })
-    return SHOWN
   }
 
   /** El proyecto al que iría un issue: el del contexto, el pedido, o el único del runner. */
@@ -134,7 +143,7 @@ export class BoardProposals {
     }
     const status = String(input.status ?? '').trim()
     if (status) await this.assertColumn(projectId, status)
-    this.ctx.emit({
+    return this.show({
       id: globalThis.crypto.randomUUID(),
       kind: 'add_to_board',
       issue: ref,
@@ -143,7 +152,6 @@ export class BoardProposals {
       label: status ? `Agregar al board en ${status}` : 'Agregar al board',
       reason: String(input.reason ?? ''),
     })
-    return SHOWN
   }
 
   /**
@@ -186,18 +194,20 @@ export class BoardProposals {
     if (status) await this.assertColumn(projectId, status)
     const labels = labelList(input.labels)
     const where = known ?? repo
-    this.ctx.emit({
-      id: globalThis.crypto.randomUUID(),
-      kind: 'issue',
-      repo: where,
-      title,
-      body,
-      ...(labels.length ? { labels } : {}),
-      label: `Crear en ${where} y sumarlo al board`,
-      reason: String(input.reason ?? ''),
-      board: { project_id: projectId, ...(status ? { status } : {}) },
-    })
-    return `${SHOWN} En tu respuesta no repitas el título ni el cuerpo: la persona los ve en la card.`
+    return this.show(
+      {
+        id: globalThis.crypto.randomUUID(),
+        kind: 'issue',
+        repo: where,
+        title,
+        body,
+        ...(labels.length ? { labels } : {}),
+        label: `Crear en ${where} y sumarlo al board`,
+        reason: String(input.reason ?? ''),
+        board: { project_id: projectId, ...(status ? { status } : {}) },
+      },
+      `${SHOWN} En tu respuesta no repitas el título ni el cuerpo: la persona los ve en la card.`,
+    )
   }
 
   /** Poner y sacar labels del issue de una tarea: p.ej. sacar `blocked` para destrabarla. */
@@ -227,7 +237,7 @@ export class BoardProposals {
       ...(add.length ? [`Poner ${add.join(', ')}`] : []),
       ...(remove.length ? [`${add.length ? 'sacar' : 'Sacar'} ${remove.join(', ')}`] : []),
     ].join(' y ')
-    this.ctx.emit({
+    return this.show({
       id: globalThis.crypto.randomUUID(),
       kind: 'labels',
       ref: item.ref,
@@ -236,6 +246,5 @@ export class BoardProposals {
       label,
       reason: String(input.reason ?? ''),
     })
-    return SHOWN
   }
 }

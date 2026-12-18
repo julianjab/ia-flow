@@ -1,5 +1,7 @@
 export type { SlackMessageRef } from './permalink.js'
 export { parseSlackPermalink, threadTsOf } from './permalink.js'
+export type { SlackResponseMessage } from './responseUrl.js'
+export { isSlackResponseUrl, respondToSlackAction } from './responseUrl.js'
 export type {
   SlackMemberRef,
   SlackReviewConfig,
