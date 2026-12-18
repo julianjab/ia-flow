@@ -21,7 +21,17 @@ providerRegistry.register(
   - Sólo si el diálogo pregunta por **el worktree de esa corrida** (la ruta, o su `realpath`). Si
     pregunta por otra carpeta, no presiona nada: cierra la sesión y la corrida falla con el motivo.
   - Si abre con "No, exit" marcado (Claude Code 2.1.3xx), baja con ↓ y da Enter recién cuando la
-    pantalla muestra "Yes" marcado. Nunca da Enter con "No" marcado.
+    pantalla muestra "Yes" marcado. Nunca da Enter con "No" marcado. Una ↓ que llega antes de que
+    el CLI lea el teclado se pierde sin redibujar nada: si en 1 s la pantalla no cambió, la repite
+    (hasta 4 en toda la mirada). Después de una ↓, el Enter espera 1 s desde la última y "Yes"
+    en dos capturas seguidas: una ↓ que llegó tarde no vuelve a "No" detrás del Enter.
+  - Deja de mirar en cuanto el CLI muestra su prompt listo: lo que imprima el agente después
+    (aunque imite el diálogo) no recibe teclas.
+  - Mira el panel 90 s desde que arranca la sesión (`trustWatchMs`): el shell de login y el CLI
+    pueden tardar en una máquina cargada. Si al final el diálogo sigue abierto, cierra la sesión y
+    la corrida falla con el motivo, en vez de quedar colgada hasta el timeout de la corrida.
+  - Cada paso queda en el log (`provider-anthropic-cli`): qué marca vio, cada tecla y por qué se
+    negó. Nunca el contenido del panel.
   - Un diálogo con otro texto no se reconoce y no se toca: la corrida espera hasta su timeout.
   - **Los MCP del repo (`rejectProjectMcp: true`, para un host en la máquina de una persona).**
     Al lanzar, el provider lee el `.mcp.json` del worktree y los de las carpetas de arriba (el CLI
