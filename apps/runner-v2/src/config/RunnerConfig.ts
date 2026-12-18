@@ -77,29 +77,30 @@ const McpEntrySchema = z.strictObject({
     })
     .optional(),
   /**
-   * Que sólo lee: un subagente (`agents:`) hereda este MCP de su padre. Es una AFIRMACIÓN de quien
-   * escribe la config, no algo que el runner compruebe: hay que verificarla contra el `tools/list`
-   * del servidor (todas con `readOnlyHint`).
+   * Que sólo lee, según quien escribe la config: un subagente (`agents:`) hereda este MCP de su
+   * padre. NO filtra nada (eso es `proxy.readOnly`): es una afirmación que hay que verificar contra
+   * el `tools/list` del servidor (todas con `readOnlyHint`) antes de ponerla.
    */
-  readOnly: z.literal(true).optional(),
-  /** La variante de lectura de este MCP (el id de otra entrada con `readOnly: true`): es la que
-   *  hereda un subagente cuyo padre declara éste. */
+  assumeReadOnly: z.literal(true).optional(),
+  /** La variante de lectura de este MCP (el id de otra entrada con `assumeReadOnly: true`): es la
+   *  que hereda un subagente cuyo padre declara éste. */
   readOnlyAs: z.string().min(1).optional(),
 })
 export type McpEntry = z.infer<typeof McpEntrySchema>
 
-/** `readOnlyAs` apunta a otra entrada, que lee (`readOnly: true`); una entrada no dice las dos. */
+/** `readOnlyAs` apunta a otra entrada, que lee (`assumeReadOnly: true`); una entrada no dice las
+ *  dos. */
 function checkReadOnlyMcp(entries: McpEntry[], ctx: z.RefinementCtx): void {
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
   entries.forEach((entry, index) => {
     if (!entry.readOnlyAs) return
     const target = byId.get(entry.readOnlyAs)
-    const problem = entry.readOnly
-      ? 'una entrada con readOnly: true no lleva readOnlyAs'
+    const problem = entry.assumeReadOnly
+      ? 'una entrada con assumeReadOnly: true no lleva readOnlyAs'
       : !target
         ? `readOnlyAs: "${entry.readOnlyAs}" no es un MCP de la lista`
-        : target.readOnly !== true
-          ? `readOnlyAs: "${entry.readOnlyAs}" no está marcado readOnly: true`
+        : target.assumeReadOnly !== true
+          ? `readOnlyAs: "${entry.readOnlyAs}" no está marcado assumeReadOnly: true`
           : undefined
     if (problem) ctx.addIssue({ code: 'custom', path: [index, 'readOnlyAs'], message: problem })
   })
