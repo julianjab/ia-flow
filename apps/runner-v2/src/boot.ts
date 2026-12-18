@@ -507,6 +507,15 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     templateActions(cfg),
   )
   assertTaskActionsRegistered(cfg.projects, actions.registered, GLOBAL_SOURCE)
+  // Las fuentes de la config por id (la global y las de `sources.projects`): el `ref` de un
+  // subagente puede ser de otra (`<fuente>/<agente>`). Se leen al armar al padre.
+  const definitions = new Map<string, DefinitionSource>([
+    [GLOBAL_SOURCE, new YamlDefinitionSource({ id: GLOBAL_SOURCE, ...cfg.source })],
+    ...cfg.projects.map((project): [string, DefinitionSource] => [
+      project.id,
+      projectSource(project),
+    ]),
+  ])
   // `systemPrompts`: los de la config (`runner.yaml`), que cualquier agente nombra por id.
   const catalogs = {
     ...actions.catalogs,
@@ -514,6 +523,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     mcpServers,
     // `agents:` de un agente: la tool de cada subagente la arma el runner.
     subagents: (request: SubagentRequest) => services.subagents.tool(request),
+    sources: { ids: () => [...definitions.keys()], get: (id: string) => definitions.get(id) },
     // Un subagente hereda de su padre sólo la variante de lectura de cada MCP.
     readOnlyMcp: readOnlyMcpOf(cfg.mcp),
     systemPrompts: cfg.systemPrompts,
@@ -526,15 +536,13 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     ...(cfg.engine.unknownWhenField ? { unknownWhenField: cfg.engine.unknownWhenField } : {}),
   }
 
-  const globalSource = new DefinitionPipelineSource(
-    new YamlDefinitionSource({ id: GLOBAL_SOURCE, ...cfg.source }),
-    catalogs,
-  )
+  const sourceOf = (id: string) => definitions.get(id) as DefinitionSource
+  const globalSource = new DefinitionPipelineSource(sourceOf(GLOBAL_SOURCE), catalogs)
   const sources: MountedSource[] = [
     { id: GLOBAL_SOURCE, source: globalSource },
     ...cfg.projects.map((project) => ({
       id: project.id,
-      source: new DefinitionPipelineSource(projectSource(project), catalogs),
+      source: new DefinitionPipelineSource(sourceOf(project.id), catalogs),
     })),
   ]
 
