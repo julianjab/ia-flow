@@ -104,6 +104,24 @@ describe('SlackClient', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2)
   })
 
+  it('says whether a channel is private, from conversations.info', async () => {
+    const info: Record<string, unknown> = {
+      C1: { is_private: false },
+      C2: { is_private: true },
+      D1: { is_im: true },
+      G1: { is_mpim: true },
+    }
+    const fetchImpl = vi.fn(async (url: string) =>
+      answer({ ok: true, channel: info[new URL(url).searchParams.get('channel') ?? ''] }),
+    )
+    const client = new SlackClient({ token: 'xoxb', fetchImpl: fetchImpl as never })
+    expect(await client.channelIsPrivate('C1')).toBe(false)
+    expect(await client.channelIsPrivate('C2')).toBe(true)
+    expect(await client.channelIsPrivate('D1')).toBe(true)
+    expect(await client.channelIsPrivate('G1')).toBe(true)
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://slack.com/api/conversations.info?channel=C1')
+  })
+
   it('throws with the Slack error, and without a token says so', async () => {
     const failing = new SlackClient({
       token: 'xoxb',
