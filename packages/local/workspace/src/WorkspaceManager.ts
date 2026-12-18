@@ -53,8 +53,10 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
+import { hostname } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import {
   branchNameFor,
@@ -787,6 +789,12 @@ export class WorkspaceManager {
         await this.#shell.run(['git', 'worktree', 'prune'], repoBasePath)
         throw new Error(`snapshot de ${ref} en "${path}": ${(r.stderr || r.stdout).trim()}`)
       }
+      // Quién la usa: `sweepSnapshots` de otro proceso no la toca mientras este siga vivo.
+      mkdirSync(join(this.#base, 'snapshots', OWNERS), { recursive: true, mode: 0o700 })
+      writeFileSync(
+        ownerFile(this.#base, id),
+        JSON.stringify({ pid: process.pid, host: hostname(), at: Date.now() }),
+      )
       this.#log.info({ worktree: path, ref }, 'snapshot worktree')
       return { path, ref }
     })
@@ -801,28 +809,33 @@ export class WorkspaceManager {
       await this.#shell.run(['git', 'worktree', 'remove', '--force', path], repoBasePath)
       await this.#shell.run(['git', 'worktree', 'prune'], repoBasePath)
       rmSync(path, { recursive: true, force: true })
+      rmSync(ownerFile(this.#base, basename(path)), { force: true })
     })
   }
 
   /**
-   * Las copias de `createSnapshot` que dejó un proceso anterior (un crash, un deploy a mitad de
-   * una corrida): cada carpeta de `snapshots/`, fuera, y `git worktree prune` en su clone, para que
-   * `.git/worktrees` no acumule registros colgados. Sólo al arrancar a servir: con un proceso vivo
-   * usando una copia, se la borraría. Devuelve cuántas soltó.
+   * Las copias de `createSnapshot` que dejó un proceso que ya no está (un crash, un deploy a mitad
+   * de una corrida): cada una, fuera, y `git worktree prune` en su clone, para que `.git/worktrees`
+   * no acumule registros colgados. Otro proceso puede usar el mismo `snapshots/` (otra réplica, un
+   * `--event` a mano): sólo se suelta una cuyo dueño es de esta máquina y ya no vive, o que tiene
+   * más de `maxAgeMs` (24 h; una copia vive lo que un subagente, minutos). Devuelve cuántas soltó.
    */
-  async sweepSnapshots(): Promise<number> {
+  async sweepSnapshots(maxAgeMs = 24 * 60 * 60 * 1000): Promise<number> {
     const root = join(this.#base, 'snapshots')
     if (!existsSync(root)) return 0
     const clones = new Set<string>()
     let swept = 0
     for (const name of readdirSync(root)) {
+      if (name === OWNERS) continue
       const path = join(root, name)
+      if (!orphaned(ownerFile(this.#base, name), path, maxAgeMs)) continue
       const gitdir = existsSync(join(path, '.git'))
         ? /^gitdir:\s*(.+)$/m.exec(readFileSync(join(path, '.git'), 'utf8'))?.[1]?.trim()
         : undefined
       // <clone>/.git/worktrees/<nombre> → <clone>
       if (gitdir) clones.add(dirname(dirname(dirname(gitdir))))
       rmSync(path, { recursive: true, force: true })
+      rmSync(ownerFile(this.#base, name), { force: true })
       swept++
     }
     for (const clone of clones) {
@@ -1614,5 +1627,30 @@ function readRunMarker(worktree: string): string | undefined {
     return readFileSync(marker, 'utf8').trim() || undefined
   } catch {
     return undefined
+  }
+}
+
+/** Dónde se anota quién usa cada copia de `snapshots/`. */
+const OWNERS = '.owners'
+const ownerFile = (base: string, id: string) => join(base, 'snapshots', OWNERS, `${id}.json`)
+
+/** Una copia sin dueño vivo: su proceso era de esta máquina y ya no está, o pasó `maxAgeMs`
+ *  (también la de otra máquina, o una sin dueño anotado). */
+function orphaned(owner: string, path: string, maxAgeMs: number): boolean {
+  let info: { pid?: number; host?: string; at?: number } = {}
+  try {
+    info = JSON.parse(readFileSync(owner, 'utf8'))
+  } catch {
+    // sin dueño anotado: sólo cuenta la edad
+  }
+  const at = typeof info.at === 'number' ? info.at : statSync(path).mtimeMs
+  if (Date.now() - at > maxAgeMs) return true
+  if (info.host !== hostname() || typeof info.pid !== 'number') return false
+  try {
+    process.kill(info.pid, 0)
+    return false
+  } catch (err) {
+    // EPERM: vive, de otro usuario.
+    return (err as NodeJS.ErrnoException).code === 'ESRCH'
   }
 }
