@@ -481,6 +481,17 @@ Reglas que no son obvias al leer el código:
   pipeline lo retoma a él mismo (`Agent.asResumable`) con `ctx.resume`: sin `onStart`, con la
   conversación (`ProviderRunContext.resume`) y lo que pasó — el evento, o que venció. Como toda
   pausa, un agente que espera va último en su lista de destinos.
+- **Un agente retoma su conversación entre ejecuciones** (`conversation:`,
+  `agent/ConversationMemory.ts`). Con `ctx.conversations` (`EngineOptions.conversations`, el puerto
+  que implementa la app), al correr sin `ctx.resume` abre la conversación del evento
+  (`ConversationMemory.open`): qué se retoma y un lugar exclusivo, que suelta al terminar. Si hay
+  guardada y la armó el provider elegido, va como `ProviderRunContext.resume` con su `heading` y,
+  como mensaje, quién escribe más el prompt de este turno (`conversationTag` deja el id y los
+  turnos en la traza). Al terminar con una salida, guarda lo que devuelve
+  `Provider.keepConversation` (achicada por el provider: la conversación es opaca); si tira, no se
+  cortó o cedió, no guarda. Mientras corre, `accepts(event, executionId)` sólo deja inyectar lo que
+  la conversación de ESA ejecución admite (`ConversationLease.admits`). De qué conversación es un
+  evento, quién puede retomarla y dónde se guarda es de la app (el runner: por hilo de Slack).
 - **Retomar tras un reinicio.** Un paso de `do[]` (o el que se retoma) guarda su progreso con
   `ctx.saveProgress` — un agente, la conversación que el provider le pasa en cada vuelta
   (`saveConversation`) — y lo borra al terminar. `Execution.progress` lo anota en el
