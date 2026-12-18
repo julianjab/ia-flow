@@ -52,14 +52,14 @@ export interface SlackProposalExecutor {
 export interface SlackProposalsOptions {
   slack: Pick<
     SlackClient,
-    'enabled' | 'postMessage' | 'updateMessage' | 'postEphemeral' | 'permalink'
+    'enabled' | 'postMessage' | 'updateMessage' | 'postEphemeral' | 'permalink' | 'teamId'
   >
   users: SlackUserDirectory
   settings: SlackProposalSettings
   /** El firmante de los botones; una función para cargar la clave recién al primer uso. */
   signer: ProposalSigner | (() => ProposalSigner)
   /** El `response_url` del clic (no viaja en el evento): reserva si el efímero no sale. */
-  responseUrls?: {
+  clickSecrets?: {
     take(click: { channel: string; actionTs: string; user: string }): string | undefined
   }
   now?: () => number
@@ -103,6 +103,12 @@ export class SlackProposals {
   connect(deps: { store: SlackProposalStore; executor: SlackProposalExecutor }): void {
     this.store = deps.store
     this.executor = deps.executor
+  }
+
+  /** Si `channel`/`ts` es el mensaje de una propuesta: sólo el runner lo edita (`slack_update_message`
+   *  no puede sacarle los botones ni escribir «Confirmada» encima). Sin conectar, no se sabe: sí. */
+  holdsMessage(channel: string, ts: string): boolean {
+    return this.store ? this.store.holdsMessage(channel, ts) : true
   }
 
   /** Si se puede publicar: hay bot token y la bandeja está conectada. */
@@ -153,6 +159,14 @@ export class SlackProposals {
         payloadHash: hash,
         expiresAt,
       })
+    // El mensaje primero: si lo que se ejecuta no entra entero en Slack, no queda ninguna fila.
+    const message = proposalMessage({
+      proposal: stored,
+      requester: requester.user,
+      expiresAt,
+      confirmBy: settings.confirmBy,
+      values: { confirm: bind(CONFIRM), cancel: bind(CANCEL) },
+    })
     const login = this.loginOf(requester.user)
     store.add({
       id,
@@ -167,13 +181,6 @@ export class SlackProposals {
       payload_json: JSON.stringify(stored),
       payload_hash: hash,
       choices: [CONFIRM, CANCEL],
-    })
-    const message = proposalMessage({
-      proposal: stored,
-      requester: requester.user,
-      expiresAt,
-      confirmBy: settings.confirmBy,
-      values: { confirm: bind(CONFIRM), cancel: bind(CANCEL) },
     })
     try {
       const posted = await this.options.slack.postMessage({
@@ -195,12 +202,19 @@ export class SlackProposals {
 
   /** Un clic en un botón de una propuesta (`slack.action`). Cualquier otro botón se ignora. */
   async click(
-    click: ProposalClick & { actionTs: string; threadTs?: string },
+    click: ProposalClick & { actionTs: string; threadTs?: string; teamId?: string },
   ): Promise<ClickOutcome> {
     const store = this.store
     const executor = this.executor
     if (!store || !executor) return 'ignored'
     if (!this.limiter.allow(click.user, click.value, this.now())) return 'limited'
+    // Alguien de otro workspace (un canal compartido) no decide, aunque su id coincida con uno de
+    // `slack.users`. Si no se sabe cuál es el del bot, nadie.
+    const team = await this.options.slack.teamId().catch(() => undefined)
+    if (!team || click.teamId !== team) {
+      await this.refuse(click, 'not_allowed')
+      return 'not_allowed'
+    }
     const gate = gateClick(click, {
       get: (id) => store.get(id),
       signer: this.signer(),
@@ -303,7 +317,7 @@ export class SlackProposals {
     reason: string,
   ): Promise<void> {
     const text = REFUSAL[reason] ?? REFUSAL.invalid ?? ''
-    const responseUrl = this.options.responseUrls?.take(click)
+    const responseUrl = this.options.clickSecrets?.take(click)
     try {
       await this.options.slack.postEphemeral({
         channel: click.channel,

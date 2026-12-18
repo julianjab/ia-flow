@@ -26,7 +26,7 @@ import type { ProjectConfig } from '../config/RunnerConfig.js'
 import type { LocalClaims } from '../engine/LocalClaims.js'
 import type { TaskDesk } from '../inbox/TaskDesk.js'
 import type { UserCommentLedger } from '../intake/heldComments.js'
-import type { SlackResponseUrls } from '../intake/slackResponseUrls.js'
+import type { SlackClickSecrets } from '../intake/slackClickSecrets.js'
 
 export type { AssistantDesk } from '../assistant/AssistantDesk.js'
 export type { AssistantSession } from '../assistant/AssistantSession.js'
@@ -77,7 +77,7 @@ export interface RunnerServices {
    *  (`slack_confirm_proposal`). Se conecta a la bandeja al servir. */
   slackProposals: SlackProposals
   /** Los `response_url` de los clics recientes (no viajan en el `slack.action`). */
-  slackResponseUrls: SlackResponseUrls
+  slackClickSecrets: SlackClickSecrets
   /** Lo que el runner hace sobre una task fuera de GitHub (relanzar, re-ejecutar el review). */
   tasks: TaskDesk
   /** Los comentarios que el runner publicó a nombre de una persona (`post_user_comment`): el intake

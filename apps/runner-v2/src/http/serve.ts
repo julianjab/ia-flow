@@ -135,7 +135,7 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
   if (opts.slack) {
     const ingress = await startSlackIngress(mounted, mounted.services.slack, {
       ...opts.slack,
-      responseUrls: mounted.services.slackResponseUrls,
+      clickSecrets: mounted.services.slackClickSecrets,
     })
     server.once('close', () => ingress?.stop())
   }

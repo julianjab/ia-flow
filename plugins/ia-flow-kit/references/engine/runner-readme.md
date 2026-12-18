@@ -312,13 +312,16 @@ lo abrió»:
 
 **Slack: botones y propuestas que se confirman con un clic (`slack.action`).** Un clic en un
 botón (`button`) o un menú (`static_select`) de un mensaje del bot llega como `slack.action`, con
-`actionId`, `value`, `element`, `user`, `channel`, `messageTs`, `threadTs`, `actionTs`, `isDm` y
-`triggerId` (en el catálogo: un `when` con un campo que no existe no carga). Llega una vez por clic
-(dedupe por `action_ts`), y si ninguna pipeline escucha `slack.action` se descarta en silencio. El
-`response_url` no viaja en el evento, porque es un secreto de un solo uso y los eventos se guardan:
-el runner lo tiene en memoria 30 minutos. Un agente publica botones con `slack_post_message` y
+`actionId`, `value`, `element`, `blockId`, `user`, `teamId`, `channel`, `messageTs`, `threadTs`,
+`actionTs` e `isDm` (en el catálogo: un `when` con un campo que no existe no carga). Llega una vez
+por clic (dedupe por `action_ts`), y si ninguna pipeline escucha `slack.action` se descarta en
+silencio. Los eventos se guardan en la base y se ven en la bandeja, así que el evento no lleva
+secretos: el `response_url` (de un solo uso) y el `value` de un botón del runner (`action_id`
+`ia-flow.*`, que lleva el MAC de una propuesta) quedan en memoria 30 minutos, y el `trigger_id` no
+se guarda. Un agente publica botones con `slack_post_message` y
 `blocks`, y una pipeline sobre `slack.action` reemplaza ese mensaje con `slack_update_message`
-(`onlyOrigin: true`: sólo el del clic). Por ejemplo, elegir una columna:
+(`onlyOrigin: true`: sólo el del clic). Nunca edita el mensaje de una propuesta: ese lo cambia sólo
+el runner, al decidirla. Por ejemplo, elegir una columna:
 
 ```yaml
 - id: pick-column
@@ -337,8 +340,11 @@ Las **propuestas del asistente** (`assistant_propose_action`, `assistant_propose
 `assistant_propose_labels`, `assistant_propose_add_to_board`, `assistant_draft_issue`) no se
 rechazan cuando el pedido vino de una persona por Slack (un DM, una mención, o un comentario que
 llegó por un hilo). El runner las valida como siempre y las guarda en `slack_proposal` (sqlite:
-sobreviven a un reinicio). Después las publica en ese hilo con **Confirmar** y **Cancelar**. Hay que
-agregar una pipeline que atienda los clics:
+sobreviven a un reinicio). Después las publica en ese hilo con **Confirmar** y **Cancelar**. El
+mensaje muestra **todo lo que se ejecuta**: el repo, la tarea, la acción, la columna, los labels y
+el cuerpo o el comentario completos, partidos en secciones si hace falta. Lo que no entra entero en
+un mensaje no se publica: el modelo recibe un error que le dice que la persona la confirme desde la
+web. Hay que agregar una pipeline que atienda los clics:
 
 ```yaml
 - id: slack-proposals
@@ -355,17 +361,21 @@ Qué se revisa en cada clic, en orden (lo primero que falla corta, y nada se eje
    opción al canal, a quien pidió la propuesta, al hash de lo que se ejecuta, al vencimiento y a la
    clave. Se recalcula con los datos de la fila, no con nada del sobre: un `value` armado a mano, uno
    de otra propuesta o uno de una fila que cambió no verifican. La opción tiene que ser una de las
-   que guardó la fila, y el `action_id` el de esa opción.
+   que guardó la fila, y el `action_id` el de esa opción. El MAC ata el hash, y el hash se recalcula
+   con el `payload_json` de la fila: una fila editada en la base no ejecuta con el botón viejo.
 2. El clic viene del mensaje original (mismo canal y mismo `ts`). Un mensaje reenviado o copiado no
    sirve.
 3. La propuesta no venció (`slack.proposals.ttlMinutes`, 15 por default) y sigue pendiente.
-4. Quien hizo clic tiene login de GitHub en `slack.users`. Con `confirmBy: requester` (el default),
+4. Quien hizo clic es del workspace del bot (`teamId` contra `auth.test`: alguien de otro workspace
+   en un canal compartido no decide) y tiene login de GitHub en `slack.users`. Con
+   `confirmBy: requester` (el default),
    además es quien la pidió. Con `confirmBy: writer`, puede ser cualquiera con permiso.
 5. GitHub dice que ese login puede escribir en el repo (`collaborators/{login}/permission`, con la
    identidad del runner). Si GitHub no contesta o contesta un error, no hay permiso. Quien la pidió
    puede cancelarla sin este paso.
 6. `pending → executing` atómico: un doble clic, un reintento de Slack o dos personas a la vez, y
-   sólo uno ejecuta. Una fila que quedó en `executing` (un reinicio en medio) no se reintenta.
+   sólo uno ejecuta. Una fila que quedó en `executing` (un reinicio en medio) no se reintenta a
+   propósito: no se sabe si llegó a escribir en GitHub. La persona la pide de nuevo.
 7. Se ejecuta por **el mismo camino que la confirmación de la web** (`TaskActions`, `BoardMoves`),
    que revalida la tarea: que la acción aplique ahora y que no haya un agente trabajando. El mensaje
    pierde los botones y dice quién la confirmó y qué pasó, o por qué no se pudo.

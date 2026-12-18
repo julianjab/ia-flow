@@ -1,7 +1,10 @@
 /**
  * `SlackProposalStore` sobre la base del runner (`activityStore.ts`): una tabla, una fila por
  * propuesta publicada en Slack. Sobrevive a un reinicio, así un clic de después encuentra lo
- * propuesto. `claim` es un `UPDATE … WHERE status = 'pending'`: dos clics a la vez, uno gana.
+ * propuesto. `claim` es un `UPDATE … WHERE status = 'pending'`: dos clics a la vez, uno gana. Una
+ * fila que quedó en `executing` (el runner se cayó mientras ejecutaba) NO se recupera a propósito:
+ * no se sabe si llegó a escribir en GitHub, y reintentarla podría hacerlo dos veces. Queda así, y
+ * la persona la pide de nuevo.
  */
 import type { Database } from 'bun:sqlite'
 import type {
@@ -34,7 +37,9 @@ const SCHEMA = `
     result          TEXT
   );
   CREATE INDEX IF NOT EXISTS slack_proposal_pending
-    ON slack_proposal (status, expires_at);`
+    ON slack_proposal (status, expires_at);
+  CREATE INDEX IF NOT EXISTS slack_proposal_message
+    ON slack_proposal (channel, message_ts);`
 
 interface Row {
   id: string
@@ -132,6 +137,16 @@ export class SqliteSlackProposals implements SlackProposalStore {
       .query<Row, [string]>('SELECT * FROM slack_proposal WHERE id = ?')
       .get(id)
     return row ? toProposal(row) : undefined
+  }
+
+  holdsMessage(channel: string, ts: string): boolean {
+    return (
+      this.database
+        .query<{ n: number }, [string, string]>(
+          'SELECT COUNT(*) AS n FROM slack_proposal WHERE channel = ? AND message_ts = ?',
+        )
+        .get(channel, ts)?.n !== 0
+    )
   }
 
   claim(

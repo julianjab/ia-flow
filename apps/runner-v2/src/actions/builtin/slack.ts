@@ -49,15 +49,19 @@ export default [
   defineAction({
     id: 'slack_update_message',
     create: (ctx) =>
-      new SlackUpdateMessageAction(
-        ctx.services.slack,
-        ctx.options.onlyOrigin === true ? { origin: (run) => clickedMessageOf(run.event) } : {},
-      ),
+      new SlackUpdateMessageAction(ctx.services.slack, {
+        // El mensaje de una propuesta lo edita sólo el runner, al decidirla.
+        protectedMessage: (channel, ts) => ctx.services.slackProposals.holdsMessage(channel, ts),
+        ...(ctx.options.onlyOrigin === true
+          ? { origin: (run) => clickedMessageOf(run.event) }
+          : {}),
+      }),
   }),
   // El paso que decide las propuestas del asistente publicadas con botones (`on: [slack.action]`).
   defineAction({
     id: 'slack_confirm_proposal',
-    create: (ctx) => new SlackConfirmProposalAction(ctx.services.slackProposals),
+    create: (ctx) =>
+      new SlackConfirmProposalAction(ctx.services.slackProposals, ctx.services.slackClickSecrets),
   }),
   // «Está pensando…» en el hilo (`assistant.threads.setStatus`), o 👀 si Slack no lo acepta; sale
   // al contestar con `slack_post_message`, o con `status: ''`.

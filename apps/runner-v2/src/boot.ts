@@ -81,7 +81,7 @@ import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
 import { WHEN_TEXT_EXPENDABLE } from './intake/payload.js'
-import { SlackResponseUrls } from './intake/slackResponseUrls.js'
+import { SlackClickSecrets } from './intake/slackClickSecrets.js'
 import { inheritedTaskFields, isRawType, taskEventCatalog } from './intake/taskEventCatalog.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
@@ -455,7 +455,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     installations.clientFor(installationId),
   )
   const slack = new SlackClient({ token: () => process.env.SLACK_BOT_TOKEN })
-  const slackResponseUrls = new SlackResponseUrls()
+  const slackClickSecrets = new SlackClickSecrets()
   const services: RunnerServices = {
     github,
     githubFor: (installationId) => installations.clientFor(installationId),
@@ -475,9 +475,9 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
       users: cfg.slack.users,
       settings: cfg.slack.proposals,
       signer: lazySigner(cfg),
-      responseUrls: slackResponseUrls,
+      clickSecrets: slackClickSecrets,
     }),
-    slackResponseUrls,
+    slackClickSecrets,
     tasks: new TaskDesk(),
     userComments: new UserCommentLedger(),
     localClaims: new LocalClaims(cfg.inbox.labels.local),

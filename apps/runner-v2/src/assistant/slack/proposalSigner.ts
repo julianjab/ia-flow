@@ -2,10 +2,11 @@
  * La firma del `value` de un botón de una propuesta en Slack. Puro, sin I/O.
  *
  * El `value` es `<id>.<choice>.<mac>`: el id de la fila, la opción y un HMAC-SHA256 truncado que
- * ata los dos a la propuesta guardada —su canal, quién la pidió, un hash de lo que se ejecuta, su
+ * ata los dos a la propuesta guardada —su canal, quién la pidió, el hash de lo que se ejecuta, su
  * vencimiento— y a la clave con que se firmó. Al hacer clic, el MAC se RECALCULA con los datos de
- * la fila, no con nada del sobre: un `value` armado a mano, uno de otra propuesta, o una fila que
- * cambió desde que se publicó no verifican. Con otra clave (rotada o regenerada) tampoco: la
+ * la fila, no con nada del sobre: un `value` armado a mano o de otra propuesta no verifica. El MAC
+ * ata el HASH guardado: que el `payload_json` de la fila siga dando ese hash lo revisa quien
+ * decide el clic (`clickGate`). Con otra clave (rotada o regenerada) tampoco verifica: la
  * propuesta se trata como vencida.
  *
  * Nada del `value` se ejecuta: el id sólo sirve para encontrar la fila.
@@ -86,10 +87,11 @@ export class ProposalSigner {
     return { id, choice, mac }
   }
 
-  /** Si `mac` es el de `binding` con esta clave. En tiempo constante. */
+  /** Si `mac` es el de `binding` con esta clave, en su forma canónica (base64url sin relleno: una
+   *  variante que decodifica a lo mismo no pasa). En tiempo constante. */
   verify(binding: ProposalBinding, mac: string): boolean {
-    const expected = this.mac(binding)
-    const given = Buffer.from(mac, 'base64url')
+    const expected = Buffer.from(this.mac(binding).toString('base64url'))
+    const given = Buffer.from(mac)
     return given.length === expected.length && timingSafeEqual(given, expected)
   }
 }

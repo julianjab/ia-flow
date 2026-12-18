@@ -3,8 +3,9 @@
  * y lo primero que falla corta: nada se ejecuta.
  *
  * 1. el `value` tiene la forma `<id>.<choice>.<mac>` y el `action_id` es el de esa opción;
- * 2. la fila existe, se firmó con la clave de ahora y el MAC —recalculado con los datos de la
- *    fila— cierra (un `value` armado, de otra propuesta o de una fila que cambió, no);
+ * 2. la fila existe, se firmó con la clave de ahora, el MAC —recalculado con los datos de la
+ *    fila— cierra (un `value` armado o de otra propuesta, no) y el hash de lo que se va a ejecutar
+ *    (`payload_json`, recalculado) es el que firmó el MAC: una fila editada en la base, no;
  * 3. la opción es una de las que guardó la fila;
  * 4. el clic viene del mensaje original (mismo canal y mismo `ts`: un mensaje reenviado o copiado
  *    tiene otro);
@@ -16,7 +17,7 @@
  */
 import { githubLoginOf, type SlackUserDirectory } from '@ia-flow/slack-api'
 import { PROPOSAL_ACTION_PREFIX } from './proposalMessage.js'
-import { ProposalSigner } from './proposalSigner.js'
+import { ProposalSigner, payloadHash } from './proposalSigner.js'
 import type { SlackProposalRow } from './SlackProposalStore.js'
 
 /** Lo que trae el `slack.action` del clic. */
@@ -64,6 +65,7 @@ export function gateClick(click: ProposalClick, deps: GateDeps): GateResult {
     expiresAt: row.expires_at,
   }
   if (!deps.signer.verify(binding, parsed.mac)) return { ok: false, reason: 'invalid' }
+  if (!payloadMatches(row)) return { ok: false, reason: 'invalid' }
   if (!row.choices.includes(parsed.choice)) return { ok: false, reason: 'invalid' }
   if (!row.message_ts || click.channel !== row.channel || click.messageTs !== row.message_ts) {
     return { ok: false, reason: 'invalid' }
@@ -78,4 +80,13 @@ export function gateClick(click: ProposalClick, deps: GateDeps): GateResult {
     return { ok: false, reason: 'not_allowed', row }
   }
   return { ok: true, row, choice: parsed.choice, login }
+}
+
+/** Que lo que se va a ejecutar (`payload_json`) sea lo que se firmó (`payload_hash`). */
+function payloadMatches(row: SlackProposalRow): boolean {
+  try {
+    return payloadHash(JSON.parse(row.payload_json)) === row.payload_hash
+  } catch {
+    return false
+  }
 }

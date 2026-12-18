@@ -5,7 +5,7 @@ inyectable. Standalone: no depende del engine.
 
 - `SlackClient({ token })` — `postMessage` (en un canal o un hilo, con `blocks` opcionales),
   `updateMessage` (`chat.update`: sin `blocks`, le saca los que tenía), `postEphemeral` (lo ve una
-  sola persona), `permalink`, `replies`,
+  sola persona), `teamId` (el workspace del bot, de `auth.test`), `permalink`, `replies`,
   `history`, `userName` (cacheado). `enabled` dice si hay token; sin él, cada llamada tira
   diciendo que falta `SLACK_BOT_TOKEN`. Un `ok: false` de Slack tira con su `error`.
 - `respondToSlackAction` — contestar un clic por su `response_url` (un efímero, o reemplazar el

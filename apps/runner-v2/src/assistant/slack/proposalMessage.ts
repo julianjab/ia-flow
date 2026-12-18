@@ -1,6 +1,7 @@
 /**
- * El mensaje de una propuesta en Slack, puro: qué se propone, por qué, quién la pidió, hasta cuándo
- * vale y los botones. Lo que escribió el modelo (label, motivo, título, comentario) se escapa: en
+ * El mensaje de una propuesta en Slack, puro: TODO lo que se ejecuta (cada campo y los textos
+ * completos), por qué, quién la pidió, hasta cuándo vale y los botones. Nada ejecutable queda
+ * afuera: lo que no entra no se publica. Lo que escribió el modelo (label, motivo, título, comentario) se escapa: en
  * Slack `<…>` es un link, una mención o un `<!channel>`, y un texto propuesto no puede taguear a
  * nadie ni disfrazar un link.
  */
@@ -12,38 +13,134 @@ export const PROPOSAL_ACTION_PREFIX = 'ia-flow.proposal.'
 export const CONFIRM = 'confirm'
 export const CANCEL = 'cancel'
 
-const EXCERPT = 600
+/** Lo que Slack acepta en el texto de una `section`, con margen. */
+const SECTION_LIMIT = 2_900
+/** Cuántas secciones puede ocupar lo que se ejecuta: el mensaje entero tiene un tope de 50 bloques. */
+const MAX_SECTIONS = 40
 
 /** Un texto para mrkdwn, sin nada que Slack interprete como link o mención. */
 export function escapeMrkdwn(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-const clip = (text: string, max = EXCERPT) => (text.length > max ? `${text.slice(0, max)}…` : text)
+/** La propuesta no entra entera en un mensaje de Slack: no se publica (se confirma en la web). */
+export class ProposalTooLongError extends Error {}
 
-/** Qué se ejecuta, en una o dos líneas. */
-export function proposalSummary(proposal: AssistantProposal): string {
-  const label = escapeMrkdwn(proposal.label)
+/** `text` ya escapado, en trozos de hasta `SECTION_LIMIT`, sin cortar una entidad (`&amp;`). */
+function chunks(text: string): string[] {
+  const out: string[] = []
+  let rest = text
+  while (rest.length > SECTION_LIMIT) {
+    let cut = SECTION_LIMIT
+    const amp = rest.lastIndexOf('&', cut)
+    if (amp > cut - 6 && rest.indexOf(';', amp) >= cut) cut = amp
+    out.push(rest.slice(0, cut))
+    rest = rest.slice(cut)
+  }
+  out.push(rest)
+  return out
+}
+
+const list = (values: readonly string[] | undefined) =>
+  values?.length ? values.map((value) => `\`${escapeMrkdwn(value)}\``).join(', ') : undefined
+
+/** Una línea `*Campo:* valor`, o nada si el valor no está. */
+const fact = (name: string, value: string | number | undefined) =>
+  value === undefined || value === '' ? [] : [`*${name}:* ${value}`]
+
+/** Los datos que se ejecutan (cada campo, sin recortar) y los textos largos aparte. */
+function executable(proposal: AssistantProposal): {
+  facts: string[]
+  texts: Array<[string, string]>
+} {
+  const e = (value: string | undefined) => (value === undefined ? undefined : escapeMrkdwn(value))
   switch (proposalKind(proposal)) {
     case 'issue': {
       const issue = proposal as Extract<AssistantProposal, { kind: 'issue' }>
-      return `*${label}*\n*${escapeMrkdwn(issue.title)}*\n${escapeMrkdwn(clip(issue.body))}`
+      return {
+        facts: [
+          ...fact('Abrir un issue en', e(issue.repo)),
+          ...fact('Título', e(issue.title)),
+          ...fact('Labels', list(issue.labels)),
+          ...fact('Board', e(issue.board?.project_id)),
+          ...fact('Columna', e(issue.board ? (issue.board.status ?? 'la de entrada') : undefined)),
+        ],
+        texts: [['Cuerpo', issue.body]],
+      }
     }
     case 'add_to_board': {
       const add = proposal as Extract<AssistantProposal, { kind: 'add_to_board' }>
-      return `*${label}*: ${escapeMrkdwn(add.issue)}`
+      return {
+        facts: [
+          ...fact('Sumar al board', e(add.issue)),
+          ...fact('Board', e(add.project_id)),
+          ...fact('Columna', e(add.status ?? 'la de entrada')),
+        ],
+        texts: [],
+      }
     }
-    case 'action': {
-      const action = proposal as Extract<AssistantProposal, { action: string }>
-      const comment = action.comment ? `\n> ${escapeMrkdwn(clip(action.comment))}` : ''
-      return `*${label}* en ${escapeMrkdwn(action.ref)}${comment}`
+    case 'move': {
+      const move = proposal as Extract<AssistantProposal, { kind: 'move' }>
+      return {
+        facts: [
+          ...fact('Tarea', e(move.ref)),
+          ...fact('Mover a la columna', e(move.status)),
+          ...fact('Desde', e(move.from)),
+        ],
+        texts: [],
+      }
+    }
+    case 'labels': {
+      const labels = proposal as Extract<AssistantProposal, { kind: 'labels' }>
+      return {
+        facts: [
+          ...fact('Tarea', e(labels.ref)),
+          ...fact('Poner', list(labels.add)),
+          ...fact('Sacar', list(labels.remove)),
+        ],
+        texts: [],
+      }
     }
     default: {
-      const onTask = proposal as { ref: string }
-      return `*${label}* en ${escapeMrkdwn(onTask.ref)}`
+      const action = proposal as Extract<AssistantProposal, { action: string }>
+      return {
+        facts: [
+          ...fact('Tarea', e(action.ref)),
+          ...fact('Acción', `\`${escapeMrkdwn(action.action)}\``),
+          ...fact('PR', action.pr ? `#${action.pr}` : undefined),
+        ],
+        texts: action.comment ? [['Comentario', action.comment]] : [],
+      }
     }
   }
 }
+
+/**
+ * Las secciones con TODO lo que se ejecuta: cada campo (repo, columna, labels, acción…) y los
+ * textos (cuerpo, comentario) completos, partidos en trozos si hace falta. Lo que no se ve no se
+ * confirma: si no entra en un mensaje, tira `ProposalTooLongError` y la propuesta no se publica.
+ */
+export function proposalSections(proposal: AssistantProposal): string[] {
+  const { facts, texts } = executable(proposal)
+  const sections = [[`*${escapeMrkdwn(proposal.label)}*`, ...facts].join('\n')]
+  for (const [name, text] of texts) {
+    const parts = chunks(escapeMrkdwn(text))
+    parts.forEach((part, i) => {
+      sections.push(i === 0 ? `*${name}:*\n${part}` : part)
+    })
+  }
+  if (sections.length > MAX_SECTIONS || sections.some((section) => section.length > 3_000)) {
+    throw new ProposalTooLongError(
+      'La propuesta es demasiado larga para mostrarla entera en Slack: no se publicó. Pedile a la persona que la confirme desde la web del runner.',
+    )
+  }
+  return sections
+}
+
+const sectionBlocks = (proposal: AssistantProposal) =>
+  proposalSections(proposal).map((text) => ({ type: 'section', text: { type: 'mrkdwn', text } }))
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
 export interface ProposalMessageInput {
   proposal: AssistantProposal
@@ -68,7 +165,7 @@ export function proposalMessage(input: ProposalMessageInput): { text: string; bl
   return {
     text: `Propuesta: ${escapeMrkdwn(proposal.label)}`,
     blocks: [
-      { type: 'section', text: { type: 'mrkdwn', text: proposalSummary(proposal) } },
+      ...sectionBlocks(proposal),
       ...(proposal.reason.trim()
         ? [
             {
@@ -116,7 +213,7 @@ export function decidedMessage(
   return {
     text: line,
     blocks: [
-      { type: 'section', text: { type: 'mrkdwn', text: proposalSummary(proposal) } },
+      ...sectionBlocks(proposal),
       { type: 'context', elements: [{ type: 'mrkdwn', text: line }] },
     ],
   }

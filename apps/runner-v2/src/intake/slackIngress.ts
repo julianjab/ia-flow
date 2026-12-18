@@ -25,7 +25,7 @@ import { createLogger, describeError, errorAttributes } from '@ia-flow/telemetry
 import type { MountedRunner } from '../boot.js'
 import { listenedTypes, SLACK_PREFIX } from './listening.js'
 import type { SlackThreadRoot } from './slack.js'
-import type { SlackResponseUrls } from './slackResponseUrls.js'
+import type { SlackClickSecrets } from './slackClickSecrets.js'
 import { ThreadRoots } from './slackRoot.js'
 
 const telemetryLog = createLogger('ia-flow-runner-v2.slack')
@@ -41,7 +41,7 @@ export interface SlackIngressOptions {
   /** Para inyectar `fetch`/`WebSocket`/`delay` en los tests. */
   socket?: Pick<SlackSocketOptions, 'fetchImpl' | 'webSocketImpl' | 'delay' | 'backoff'>
   /** Donde quedan los `response_url` de los clics (no van en el evento: es un secreto). */
-  responseUrls?: SlackResponseUrls
+  clickSecrets?: SlackClickSecrets
 }
 
 /** El scope de un mensaje: de dónde vino. Las pipelines globales lo completan con el del proyecto. */
@@ -103,21 +103,28 @@ export const SLACK_ACTION_FIELDS: readonly EventFieldSchema[] = [
   { path: 'threadTs', type: 'string' },
   { path: 'actionTs', type: 'string' },
   { path: 'isDm', type: 'boolean' },
-  { path: 'triggerId', type: 'string' },
 ]
+
+/** El prefijo de los `action_id` de los botones del runner (las propuestas): su `value` lleva un
+ *  MAC y no va en el evento. */
+const RUNNER_ACTION_PREFIX = 'ia-flow.'
+
+/** Si el clic es en un botón del runner: su `value` queda en `SlackClickSecrets`, no en el evento. */
+export const isRunnerAction = (actionId: string) => actionId.startsWith(RUNNER_ACTION_PREFIX)
 
 /**
  * El `slack.action` de un clic: qué elemento (`actionId`), qué eligió (`value`), quién y en qué
  * mensaje. El `value` es un dato de quien hizo clic, como el texto de un mensaje: nada lo ejecuta.
- * El `response_url` no va (es un secreto de un solo uso y el evento se guarda): queda en
- * `SlackResponseUrls`.
+ * El evento se guarda en la base y se ve en la bandeja, así que no lleva secretos: ni el
+ * `response_url` (de un solo uso), ni el `value` de un botón del runner (lleva el MAC de una
+ * propuesta), ni el `trigger_id`. Los dos primeros quedan en `SlackClickSecrets`.
  */
 export function slackActionEvent(event: SlackActionEvent): DomainEvent<Record<string, unknown>> {
   return createEvent(
     SLACK_ACTION,
     {
       actionId: event.actionId,
-      value: event.value,
+      ...(isRunnerAction(event.actionId) ? {} : { value: event.value }),
       element: event.element,
       ...(event.blockId ? { blockId: event.blockId } : {}),
       user: event.user,
@@ -127,7 +134,6 @@ export function slackActionEvent(event: SlackActionEvent): DomainEvent<Record<st
       ...(event.threadTs ? { threadTs: event.threadTs } : {}),
       actionTs: event.actionTs,
       isDm: event.isDm,
-      ...(event.triggerId ? { triggerId: event.triggerId } : {}),
     },
     {
       scope: {
@@ -233,7 +239,10 @@ export async function startSlackIngress(
   const dispatchHome = (event: SlackHomeOpenedEvent) =>
     send(slackHomeOpenedEvent(event), event.user)
   const dispatchAction = (event: SlackActionEvent) => {
-    if (event.responseUrl) options.responseUrls?.remember(event, event.responseUrl)
+    options.clickSecrets?.remember(event, {
+      ...(event.responseUrl ? { responseUrl: event.responseUrl } : {}),
+      ...(isRunnerAction(event.actionId) ? { value: event.value } : {}),
+    })
     return send(slackActionEvent(event), `${event.channel} ${event.actionId}`)
   }
 

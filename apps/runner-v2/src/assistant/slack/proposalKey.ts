@@ -39,6 +39,12 @@ export function loadSlackProposalKey(
   }
   mkdirSync(dirname(path), { recursive: true })
   const key = randomBytes(KEY_BYTES)
-  writeFileSync(path, key.toString('base64'), { mode: 0o600, flag: 'wx' })
+  try {
+    writeFileSync(path, key.toString('base64'), { mode: 0o600, flag: 'wx' })
+  } catch (err) {
+    // Otro proceso la creó entre que se miró y se escribió: vale la suya, no la de este.
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    return decode(readFileSync(path, 'utf8'), SLACK_ACTION_KEY_FILE)
+  }
   return key
 }

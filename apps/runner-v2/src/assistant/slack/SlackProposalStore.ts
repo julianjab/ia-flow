@@ -57,6 +57,8 @@ export interface SlackProposalStore {
   /** El mensaje donde quedó publicada. */
   published(id: string, messageTs: string): void
   get(id: string): SlackProposalRow | undefined
+  /** Si el mensaje `channel`/`ts` es el de una propuesta (decidida o no). */
+  holdsMessage(channel: string, ts: string): boolean
   /** `pending` → `status` (`executing` o `cancelled`) atómicamente, a nombre de quien hizo clic.
    *  `false` si ya no estaba pendiente: otro clic llegó antes. */
   claim(

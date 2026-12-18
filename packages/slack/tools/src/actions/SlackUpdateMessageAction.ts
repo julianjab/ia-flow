@@ -24,6 +24,8 @@ export interface SlackClickedMessage {
 export interface SlackUpdateMessageOptions {
   /** Sólo reemplaza el mensaje del clic (`slack.action`): sin clic, no edita nada. */
   origin?: (ctx: PipelineExecutionContext) => SlackClickedMessage | undefined
+  /** Los mensajes que esta action no toca (p.ej. los de las propuestas del runner): `true` = no. */
+  protectedMessage?: (channel: string, ts: string) => boolean
 }
 
 /** `slack_update_message`: reemplaza un mensaje del bot (`chat.update`), p.ej. para sacarle los
@@ -49,6 +51,11 @@ export class SlackUpdateMessageAction extends Action<typeof Input, string> {
           'slack_update_message: sólo podés editar el mensaje del botón que se tocó en este evento',
         )
       }
+    }
+    if (this.options.protectedMessage?.(input.channel, input.ts)) {
+      throw new Error(
+        'slack_update_message: ese mensaje es del runner (una propuesta): no se edita',
+      )
     }
     const blocks = parseBlocks(input.blocks)
     await this.client.updateMessage({
