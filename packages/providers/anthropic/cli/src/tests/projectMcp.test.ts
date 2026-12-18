@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { launchCli } from '../CliLauncher.js'
+import { launchCli, mcpGuardViolation } from '../CliLauncher.js'
 import { mergeClaudeCliConfig } from '../config.js'
 import { writeSessionFiles } from '../SessionFiles.js'
 import type { Launcher } from '../sessions/CliSession.js'
@@ -227,5 +227,49 @@ describe('el diálogo de MCP se reconoce anclado', () => {
   ⎿  El CLI muestra "New MCP server found in this project" la primera vez.
 ❯ `),
     ).toBe(false)
+  })
+})
+
+describe('con rejectProjectMcp, args no puede traer flags que la pisen', () => {
+  it('se rechazan --settings, --setting-sources, --mcp-config y --strict-mcp-config, también con =', () => {
+    for (const args of [
+      ['--settings', '{"enableAllProjectMcpServers":true,"disabledMcpjsonServers":[]}'],
+      ['--settings={"enableAllProjectMcpServers":true}'],
+      ['--setting-sources', 'project'],
+      ['--mcp-config', '/tmp/x.json'],
+      ['--strict-mcp-config'],
+    ]) {
+      expect(mcpGuardViolation(args)).toMatch(/con rejectProjectMcp no se acepta/)
+    }
+    expect(mcpGuardViolation(['--effort', 'high', '--verbose'])).toBeUndefined()
+  })
+
+  it('el lanzamiento falla antes de abrir la sesión; sin rejectProjectMcp, como hoy', async () => {
+    const { repo } = await tree()
+    let launched = 0
+    const launcher: Launcher = {
+      launch: async () => {
+        launched++
+        throw new Error('lanzado')
+      },
+    }
+    const spec = (config: Record<string, unknown>) => ({
+      endpoints: ENDPOINTS,
+      cwd: repo,
+      label: 'implementer-task-1',
+      prompt: 'p',
+      systemPrompts: [],
+      exits: ['submit_done'],
+      mcpServers: [],
+      config: { mode: 'tmux' as const, ...config },
+      session: { id: 's', resume: false },
+      launchers: { print: launcher, tmux: launcher },
+    })
+    await expect(
+      launchCli(spec({ rejectProjectMcp: true, args: ['--settings', '{}'] })),
+    ).rejects.toThrow(/args trae --settings/)
+    expect(launched).toBe(0)
+    await expect(launchCli(spec({ args: ['--settings', '{}'] }))).rejects.toThrow('lanzado')
+    expect(launched).toBe(1)
   })
 })
