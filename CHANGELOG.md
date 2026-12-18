@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.56.0](https://github.com/julianjab/ia-flow/compare/v2.55.0...v2.56.0) (2026-12-18)
+
+
+### Features
+
+* **agent-engine,runner:** el ref de un subagente puede ser de otra fuente (T97) ([#547](https://github.com/julianjab/ia-flow/issues/547)) ([86afe09](https://github.com/julianjab/ia-flow/commit/86afe09c35181e5cfc950077047ec477fd898ca7))
+
 ## [2.55.0](https://github.com/julianjab/ia-flow/compare/v2.54.1...v2.55.0) (2026-12-18)
 
 
