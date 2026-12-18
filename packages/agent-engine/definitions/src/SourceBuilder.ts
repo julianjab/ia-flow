@@ -849,7 +849,7 @@ export class SourceBuilder {
   }
 
   /** Las tools de disco del padre con las que un subagente escribe (`allowWrite`): sólo
-   *  `fs_write`, `fs_edit` y `bash_run`, que el padre tenga, y nunca en un padre conversacional. */
+   *  `fs_write` y `fs_edit`, que el padre tenga, y nunca en un padre conversacional. */
   private subagentWrites(
     parentId: string,
     actions: Array<Action | AllowedAction>,
@@ -857,6 +857,11 @@ export class SourceBuilder {
     where: string,
   ): Array<Action | AllowedAction> {
     if (allow.length === 0) return []
+    if (allow.includes('bash_run')) {
+      throw new Error(
+        `${where}: allowWrite: bash_run todavía no: necesita contener los procesos que deje (un sandbox que mate el árbol entero), y va en otro cambio. Por ahora, fs_write y fs_edit`,
+      )
+    }
     const notDisk = allow.filter((id) => !SUBAGENT_WRITES.has(id))
     if (notDisk.length > 0) {
       throw new Error(
@@ -1202,4 +1207,4 @@ function withEmitDefaults(doc: PipelineDoc): PipelineDoc {
 }
 
 /** Lo único con lo que un subagente puede escribir (`agents.<n>.allowWrite`): disco. */
-const SUBAGENT_WRITES: ReadonlySet<string> = new Set(['fs_write', 'fs_edit', 'bash_run'])
+const SUBAGENT_WRITES: ReadonlySet<string> = new Set(['fs_write', 'fs_edit'])

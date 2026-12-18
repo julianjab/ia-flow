@@ -304,8 +304,9 @@ export const SubagentNode = z.strictObject({
   mcp: z.record(z.string().min(1), z.literal(false)).optional(),
   /**
    * Las tools de DISCO del agente que lo llama con las que el subagente puede escribir en el
-   * worktree de la task: `fs_write`, `fs_edit`, `bash_run` (con su policy, su env y sus
-   * credenciales). Nada que publique (comentar, abrir un PR, Slack): eso lo hace quien llama. Sólo
+   * worktree de la task: `fs_write`, `fs_edit`. `bash_run` todavía no: necesita contener los
+   * procesos que deje (un sandbox). Nada que publique (comentar, abrir un PR, Slack): eso lo hace
+   * quien llama. Sólo
    * dentro de una task y sin una persona de por medio; un padre conversacional no la admite.
    */
   allowWrite: z.array(z.string().min(1)).min(1).optional(),
