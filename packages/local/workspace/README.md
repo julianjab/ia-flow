@@ -17,11 +17,7 @@ enchufan a [`@ia-flow/agent-engine`](../../agent-engine/core).
   - Escrituras de un worktree: `claimWriter` (un solo subagente escritor por worktree, sin cola) y
     `withWriteLock` (mientras hay un escritor, las tools que escriben van de a una, también las que
     ya estaban corriendo; sin escritor, no esperan, como siempre). `claimWriter` no toma
-    `withWriteLock`: no hay ciclo. `guard`/`verify`/`noteWrite`: lo que registra un subagente que
-    escribió (para la corrida del padre): se verifica en cada `dirFor` de esa corrida y antes de
-    `publish_branch`; cada escritura del agente por sus tools lo actualiza (`noteWrite`); la
-    próxima corrida de la task lo verifica una vez antes de sincronizar y lo descarta. `withReapedBackground(ctx)`: la
-    misma corrida, con sus `bash_run` matando lo que dejen de fondo (`reapOnExit`).
+    `withWriteLock`: no hay ciclo.
   - `GitReadAction` (`git_log`, `git_show`, `git_diff`, `git_blame`, `git_ls_files`) — git de
     solo lectura sobre el directorio de la corrida, para quien no tiene `bash_run` (un subagente).
     Ver «Las `git_*`» abajo.

@@ -105,7 +105,7 @@ Los pasos que corren (`HttpStep`, `EmitStep`, `ActionStep`) y las plantillas (`r
   los MCP de lectura) y decide cuáles de esas actions hereda; sin ella no carga. Al cargar: el `ref`
   existe, no es uno mismo ni declara `agents:` (profundidad 1), no hay dos entradas al mismo agente,
   y el nombre no pisa una action. `from: claude` todavía no (fase 2). **`allowWrite: [ids]`** (opt-in):
-  sólo `fs_write`, `fs_edit`, `bash_run` que el padre tenga (`SubagentRequest.writes`, sus mismas
+  sólo `fs_write` y `fs_edit` que el padre tenga (`bash_run` no carga: necesita un sandbox) (`SubagentRequest.writes`, sus mismas
   instancias); en un padre conversacional (`conversational.ts`: lo usa una pipeline con `on: slack.*`
   en cualquier paso, o `capabilities`) no carga.
 - **MCP por id** salen de `catalogs.mcpServers`; un id que no está se omite con un aviso (un

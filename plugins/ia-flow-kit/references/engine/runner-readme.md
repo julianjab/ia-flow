@@ -183,7 +183,7 @@ agents:
   `readOnlyHint: true`) antes de ponerla. `readOnlyAs` tiene que apuntar a una entrada con
   `assumeReadOnly: true`; si no, no carga.
 
-**Qué NO hereda nunca** (salvo `allowWrite`, abajo): lo que escribe o propone (una action con `sideEffects` distinto de `none`
+**Qué NO hereda nunca** (salvo `allowWrite`, abajo: `fs_write`/`fs_edit`): lo que escribe o propone (una action con `sideEffects` distinto de `none`
 —`write`, o `propose` como las `assistant_propose_*`, que dejan una card en la bandeja o en el chat
 de una persona— o con `allowWrite`), `bash_run` (su `env` trae credenciales y red), `run_agent`, otro subagente
 (profundidad 1), un MCP sin marca de lectura, y nada del `ref` (sus actions ni sus MCP). Lo que el
@@ -201,14 +201,15 @@ agents:
   fix_tests:
     ref: test-fixer
     description: Arregla los tests que fallan en el worktree de la task
-    allowWrite: [ fs_edit, fs_write, bash_run ]
+    allowWrite: [ fs_edit, fs_write ]
 ```
 
-- Sólo `fs_write`, `fs_edit` y `bash_run`, y que el padre las tenga. Nada que publique (comentar,
-  abrir un PR, `publish_branch`, Slack): eso lo hace el padre con lo que el subagente devuelve.
+- Sólo `fs_write` y `fs_edit`, y que el padre las tenga. Nada que publique (comentar, abrir un PR,
+  `publish_branch`, Slack): eso lo hace el padre con lo que el subagente devuelve. **`bash_run`
+  todavía no** (no carga): un proceso que deja de fondo, o que se va a otra sesión, no se puede
+  contener sin un sandbox que mate el árbol entero al terminar; va en otro cambio.
 - Usa las **mismas instancias** del padre, corridas con la corrida del padre: su worktree (el que
-  ya preparó, sin volver a sincronizarlo), su policy y, con `bash_run`, **su env, sus credenciales
-  y su red**. Nunca las del `ref`.
+  ya preparó, sin volver a sincronizarlo). Nunca las del `ref`.
 - **No carga** en un padre conversacional: uno que usa una pipeline con `on: slack.*` (en
   cualquier paso) o que la fuente nombra en `capabilities`. Al correr, con una persona de por medio
   (un comentario que llegó por Slack, una sesión de la web) o sin task, el subagente sólo lee.
@@ -219,15 +220,9 @@ agents:
   revisa con `git_diff`/`fs_*` antes de seguir.
 - **Lo que ejecuta otra cosa después no se toca**, aunque el padre pueda: `.claude/`, `.mcp.json`,
   `CLAUDE.md` y `AGENTS.md` (un `claude` posterior), `.github/` (el CI con sus secretos cuando el
-  padre publique), `.husky/` y `.envrc`, en cualquier nivel. `fs_write`/`fs_edit` los rechazan
-  (también por un symlink); lo que `bash_run` deje ahí se deshace al terminar (versionado o ignorado
-  por git). Lo que un `bash_run` del subagente deja de fondo muere cuando el comando termina; un
-  proceso que se va a otra sesión (`setsid`) escapa, y por eso **una segunda verificación**: lo
-  protegido tal como quedó al terminar el subagente es la referencia para el resto de la corrida
-  del padre, y se compara antes de cada uso del worktree y de `publish_branch`. Lo que el padre
-  escribe por sus tools actualiza la referencia (sus cambios a propósito quedan); lo que cambió sin
-  que nadie lo escribiera se deshace y esa acción falla. La próxima corrida de la task la verifica
-  una vez antes de sincronizar el worktree y la descarta: lo que traiga origin no se revierte.
+  padre publique), `.husky/` y `.envrc`, en cualquier nivel y sin distinguir mayúsculas.
+  `fs_write`/`fs_edit` los rechazan, también por un symlink que ya estaba (sin `bash_run`, el
+  subagente no crea symlinks ni deja procesos: lo protegido no cambia por otro camino).
 - **El padre revisa el diff antes de publicar.** Los scripts de `package.json` y el resto del
   código no se protegen (un subagente que arregla tests los toca de verdad): el brief le pide al
   subagente la lista de archivos que cambió.
