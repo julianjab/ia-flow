@@ -87,6 +87,11 @@ providerRegistry.register(
       `SlashCommand`, la tool que los invocaría. Con 2.1.352 en `-p` el modelo no tiene ninguna
       tool para invocarlos: lo intentó, no encontró ninguna y el servidor no recibió ningún
       `prompts/get`.
+    - La lista niega **por nombre de tool**. Si una versión del CLI mueve los comandos o los
+      prompts de MCP a otra tool (por ejemplo `Skill`), volverían a estar al alcance: al cambiar
+      de versión, revisar la lista (`MCP_ANY_SERVER_TOOLS`) junto con la prueba de `/mcp`.
+    - El prompt de la corrida nunca tiene que empezar con `/`: un `/mcp__<servidor>__<prompt>` al
+      principio podría tomarse como slash command, sin pasar por el hook.
     - Supuesto: un servidor cuyo nombre empiece con `<permitido>__` pasaría la negación. Con
       `--strict-mcp-config` sólo se cargan los del `--mcp-config`, que arma el runner.
     - Además, para que no se carguen, la sesión va con `--no-chrome` y el `--settings` apaga
