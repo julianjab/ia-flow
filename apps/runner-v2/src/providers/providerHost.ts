@@ -46,6 +46,7 @@ import { ClosedPrWorktrees, githubPullRequests } from '../workspace/ClosedPrWork
 import { HostWorktrees } from '../workspace/HostWorktrees.js'
 import { mountWorkspace } from '../workspace/mountWorkspace.js'
 import { apiConfigTranslator } from './hostApiConfig.js'
+import { LoadGate } from './hostLoadGate.js'
 import { ANTHROPIC_PROVIDER, CLAUDE_CLI_TYPE, createProvider, providerIds } from './providers.js'
 
 export interface HostSettings {
@@ -179,6 +180,8 @@ export async function mountHost(
     log: opts.log,
     worktrees,
   })
+  // `host.pauseWhen`: deja de aceptar trabajo nuevo con la máquina cargada (lo anuncia en sus stats).
+  const gate = new LoadGate(cfg.host.pauseWhen)
   const client = new HostClient({
     runnerUrl: settings.runner,
     token: settings.token,
@@ -187,7 +190,12 @@ export async function mountHost(
     maxConcurrent: settings.maxConcurrent,
     accepts: settings.accepts,
     // La memoria, el disco de sus worktrees y cuántos hay: el runner los muestra con este host.
-    stats: () => machineResources({ diskPath: root, worktreesRoot: root }),
+    stats: () => {
+      const resources = machineResources({ diskPath: root, worktreesRoot: root })
+      return { ...resources, availability: gate.check(resources) }
+    },
+    // Con `pauseWhen`, más seguido: la pausa llega antes al selector del runner.
+    ...(cfg.host.pauseWhen ? { statsEveryMs: 10_000 } : {}),
     run,
   })
   return { client, settings, githubAuthMode: github.mode, worktrees, closedPrs }

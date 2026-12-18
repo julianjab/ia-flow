@@ -87,6 +87,19 @@ export type PollRequest = z.infer<typeof PollRequest>
 export const HostStats = z.record(z.string(), z.unknown())
 export type HostStats = z.infer<typeof HostStats>
 
+/**
+ * `availability` dentro de los stats: si el host acepta trabajo nuevo ahora (`host.pauseWhen`: la
+ * carga o la memoria de su máquina). Lo calcula el proceso del host con lo que lee del sistema.
+ * Un host que no lo manda (o un valor que no cumple esto) acepta, como siempre. Sólo frena
+ * trabajo nuevo: lo que ya corre sigue.
+ */
+export const HostAvailability = z.object({
+  accepting: z.boolean(),
+  /** Por qué no acepta: va al motivo del selector y a los logs. */
+  reason: z.string().max(200).optional(),
+})
+export type HostAvailability = z.infer<typeof HostAvailability>
+
 /** Una tool del engine, como la ve el modelo del host: se corre en el runner (`/tools`). */
 export const ToolSpec = z.strictObject({
   name: z.string(),
