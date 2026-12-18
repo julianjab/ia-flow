@@ -142,6 +142,9 @@ export interface AnthropicSendOptions {
   extraBetas?: string[]
   /** Override puntual de `maxRetries` para este `send`. */
   maxRetries?: number
+  /** Cortar el pedido desde afuera: corta la conexión (también un stream a medias) y no se
+   *  reintenta. */
+  signal?: AbortSignal
   /** Streaming incremental: se llama con cada fragmento de texto/thinking A MEDIDA que llega
    *  (no el acumulado), antes de que el response termine de reensamblarse — es lo que le
    *  permite a un caller (ej. un chat) mostrar la respuesta escribiéndose en vivo en vez de
@@ -211,8 +214,26 @@ function messagesUrl(baseUrl: string = ANTHROPIC_BASE_URL): string {
   return `${baseUrl.replace(/\/+$/, '')}/v1/messages`
 }
 
-function sleep(ms: number): Promise<void> {
-  return ms <= 0 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms))
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms)
+    function done() {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    // Cortado mientras espera un reintento: no espera de más (el próximo intento ve el abort).
+    signal?.addEventListener('abort', done, { once: true })
+  })
+}
+
+/** El error de un pedido cortado desde afuera: no se reintenta. */
+function abortedError(signal: AbortSignal): Error {
+  const reason = signal.reason
+  return reason instanceof Error
+    ? reason
+    : new DOMException(typeof reason === 'string' ? reason : 'aborted', 'AbortError')
 }
 
 export class AnthropicClient {
@@ -279,7 +300,13 @@ export class AnthropicClient {
     // Un solo presupuesto de reintentos: cada vuelta del stream le resta a los del request, así un
     // 529 seguido de un `overloaded_error` no multiplica los intentos.
     for (let attempt = 0; ; attempt++) {
-      const res = await this.requestWithRetry(requestBody, headers, fetchImpl, maxRetries - attempt)
+      const res = await this.requestWithRetry(
+        requestBody,
+        headers,
+        fetchImpl,
+        maxRetries - attempt,
+        opts.signal,
+      )
       const requestId = res.headers.get('request-id') ?? undefined
       if (!res.ok) throw new AnthropicApiError(res.status, await res.text(), requestId)
       try {
@@ -292,10 +319,11 @@ export class AnthropicClient {
         if (requestId) data._request_id = requestId
         return data
       } catch (err) {
+        if (opts.signal?.aborted) throw abortedError(opts.signal)
         if (attempt >= maxRetries || !isRetryableStreamError(err)) throw err
         const delayMs = backoffMs(attempt, null)
         this.options.onRetry?.({ attempt: attempt + 2, maxRetries, delayMs, error: err })
-        await sleep(delayMs)
+        await sleep(delayMs, opts.signal)
       }
     }
   }
@@ -326,9 +354,11 @@ export class AnthropicClient {
     headers: Record<string, string>,
     fetchImpl: typeof fetch,
     maxRetries: number,
+    signal?: AbortSignal,
   ): Promise<Response> {
     let attempt = 0
     while (true) {
+      if (signal?.aborted) throw abortedError(signal)
       let res: Response
       try {
         this.notifyRequest(headers, body)
@@ -336,12 +366,14 @@ export class AnthropicClient {
           method: 'POST',
           headers,
           body: JSON.stringify(body),
+          ...(signal ? { signal } : {}),
         })
       } catch (err) {
+        if (signal?.aborted) throw abortedError(signal)
         if (attempt >= maxRetries) throw err
         const delayMs = backoffMs(attempt, null)
         this.options.onRetry?.({ attempt: attempt + 2, maxRetries, delayMs, error: err })
-        await sleep(delayMs)
+        await sleep(delayMs, signal)
         attempt++
         continue
       }
@@ -354,7 +386,7 @@ export class AnthropicClient {
       this.options.onRetry?.({ attempt: attempt + 2, maxRetries, delayMs, status: res.status })
       // Nadie va a leer este body — liberá la conexión antes de esperar.
       await res.body?.cancel().catch(() => {})
-      await sleep(delayMs)
+      await sleep(delayMs, signal)
       attempt++
     }
   }
