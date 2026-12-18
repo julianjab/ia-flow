@@ -8,11 +8,9 @@
  *   resolve_task.ts  el intake: de un webhook al evento de su task (`src/intake/`)
  *   assistant.ts     las tools del asistente de la web
  *   tasks.ts         relanzar una task o volver a correr su review (las pide la bandeja)
- *   delegate.ts      delegate_agent: un agente delega en otros de la config, sin task
  */
 import type { Definition } from '../defineAction.js'
 import assistant from './assistant.js'
-import delegate from './delegate.js'
 import github from './github.js'
 import resolveTask from './resolve_task.js'
 import slack from './slack.js'
@@ -26,5 +24,4 @@ export const BUILTIN_ACTIONS: Definition[] = [
   resolveTask,
   assistant,
   tasks,
-  delegate,
 ].flat()

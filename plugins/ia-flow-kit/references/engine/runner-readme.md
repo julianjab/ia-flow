@@ -135,79 +135,77 @@ sirve como módulos virtuales (`src/bundle/`), así que la carpeta de la definic
 cualquier lado (`--config` o `RUNNER_CONFIG`): en el bundle, en los tests (el tmp del sistema)
 y en un deploy.
 
-### Delegar en otro agente de la config (`delegate_agent`)
+### Subagentes: un agente llama a otro de la config (`agents:`)
 
-Un agente que conversa (el de Slack) puede apoyarse en los agentes de la config —el refiner, el
-designer— sin crear una task: les pide un PRD contra el código o una propuesta y espera el
-resultado. Cada agente en el que delega es UNA tool con el nombre que le da la config (`as`): el
-modelo elige qué pedir y sobre qué repo, nunca a quién.
+Un agente puede declarar `agents:`: otros agentes de la fuente que llama como tools. Cada entrada es
+UNA tool con ese nombre sobre un agente de `agents/` (`ref`), ajustado como un paso (`brief`,
+`withoutActions`, `exits`). El modelo elige qué pedir, nunca a quién.
 
 ```yaml
 # agents/asistente.yaml
-actions:
-  - action: delegate_agent
-    options:
-      agents:
-        refiner:
-          as: draft_prd
-          description: Arma un PRD técnico contra el código de un repo, sin issue
-        designer:
-          as: draft_design
-          description: Propone una pantalla con el design system del repo
-      maxConcurrent: 2       # por ejecución de quien llama
-      timeoutMinutes: 20     # pasado, se corta y quien llama sigue
-      maxToolRounds: 40      # el tope de vueltas del delegado: su costo
+id: asistente
+provider: anthropic-api
+mcpServers: [ github-mcp-readonly ]
+agents:
+  draft_prd:
+    ref: refiner
+    description: Arma un PRD técnico contra el código de un repo, sin issue
+    brief: Sin issue: entregá el PRD en tu resultado.
+    withoutActions: [ issue_body ]
+    mcp: { github-mcp: github-mcp-readonly }   # cada MCP del refiner, a uno que el asistente declara
+    maxConcurrent: 2       # por ejecución de quien llama
+    timeoutMinutes: 20     # pasado, se corta y quien llama sigue
+    maxToolRounds: 40      # el tope de vueltas del subagente: su costo
 ```
 
-Qué se revisa en cada pedido, en orden (lo primero que falla corta y no corre nada):
+**Al cargar** (rompe `mountRunner`, diciendo dónde): el `ref` existe, no es el mismo agente ni
+declara sus propios `agents:` (profundidad 1), no hay dos entradas al mismo agente, el nombre es de
+tool y no pisa una action, y **cada MCP del referido va a uno que el padre ya declara o a `false`**
+—uno sin mapear, o a uno que el padre no tiene, no carga—. En esta fase el padre tiene que correr
+con providers del runner (`anthropic-api`): uno en el CLI (`type: claude-cli`) o en un host remoto
+(`remote:*`) no puede tener subagentes todavía. `from: claude` (los `.claude/agents` del repo)
+tampoco, todavía.
 
-1. **A nombre de quién.** El pedido vino de una persona por Slack (un `slack.message`, o un
-   comentario que llegó por un hilo) con su usuario en `slack.users`. Sin eso (la pipeline de una
-   task, un bot, la web) no se delega.
-2. **El repo.** Tiene que estar en el catálogo del proyecto de quien llama (en la fuente global,
-   en el de alguno).
-3. **Que esa persona pueda leerlo.** GitHub, con la identidad del runner
-   (`collaborators/{login}/permission`, de `read` para arriba). Si no es colaboradora o GitHub no
-   contesta, no se delega: si no, cualquiera del workspace leería un repo privado por el agente.
-4. **Topes.** En todo el runner (4 a la vez), por ejecución de quien llama (`maxConcurrent`), por
-   persona (2) y por canal (3, también el de un comentario que llegó por un hilo). Uno de más se
-   rechaza en el acto, sin cola.
-5. **Una copia de solo lectura** de la rama por defecto (`origin/HEAD`, recién traída) en
-   `<worktreeBase>/snapshots/<id>` (la carpeta, 0700), que se suelta al terminar, también si falla
-   o vence; una que se cae a medias no deja nada.
-6. **El delegado es el mismo agente** (prompt, system prompts, providers), armado de nuevo **sólo
-   con la copia del repo**: `fs_read`/`fs_list`/`fs_grep` sobre ella, y nada más. Ni sus actions,
-   ni sus `tools`, ni sus **MCP**: cualquiera de ésos lee con la identidad del runner lo que sea
-   (otro repo, un issue privado, Figma), y el permiso que se miró es el de la persona sobre ESTE
-   repo. Tampoco `bash_run` (ni su `env`: los secretos que el agente le pasa a su shell no llegan
-   a un delegado) ni `delegate_agent` (un delegado no delega). Lo que el agente declara y el
-   delegado no recibe se dice al montar. Sin `onStart`, `injects` ni reportes, y sin credencial
-   de git. Todas sus salidas (también una duda o un prerrequisito) vuelven como resultado, nunca
-   como transiciones.
-7. **Sólo providers del runner.** Un agente en el CLI (`type: claude-cli`: trae sus propias tools
-   de disco y shell, que correrían en otro directorio) o en un host remoto (`remote:*`: las tools
-   corren en otra máquina) no se puede delegar: rompe `mountRunner` diciéndolo. Esto se sabe por
-   `Provider.workspace`: un provider nuevo que trae tools propias tiene que declarar `native`.
-8. **El pedido es un dato.** Antes del prompt del agente va un brief: que no hay task, dónde lee, y
-   el pedido de la persona entre marcas con un nonce de la corrida, sin caracteres invisibles y con
-   `<`, `>`, `[` y `]` cambiados por sus parecidos, así no cierra el bloque ni arma una etiqueta.
-   Las variables de una task que nombre el prompt (`{{task.title}}`) quedan sin resolver. En un
-   prompt propio para delegar, `{{delegate.request}}`, `{{delegate.repo}}` y `{{delegate.by}}`.
-9. **El resultado también es un dato** para quien llama: llega como resultado de una tool,
-   marcado como producido por otro agente que leyó el repo. No se sigue como instrucciones.
-10. **El plazo.** Al vencer se le avisa al provider (`signal`: `anthropic-api` corta el pedido en
-    curso desde #537, que entra antes que esto) y quien llama sigue en el acto, con la copia ya
-    suelta. El lugar en los topes, en cambio, se sigue contando hasta que la corrida termina de
-    verdad o, como mucho, un minuto más: repetir vencimientos no supera el tope de corridas a la vez
-    con corridas que todavía cuestan. Pasado ese minuto el lugar se libera aunque la corrida siga
-    viva, así que **todo provider que corra un delegado tiene que respetar `ctx.signal`** (cortar
-    lo que esté haciendo al abortarse): si no, un provider que lo ignora permitiría más corridas
-    gastando a la vez que el tope. El tope de gasto de cada delegación es `maxToolRounds`.
+**El subagente corre con el provider del padre**; el del referido se ignora. Qué puede hacer y dónde
+lee lo decide **quién pide**, no la forma del evento:
 
-La corrida delegada no es una ejecución propia: corre dentro de la tool de quien llama, así que
-aparece en su traza y su costo se suma al de su ejecución. Todavía no hay modo asíncrono (devolver
-un id y publicar el resultado más tarde), ni tools de git de solo lectura (`git_log`, `git_show`…),
-ni datos de GitHub ligados al repo de la copia (sus issues o PRs): quedan para después.
+1. **Una persona por Slack** (un `slack.message`, o un comentario que llegó por un hilo, con su
+   usuario en `slack.users`), haya task o no: el modo estricto.
+   - El repo (`repo` de la tool) tiene que estar en el catálogo de la fuente, y esa persona tiene
+     que poder leerlo (`collaborators/{login}/permission`, de `read` para arriba, con la identidad
+     del runner; si GitHub no contesta, no corre).
+   - Lee una **copia de solo lectura** de la rama por defecto (`<worktreeBase>/snapshots/<id>`, la
+     carpeta 0700), que se suelta siempre.
+   - **Sólo `fs_read`/`fs_list`/`fs_grep` sobre la copia**: ni MCP, ni actions suyas. Cualquiera de
+     ésos lee con la identidad del runner lo que sea (otro repo, un issue privado), y el permiso que
+     se miró es el de la persona sobre ESE repo.
+2. **Sin persona, dentro de una task** (la pipeline de la task): lee el **worktree de la task**, con
+   las tools de disco de lectura, más **sólo lo que el padre ya tiene**: las actions del referido que
+   no escriben y el padre también tiene, y los MCP mapeados a los del padre. Nunca algo que el padre
+   no tenga, nada que escriba. Corre con el evento del padre: sus `{{task.*}}` se rellenan.
+3. **Sin persona y sin task**, no corre.
+
+Siempre: ni `bash_run` (ni su `env`), ni `run_agent`, ni otro subagente (profundidad 1); sin
+`onStart`, `injects` ni reportes; todas sus salidas (también una duda o un prerrequisito) vuelven
+como resultado, nunca como transiciones.
+
+**El pedido es un dato.** Antes del prompt del referido va un brief: quién lo llamó, dónde lee, y el
+pedido entre marcas con un nonce de la corrida, sin caracteres invisibles y con `<`, `>`, `[` y `]`
+cambiados por sus parecidos. **El resultado también es un dato** para quien llama: llega como
+resultado de una tool, marcado como producido por otro agente que leyó el repo.
+
+**Topes:** en todo el runner (4 a la vez), por ejecución de quien llama (`maxConcurrent`), por
+persona o task (2) y por canal (3). Uno de más se rechaza en el acto, sin cola. **El plazo:** al
+vencer se le avisa al provider (`signal`: `anthropic-api` corta el pedido en curso desde #537, que
+entra antes que esto) y quien llama sigue en el acto, con la copia ya suelta. El lugar en los topes
+se sigue contando hasta que la corrida termina de verdad o, como mucho, un minuto más; pasado ese
+minuto se libera aunque siga viva, así que **todo provider que corra un subagente tiene que
+respetar `ctx.signal`**. Esto se sabe por `Provider.workspace`: un provider nuevo que trae tools
+propias tiene que declarar `native`. El tope de gasto de cada llamada es `maxToolRounds`.
+
+La corrida no es una ejecución propia: corre dentro de la tool de quien llama, así que aparece en su
+traza y su costo se suma al de su ejecución. Todavía no: el modo asíncrono, las tools `git_*` de
+solo lectura, `from: claude` y los padres en el CLI o en un host remoto.
 
 ### El board (`board:` de `project.yaml`)
 

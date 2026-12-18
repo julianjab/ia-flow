@@ -146,8 +146,6 @@ export class SourceBuilder {
           id: this.sourceId,
           defaults: this.projectDefaults(doc, context, path),
           capabilities: this.capabilities(doc, context, path),
-          // Un agente de agents/ por id, armado a demanda si ninguna pipeline lo usa.
-          agent: (id) => (this.agentDocs.has(id) ? this.agent(id) : undefined),
         }),
     )
   }

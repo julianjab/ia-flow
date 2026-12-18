@@ -19,11 +19,6 @@ export interface PipelineSource {
    *  usa el engine: típicamente las de la fuente global). */
   readonly capabilities?: Record<string, Runnable>
   /**
-   * Un agente de la fuente por id, para correrlo FUERA de sus pipelines (un agente que delega en
-   * otro). `undefined` si la fuente no lo tiene. Ausente = la fuente no presta sus agentes.
-   */
-  agent?(id: string): Runnable | undefined
-  /**
    * El primer filtro de la cascada de `when` (fuente → pipeline → paso): por qué NINGUNA de sus
    * pipelines corre para `event`, o `undefined` si el evento pasa. Ausente = deja pasar todo.
    */
@@ -37,8 +32,6 @@ export interface StaticPipelineSourceOptions {
   defaults?: ProjectDefaults
   /** Ver `PipelineSource.capabilities`. */
   capabilities?: Record<string, Runnable>
-  /** Ver `PipelineSource.agent`: quien arma la fuente sabe resolver (y armar) sus agentes. */
-  agent?: (id: string) => Runnable | undefined
 }
 
 /**
@@ -50,7 +43,6 @@ export class StaticPipelineSource implements PipelineSource {
   readonly id?: string
   readonly defaults?: ProjectDefaults
   readonly capabilities?: Record<string, Runnable>
-  private readonly agentOf?: (id: string) => Runnable | undefined
 
   constructor(
     private readonly pipelines: Pipeline[],
@@ -68,11 +60,6 @@ export class StaticPipelineSource implements PipelineSource {
     if (options.id !== undefined) this.id = options.id
     if (options.defaults) this.defaults = options.defaults
     if (options.capabilities) this.capabilities = options.capabilities
-    if (options.agent) this.agentOf = options.agent
-  }
-
-  agent(id: string): Runnable | undefined {
-    return this.agentOf?.(id)
   }
 
   list(): Pipeline[] {
