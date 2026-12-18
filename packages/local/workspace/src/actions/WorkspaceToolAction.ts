@@ -48,10 +48,12 @@ export class WorkspaceToolAction<S extends ToolInputSchema> extends Action<S, st
     const dir = await this.session.dirFor(ctx)
     const run = () => Promise.resolve(this.build(dir, ctx).handler(input))
     // Las que escriben, de a una por worktree (las del agente y las de su subagente).
-    const out =
-      this.sideEffects === 'write' && typeof this.session.withWriteLock === 'function'
-        ? await this.session.withWriteLock(dir, run)
-        : await run()
+    const writes = this.sideEffects === 'write' && typeof this.session.withWriteLock === 'function'
+    const out = writes ? await this.session.withWriteLock(dir, run) : await run()
+    // Una escritura del propio agente (no de un subagente): lo que cambió es a propósito.
+    if (writes && !reapsBackground(ctx) && typeof this.session.noteWrite === 'function') {
+      await this.session.noteWrite(dir)
+    }
     // La primera tool de disco de la corrida arma el worktree: ahí se entera de sus dependencias.
     const notice = await this.session.takeNotice(ctx)
     return notice ? `${notice}\n\n${out}` : out

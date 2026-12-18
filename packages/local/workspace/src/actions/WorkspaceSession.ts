@@ -49,8 +49,8 @@ export class WorkspaceSession {
   private readonly writes = new Map<string, Promise<unknown>>()
   /** El subagente que escribe en cada worktree ahora (`claimWriter`): uno a la vez. */
   private readonly writers = new Set<string>()
-  /** Lo que se re-verifica antes de usar o publicar un worktree (`guard`). */
-  private readonly guards = new Map<string, () => Promise<void>>()
+  /** Lo que se re-verifica antes de usar o publicar un worktree (`guard`), por worktree. */
+  private readonly guards = new Map<string, WorktreeGuard & { owner: DomainEvent; task: string }>()
 
   constructor(
     readonly manager: WorkspaceManager,
@@ -81,7 +81,12 @@ export class WorkspaceSession {
   }
 
   async dirFor(ctx: PipelineExecutionContext): Promise<string> {
-    return (await this.prepare(ctx)).path
+    const { path } = await this.prepare(ctx)
+    // Durante la corrida que lo registró, antes de cada uso: un proceso escapado pudo escribir
+    // entre una tool y la siguiente (y la siguiente puede lanzar un CLI sobre el árbol).
+    const guard = this.guards.get(path)
+    if (guard && guard.owner === ctx.event) await guard.check()
+    return path
   }
 
   /**
@@ -103,18 +108,31 @@ export class WorkspaceSession {
   }
 
   /**
-   * Lo que se vuelve a verificar en un worktree antes de que lo use otra corrida (`create`: un CLI,
-   * otro agente) o antes de publicarlo (`publish_branch`): lo registra quien dejó escribir ahí a
-   * un subagente (`.claude/`, `.mcp.json`…, que un proceso de fondo podría tocar después). Uno por
-   * worktree; mientras viva el proceso.
+   * Lo que se vuelve a verificar en un worktree donde escribió un subagente (lo protegido, que un
+   * proceso escapado podría tocar después). Lo registra el subagente al terminar, para la corrida
+   * del padre (`ctx`):
+   * - en esa corrida, antes de cada `dirFor` y de `publish_branch` (`verify`);
+   * - cada escritura del padre por sus tools lo actualiza (`refresh`, ver `noteWrite`): lo que el
+   *   padre cambia a propósito no se toca;
+   * - la próxima corrida de la task lo verifica una vez ANTES de sincronizar el worktree y lo
+   *   descarta: lo que traiga origin después no se revierte.
+   * `check` tira si encontró algo que nadie escribió a propósito (y lo deshace): no se usa ni se
+   * publica el árbol en esa corrida.
    */
-  guard(dir: string, check: () => Promise<void>): void {
-    this.guards.set(dir, check)
+  guard(dir: string, ctx: PipelineExecutionContext, guard: WorktreeGuard): void {
+    const task = this.resolveTarget(ctx).task.id
+    this.guards.set(dir, { ...guard, owner: ctx.event, task })
   }
 
-  /** Corre la verificación de `dir`, si hay. Tira si no pudo: no se usa ni se publica el árbol. */
+  /** Corre la verificación de `dir`, si hay. Tira si no pasó: no se publica el árbol. */
   async verify(dir: string): Promise<void> {
-    await this.guards.get(dir)?.()
+    await this.guards.get(dir)?.check()
+  }
+
+  /** El agente escribió en `dir` por sus tools (no un subagente): lo protegido que haya cambiado
+   *  es suyo, y el guard toma lo de ahora como referencia. */
+  async noteWrite(dir: string): Promise<void> {
+    await this.guards.get(dir)?.refresh()
   }
 
   /**
@@ -148,6 +166,13 @@ export class WorkspaceSession {
 
   private async create(ctx: PipelineExecutionContext): Promise<PreparedWorkspace> {
     const target = this.resolveTarget(ctx)
+    // Una corrida nueva de una task donde escribió un subagente: lo protegido, una última vez
+    // ANTES de sincronizar el worktree; después el guard se descarta (lo que traiga origin queda).
+    for (const [dir, guard] of this.guards) {
+      if (guard.task !== target.task.id || guard.owner === ctx.event) continue
+      this.guards.delete(dir)
+      await guard.check()
+    }
     const repoBasePath = await this.manager.ensureLocalClone(target.repo)
     // `runId`: el autosalvage de la próxima corrida dice de cuál vienen los cambios que dejó ésta.
     const opts = {
@@ -159,8 +184,14 @@ export class WorkspaceSession {
     const { path, branch, dependencies } = ctx.lane
       ? await this.manager.getOrCreateLaneWorktree(target.task, repoBasePath, ctx.lane, opts)
       : await this.manager.getOrCreateWorktree(target.task, repoBasePath, opts)
-    // Una corrida nueva sobre un worktree donde escribió un subagente: antes de usarlo, lo protegido.
-    await this.verify(path)
     return { target, path, branch, repoBasePath, dependencies }
   }
+}
+
+/** Lo que registra quien dejó escribir a un subagente en un worktree (`WorkspaceSession.guard`). */
+export interface WorktreeGuard {
+  /** Compara lo protegido contra la referencia; si cambió, lo deshace y tira. */
+  check(): Promise<void>
+  /** Toma lo de ahora como referencia (lo escribió el agente a propósito). */
+  refresh(): Promise<void>
 }

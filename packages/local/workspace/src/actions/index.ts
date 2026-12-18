@@ -9,6 +9,7 @@ export {
   WorkspaceSession,
   type WorkspaceTarget,
   type WorkspaceTargetResolver,
+  type WorktreeGuard,
 } from './WorkspaceSession.js'
 export {
   passEnvRisk,
