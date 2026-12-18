@@ -41,6 +41,9 @@ export interface SessionSpec {
   /** Los MCP del `.mcp.json` del repo que la sesión no lanza (`rejectProjectMcp`): van al
    *  `--settings` como `disabledMcpjsonServers`, en JSON (nunca por la línea de comandos). */
   rejectedProjectMcp?: string[]
+  /** Con esto, `--strict-mcp-config`: la sesión carga sólo el `--mcp-config` (la corrida, los del
+   *  agente y estos, los del propio host por nombre — `sessions/hostMcp.ts`). */
+  hostMcp?: Record<string, unknown>
   /** El límite de tiempo de la corrida: su brief va al final de la nota de sesión desatendida. */
   deadline?: RunDeadline
 }
@@ -67,6 +70,8 @@ export interface SessionFiles {
  * Todo el CLI queda habilitado (`--dangerously-skip-permissions`): corre sin nadie que apruebe.
  */
 export async function writeSessionFiles(spec: SessionSpec): Promise<SessionFiles> {
+  // Antes de crear nada: un `hostMcp` que choca con la corrida tira acá, sin dejar archivos.
+  const mcpServers = await mcpConfig(spec)
   const dir = await mkdtemp(join(tmpdir(), 'ia-flow-claude-'))
   const file = async (name: string, content: string) => {
     const path = join(dir, name)
@@ -74,8 +79,9 @@ export async function writeSessionFiles(spec: SessionSpec): Promise<SessionFiles
     return path
   }
   const sysprompt = await file('system-prompt.md', systemPrompt(spec))
-  const settings = await file('settings.json', JSON.stringify(settingsOf(spec), null, 2))
-  const mcp = await file('mcp.json', JSON.stringify(await mcpConfig(spec), null, 2))
+  const allowed = spec.hostMcp ? Object.keys(mcpServers.mcpServers) : undefined
+  const settings = await file('settings.json', JSON.stringify(settingsOf(spec, allowed), null, 2))
+  const mcp = await file('mcp.json', JSON.stringify(mcpServers, null, 2))
   const argv = [
     spec.session.resume ? '--resume' : '--session-id',
     spec.session.id,
@@ -83,6 +89,7 @@ export async function writeSessionFiles(spec: SessionSpec): Promise<SessionFiles
     settings,
     '--mcp-config',
     mcp,
+    ...(spec.hostMcp ? ['--strict-mcp-config', '--no-chrome'] : []),
     '--append-system-prompt-file',
     sysprompt,
     '--dangerously-skip-permissions',
@@ -117,30 +124,79 @@ function systemPrompt(spec: SessionSpec): string {
   return agent ? `${agent}\n\n${note}` : note
 }
 
-function settingsOf(spec: SessionSpec): Record<string, unknown> {
+/** `allowed`: con `hostMcp`, los MCP del `--mcp-config` (los únicos cuyas tools se pueden
+ *  llamar). */
+function settingsOf(spec: SessionSpec, allowed?: string[]): Record<string, unknown> {
   const hook = (event: string) => ({
     type: 'command',
     command: `curl -sS --max-time 15 -X POST -H 'content-type: application/json' --data-binary @- '${spec.endpoints.hooks}/${event}' || true`,
   })
-  const hooks = Object.fromEntries(
+  const hooks: Record<string, unknown[]> = Object.fromEntries(
     HOOKS.map((event) => [
       event,
       [TOOL_HOOKS.has(event) ? { matcher: '.*', hooks: [hook(event)] } : { hooks: [hook(event)] }],
     ]),
   )
+  if (allowed) hooks.PreToolUse = [mcpAllowlistHook(allowed), ...(hooks.PreToolUse ?? [])]
   return {
     ...(Object.keys(spec.env).length > 0 ? { env: spec.env } : {}),
     hooks,
     ...(spec.rejectedProjectMcp
       ? { enableAllProjectMcpServers: false, disabledMcpjsonServers: spec.rejectedProjectMcp }
       : {}),
+    ...(spec.hostMcp
+      ? { enabledPlugins: Object.fromEntries(BUILTIN_PLUGIN_MCPS.map((id) => [id, false])) }
+      : {}),
   }
 }
+
+/** Los plugins que trae el propio CLI con un MCP que `--strict-mcp-config` no apaga (probado con
+ *  Claude Code 2.1.352: `easel`, 1 tool). Con `hostMcp` se apagan en el `--settings`; el de
+ *  Chrome, con `--no-chrome`. `computer-use` arranca apagado. */
+export const BUILTIN_PLUGIN_MCPS = ['cc-plugin-easel@builtin']
+
+/** Cómo nombra el CLI a un servidor en sus tools (`mcp__<servidor>__<tool>`). */
+export function mcpToolPrefix(server: string): string {
+  return server.replace(/[^A-Za-z0-9_-]/g, '_')
+}
+
+/**
+ * La lista de permitidos de MCP, que falla cerrado: un `PreToolUse` que niega cualquier tool
+ * `mcp__<servidor>__*` de un servidor que no está en `allowed`. Lo que el CLI cargue de más (uno
+ * propio de una versión nueva, Chrome, `computer-use`, el IDE, un conector de claude.ai) no se
+ * puede llamar. Es local: un `printf`, sin red, así que no depende de que el canal conteste. Un
+ * nombre que el CLI normalice distinto de `mcpToolPrefix` también queda negado (cerrado).
+ */
+export function mcpAllowlistHook(allowed: string[]): Record<string, unknown> {
+  // `[A-Za-z0-9_-]` no tiene nada que escapar en una regex (ni con la flag `u`).
+  const names = allowed.map(mcpToolPrefix)
+  // Las tools del CLI que llegan a CUALQUIER servidor cargado y no empiezan por `mcp__` (los
+  // recursos, y `SlashCommand`, que invoca los prompts `/mcp__<servidor>__<prompt>`): con `hostMcp`
+  // se niegan siempre (una corrida no las usa).
+  const matcher = `^(?:mcp__(?!(?:${names.join('|')})__).*|${MCP_ANY_SERVER_TOOLS.join('|')})$`
+  const reason =
+    'Este MCP no es de la corrida: en este host la sesión sólo puede usar los MCP de la corrida y los que el host presta (hostMcp).'
+  const deny = {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: reason,
+    },
+  }
+  // El JSON y, además, `exit 2` con el motivo en stderr: el CLI lo toma como bloqueo aunque deje
+  // de leer `permissionDecision` (si no, un hook que sale con 0 deja correr la tool).
+  const command = `printf '%s\\n' '${JSON.stringify(deny)}'; printf '%s\\n' '${reason}' >&2; exit 2`
+  return { matcher, hooks: [{ type: 'command', command }] }
+}
+
+/** Las tools del CLI que llegan a cualquier MCP cargado: leer sus recursos e invocar sus prompts
+ *  (`SlashCommand` con `/mcp__<servidor>__<prompt>`). */
+export const MCP_ANY_SERVER_TOOLS = ['ListMcpResourcesTool', 'ReadMcpResourceTool', 'SlashCommand']
 
 /** El MCP de la corrida y los externos que tienen URL (el CLI no recibe uno sin transporte
  *  remoto desde acá). Uno con token renovable (una función) va por el servidor local, que le pone
  *  el del momento a cada request; uno con token fijo, con su header. */
-async function mcpConfig(spec: SessionSpec): Promise<Record<string, unknown>> {
+async function mcpConfig(spec: SessionSpec): Promise<{ mcpServers: Record<string, unknown> }> {
   const servers: Record<string, unknown> = {
     [MCP_SERVER_NAME]: { type: 'http', url: spec.endpoints.mcp },
   }
@@ -157,6 +213,10 @@ async function mcpConfig(spec: SessionSpec): Promise<Record<string, unknown>> {
       url: config.url,
       ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
     }
+  }
+  for (const [name, server] of Object.entries(spec.hostMcp ?? {})) {
+    if (name in servers) throw new Error(`hostMcp: "${name}" choca con un MCP de la corrida`)
+    servers[name] = server
   }
   return { mcpServers: servers }
 }
