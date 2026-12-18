@@ -25,6 +25,8 @@
 //     from the repo's resolved base branch (`origin/HEAD`). El `<name>` es
 //     legible (`task-<issue>`) y lo decide `layout.ts` — la MISMA convención
 //     que usan todos los provisioners, no una privada de esta clase.
+//   • Read-only copies without a task (`createSnapshot`): a detached worktree of
+//     the default branch under <worktreeBase>/snapshots/<id> — only here, not in ia-flow.
 //   • Handle reuse safely: autosalvage dirty state, fast-forward when possible,
 //     warn (never rebase automatically) on real divergence.
 //   • Compute { readPaths, writePaths } scopes given a task + agent capability.
@@ -42,7 +44,7 @@
 //     ia-flow config dir; the worktree base is `/tmp/ia-flow` by default and
 //     is overridable via the constructor.
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import {
   branchNameFor,
@@ -90,6 +92,9 @@ function canonicalPath(path: string): string {
 }
 
 /** ¿`a` y `b` nombran el MISMO directorio? Ver `canonicalPath`. */
+/** El id de una copia de `createSnapshot`: un segmento de path, sin `..` ni separadores. */
+const SNAPSHOT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/
+
 function samePath(a: string, b: string): boolean {
   return a === b || canonicalPath(a) === canonicalPath(b)
 }
@@ -744,6 +749,44 @@ export class WorkspaceManager {
     return this.#withRepoLock(repoBasePath, () =>
       this.#doRemove(source, repoBasePath, branch, explicitPath),
     )
+  }
+
+  /**
+   * Una copia para LEER el repo sin task: un worktree desacoplado (`--detach`) de la rama por
+   * defecto (`origin/HEAD`, recién traída) en `<worktreeBase>/snapshots/<id>`. No tiene branch
+   * propia ni nada que publicar; quien la pide la suelta con `releaseSnapshot`. `id` es de quien
+   * llama (letras, números, `-` y `_`), uno por copia.
+   */
+  async createSnapshot(repoBasePath: string, id: string): Promise<{ path: string; ref: string }> {
+    if (!SNAPSHOT_ID.test(id)) throw new Error(`snapshot: id inválido "${id}"`)
+    const path = join(this.#base, 'snapshots', id)
+    return this.#withRepoLock(repoBasePath, async () => {
+      if (existsSync(path)) throw new Error(`snapshot: ya existe "${path}"`)
+      await this.#gitFetch(repoBasePath)
+      const ref = `origin/${await this.#resolveBaseBranch(repoBasePath)}`
+      mkdirSync(dirname(path), { recursive: true })
+      const r = await this.#shell.run(
+        ['git', 'worktree', 'add', '--detach', path, ref],
+        repoBasePath,
+      )
+      if (r.exitCode !== 0) {
+        throw new Error(`snapshot de ${ref} en "${path}": ${(r.stderr || r.stdout).trim()}`)
+      }
+      this.#log.info({ worktree: path, ref }, 'snapshot worktree')
+      return { path, ref }
+    })
+  }
+
+  /** Suelta una copia de `createSnapshot`: el worktree y su carpeta. Una que ya no está no es error. */
+  async releaseSnapshot(repoBasePath: string, path: string): Promise<void> {
+    if (!samePath(dirname(path), join(this.#base, 'snapshots'))) {
+      throw new Error(`snapshot: "${path}" no es una copia de snapshots/`)
+    }
+    await this.#withRepoLock(repoBasePath, async () => {
+      await this.#shell.run(['git', 'worktree', 'remove', '--force', path], repoBasePath)
+      await this.#shell.run(['git', 'worktree', 'prune'], repoBasePath)
+      rmSync(path, { recursive: true, force: true })
+    })
   }
 
   /** Publica en `origin/<branch>` los commits locales del worktree que el remoto no tiene, con la

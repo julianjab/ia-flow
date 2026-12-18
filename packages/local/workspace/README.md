@@ -79,6 +79,10 @@ esa corrida lo reusan. Un agente sin tools de disco no clona nada.
   deja la misma branch en dos worktrees). Son de lectura: para verificar, no para pushear. Se
   refrescan con `checkout --force` (lo ignorado, como `node_modules`, sobrevive) y se borran con el
   worktree de la task.
+- **Copias sin task** (`createSnapshot`/`releaseSnapshot`): un worktree en `--detach` de la rama
+  por defecto (`origin/HEAD`, recién traída) en `<worktreeBase>/snapshots/<id>`, para leer un repo
+  sin una task (el agente que delega `delegate_agent` del runner). Sin branch ni nada que publicar;
+  quien la pide la suelta.
 - No se portó `provisioners.ts`: depende de los tipos del engine de ia-flow (`WorkspacePlan`);
   su rol acá lo cumplen `WorkspaceSession` + `workspaceAction`.
 
