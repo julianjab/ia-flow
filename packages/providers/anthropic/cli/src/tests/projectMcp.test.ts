@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { launchCli } from '../CliLauncher.js'
+import { mergeClaudeCliConfig } from '../config.js'
 import { writeSessionFiles } from '../SessionFiles.js'
 import type { Launcher } from '../sessions/CliSession.js'
 import { projectMcpServers } from '../sessions/projectMcp.js'
-import { acceptTrustDialog } from '../sessions/trustDialog.js'
+import { acceptTrustDialog, isProjectMcpDialog } from '../sessions/trustDialog.js'
 
 const ENDPOINTS = {
   mcp: 'http://127.0.0.1:1/mcp/t',
@@ -183,5 +184,48 @@ describe('el diálogo que pide aprobar un MCP del repo', () => {
     expect(await acceptTrustDialog(w)).toBe(false)
     expect(sent).toEqual([])
     expect(refused).toEqual([])
+  })
+})
+
+describe('rejectProjectMcp sólo sale de la config del host', () => {
+  it('un agente no la puede apagar ni prender', () => {
+    expect(
+      mergeClaudeCliConfig({ rejectProjectMcp: true }, { rejectProjectMcp: false })
+        .rejectProjectMcp,
+    ).toBe(true)
+    expect(mergeClaudeCliConfig({}, { rejectProjectMcp: true }).rejectProjectMcp).toBeUndefined()
+  })
+})
+
+describe('un .mcp.json que no es del usuario del host', () => {
+  it('no hace fallar: si está roto se ignora, y los servidores de los que están bien se rechazan', async () => {
+    const { home, org, repo } = await tree()
+    await writeFile(join(org, '.mcp.json'), '{ roto')
+    // Todos los archivos «de otro usuario»: el roto no tira, el resto sigue.
+    expect((await projectMcpServers(repo, home, -1)).sort()).toEqual(
+      ['in-home', 'repo', WEIRD].sort(),
+    )
+    // Del usuario del host, el mismo archivo roto sí hace fallar.
+    await expect(projectMcpServers(repo, home)).rejects.toThrow(/no es JSON válido/)
+  })
+})
+
+describe('el diálogo de MCP se reconoce anclado', () => {
+  it('las dos formas, con su menú', () => {
+    expect(
+      isProjectMcpDialog(`  2 new MCP servers found in this project
+  MCP servers may execute code or access system resources.
+  ❯ [✔] playwright
+    [✔] zzrepo
+  Enter to confirm · Esc to cancel`),
+    ).toBe(true)
+  })
+
+  it('un texto que sólo lo menciona (un README que el agente lee) no es el diálogo', () => {
+    expect(
+      isProjectMcpDialog(`⏺ Read(README.md)
+  ⎿  El CLI muestra "New MCP server found in this project" la primera vez.
+❯ `),
+    ).toBe(false)
   })
 })
