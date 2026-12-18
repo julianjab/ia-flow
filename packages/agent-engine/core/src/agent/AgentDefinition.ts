@@ -27,6 +27,7 @@ import type { EventFilterProps } from '../condition/EventFilter.js'
 import type { Action, AllowedAction } from '../pipeline/actions/Action.js'
 import type { Runnable } from '../pipeline/Runnable.js'
 import type { ExitRoutes } from '../routing/ExitRoutes.js'
+import type { AgentConversationPolicy } from './ConversationMemory.js'
 import type { ProviderChoice } from './ProviderCandidate.js'
 import type { ToolInputSchema } from './SchemaTool.js'
 import type { AgentWaits } from './WaitTool.js'
@@ -116,6 +117,13 @@ export interface AgentDefinitionProps extends ConditionalProps, ExitRoutes {
    * Un agente que espera es una pausa más de la pipeline: va último en su lista de destinos.
    */
   waits?: AgentWaits
+  /**
+   * Retomar su conversación entre ejecuciones: el próximo evento de la misma conversación de origen
+   * (`by`, p.ej. el hilo de Slack) sigue el historial guardado en vez de arrancar del prompt. Sin
+   * esto, cada evento arranca de cero. Necesita que el engine tenga `conversations` (el puerto) y
+   * un provider que sepa guardar (`Provider.keepConversation`); si no, corre como siempre.
+   */
+  conversation?: AgentConversationPolicy
   /** Cuántas corridas de este agente a la vez, entre todas las tasks (ver `EngineOptions.limits`). */
   maxConcurrent?: number
   providerConfig?: Record<string, unknown>
