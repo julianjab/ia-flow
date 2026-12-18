@@ -24,6 +24,13 @@ const providers = new ProviderRegistry().register({
 const MCP: Record<string, McpServerRef> = {
   'github-mcp': { id: 'github-mcp', config: { url: 'write' } },
   'github-mcp-readonly': { id: 'github-mcp-readonly', config: { url: 'read' } },
+  'jira-mcp': { id: 'jira-mcp', config: { url: 'jira' } },
+}
+
+/** La variante de lectura de cada MCP: `github-mcp` → la readonly; `jira-mcp` no tiene. */
+const READ_ONLY: Record<string, string> = {
+  'github-mcp': 'github-mcp-readonly',
+  'github-mcp-readonly': 'github-mcp-readonly',
 }
 
 const agentDoc = (doc: Record<string, unknown>) => ({
@@ -40,7 +47,7 @@ function build(assistant: Record<string, unknown>, others: Record<string, unknow
         id: 'acme',
         agents: [
           agentDoc({ id: 'assistant', mcpServers: ['github-mcp-readonly'], ...assistant }),
-          agentDoc({ id: 'refiner', mcpServers: ['github-mcp'] }),
+          agentDoc({ id: 'refiner', mcpServers: ['jira-mcp'], actions: ['read_thread'] }),
           agentDoc({ id: 'designer' }),
           ...others.map(agentDoc),
         ],
@@ -51,7 +58,8 @@ function build(assistant: Record<string, unknown>, others: Record<string, unknow
       {
         providers,
         mcpServers: MCP,
-        actions: { read_board: tool('read_board') },
+        readOnlyMcp: (id) => READ_ONLY[id],
+        actions: { read_board: tool('read_board'), read_thread: tool('read_thread') },
         subagents: (request) => {
           requests.push(request)
           return tool(request.name)
@@ -65,11 +73,10 @@ const PRD = {
   ref: 'refiner',
   description: 'Arma un PRD contra el código',
   brief: 'Sin issue: entregá el PRD.',
-  mcp: { 'github-mcp': 'github-mcp-readonly' },
 }
 
 describe('agents: subagents of an agent', () => {
-  it('gives the agent one tool per subagent, built by the app with the referred agent adjusted', () => {
+  it('gives the agent one tool per subagent: the prompt of the referred agent, the actions and MCP of the parent', () => {
     const { source, requests } = build({ actions: ['read_board'], agents: { prd: PRD } })
     const assistant = source().list()[0]?.do[0]
     if (!assistant || !isAgent(assistant)) throw new Error('sin asistente')
@@ -80,19 +87,36 @@ describe('agents: subagents of an agent', () => {
       sourceId: 'acme',
       name: 'prd',
       description: 'Arma un PRD contra el código',
-      parent: { id: 'assistant', providers: [{ id: 'fake' }], actionIds: ['read_board'] },
+      parent: { id: 'assistant', providers: [{ id: 'fake' }] },
       mcpServers: [MCP['github-mcp-readonly']],
     })
+    // Las del padre, sin la tool del propio subagente; read_thread (del referido) no llega.
+    expect(request?.parent.actions.map((a) => ('action' in a ? a.action : a).id)).toEqual([
+      'read_board',
+    ])
     expect(request?.agent.id).toBe('refiner')
     expect(request?.agent.definition.prompt.startsWith('Sin issue: entregá el PRD.')).toBe(true)
   })
 
-  it('a MCP of the referred agent goes to false: the subagent runs without it', () => {
+  it('a MCP of the parent goes in its read-only variant; one without a variant does not reach the subagent', () => {
     const { source, requests } = build({
-      agents: { prd: { ...PRD, mcp: { 'github-mcp': false } } },
+      mcpServers: ['github-mcp', 'jira-mcp'],
+      agents: { prd: PRD },
+    })
+    source()
+    expect(requests[0]?.mcpServers).toEqual([MCP['github-mcp-readonly']])
+  })
+
+  it('mcp: <id>: false takes a MCP of the parent away; withoutActions takes an action away', () => {
+    const { source, requests } = build({
+      actions: ['read_board'],
+      agents: {
+        prd: { ...PRD, mcp: { 'github-mcp-readonly': false }, withoutActions: ['read_board'] },
+      },
     })
     source()
     expect(requests[0]?.mcpServers).toEqual([])
+    expect(requests[0]?.parent.actions).toEqual([])
   })
 
   const broken =
@@ -100,30 +124,52 @@ describe('agents: subagents of an agent', () => {
     () =>
       build(assistant, others).source()
 
-  it('an unmapped MCP, or one mapped to a MCP the parent does not have, does not load, naming both', () => {
-    expect(broken({ agents: { prd: { ...PRD, mcp: {} } } })).toThrow(
-      /agente "refiner" declara el MCP "github-mcp"/,
+  it('mcp and withoutActions only name what the parent has: anything else does not load', () => {
+    expect(broken({ agents: { prd: { ...PRD, mcp: { 'jira-mcp': false } } } })).toThrow(
+      /mcp: el agente que lo llama no declara jira-mcp/,
     )
-    expect(broken({ agents: { prd: { ...PRD, mcp: { 'github-mcp': 'github-mcp' } } } })).toThrow(
-      /que el agente que lo llama no declara/,
-    )
-    expect(broken({ agents: { prd: { ...PRD, mcp: { ...PRD.mcp, nope: false } } } })).toThrow(
-      /no declara nope/,
-    )
+    expect(broken({ agents: { prd: { ...PRD, mcp: { 'jira-mcp': 'github-mcp' } } } })).toThrow()
+    expect(
+      broken({
+        actions: ['read_board'],
+        agents: { prd: { ...PRD, withoutActions: ['read_thread'] } },
+      }),
+    ).toThrow(/withoutActions nombra read_thread, que el agente que lo llama no tiene/)
+  })
+
+  it('without readOnlyMcp in the app, no MCP reaches a subagent', () => {
+    const requests: SubagentRequest[] = []
+    new DefinitionPipelineSource(
+      new MemorySource({
+        id: 'acme',
+        agents: [
+          agentDoc({ id: 'assistant', mcpServers: ['github-mcp-readonly'], agents: { prd: PRD } }),
+          agentDoc({ id: 'refiner' }),
+        ],
+        pipelines: [pipelineDoc({ id: 'p', on: ['x'], do: [{ agent: 'assistant' }] })],
+      }),
+      {
+        providers,
+        mcpServers: MCP,
+        subagents: (request) => {
+          requests.push(request)
+          return tool(request.name)
+        },
+      },
+    ).list()
+    expect(requests[0]?.mcpServers).toEqual([])
   })
 
   it('refuses what the YAML can say wrong: no ref, itself, a missing agent, depth > 1, the same agent twice', () => {
     expect(broken({ agents: { prd: { description: 'Arma un PRD contra el código' } } })).toThrow(
       /falta ref/,
     )
-    expect(broken({ agents: { myself: { ...PRD, ref: 'assistant', mcp: undefined } } })).toThrow(
-      /sí mismo/,
-    )
+    expect(broken({ agents: { myself: { ...PRD, ref: 'assistant' } } })).toThrow(/sí mismo/)
     expect(broken({ agents: { prd: { ...PRD, ref: 'nobody' } } })).toThrow(
       /no hay un agente "nobody"/,
     )
     expect(
-      broken({ agents: { lead: { ref: 'lead', description: 'Delega en otro agente', mcp: {} } } }, [
+      broken({ agents: { lead: { ref: 'lead', description: 'Delega en otro agente' } } }, [
         { id: 'lead', agents: { sub: { ref: 'designer', description: 'Propone una pantalla' } } },
       ]),
     ).toThrow(/profundidad 1/)
@@ -148,7 +194,7 @@ describe('agents: subagents of an agent', () => {
         new MemorySource({
           id: 'acme',
           agents: [
-            agentDoc({ id: 'assistant', agents: { prd: { ...PRD, mcp: undefined } } }),
+            agentDoc({ id: 'assistant', agents: { prd: PRD } }),
             agentDoc({ id: 'refiner' }),
           ],
           pipelines: [pipelineDoc({ id: 'p', on: ['x'], do: [{ agent: 'assistant' }] })],
