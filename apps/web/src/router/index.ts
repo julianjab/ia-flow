@@ -3,6 +3,8 @@ import { historySettled } from '@/composables/useBackClose'
 import { hasChosenServer } from '@/features/servers/selection'
 import AppLoginView from '@/views/AppLoginView.vue'
 import AppOrgsView from '@/views/AppOrgsView.vue'
+import AppRulesView from '@/views/AppRulesView.vue'
+import AppRuleView from '@/views/AppRuleView.vue'
 import AppScopesView from '@/views/AppScopesView.vue'
 import AppShell from '@/views/AppShell.vue'
 import GithubSearchView from '@/views/GithubSearchView.vue'
@@ -39,6 +41,16 @@ const routes: RouteRecordRaw[] = [
       // La vuelta del OAuth de la App: la Callback URL de la GitHub App apunta acá (T237).
       { path: 'configurar/entrar', name: 'app-login', component: AppLoginView },
       { path: 'configurar/:inst(\\d+)', name: 'app-scopes', component: AppScopesView },
+      {
+        path: 'configurar/:inst(\\d+)/:kind(repo|project)/:scope',
+        name: 'app-rules',
+        component: AppRulesView,
+      },
+      {
+        path: 'configurar/:inst(\\d+)/:kind(repo|project)/:scope/reglas/:flow',
+        name: 'app-rule',
+        component: AppRuleView,
+      },
       { path: 'config', redirect: { name: 'app-orgs' } },
       { path: 'webhooks', name: 'webhooks', component: WebhooksView },
       { path: 'estado', name: 'health', component: RunnerHealthView },
