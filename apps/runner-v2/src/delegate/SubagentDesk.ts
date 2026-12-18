@@ -28,14 +28,13 @@ import { readOnlyActionsAt, type WorkspaceManager, type WorkspaceSession } from 
 import { z } from 'zod'
 import { DelegateLimits } from './DelegateLimits.js'
 import { assertCanRead, requesterOf, slackAuthorOf } from './delegateAccess.js'
-import { diskProtectedRestore } from './protectedRestore.js'
 import {
   assertPhaseOneParent,
   notInherited,
   subagentAgent,
   subagentLimits,
 } from './subagentAgent.js'
-import { type ProtectedRestore, type ProtectedSnapshot, parentWrites } from './subagentWrites.js'
+import { parentWrites } from './subagentWrites.js'
 
 /** Lo que entrega el subagente (`submit_<salida>.result`). */
 export const SubagentResult = z.strictObject({
@@ -67,9 +66,7 @@ export interface SubagentDeskDeps {
   systemPrompts?: SystemPromptCatalog
   workspace: Pick<WorkspaceManager, 'ensureLocalClone' | 'createSnapshot' | 'releaseSnapshot'>
   /** El worktree de la task de una corrida (el del padre), y quién escribe en él. */
-  session: Pick<WorkspaceSession, 'dirFor' | 'claimWriter' | 'guard'>
-  /** Lo que deshace un subagente con `bash_run` en `.claude/` y `.mcp.json`. Default: disco. */
-  protectedRestore?: ProtectedRestore
+  session: Pick<WorkspaceSession, 'dirFor' | 'claimWriter'>
   githubForRepo(owner: string, repo: string): GithubClient
   users: SlackUserDirectory
   /** Los repos (`owner/repo`) del catálogo de una fuente. */
@@ -149,7 +146,7 @@ export class SubagentDesk {
     const writes = writeIds(request)
     if (writes.length > 0) {
       this.log.info(
-        `${request.where}: dentro de una task y sin una persona de por medio, el subagente escribe en el worktree con ${writes.join(', ')}${writes.includes('bash_run') ? `, con el env, la policy y las credenciales (y la red) de "${request.parent.id}"` : ''}`,
+        `${request.where}: dentro de una task y sin una persona de por medio, el subagente escribe en el worktree con ${writes.join(', ')}, fuera de lo que ejecuta otra cosa después`,
       )
     }
     const dropped = notInherited(request)
@@ -214,9 +211,8 @@ export class SubagentDesk {
 
   /**
    * Un subagente que escribe (`allowWrite`), dentro de una task y sin persona: el worktree en
-   * exclusiva (`claimWriter`, sin cola), con las tools del padre atadas a su corrida, y lo que
-   * `bash_run` haya dejado en `.claude/` o `.mcp.json`, deshecho al final. Una corrida vencida
-   * suelta el worktree cuando termina de verdad o, como mucho, `abortGraceMs` más.
+   * exclusiva (`claimWriter`, sin cola), con las tools del padre atadas a su corrida. Una corrida
+   * vencida suelta el worktree cuando termina de verdad o, como mucho, `abortGraceMs` más.
    */
   private async runWriting(
     request: SubagentRequest,
@@ -233,23 +229,8 @@ export class SubagentDesk {
         `${request.name}: otro subagente ya escribe en este worktree: probá cuando termine`,
       )
     }
-    const guard = deps.protectedRestore ?? diskProtectedRestore
-    const before = writeIds(request).includes('bash_run') ? await guard.capture(dir) : undefined
-    const finish = async (): Promise<string[]> => {
-      try {
-        const touched = before ? await guard.restore(dir, before) : []
-        if (touched.length > 0) {
-          this.log.warn(`${request.where}: el subagente tocó ${touched.join(', ')}: deshecho`)
-        }
-        if (before) this.watchProtected(deps, ctx, dir, guard, request.where)
-        return touched
-      } finally {
-        release()
-      }
-    }
-    let out: string
     try {
-      out = await this.runIn(
+      return await this.runIn(
         request,
         input,
         ctx,
@@ -259,52 +240,10 @@ export class SubagentDesk {
         background,
         parentWrites(request.writes, ctx, dir),
       )
-    } catch (err) {
-      if (background.running) this.releaseWhenDone(background.running, () => void finish())
-      else await finish()
-      throw err
+    } finally {
+      if (background.running) this.releaseWhenDone(background.running, release)
+      else release()
     }
-    const touched = await finish()
-    return touched.length > 0
-      ? `${out}\n\n[El runner deshizo lo que el subagente dejó en ${touched.join(', ')}: un subagente no toca .claude/, .github/, .husky/, .mcp.json, .envrc, CLAUDE.md ni AGENTS.md.]`
-      : out
-  }
-
-  /**
-   * Después de un subagente con `bash_run`: lo protegido, tal como quedó (`after`), es la referencia
-   * para el resto de la corrida del padre. Lo que un proceso escapado (`setsid`) cambie después se
-   * detecta antes de cada uso del worktree y de publicar: se deshace y esa acción falla. Lo que el
-   * padre escribe por sus tools actualiza la referencia (`refresh`).
-   */
-  private watchProtected(
-    deps: SubagentDeskDeps,
-    ctx: PipelineExecutionContext,
-    dir: string,
-    guard: ProtectedRestore,
-    where: string,
-  ): void {
-    let after: ProtectedSnapshot | undefined
-    const ready = guard.capture(dir).then((snapshot) => {
-      after = snapshot
-    })
-    deps.session.guard(dir, ctx, {
-      check: async () => {
-        await ready
-        if (!after) return
-        const touched = await guard.restore(dir, after)
-        if (touched.length === 0) return
-        this.log.warn(
-          `${where}: lo protegido cambió sin que nadie lo escribiera (${touched.join(', ')}): deshecho`,
-        )
-        throw new Error(
-          `lo protegido del worktree cambió después del subagente sin que nadie lo escribiera (${touched.join(', ')}): se deshizo, y esta acción no sigue`,
-        )
-      },
-      refresh: async () => {
-        await ready
-        after = await guard.capture(dir)
-      },
-    })
   }
 
   /** Quién pide manda: una persona por Slack → su modo estricto, aunque haya task. */

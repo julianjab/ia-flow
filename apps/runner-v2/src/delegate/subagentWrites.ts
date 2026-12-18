@@ -1,15 +1,12 @@
 /**
  * Lo que escribe un subagente con `allowWrite`: las tools de disco del PADRE (`fs_write`,
- * `fs_edit`, `bash_run`), sus mismas instancias, corridas con la corrida del padre. Así escriben en
- * el worktree que el padre ya preparó (no se vuelve a sincronizar), con la policy, el env y las
- * credenciales del padre (nunca las del agente referido), y de a una por worktree con las del
- * padre (`WorkspaceSession.withWriteLock`).
+ * `fs_edit`), sus mismas instancias, corridas con la corrida del padre. Así escriben en el worktree
+ * que el padre ya preparó (no se vuelve a sincronizar), y de a una por worktree con las del padre
+ * mientras el subagente corre (`WorkspaceSession.withWriteLock`).
  *
- * Guardas, aunque el padre pueda: el subagente es el que se dejó llevar por contenido del repo.
- * `fs_write`/`fs_edit` no tocan lo protegido (`PROTECTED_DIRS`/`PROTECTED_FILES`); lo que
- * `bash_run` cambie ahí se deshace al terminar (`ProtectedRestore`) y otra vez antes de que otra
- * corrida use el worktree o se publique (`WorkspaceSession.guard`), y lo que deje de fondo muere
- * cuando el comando termina (`withReapedBackground`).
+ * Una guarda, aunque el padre pueda: el subagente es el que se dejó llevar por contenido del repo.
+ * No toca lo que ejecuta otra cosa después sobre ese árbol (`PROTECTED_DIRS`/`PROTECTED_FILES`).
+ * Sin `bash_run` no deja procesos ni crea symlinks: lo protegido no cambia por otro camino.
  */
 import { realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
@@ -19,7 +16,6 @@ import {
   type PipelineExecutionContext,
   type ToolInputSchema,
 } from '@ia-flow/agent-engine'
-import { withReapedBackground } from '@ia-flow/workspace'
 
 type ActionEntry = NonNullable<AgentDefinitionProps['actions']>[number]
 const actionOf = (entry: ActionEntry) => ('action' in entry ? entry.action : entry)
@@ -83,15 +79,10 @@ class ParentWrite extends Action<ToolInputSchema, unknown> {
 
   async execute(input: unknown, _ctx: PipelineExecutionContext): Promise<unknown> {
     const path = (input as { path?: unknown } | undefined)?.path
-    if (
-      this.id !== 'bash_run' &&
-      typeof path === 'string' &&
-      (await protectedPath(this.dir, path))
-    ) {
+    if (typeof path === 'string' && (await protectedPath(this.dir, path))) {
       throw new Error(`${this.id}: un subagente no escribe en ${PROTECTED_LIST}`)
     }
-    // La corrida del padre, marcada: lo que un `bash_run` deje de fondo muere cuando termina.
-    return this.inner.execute(input as never, withReapedBackground(this.parentCtx))
+    return this.inner.execute(input as never, this.parentCtx)
   }
 }
 
@@ -103,28 +94,7 @@ export function parentWrites(
 ): ActionEntry[] {
   return writes.map((entry) => {
     const inner = actionOf(entry)
-    const note =
-      inner.id === 'bash_run'
-        ? 'Corre con el env, la policy y las credenciales del agente que te llamó, en el worktree de la task; lo que dejes de fondo muere cuando termina.'
-        : `Escribe en el worktree de la task, fuera de ${PROTECTED_LIST}.`
+    const note = `Escribe en el worktree de la task, fuera de ${PROTECTED_LIST}.`
     return new ParentWrite(inner, parentCtx, dir, note).allowWrite()
   })
-}
-
-/** Lo que hay en una ruta protegida: un archivo (su contenido) o un symlink (su destino). */
-export interface ProtectedEntry {
-  kind: 'file' | 'link'
-  data: Buffer | string
-}
-
-/** Lo que había en `.claude/` y en los `.mcp.json` antes de correr. */
-export interface ProtectedSnapshot {
-  entries: Map<string, ProtectedEntry>
-}
-
-/** Deshace lo que un subagente con `bash_run` dejó en `.claude/` o en un `.mcp.json`: `capture`
- *  antes, `restore` después. `restore` devuelve qué rutas tocó (vacío si nada). */
-export interface ProtectedRestore {
-  capture(dir: string): Promise<ProtectedSnapshot>
-  restore(dir: string, before: ProtectedSnapshot): Promise<string[]>
 }

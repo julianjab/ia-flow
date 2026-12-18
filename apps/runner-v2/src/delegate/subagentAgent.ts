@@ -54,7 +54,7 @@ export function subagentLimits(writes: readonly string[]): string {
 }
 
 /** Las tools con las que un subagente puede escribir (`allowWrite`): las de disco del padre. */
-export const WRITE_TOOLS: ReadonlySet<string> = new Set(['fs_write', 'fs_edit', 'bash_run'])
+export const WRITE_TOOLS: ReadonlySet<string> = new Set(['fs_write', 'fs_edit'])
 
 /** Lo que nunca llega a un subagente, aunque no escriba: delegar, correr otro agente o la consola. */
 const NEVER: ReadonlySet<string> = new Set(['delegate_agent', 'run_agent', 'bash_run'])
@@ -142,7 +142,7 @@ export function subagentAgent(build: SubagentBuild): Agent {
   }
   const notWrite = (build.writeTools ?? []).map(actionOf).filter((a) => !WRITE_TOOLS.has(a.id))
   if (notWrite.length > 0) {
-    throw new Error(`${request.where}: un subagente sólo escribe con fs_write, fs_edit o bash_run`)
+    throw new Error(`${request.where}: un subagente sólo escribe con fs_write o fs_edit`)
   }
   const def = request.agent.definition
   const {
