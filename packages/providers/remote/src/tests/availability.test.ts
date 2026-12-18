@@ -98,11 +98,15 @@ describe('un host que avisa que su máquina está cargada (`availability`)', () 
     }))
     await until(() => hub.list()[0]?.availability?.accepting === false)
     const reason = hub.list()[0]?.availability?.reason ?? ''
-    expect(reason).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/)
+    const control = [...reason].filter((c) => {
+      const code = c.codePointAt(0) ?? 0
+      return code < 0x20 || (code >= 0x7f && code <= 0x9f)
+    })
+    expect(control).toEqual([])
     expect(reason.startsWith('carga alta [engine] corrida r1 ok [31mrojo [0m')).toBe(true)
     expect(reason.length).toBeLessThanOrEqual(200)
     const provider = registry.resolve('remote:laptop') as Provider
     const admission = await provider.canAccept?.({ agentId: 'implementer', ctx: runContext().ctx })
-    expect(admission?.reason).not.toMatch(/\n/)
+    expect(admission && 'reason' in admission ? admission.reason : '').not.toMatch(/\n/)
   })
 })
