@@ -19,6 +19,7 @@
  */
 import { dirname } from 'node:path'
 import {
+  type ConversationMemory,
   type DispatchJournal,
   type Engine,
   type EventBus,
@@ -102,6 +103,9 @@ export interface MountOptions {
   textClassifier?: TextClassifier
   /** Dónde queda cada evento despachado (`storage/activityStore.ts`). */
   dispatchJournal?: DispatchJournal
+  /** Dónde guardan su conversación los agentes con `conversation:` (`engine/agentConversations.ts`).
+   *  Sin esto, arrancan de cero en cada ejecución. */
+  conversations?: ConversationMemory
   /** Los MCP que levantó este runner (`mcpHost:`): los `mcp` con `hosted` se prueban contra ellos. */
   mcpHost?: McpHost
   /** Sólo tests: la API de GitHub la contesta `githubFetch` (con un token de prueba), no se
@@ -589,6 +593,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     ...(opts.textClassifier ? { textClassifier: opts.textClassifier } : {}),
     whenTextExpendable: WHEN_TEXT_EXPENDABLE,
     ...(opts.dispatchJournal ? { dispatchJournal: opts.dispatchJournal } : {}),
+    ...(opts.conversations ? { conversations: opts.conversations } : {}),
     // Una pipeline que esperó detrás de otra ejecución vuelve a mirar la card antes de correr.
     revalidate: revalidateTask(boards),
     // A quien comentó, una línea si su comentario no corrió (`ifRunning: skip` o `superseded`).

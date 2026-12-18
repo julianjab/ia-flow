@@ -554,6 +554,63 @@ En la app de Slack: **Interactivity & Shortcuts** prendido. Con Socket Mode no p
 los clics llegan por la misma conexión que los mensajes, autenticada con el app token. Scopes del
 bot: `chat:write`, que cubre publicar, `chat.update` y los efímeros.
 
+**Slack: un agente que retoma su conversación por hilo (`conversation:`).** Sin esto, cada
+`slack.message` es una ejecución nueva y el agente sólo ve lo que su prompt le arme del hilo. Con
+`conversation:` en el agente, el próximo mensaje del mismo hilo sigue la conversación guardada: lo
+que leyó con sus tools, lo que mostró, lo que la persona confirmó. Va en el **agente** y no en el
+paso de la pipeline porque es su historial: la arman su prompt y sus tools, y se guarda por agente
+(dos agentes en el mismo hilo tienen dos conversaciones). Un agente que corre por otro evento (un
+webhook de GitHub) no la usa.
+
+```yaml
+# projects/acme/agents/helper.yaml
+id: helper
+provider: anthropic-api
+prompt: |
+  Sos el asistente de acme en Slack. <@{{author}}> escribió: {{text}}
+conversation:
+  by: slack.thread          # la clave: canal + threadTs (o el ts del raíz si no hay hilo)
+  ttlDays: 7                # sin actividad, vence y se borra (default 7, hasta 90)
+  maxTokens: 40000          # tope de lo guardado, estimado (default 40000)
+  maxToolResultChars: 2000  # cada resultado de tool, recortado (default 2000)
+injects:                    # opcional: lo que llega mientras corre
+  - { on: [slack.message] }
+```
+
+- **La clave es el hilo**: `threadKey` del evento (`<canal>:<ts del raíz>`). El `slack.message`
+  trae además `channelType` (`im`, `mpim`, `group`, `channel`, si Slack lo manda) e `isPrivate`.
+- **Quién la retoma.** En un DM, un DM de grupo o un canal privado (`isPrivate`), sólo quien la
+  abrió: otra persona en ese hilo arranca una conversación aparte, sin ver la anterior (y la suya la
+  retoma ella después). En un canal público, cualquiera que escriba en el hilo: la persona eligió
+  hablar en público, así que la conversación es del hilo. El turno retomado empieza siempre con
+  quién escribe y qué («Mensaje de <@U…> en el hilo: …»), seguido del prompt de este turno rendido
+  como siempre.
+- **Cómo se sabe si el canal es privado**, sin llamar a Slack si se puede: el `channel_type` del
+  evento (lo trae todo `message`); lo aprendido de un evento anterior del mismo canal; el prefijo
+  del id (`D…` DM, `G…` privado o DM de grupo viejo; un `C…` no dice nada, los privados nuevos
+  también son `C…`). Sólo un `app_mention` (no trae `channel_type`) en un `C…` que el runner no vio
+  pregunta `conversations.info`, una vez por canal por hora (scopes `channels:read`,
+  `groups:read`). Si no se puede saber, es **privado**: el error cierra.
+- **Guardar.** Al terminar bien (eligió una salida), en `agent_conversation` del sqlite del runner:
+  sobrevive a un reinicio. Una corrida que falla, se corta, cede o pausa no guarda: queda la anterior.
+- **Qué se guarda** (`anthropic-api`): la conversación en texto. Cada llamada a una tool queda como
+  «[Llamaste a la tool `x` con …]» y su resultado recortado a `maxToolResultChars`; el `thinking` no
+  se guarda. Así, si cambia el prompt, el modelo, las tools o los MCP del agente, lo guardado sigue
+  sirviendo: una tool que ya no existe queda como texto. Por encima de `maxTokens` se cortan los
+  mensajes más viejos y quedan los últimos (el primero que queda lo avisa). **Todavía no** se
+  compacta (resumir lo viejo con el modelo). Un provider que no sabe guardar (`claude-cli`,
+  `remote:*`) corre como siempre, de cero.
+- **Una corrida a la vez por conversación.** Si llega otro mensaje mientras corre: con `injects`
+  de `slack.message`, se le inyecta **sólo si es del mismo hilo** y, en un privado, de la misma
+  persona (el resto sigue su camino como cualquier evento). Sin `injects`, o si no se inyecta, la
+  segunda corrida espera a que la primera suelte la conversación y retoma lo que dejó guardado.
+  Nunca dos escriben la misma: si la espera pasa de 15 minutos (una corrida colgada), arranca de
+  cero y no guarda.
+- **Traza.** Cada ejecución sigue siendo propia; la que retoma deja `conversation.resumed` con
+  `ia.conversation.id` y `ia.conversation.turns`, y un log «retomó la conversación X con N turnos».
+- **Privacidad.** Lo guardado es lo que el agente ya vio. Vence a los `ttlDays` sin actividad (no
+  se devuelve y la poda de la base la borra).
+
 **Qué cards muestra la bandeja: el `when` del proyecto** (`project.yaml`). Las mismas filas, sólo
 sobre la card (`item.labels`, `item.status`, `item.type`, `item.repos`, `item.blocked`); sin él,
 todas las cards del board. Es independiente del intake: cada uno filtra lo suyo.

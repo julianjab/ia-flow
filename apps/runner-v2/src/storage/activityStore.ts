@@ -26,9 +26,11 @@ import type { ImprovementStore } from '../assistant/ImprovementStore.js'
 import type { SlackProposalStore } from '../assistant/slack/SlackProposalStore.js'
 import type { TraceInsight } from '../assistant/TraceInsight.js'
 import type { RunnerConfig } from '../config/RunnerConfig.js'
+import type { AgentConversationStore } from '../engine/agentConversations.js'
 import { summarizeEvent } from '../inbox/eventSummary.js'
 import { pricingTable } from '../inbox/pricing.js'
 import { SqliteActivity } from '../inbox/SqliteActivity.js'
+import { SqliteAgentConversations } from './SqliteAgentConversations.js'
 import { SqliteConversationStore } from './SqliteConversationStore.js'
 import { SqliteImprovementStore } from './SqliteImprovementStore.js'
 import { SqliteSlackProposals } from './SqliteSlackProposals.js'
@@ -40,6 +42,8 @@ export interface ActivityStore {
   activity: SqliteActivity
   /** Las conversaciones del asistente, por login de GitHub. */
   conversations: ConversationStore
+  /** Las conversaciones de los agentes con `conversation:` (por hilo de Slack). */
+  agentConversations: AgentConversationStore
   /** Las mejoras que propuso un agente, esperando a una persona. */
   improvements: ImprovementStore
   /** Las propuestas publicadas en Slack, esperando un clic. */
@@ -101,6 +105,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
   const conversations = new SqliteConversationStore(database)
   const improvements = new SqliteImprovementStore(database)
   const slackProposals = new SqliteSlackProposals(database)
+  const agentConversations = new SqliteAgentConversations(database)
 
   // Hasta dónde llegó el vaciado de los payloads skipped, entre corridas de la poda.
   const skippedCursor: { at?: EventCursor } = {}
@@ -111,6 +116,7 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
       pricingTable(cfg.pricing),
     ),
     conversations,
+    agentConversations,
     improvements,
     slackProposals,
     traceInsight: new SqliteTraceInsight(database),
@@ -131,7 +137,14 @@ export function openActivityStore(cfg: RunnerConfig, path = databasePath(cfg)): 
       return () => traceListeners.delete(listener)
     },
     pruneSteps: () =>
-      pruneSteps(cfg, database, [improvements, slackProposals], conversations, skippedCursor),
+      pruneSteps(
+        cfg,
+        database,
+        [improvements, slackProposals],
+        conversations,
+        skippedCursor,
+        agentConversations,
+      ),
     close: () => database.close(),
   }
 }
@@ -149,6 +162,8 @@ function* pruneSteps(
   proposals: Array<{ prune(cutoff: string): void }>,
   conversations: { prune(cutoff: string): void },
   skipped: { at?: EventCursor },
+  /** Las de los agentes: vencen por su propio `ttlDays`, no por la retención de la bandeja. */
+  agentConversations?: { prune(now: number): number },
 ): Generator<unknown> {
   const events = daysAgo(cfg.inbox.retentionDays)
   const traces = daysAgo(cfg.inbox.traceRetentionDays ?? cfg.inbox.retentionDays)
@@ -168,6 +183,7 @@ function* pruneSteps(
   yield
   conversations.prune(daysAgo(cfg.inbox.conversationRetentionDays))
   yield
+  if (agentConversations) yield { agentConversations: agentConversations.prune(Date.now()) }
   // Lo que se borró vuelve al disco, si la base está en `auto_vacuum = INCREMENTAL`.
   yield* reader.vacuumSteps()
 }

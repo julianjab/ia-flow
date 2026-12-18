@@ -26,6 +26,7 @@ import type { MountedRunner } from '../boot.js'
 import { listenedTypes, SLACK_PREFIX } from './listening.js'
 import type { SlackThreadRoot } from './slack.js'
 import type { SlackClickSecrets } from './slackClickSecrets.js'
+import { ChannelPrivacy, privacyOf } from './slackPrivacy.js'
 import { ThreadRoots } from './slackRoot.js'
 
 const telemetryLog = createLogger('ia-flow-runner-v2.slack')
@@ -66,6 +67,9 @@ export const SLACK_MESSAGE_FIELDS: readonly EventFieldSchema[] = [
   { path: 'isThreadReply', type: 'boolean' },
   { path: 'authorIsBot', type: 'boolean' },
   { path: 'isDm', type: 'boolean' },
+  { path: 'channelType', type: 'string' },
+  { path: 'isPrivate', type: 'boolean' },
+  { path: 'threadKey', type: 'string' },
   { path: 'kind', type: 'string' },
   { path: 'eventId', type: 'string' },
   { path: 'mentions', type: 'list' },
@@ -146,6 +150,12 @@ export function slackActionEvent(event: SlackActionEvent): DomainEvent<Record<st
   )
 }
 
+/** La conversación de un mensaje: su canal y el `ts` del raíz de su hilo (el suyo si no está en
+ *  uno). Es la clave con la que un agente retoma su conversación (`conversation: slack.thread`). */
+export function slackThreadKey(channel: string, rootTs: string): string {
+  return `${channel}:${rootTs}`
+}
+
 /**
  * El `slack.message` de un mensaje: lo que trae y los hechos con los que una config decide si es
  * para este runner —`authorIsBot`, `mentionsBot` y, en una respuesta de hilo, `root` (quién abrió el
@@ -156,6 +166,9 @@ export function slackMessageEvent(
   event: SlackSocketEvent,
   botUserId: string | undefined,
   root?: SlackThreadRoot,
+  /** Si el canal es privado (`ChannelPrivacy`). Default: lo que dicen su tipo y su id; si no
+   *  alcanza, privado. */
+  isPrivate: boolean = privacyOf(event.channel, event.channelType) ?? true,
 ): DomainEvent<Record<string, unknown>> {
   return createEvent(
     SLACK_MESSAGE,
@@ -168,6 +181,9 @@ export function slackMessageEvent(
       isThreadReply: event.isThreadReply,
       authorIsBot: event.fromBot,
       isDm: event.isDm,
+      ...(event.channelType ? { channelType: event.channelType } : {}),
+      isPrivate,
+      threadKey: slackThreadKey(event.channel, event.threadTs ?? event.ts),
       kind: event.kind,
       eventId: event.eventId,
       mentions: event.mentions,
@@ -202,7 +218,8 @@ export interface SlackIngress {
  */
 export async function startSlackIngress(
   mounted: Pick<MountedRunner, 'pipelines' | 'engine'>,
-  slack: Pick<SlackClient, 'enabled' | 'botUserId' | 'replies'>,
+  slack: Pick<SlackClient, 'enabled' | 'botUserId' | 'replies'> &
+    Partial<Pick<SlackClient, 'channelIsPrivate'>>,
   options: SlackIngressOptions,
 ): Promise<SlackIngress | undefined> {
   const { log } = options
@@ -210,6 +227,10 @@ export async function startSlackIngress(
   // sigue igual (de otros bots sólo pasan las respuestas de hilo, `parseSlackEvent`).
   const botUserId = slack.enabled ? await slack.botUserId().catch(() => undefined) : undefined
   const roots = new ThreadRoots(slack, botUserId)
+  const channelIsPrivate = slack.channelIsPrivate?.bind(slack)
+  const privacy = new ChannelPrivacy(
+    slack.enabled && channelIsPrivate ? (channel) => channelIsPrivate(channel) : undefined,
+  )
   /** El raíz del hilo de una respuesta: sin bot token, o si Slack no contesta, el evento va sin él. */
   const rootOf = async (event: SlackSocketEvent) => {
     if (!event.isThreadReply || !event.threadTs || !slack.enabled) return undefined
@@ -234,8 +255,18 @@ export async function startSlackIngress(
       })
     }
   }
-  const dispatch = async (event: SlackSocketEvent) =>
-    send(slackMessageEvent(event, botUserId, await rootOf(event)), `${event.channel} ${event.ts}`)
+  const dispatch = async (event: SlackSocketEvent) => {
+    // Nada se pregunta a Slack si ninguna pipeline escucha el mensaje.
+    if (!listenedTypes(mounted, [SLACK_PREFIX]).has(SLACK_MESSAGE)) return
+    const [root, isPrivate] = await Promise.all([
+      rootOf(event),
+      privacy.of(event.channel, event.channelType),
+    ])
+    return send(
+      slackMessageEvent(event, botUserId, root, isPrivate),
+      `${event.channel} ${event.ts}`,
+    )
+  }
   const dispatchHome = (event: SlackHomeOpenedEvent) =>
     send(slackHomeOpenedEvent(event), event.user)
   const dispatchAction = (event: SlackActionEvent) => {

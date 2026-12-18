@@ -1,4 +1,5 @@
 import { createLogger, traced } from '@ia-flow/telemetry'
+import type { ConversationMemory } from '../agent/ConversationMemory.js'
 import {
   Capabilities,
   type CapabilityBindings,
@@ -92,6 +93,9 @@ export interface EngineOptions {
    *  aviso y queda en `steps.interruption.reason` (ej. "la tarjeta pasó a Review"). Default: el
    *  tipo del evento y la pipeline que viene. */
   interruptReason?: (event: DomainEvent<any>, pipeline: Pipeline) => string
+  /** Dónde guarda y retoma su conversación un agente con `conversation:` (ver
+   *  `ConversationMemory`). Sin esto, esos agentes arrancan de cero en cada ejecución. */
+  conversations?: ConversationMemory
   /** Dónde anotar cada evento despachado y qué se decidió con él (ver `DispatchJournal`). */
   dispatchJournal?: DispatchJournal
   /** A quién contarle lo que pasó con un evento frente a la ejecución de su task — ej. que ninguna
@@ -191,6 +195,7 @@ export class Engine {
       ...(opts.interruptReason ? { interruptReason: opts.interruptReason } : {}),
       ...(opts.revalidate ? { revalidate: opts.revalidate } : {}),
       ...(opts.feedback ? { feedback: opts.feedback } : {}),
+      ...(opts.conversations ? { conversations: opts.conversations } : {}),
       listening: () => this.listening,
     })
     this.redelivery = new Redelivery({

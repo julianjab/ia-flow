@@ -89,6 +89,8 @@ export interface MountEngineOptions {
   revalidate?: EngineOptions['revalidate']
   /** A quién contarle lo que pasó con un evento (ver `EngineOptions.feedback`). */
   feedback?: EngineOptions['feedback']
+  /** La memoria de los agentes con `conversation:` (ver `EngineOptions.conversations`). */
+  conversations?: EngineOptions['conversations']
 }
 
 export interface MountedEngine {
@@ -184,6 +186,7 @@ export function mountEngine(config: EngineSection, opts: MountEngineOptions): Mo
     ...(opts.dispatchJournal ? { dispatchJournal: opts.dispatchJournal } : {}),
     ...(opts.revalidate ? { revalidate: opts.revalidate } : {}),
     ...(opts.feedback ? { feedback: opts.feedback } : {}),
+    ...(opts.conversations ? { conversations: opts.conversations } : {}),
   })
   const unsubscribe = engine.start()
   const ticker = config.tick ? setInterval(() => engine.tick(), config.tick.everyMs) : undefined

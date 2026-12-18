@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ConversationMemory } from '../agent/ConversationMemory.js'
 import type { ToolInputSchema } from '../agent/SchemaTool.js'
 import type { CapabilityInvoker } from '../capability/Capabilities.js'
 import { Conditional, type ConditionalProps } from '../condition/Conditional.js'
@@ -51,6 +52,9 @@ export interface PipelineExecutionContext {
    *  `Engine`; un agente que corre fuera de una pipeline (una capacidad, un sub-agente) no lo ve
    *  y no los ocupa. */
   limits?: ConcurrencyLimits
+  /** Dónde guarda y retoma su conversación un agente con `conversation:` (ver
+   *  `ConversationMemory`). Lo pone el `Engine` (`EngineOptions.conversations`). */
+  conversations?: ConversationMemory
   /** Se está retomando un paso donde quedó (ver `Checkpoint.state`). Lo pone `Pipeline.execute`
    *  mientras corre lo que retoma. */
   resume?: StepResume
@@ -291,9 +295,10 @@ export abstract class Runnable extends Conditional {
   /**
    * Si este paso, mientras es el activo de su ejecución, acepta que le inyecten `event` (lo lee
    * en su próxima vuelta en vez de que el evento espere a que termine). Default: no — sólo un
-   * `Agent` en su loop con el modelo tiene quién lo lea.
+   * `Agent` en su loop con el modelo tiene quién lo lea. `executionId` es la ejecución que lo
+   * ofrece: un agente que corre en varias a la vez decide por la corrida de ESA.
    */
-  accepts(_event: DomainEvent<any>): boolean {
+  accepts(_event: DomainEvent<any>, _executionId?: string): boolean {
     return false
   }
 

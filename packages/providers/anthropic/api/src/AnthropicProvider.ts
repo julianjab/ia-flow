@@ -1,5 +1,7 @@
 import {
+  type ConversationLimits,
   FAIL_TOOL_NAME,
+  type KeptConversation,
   type Provider,
   type ProviderRunContext,
   type ProviderRunOutput,
@@ -18,6 +20,7 @@ import {
 } from './AnthropicClient.js'
 import { buildContextManagement, CONTEXT_MANAGEMENT_BETA, toolResultContent } from './context.js'
 import {
+  assistantContent,
   awaitsServerCalls,
   dropUnknownToolReferences,
   knownToolNames,
@@ -27,6 +30,7 @@ import {
 } from './conversation.js'
 import { toolRoundsNotice } from './limits.js'
 import { loadMcpTools, type McpEndpoint, mcpEndpoints } from './mcpTools.js'
+import { keepConversation } from './memory.js'
 import {
   type AnthropicAgentProviderConfig,
   type AnthropicEffort,
@@ -198,7 +202,8 @@ async function withInjectedMessages(
 
 /**
  * La conversación que se retoma (`ctx.resume`), con lo que pasó mientras tanto sumado al último
- * turno del usuario — que es siempre el de los resultados de tools de la vuelta en la que quedó.
+ * turno del usuario — el de los resultados de tools de la vuelta en la que quedó — o, si terminó
+ * en el asistente (una conversación de otra ejecución que cerró con texto), como un turno nuevo.
  * Una conversación que no es de este provider se ignora: se empieza del prompt.
  */
 function resumedConversation(ctx: ProviderRunContext): AnthropicMessage[] | undefined {
@@ -206,7 +211,8 @@ function resumedConversation(ctx: ProviderRunContext): AnthropicMessage[] | unde
   if (!resume || !isConversation(resume.conversation)) return undefined
   const conversation = resume.conversation
   const last = conversation.at(-1)
-  const note = { type: 'text', text: `[Mientras esperabas]\n${resume.message}` }
+  const heading = resume.heading ?? '[Mientras esperabas]'
+  const note = { type: 'text', text: `${heading}\n${resume.message}` }
   if (last?.role !== 'user') return [...conversation, { role: 'user', content: [note] }]
   const content = Array.isArray(last.content)
     ? [...last.content, note]
@@ -393,7 +399,12 @@ export class AnthropicProvider implements Provider {
           continue
         }
         const text = data.content.find((block) => block.type === 'text')?.text ?? ''
-        return { outcome: opts.resolveOutcome?.(text) ?? 'success', summary: text }
+        const outcome = opts.resolveOutcome?.(text) ?? 'success'
+        if (!ctx.keepsConversation) return { outcome, summary: text }
+        // La conversación con este cierre: la que se guarda entre ejecuciones (`conversation:`).
+        const closing = assistantContent(data.content)
+        const conversation = closing.length > 0 ? withAssistant(messages, closing) : messages
+        return { outcome, summary: text, conversation }
       }
 
       if (data.stop_reason === 'pause_turn') {
@@ -473,6 +484,14 @@ export class AnthropicProvider implements Provider {
       // Si el proceso muere acá, se retoma desde esta vuelta.
       ctx.saveConversation?.(messages)
     }
+  }
+
+  /** Lo que se guarda de una conversación entre ejecuciones: en texto y con topes (`memory.ts`). */
+  keepConversation(
+    conversation: unknown,
+    limits: ConversationLimits,
+  ): KeptConversation | undefined {
+    return keepConversation(conversation, limits)
   }
 
   /**

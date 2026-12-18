@@ -3,6 +3,7 @@ export {
   parseMentions,
   parseSlackEvent,
   parseSlackHomeOpened,
+  type SlackChannelType,
   type SlackHomeOpenedEvent,
   type SlackSocketEvent,
   stripMention,
