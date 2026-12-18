@@ -391,3 +391,63 @@ describe('DelegateDesk: repeated timeouts', () => {
     expect(ws.released).toHaveLength(2)
   })
 })
+
+describe('DelegateDesk: after the grace', () => {
+  it('a run still alive past the grace gives its place back once: no negative count, no freeing another run', async () => {
+    // Un provider que no mira la señal y termina cuando el test lo decide.
+    const finish: Array<() => void> = []
+    const registry = new ProviderRegistry().register({
+      id: 'deaf',
+      run: () =>
+        new Promise((resolve) => {
+          finish.push(() => resolve({ outcome: 'error' }))
+        }),
+    })
+    const refiner = new Agent({ id: 'refiner', provider: 'deaf', prompt: 'p' }, registry)
+    const desk = new DelegateDesk({
+      timeoutMs: 20,
+      abortGraceMs: 60,
+      limits: new DelegateLimits({ global: 1, perPerson: 9, perChannel: 9 }),
+    })
+    const options = parseDelegateOptions(
+      { agents: { refiner: { as: 'draft_prd', description: 'Arma un PRD técnico' } } },
+      'w',
+    )
+    const declaration = desk.declare({ sourceId: 'acme', caller: 'codi', options, where: 'w' })
+    desk.connect({
+      agentOf: () => refiner,
+      registry,
+      workspace: workspace(),
+      githubForRepo: () => github(),
+      users: { alice: { id: 'UALICE' } },
+    })
+    const call = (n: number) =>
+      desk.run({
+        declaration,
+        agentId: 'refiner',
+        target: options.agents.refiner as never,
+        input: { repo: 'acme/api', request: 'Armá el PRD de login con SSO' },
+        repos: ['acme/api'],
+        ctx: {
+          event: createEvent('slack.message', { author: 'UALICE', channel: `D${n}`, ts: '1.0' }),
+          steps: {},
+          bus: new EventBus(),
+          pipelineId: `slack-${n}`,
+        },
+      })
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+    await expect(call(1)).rejects.toThrow(/pasó su plazo/)
+    // Dentro de la gracia, la vencida sigue contando.
+    await expect(call(2)).rejects.toThrow(/en el runner/)
+    // Pasada la gracia (la 1 sigue viva), su lugar se libera y entra otra.
+    await wait(80)
+    const second = call(3).catch((err: Error) => err)
+    await wait(5)
+    // La 1 termina recién ahora: su lugar ya se había soltado y no suelta el de la 3.
+    finish[0]?.()
+    await wait(5)
+    await expect(call(4)).rejects.toThrow(/en el runner/)
+    expect(String(await second)).toMatch(/pasó su plazo/)
+  })
+})
