@@ -40,11 +40,13 @@ export class SlackClient {
     return Boolean(this.token())
   }
 
-  /** Publica en un canal, o dentro de un hilo con `threadTs`. */
+  /** Publica en un canal, o dentro de un hilo con `threadTs`. Con `blocks` (Block Kit), `text` es
+   *  el resumen que se ve en la notificación. */
   async postMessage(input: {
     channel: string
     text: string
     threadTs?: string
+    blocks?: unknown[]
   }): Promise<{ channel: string; ts: string }> {
     const { channel, ts } = await this.call<{ channel: string; ts: string }>(
       'chat.postMessage',
@@ -52,10 +54,44 @@ export class SlackClient {
         channel: input.channel,
         text: input.text,
         ...(input.threadTs ? { thread_ts: input.threadTs } : {}),
+        ...(input.blocks?.length ? { blocks: input.blocks } : {}),
       },
       'POST',
     )
     return { channel, ts }
+  }
+
+  /** Reemplaza un mensaje del bot (`chat.update`): sin `blocks`, le saca los que tenía (los botones). */
+  async updateMessage(input: {
+    channel: string
+    ts: string
+    text: string
+    blocks?: unknown[]
+  }): Promise<void> {
+    await this.call(
+      'chat.update',
+      { channel: input.channel, ts: input.ts, text: input.text, blocks: input.blocks ?? [] },
+      'POST',
+    )
+  }
+
+  /** Un mensaje que sólo ve `user` (`chat.postEphemeral`), en el canal o el hilo. */
+  async postEphemeral(input: {
+    channel: string
+    user: string
+    text: string
+    threadTs?: string
+  }): Promise<void> {
+    await this.call(
+      'chat.postEphemeral',
+      {
+        channel: input.channel,
+        user: input.user,
+        text: input.text,
+        ...(input.threadTs ? { thread_ts: input.threadTs } : {}),
+      },
+      'POST',
+    )
   }
 
   /** Publica la pestaña Home de la app para `userId`: reemplaza la vista entera con `blocks`
