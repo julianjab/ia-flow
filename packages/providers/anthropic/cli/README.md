@@ -74,9 +74,9 @@ providerRegistry.register(
       `printf`, sin red) que niega cualquier tool `mcp__<servidor>__*` de un servidor que no está
       en el `--mcp-config`. Lo que el CLI cargue de más no se puede llamar: uno propio de una
       versión nueva, Chrome, `computer-use`, el IDE o un conector de claude.ai. Un nombre que el
-      CLI normalice distinto también queda negado. El matcher está probado con tests sobre los
-      nombres de tools reales. Falta una prueba con el CLI real que intente llamar una tool
-      negada: necesita mandar un prompt al modelo.
+      CLI normalice distinto también queda negado. Probado con el CLI real (2.1.352, `-p` con
+      haiku): con dos MCP locales, la tool del que no está en la lista vuelve como
+      `PreToolUse:… hook error` y aparece en `permission_denials`; la del permitido contesta.
     - Además, para que no se carguen, la sesión va con `--no-chrome` y el `--settings` apaga
       `BUILTIN_PLUGIN_MCPS`. `computer-use` arranca apagado; ia-flow no lo apaga (no hay clave
       conocida para eso), pero sus tools quedan negadas por la lista.
