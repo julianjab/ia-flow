@@ -21,6 +21,7 @@ no código de acá. El modelo completo (pipelines, intake, providers, MCP) está
 | `board/` | el `Board` de cada proyecto: Project v2, issues con labels o con su Status nativo, y su registro (`Boards`) | cambia dónde vive el estado de una task o cómo se traducen sus webhooks (`project.yaml` → `board:`) |
 | `inbox/` | la bandeja de la web, su API, tareas, ingresos | la web necesita ver o hacer algo |
 | `assistant/` | el asistente de la web | cambia el asistente |
+| `delegate/` | `delegate_agent`: un agente delega en otro de la config, sin task, sobre una copia de solo lectura (`DelegateDesk`, el armado del delegado, quién pide y si puede leer el repo, topes) | cambia qué puede hacer un agente delegado o cómo se le pide |
 | `storage/` | SQLite: actividad, conversaciones, ejecuciones | cambia qué se persiste |
 | `telemetry/` | OTLP, heartbeat | trazas, logs, métricas |
 | `workspace/` | clones y worktrees de las tasks | cambia dónde o cómo trabaja un agente en disco |

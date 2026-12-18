@@ -22,6 +22,7 @@ import type { WorkspaceManager, WorkspaceSession } from '@ia-flow/workspace'
 import type { AssistantDesk } from '../assistant/AssistantDesk.js'
 import type { Boards } from '../board/Boards.js'
 import type { ProjectConfig } from '../config/RunnerConfig.js'
+import type { DelegateDesk } from '../delegate/DelegateDesk.js'
 import type { LocalClaims } from '../engine/LocalClaims.js'
 import type { TaskDesk } from '../inbox/TaskDesk.js'
 import type { UserCommentLedger } from '../intake/heldComments.js'
@@ -71,6 +72,9 @@ export interface RunnerServices {
   slackUsers: SlackUserDirectory
   /** Los pedidos abiertos al asistente de la web: las actions `assistant_*` encuentran el suyo. */
   assistant: AssistantDesk
+  /** Las delegaciones de un agente en otro de la config (`delegate_agent`): se conecta a los
+   *  agentes al montar. */
+  delegates: DelegateDesk
   /** Lo que el runner hace sobre una task fuera de GitHub (relanzar, re-ejecutar el review). */
   tasks: TaskDesk
   /** Los comentarios que el runner publicó a nombre de una persona (`post_user_comment`): el intake

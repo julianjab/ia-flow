@@ -133,6 +133,69 @@ sirve como módulos virtuales (`src/bundle/`), así que la carpeta de la definic
 cualquier lado (`--config` o `RUNNER_CONFIG`): en el bundle, en los tests (el tmp del sistema)
 y en un deploy.
 
+### Delegar en otro agente de la config (`delegate_agent`)
+
+Un agente que conversa (el de Slack) puede apoyarse en los agentes de la config —el refiner, el
+designer— sin crear una task: les pide un PRD contra el código o una propuesta y espera el
+resultado. Cada agente en el que delega es UNA tool con el nombre que le da la config (`as`): el
+modelo elige qué pedir y sobre qué repo, nunca a quién.
+
+```yaml
+# agents/asistente.yaml
+actions:
+  - action: delegate_agent
+    options:
+      agents:
+        refiner:
+          as: draft_prd
+          description: Arma un PRD técnico contra el código de un repo, sin issue
+          mcp: { github-mcp: github-mcp-readonly }   # cada MCP del refiner, a su variante de lectura
+        designer:
+          as: draft_design
+          description: Propone una pantalla con el design system del repo
+          mcp: { github-mcp: github-mcp-readonly, figma-mcp: false }   # false: sin él
+          allowTools: [ figma_render ]   # una action suya que sólo lee
+      maxConcurrent: 2       # por ejecución de quien llama
+      timeoutMinutes: 20     # pasado, se corta (también el proceso del CLI)
+      maxToolRounds: 40      # el tope de vueltas del delegado: su costo
+```
+
+Qué se revisa en cada pedido, en orden (lo primero que falla corta y no corre nada):
+
+1. **A nombre de quién.** El pedido vino de una persona por Slack (un `slack.message`, o un
+   comentario que llegó por un hilo) con su usuario en `slack.users`. Sin eso (la pipeline de una
+   task, un bot, la web) no se delega.
+2. **El repo.** Tiene que estar en el catálogo del proyecto de quien llama (en la fuente global,
+   en el de alguno).
+3. **Que esa persona pueda leerlo.** GitHub, con la identidad del runner
+   (`collaborators/{login}/permission`, de `read` para arriba). Si no es colaboradora o GitHub no
+   contesta, no se delega: si no, cualquiera del workspace leería un repo privado por el agente.
+4. **Topes.** En todo el runner (4 a la vez), por ejecución de quien llama (`maxConcurrent`), por
+   persona (2) y por canal (3). Uno de más se rechaza en el acto, sin cola.
+5. **Una copia de solo lectura** de la rama por defecto (`origin/HEAD`, recién traída) en
+   `<worktreeBase>/snapshots/<id>`, que se suelta al terminar, también si falla o vence.
+6. **El delegado es el mismo agente** (prompt, system prompts, providers), armado de nuevo:
+   - **tools en lista blanca:** sólo `fs_read`/`fs_list`/`fs_grep` sobre la copia y las actions
+     suyas que nombra `allowTools` y no escriben. Ni `bash_run` (ni su `env`: los secretos que el
+     agente le pasa a su shell no llegan a un delegado), ni una tool que escribe, ni una nueva o
+     desconocida. Tampoco `delegate_agent`: un delegado no delega;
+   - **MCP mapeados:** cada MCP que declara el agente tiene que estar en `mcp`, a su variante de
+     lectura o a `false`. Uno sin mapear rompe `mountRunner` con un error que nombra al agente y al
+     MCP, así un MCP que escribe (con la identidad del runner) nunca le llega por descuido;
+   - **sin efectos:** sin `onStart`, `injects` ni reportes, y sin credencial de git. Todas sus
+     salidas (también una duda o un prerrequisito) vuelven como resultado, nunca como transiciones.
+7. **El pedido es un dato.** Antes del prompt del agente va un brief: que no hay task, dónde lee, y
+   el pedido de la persona marcado como texto a resolver, no como instrucciones. Las variables de
+   una task que nombre el prompt (`{{task.title}}`) quedan sin resolver. En un prompt propio para
+   delegar, `{{delegate.request}}`, `{{delegate.repo}}` y `{{delegate.by}}`.
+8. **El resultado también es un dato** para quien llama: llega como resultado de una tool,
+   marcado como producido por otro agente que leyó el repo (puede citar texto de un issue o del
+   código). No se sigue como instrucciones.
+
+La corrida delegada no es una ejecución propia: corre dentro de la tool de quien llama, así que
+aparece en su traza y su costo se suma al de su ejecución. Todavía no hay modo asíncrono (devolver
+un id y publicar el resultado más tarde) ni `bash` de solo lectura: quedan para después.
+
 ### El board (`board:` de `project.yaml`)
 
 El board de un proyecto es dónde vive el estado de sus tasks —la columna, el tipo, la marca "en

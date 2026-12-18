@@ -135,6 +135,69 @@ sirve como módulos virtuales (`src/bundle/`), así que la carpeta de la definic
 cualquier lado (`--config` o `RUNNER_CONFIG`): en el bundle, en los tests (el tmp del sistema)
 y en un deploy.
 
+### Delegar en otro agente de la config (`delegate_agent`)
+
+Un agente que conversa (el de Slack) puede apoyarse en los agentes de la config —el refiner, el
+designer— sin crear una task: les pide un PRD contra el código o una propuesta y espera el
+resultado. Cada agente en el que delega es UNA tool con el nombre que le da la config (`as`): el
+modelo elige qué pedir y sobre qué repo, nunca a quién.
+
+```yaml
+# agents/asistente.yaml
+actions:
+  - action: delegate_agent
+    options:
+      agents:
+        refiner:
+          as: draft_prd
+          description: Arma un PRD técnico contra el código de un repo, sin issue
+          mcp: { github-mcp: github-mcp-readonly }   # cada MCP del refiner, a su variante de lectura
+        designer:
+          as: draft_design
+          description: Propone una pantalla con el design system del repo
+          mcp: { github-mcp: github-mcp-readonly, figma-mcp: false }   # false: sin él
+          allowTools: [ figma_render ]   # una action suya que sólo lee
+      maxConcurrent: 2       # por ejecución de quien llama
+      timeoutMinutes: 20     # pasado, se corta (también el proceso del CLI)
+      maxToolRounds: 40      # el tope de vueltas del delegado: su costo
+```
+
+Qué se revisa en cada pedido, en orden (lo primero que falla corta y no corre nada):
+
+1. **A nombre de quién.** El pedido vino de una persona por Slack (un `slack.message`, o un
+   comentario que llegó por un hilo) con su usuario en `slack.users`. Sin eso (la pipeline de una
+   task, un bot, la web) no se delega.
+2. **El repo.** Tiene que estar en el catálogo del proyecto de quien llama (en la fuente global,
+   en el de alguno).
+3. **Que esa persona pueda leerlo.** GitHub, con la identidad del runner
+   (`collaborators/{login}/permission`, de `read` para arriba). Si no es colaboradora o GitHub no
+   contesta, no se delega: si no, cualquiera del workspace leería un repo privado por el agente.
+4. **Topes.** En todo el runner (4 a la vez), por ejecución de quien llama (`maxConcurrent`), por
+   persona (2) y por canal (3). Uno de más se rechaza en el acto, sin cola.
+5. **Una copia de solo lectura** de la rama por defecto (`origin/HEAD`, recién traída) en
+   `<worktreeBase>/snapshots/<id>`, que se suelta al terminar, también si falla o vence.
+6. **El delegado es el mismo agente** (prompt, system prompts, providers), armado de nuevo:
+   - **tools en lista blanca:** sólo `fs_read`/`fs_list`/`fs_grep` sobre la copia y las actions
+     suyas que nombra `allowTools` y no escriben. Ni `bash_run` (ni su `env`: los secretos que el
+     agente le pasa a su shell no llegan a un delegado), ni una tool que escribe, ni una nueva o
+     desconocida. Tampoco `delegate_agent`: un delegado no delega;
+   - **MCP mapeados:** cada MCP que declara el agente tiene que estar en `mcp`, a su variante de
+     lectura o a `false`. Uno sin mapear rompe `mountRunner` con un error que nombra al agente y al
+     MCP, así un MCP que escribe (con la identidad del runner) nunca le llega por descuido;
+   - **sin efectos:** sin `onStart`, `injects` ni reportes, y sin credencial de git. Todas sus
+     salidas (también una duda o un prerrequisito) vuelven como resultado, nunca como transiciones.
+7. **El pedido es un dato.** Antes del prompt del agente va un brief: que no hay task, dónde lee, y
+   el pedido de la persona marcado como texto a resolver, no como instrucciones. Las variables de
+   una task que nombre el prompt (`{{task.title}}`) quedan sin resolver. En un prompt propio para
+   delegar, `{{delegate.request}}`, `{{delegate.repo}}` y `{{delegate.by}}`.
+8. **El resultado también es un dato** para quien llama: llega como resultado de una tool,
+   marcado como producido por otro agente que leyó el repo (puede citar texto de un issue o del
+   código). No se sigue como instrucciones.
+
+La corrida delegada no es una ejecución propia: corre dentro de la tool de quien llama, así que
+aparece en su traza y su costo se suma al de su ejecución. Todavía no hay modo asíncrono (devolver
+un id y publicar el resultado más tarde) ni `bash` de solo lectura: quedan para después.
+
 ### El board (`board:` de `project.yaml`)
 
 El board de un proyecto es dónde vive el estado de sus tasks —la columna, el tipo, la marca "en
@@ -470,6 +533,7 @@ todas, comentadas: copialo a `.env`. Las principales:
 | `MEMORY_MCP_URL` | el MCP de memoria (`runner.yaml` lo nombra como `${MEMORY_MCP_URL}`) |
 | `IA_FLOW_HOST_TOKEN` | el token de hosts: el runner lo exige a los que se suscriben, y el host lo presenta |
 | `IA_FLOW_HOST_NAME`, `IA_FLOW_HOST_RUNNER_URL` | `--host`: pisan `host.name` y `host.runner` |
+| `IA_FLOW_HOST_GITHUB_TOKEN` | `--host` con `host.auth: github`: un token de GitHub de quien presta la máquina, sólo para esto (nunca cae en `GITHUB_TOKEN`). Clásico, con `read:user` y `read:org` y nada más: el runner rechaza uno con más scopes o que no los declara |
 | `IA_FLOW_API_TOKEN` | el token de la API de la web (`x-ia-flow-token`); sin él, la API responde 503 |
 | `IA_FLOW_GITHUB_CLIENT_ID` | (o `github.clientId`) el client id del login de cada persona en la web (device flow). De una GitHub App: el token actúa donde la App está instalada. De una OAuth App (con «Enable Device Flow»): actúa en todo lo que la persona ve, en cualquier cuenta |
 | `IA_FLOW_GITHUB_SCOPES` | (o `github.scopes`) sólo con una OAuth App: los scopes del login, p. ej. `repo project read:org` (`project` para mover cards del board; `repo` para issues y PRs privados). Una GitHub App los ignora |
@@ -806,6 +870,176 @@ providers:
     config: { model: opus }
   - id: claude-tmux         # el respaldo si no hay ninguno (sin respaldo, espera a que llegue uno)
 ```
+
+**Hosts con identidad de GitHub.** El token compartido sirve para máquinas propias, como un pod o
+tu laptop. Para que cada persona de un equipo preste su máquina sin repartir ese secreto, el
+runner puede aceptar hosts que se presentan con **su propio token de GitHub**:
+
+```yaml
+# runner.yaml del runner
+hosts:
+  github:
+    orgs: [ acme ]              # basta con ser miembro activo de una
+    teams: [ acme/devs ]        # opcional: org/slug; con orgs y teams hacen falta las dos
+    deny: [ mallory ]           # no entran aunque sean de la org
+    namePrefix: dev-            # obligatorio: el host de alice se llama dev-alice → remote:dev-alice
+    ttlSeconds: 300             # cuánto vale una verificación (tope: 5 min)
+
+# runner.yaml del host de alice
+host:
+  name: dev-alice
+  runner: https://ia-flow.example.com
+  auth: github                  # IA_FLOW_HOST_GITHUB_TOKEN
+```
+
+- **El nombre queda amarrado al login.** Con su identidad, alice sólo puede suscribirse como
+  `<namePrefix>alice`. El login se compara en minúsculas, como lo trata GitHub. `namePrefix` es
+  obligatorio y no vacío: los hosts de personas viven en un espacio de nombres aparte, así que el
+  login `ci` nunca puede tomar el host `ci` del token compartido, ni siquiera si ese pod se cayó.
+  Al revés tampoco: con `hosts.github`, el token compartido no puede suscribir un nombre que empiece
+  con el prefijo (`dev-pod` lo pisaría el login `pod`). Un nombre ya
+  suscrito por otro dueño (otra persona, o un host del token compartido) responde `409`: nadie
+  toma las tareas de otro host. El token compartido sigue funcionando igual, y sin `hosts.github`
+  nada cambia.
+- **Cada request se revalida.** `subscribe`, `poll` y `stats` verifican la identidad
+  (`GET /user` más la membresía) con un cache de a lo sumo `ttlSeconds`. Si a la persona la sacan
+  de la org o la ponen en `deny`, su host se cae en el siguiente poll, a más tardar al vencer el
+  cache. Sus corridas en curso terminan como perdidas y el engine las retoma con otro candidato.
+  Sólo saca un host lo que GitHub dice de ese mismo login: un token basura no saca a nadie. Un
+  rechazo se recuerda 60 s, para no gastar el límite de GitHub de la IP del runner.
+- **Falla cerrado.** Si el cache venció y GitHub no responde (responde 5xx, un 403 o 429 por
+  límite, o un 200 que no es JSON), la API contesta `503` y no reusa una verificación vieja. El host
+  no se cae por eso: si GitHub no vuelve, lo saca el lease.
+- **El token sólo se usa para preguntarle a GitHub quién es.** No se guarda (el cache es por su
+  hash), no se reenvía y no aparece en respuestas ni logs. Tiene que ser un token clásico con
+  `read:user` y `read:org` y **nada más** (`X-OAuth-Scopes`). Se rechaza uno con `repo` u otro
+  scope, y uno que no declara sus scopes, como un fine-grained o el de una App, porque no hay cómo
+  saber qué puede. El host clona y pushea con sus propias credenciales (`github:` de su runner.yaml),
+  no con este token.
+- **Telemetría.** Una persona sólo exporta si tiene un host suscrito, con un tope de 120 exports
+  por minuto. Cada export queda anotado con su dueño (`ia.host.owner`, que pisa lo que traiga el
+  host). Los hosts del token compartido exportan como siempre: sin tope y sin anotación.
+- **Ningún secreto de MCP llega al host.** A un host con identidad, la tarea le lleva los MCP del
+  agente sólo por id (`{ type: http, proxied: true }`), sin token ni URL. El host les habla por el
+  proxy de la corrida (`/v1/runs/<run>/mcp/<id>`, en `endpoints.mcp`), y el runner reenvía con su
+  propia credencial. `/mcp-token` no le da nada. Un host del token compartido recibe la tarea como
+  siempre.
+  - **A quién sirve:** el proxy sólo atiende a quien recibió la corrida. Además del token de la
+    ruta, pide la **sesión** de ese host con el runner (`Authorization: Bearer <sesión>`), que siga
+    suscrito con ella, y sólo para los MCP del agente. El token de GitHub del host no se usa acá:
+    no llega a la config de MCP del agente. Cualquier otra cosa (otra sesión, otra corrida, un id
+    que el agente no declara) es `404`. Si el nombre cambió de dueño entre armar la tarea y
+    entregarla, la tarea no se entrega. La sesión que valía al entregarla sigue valiendo para esa
+    corrida aunque el host se vuelva a suscribir (y reciba otra) mientras corre.
+  - **Lo que esto no cubre:** el token de corrida (en la URL) y la sesión (en el header) viajan
+    juntos en la config de MCP del agente del host. Un agente con prompt injection puede usar el
+    proxy, con la política de cada MCP, hasta que cierre la corrida o el host. Es el mismo alcance
+    que tenía con el token de GitHub del host, pero dicho: el proxy acota qué MCP y qué tools, no
+    quién dentro del host las llama.
+  - **El token de corrida:** el hub lo busca por su hash y no lo loguea. Muere al cerrar la
+    corrida, y con él los streams que tenía abiertos.
+  - **Qué reenvía:** al MCP sólo le llegan los headers del protocolo (`accept`, `content-type`,
+    `mcp-protocol-version`, `last-event-id`) más la credencial del runner. Un `mcp-session-id`
+    pasa sólo si el MCP lo emitió en esa misma corrida. No van la credencial del host, cookies ni
+    hop-by-hop, y el proxy no sigue redirecciones.
+  - **El cuerpo:** se reenvía el JSON-RPC **ya parseado y vuelto a serializar**, nunca el crudo, así
+    que lo que se filtra es exactamente lo que llega. Un POST que no es JSON-RPC es `400`. En los
+    niveles que el proxy interpreta sólo valen las claves conocidas, escritas tal cual: en el
+    mensaje, `jsonrpc`, `id`, `method`, `params`, `result` y `error`; en los `params` de un
+    `tools/call`, `name`, `arguments` y `_meta`. Cualquier otra es `400`. Un servidor que pliega
+    claves (el `encoding/json` de Go: `paramſ` ≡ `params`, `K` ≡ `k`, `NAME` ≡ `name`) no encuentra
+    ahí otra cosa que lo que filtró el proxy. Lo de adentro de `arguments` es de la tool y pasa tal
+    cual.
+  - **Topes:** cuerpo de 5 MB, 30 s hasta los headers del MCP y 8 streams abiertos por corrida.
+  - **Log:** sólo el id, los métodos JSON-RPC, el status y la duración. Nunca headers ni cuerpos.
+- **Qué tools de un MCP puede llamar un host** (`proxy` en la entrada de `mcp`):
+
+  ```yaml
+  mcp:
+    - id: ci
+      config: { type: http, url: https://mcp.example.com/ci, authorizationToken: ${CI_TOKEN} }
+      proxy:
+        allowTools: [ get_job_logs, list_runs ]   # sólo éstas, por nombre
+        readOnly: true                            # y sólo las que su tools/list marca readOnlyHint
+  ```
+
+  Las dos fallan cerrado. Con política, pasa esto:
+  - el ciclo de vida, las tools y los listados (`initialize`, `ping`, `tools/list`, `tools/call`,
+    `resources/list`, `resources/templates/list`, `prompts/list`);
+  - toda notificación del cliente (`notifications/*`, sin `id`);
+  - las respuestas del host a pedidos del servidor (roots, sampling, elicitation), porque
+    bloquearlas colgaría la sesión y no ejecutan nada en el servidor.
+
+  Lo que lee o ejecuta fuera de las tools no pasa: `resources/read`, `prompts/get`, `completion/*`,
+  `tasks/*` y cualquier método nuevo. Un `tools/call` (también dentro de un
+  batch) a una tool fuera de la lista se rechaza con un error JSON-RPC por request, y el batch
+  entero no pasa. Con `readOnly`, una tool
+  que el `tools/list` de esa corrida no marcó (o un `tools/list` que falló) no pasa. Como
+  `readOnlyHint` lo declara el propio servidor, `allowTools` es la garantía. Con política, un cuerpo
+  que no es JSON-RPC legible se rechaza.
+
+**Un host con la Messages API** (`host.provider: anthropic-api`). El `providerConfig` que un agente
+declara para `remote:*` suele estar escrito para el CLI. El host lo traduce así antes de correr:
+
+| Viene | Qué hace el host |
+| --- | --- |
+| `model: opus`, `sonnet` (un alias del CLI) | Lo traduce al id con `providers.anthropic-api.modelAliases` (defaults: `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`). Un alias que no está hace fallar la corrida, y el error dice cuáles hay |
+| `model: claude-…` | Pasa tal cual |
+| `mode`, `surface`, `env`, `timeoutMinutes`, `maxStopNudges` | Los descarta: sólo cambian cómo se lanza el CLI. Una línea de log nombra las claves, nunca los valores de `env` |
+| `args`, `disallowedTools` con algo | La corrida falla: cambian lo que el agente puede hacer, y la Messages API no lo puede cumplir (sus tools son las que manda el runner) |
+
+Lo que el agente pisa del host (`maxTokens`, `maxToolRounds`, `effort`, `model`…) lo paga la cuenta
+de quien presta la máquina. Con `agentLimits`, el host le pone topes: lo que se pasa hace fallar la
+corrida. Sin `agentLimits`, el agente pisa clave por clave, como siempre. Descartar `env` puede
+perder un tope que el agente pusiera ahí (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`); `agentLimits` es el lugar
+para tenerlo. Los `systemPrompts` del agente se **suman** a los del host, después de ellos, y no los
+reemplazan.
+
+- **`max.maxTokens` es el tope real.** Con él, el host fuerza `bumpMaxTokensOnTruncation: false`. Si
+  no, ante una respuesta cortada el provider reintenta con el doble, hasta 128k.
+- **`allow` es lo que cierra el resto.** Sin `allow`, un agente todavía puede traer `resumeMessages`
+  (una conversación arbitraria, que se paga como tokens de entrada), `mcpTransport`, `clearToolUses`
+  o `stream`. Para el host de una persona, poné `allow` con las claves que de verdad usan los agentes.
+
+```yaml
+# runner.yaml del host
+providers:
+  anthropic-api:
+    modelAliases: { haiku: claude-haiku-5-5 }   # se suma a los defaults (o los pisa)
+    agentLimits:
+      allow: [ model, effort, maxTokens, maxToolRounds, systemPrompts ]   # lo que un agente puede pedir
+      models: [ claude-sonnet-5-5, claude-opus-5-5 ]                       # ya traducidos
+      effort: [ low, medium, high ]
+      max: { maxTokens: 32000, maxToolRounds: 200, thinkingBudgetTokens: 16000 }
+host:
+  provider: anthropic-api
+```
+
+La credencial va en el ambiente del proceso del host (`CLAUDE_CODE_OAUTH_TOKEN` o `ANTHROPIC_API_KEY`),
+nunca en el `runner.yaml`. La lee el provider; los procesos que corre el agente no la heredan.
+
+**Las credenciales del host no llegan al agente.** El `claude` que lanza un provider `claude-cli`
+no recibe `ANTHROPIC_API_KEY`, ninguna `IA_FLOW_HOST_*` ni ninguna `IA_FLOW_*` con
+TOKEN/SECRET/KEY/PASSWORD/PEM en el nombre. Las mismas tampoco llegan a lo que el CLI corre.
+- **En tmux:** la sesión hereda el ambiente del servidor tmux, así que esas variables se sacan con
+  `unset` dentro del comando de la sesión. Primero en `/bin/sh` y después en el shell de login de la
+  persona. Sólo pasan nombres: ningún valor va por la línea de comandos.
+- **En un host:** `--host` las borra de su propio ambiente apenas las lee.
+- **En `bash_run`:** usa su lista mínima y no deja pedirlas por `passEnv`.
+
+Esto acota, pero **no aísla**:
+- **Mismo usuario.** El agente corre con el mismo usuario que el host, así que todavía puede leer el
+  ambiente de un proceso padre: `/proc/<pid>/environ` en Linux, `ps eww` en macOS, o la memoria del
+  proceso. Borrarlas del ambiente del host achica esa ventana a lo que tarda en arrancar.
+- **Archivos de inicio del shell.** Un token exportado en `~/.zshenv`, `~/.zshrc`, `~/.bashrc` o
+  `~/.profile` se recarga en cada shell que abre el agente, y ningún `unset` previo lo evita.
+- **Es una lista de negación.** Un secreto con otro nombre (sin el prefijo `IA_FLOW_`, o los headers
+  de `OTEL_EXPORTER_OTLP_HEADERS`) se hereda.
+
+Quien presta su máquina: **no exportes credenciales en los archivos de inicio del shell**. Guardá el
+token del host en el llavero del sistema y que lo lea sólo el proceso del host. Si querés aislarlo de
+verdad, corré el host con otro usuario o en un sandbox.
+
 
 **Qué corre dónde.** La tarea es el `ProviderRunContext` del agente en JSON: prompt, system
 prompts, variables, `providerConfig`, los MCP externos (con su credencial resuelta), la conversación

@@ -57,6 +57,7 @@ import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
 import { ProjectRegistry } from './config/ProjectRegistry.js'
 import type { ProjectConfig, RunnerConfig } from './config/RunnerConfig.js'
+import { DelegateDesk } from './delegate/DelegateDesk.js'
 import { commentFeedback } from './engine/commentFeedback.js'
 import { LocalClaims } from './engine/LocalClaims.js'
 import { memoryDriver, mountEngine, type StoreDriver } from './engine/mountEngine.js'
@@ -441,6 +442,7 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     slack: new SlackClient({ token: () => process.env.SLACK_BOT_TOKEN }),
     slackUsers: cfg.slack.users,
     assistant: new AssistantDesk(),
+    delegates: new DelegateDesk(),
     tasks: new TaskDesk(),
     userComments: new UserCommentLedger(),
     localClaims: new LocalClaims(cfg.inbox.labels.local),
@@ -482,6 +484,20 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
       source: new DefinitionPipelineSource(projectSource(project), catalogs),
     })),
   ]
+
+  // `delegate_agent`: los agentes en los que delega cada uno ya existen; un MCP sin su variante de
+  // lectura (o una `allowTools` que escribe) rompe acá, nombrando al agente.
+  services.delegates.connect({
+    agentOf: (sourceId, id) =>
+      (sources.find((entry) => entry.id === sourceId)?.source ?? globalSource).agent(id) ??
+      globalSource.agent(id),
+    registry: providerRegistry,
+    ...(cfg.systemPrompts ? { systemPrompts: cfg.systemPrompts } : {}),
+    mcpCatalog: mcpServers,
+    workspace,
+    githubForRepo: repos.clientFor,
+    users: cfg.slack.users,
+  })
 
   // Los ámbitos de la App, antes del engine: una pausa suya que se retoma al arrancar ya tiene su
   // fuente.
