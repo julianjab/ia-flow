@@ -38,8 +38,8 @@ providerRegistry.register(
     también los lee), hasta el home, partiendo del `realpath`. Pone todos sus servidores en
     `disabledMcpjsonServers` del `--settings`, en JSON y nunca por la línea de comandos: el CLI no
     los lanza ni pregunta por ellos. Siguen los MCP de la corrida (`--mcp-config`) y los del propio
-    host (su config de usuario y sus plugins: el Playwright de un e2e, por ejemplo). No se usa
-    `--strict-mcp-config`, porque también apagaría los del host.
+    host (su config de usuario y sus plugins: el Playwright de un e2e, por ejemplo). Para acotar
+    también ésos, `hostMcp` (abajo).
     - Falla cerrado: un `.mcp.json` que es un symlink, que no se puede leer o que no es JSON válido
       hace fallar el lanzamiento con el motivo.
     - Si el CLI igual pide aprobar un MCP del repo, el launcher no lo acepta: cierra la sesión y
@@ -56,6 +56,19 @@ providerRegistry.register(
       launcher lo rechaza.
     - Le gana a un `.claude/settings.json` del repo que habilite el servidor
       (`enableAllProjectMcpServers`, `enabledMcpjsonServers`): probado con Claude Code 2.1.311.
+  - **Los MCP del host (`hostMcp: [...]`, para un host en la máquina de una persona).** Sin esto,
+    la sesión carga, además de los de la corrida, todos los MCP de la máquina: los de la config de
+    usuario (su Slack, sus bases), los de sus plugins y los del repo. Con `hostMcp`, corre con
+    `--strict-mcp-config`: sólo el `--mcp-config`, que lleva el MCP de la corrida, los externos
+    del agente y los de esta lista, copiados por nombre del `mcpServers` de usuario del host
+    (`$CLAUDE_CONFIG_DIR/.claude.json` o `~/.claude.json`; no los de un proyecto). `[]` es sólo la
+    corrida. El Playwright de un e2e se presta nombrándolo: `hostMcp: [playwright]`.
+    - Falla cerrado: una config de usuario que no se lee o no es JSON, un nombre que no está o uno
+      que choca con un MCP de la corrida hacen fallar el lanzamiento con el motivo.
+    - Como `rejectProjectMcp`: sólo sale de la config del provider (un agente no la apaga ni la
+      amplía) y, con ella, `args` no puede traer `--settings`, `--setting-sources`, `--mcp-config`
+      ni `--strict-mcp-config`.
+    - Sin la clave (el runner, los pods) nada cambia.
     - **No cubre** lo demás que el repo define en `.claude/settings.json`: `hooks` (como
       `SessionStart`), `statusLine`, `apiKeyHelper` y plugins. Eso corre al aceptar la confianza.
       En la máquina de una persona, un host sólo debería tomar repos de confianza.

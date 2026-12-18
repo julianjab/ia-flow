@@ -41,6 +41,9 @@ export interface SessionSpec {
   /** Los MCP del `.mcp.json` del repo que la sesión no lanza (`rejectProjectMcp`): van al
    *  `--settings` como `disabledMcpjsonServers`, en JSON (nunca por la línea de comandos). */
   rejectedProjectMcp?: string[]
+  /** Con esto, `--strict-mcp-config`: la sesión carga sólo el `--mcp-config` (la corrida, los del
+   *  agente y estos, los del propio host por nombre — `sessions/hostMcp.ts`). */
+  hostMcp?: Record<string, unknown>
   /** El límite de tiempo de la corrida: su brief va al final de la nota de sesión desatendida. */
   deadline?: RunDeadline
 }
@@ -75,7 +78,13 @@ export async function writeSessionFiles(spec: SessionSpec): Promise<SessionFiles
   }
   const sysprompt = await file('system-prompt.md', systemPrompt(spec))
   const settings = await file('settings.json', JSON.stringify(settingsOf(spec), null, 2))
-  const mcp = await file('mcp.json', JSON.stringify(await mcpConfig(spec), null, 2))
+  // Un `hostMcp` que choca con la corrida tira acá: la carpeta ya tiene el `--settings` (tokens).
+  const mcp = await mcpConfig(spec)
+    .then((config) => file('mcp.json', JSON.stringify(config, null, 2)))
+    .catch(async (error: unknown) => {
+      await rm(dir, { recursive: true, force: true })
+      throw error
+    })
   const argv = [
     spec.session.resume ? '--resume' : '--session-id',
     spec.session.id,
@@ -83,6 +92,7 @@ export async function writeSessionFiles(spec: SessionSpec): Promise<SessionFiles
     settings,
     '--mcp-config',
     mcp,
+    ...(spec.hostMcp ? ['--strict-mcp-config'] : []),
     '--append-system-prompt-file',
     sysprompt,
     '--dangerously-skip-permissions',
@@ -157,6 +167,10 @@ async function mcpConfig(spec: SessionSpec): Promise<Record<string, unknown>> {
       url: config.url,
       ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
     }
+  }
+  for (const [name, server] of Object.entries(spec.hostMcp ?? {})) {
+    if (name in servers) throw new Error(`hostMcp: "${name}" choca con un MCP de la corrida`)
+    servers[name] = server
   }
   return { mcpServers: servers }
 }

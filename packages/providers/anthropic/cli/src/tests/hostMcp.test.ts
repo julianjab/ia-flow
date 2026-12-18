@@ -1,0 +1,157 @@
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { launchCli, mcpGuardViolation } from '../CliLauncher.js'
+import { mergeClaudeCliConfig } from '../config.js'
+import { type SessionSpec, writeSessionFiles } from '../SessionFiles.js'
+import type { Launcher, LaunchSpec } from '../sessions/CliSession.js'
+import { hostMcpServers, userConfigPath } from '../sessions/hostMcp.js'
+
+const ENDPOINTS = {
+  mcp: 'http://127.0.0.1:1/mcp/t',
+  hooks: 'http://127.0.0.1:1/hooks/t',
+  upstream: 'http://127.0.0.1:1/up/t',
+  upstreams: ['github-mcp'],
+}
+
+/** La config de usuario de una persona: su Slack, su base y el navegador que el host sí presta. */
+const USER_CONFIG = {
+  mcpServers: {
+    slack: { type: 'http', url: 'https://slack.example/mcp', headers: { Authorization: 'x' } },
+    'postgres-stg': { type: 'stdio', command: 'pg-mcp', args: ['--dsn', 'postgres://…'] },
+    playwright: { type: 'stdio', command: 'playwright-mcp', args: ['--headless'] },
+  },
+  projects: { '/w/repo': { mcpServers: { 'del-proyecto': { type: 'stdio', command: 'x' } } } },
+}
+
+async function userConfig(content: unknown = USER_CONFIG): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'host-mcp-'))
+  const path = join(dir, '.claude.json')
+  await writeFile(path, typeof content === 'string' ? content : JSON.stringify(content))
+  return path
+}
+
+const SPEC: SessionSpec = {
+  endpoints: ENDPOINTS,
+  systemPrompts: [],
+  exits: ['submit_done'],
+  mcpServers: [
+    { id: 'github-mcp', config: { type: 'http', url: 'https://gh.example/mcp' } },
+    { id: 'github-actions-mcp', config: { type: 'http', url: 'https://gh.example/actions' } },
+  ],
+  env: {},
+  disallowedTools: [],
+  args: [],
+  session: { id: 's', resume: false },
+}
+
+async function mcpOf(files: { argv: string[] }): Promise<Record<string, unknown>> {
+  const path = files.argv[files.argv.indexOf('--mcp-config') + 1] as string
+  return JSON.parse(await readFile(path, 'utf8')).mcpServers
+}
+
+describe('los MCP del host que ve la sesión (hostMcp)', () => {
+  it('con hostMcp: --strict-mcp-config y en el --mcp-config sólo la corrida, el agente y los nombrados', async () => {
+    const host = await hostMcpServers(['playwright'], await userConfig())
+    const files = await writeSessionFiles({ ...SPEC, hostMcp: host })
+    expect(files.argv).toContain('--strict-mcp-config')
+    const servers = await mcpOf(files)
+    expect(Object.keys(servers).sort()).toEqual(
+      ['github-actions-mcp', 'github-mcp', 'ia-flow', 'playwright'].sort(),
+    )
+    expect(servers.playwright).toEqual(USER_CONFIG.mcpServers.playwright)
+    await files.cleanup()
+  })
+
+  it('hostMcp: [] es sólo la corrida y los del agente: ningún MCP de la persona', async () => {
+    const files = await writeSessionFiles({ ...SPEC, hostMcp: await hostMcpServers([]) })
+    expect(files.argv).toContain('--strict-mcp-config')
+    expect(Object.keys(await mcpOf(files)).sort()).toEqual(
+      ['github-actions-mcp', 'github-mcp', 'ia-flow'].sort(),
+    )
+    await files.cleanup()
+  })
+
+  it('sin hostMcp, como hoy: sin --strict-mcp-config', async () => {
+    const files = await writeSessionFiles(SPEC)
+    expect(files.argv).not.toContain('--strict-mcp-config')
+    await files.cleanup()
+  })
+
+  it('sólo se copian de mcpServers de usuario: no los de un proyecto de la config', async () => {
+    await expect(hostMcpServers(['del-proyecto'], await userConfig())).rejects.toThrow(
+      /"del-proyecto" no está en el mcpServers/,
+    )
+  })
+
+  it('falla cerrado: sin config, no JSON, sin mcpServers o un nombre que no está', async () => {
+    await expect(hostMcpServers(['x'], '/no/existe/.claude.json')).rejects.toThrow(/no pude leer/)
+    await expect(hostMcpServers(['x'], await userConfig('{ roto'))).rejects.toThrow(
+      /no es JSON válido/,
+    )
+    await expect(hostMcpServers(['x'], await userConfig({ other: 1 }))).rejects.toThrow(
+      /no tiene un mcpServers/,
+    )
+    await expect(hostMcpServers(['slak'], await userConfig())).rejects.toThrow(/"slak" no está/)
+  })
+
+  it('un nombre que choca con un MCP de la corrida no se lanza y no deja archivos', async () => {
+    const before = new Set(await readdir(tmpdir()))
+    await expect(
+      writeSessionFiles({ ...SPEC, hostMcp: { 'github-mcp': { type: 'stdio', command: 'x' } } }),
+    ).rejects.toThrow(/"github-mcp" choca con un MCP de la corrida/)
+    const leaked = (await readdir(tmpdir())).filter(
+      (name) => name.startsWith('ia-flow-claude-') && !before.has(name),
+    )
+    expect(leaked).toEqual([])
+  })
+
+  it('la config de usuario es la de CLAUDE_CONFIG_DIR si está, si no la del home', () => {
+    expect(userConfigPath({ CLAUDE_CONFIG_DIR: '/c' })).toBe('/c/.claude.json')
+    expect(userConfigPath({})).toMatch(/\/\.claude\.json$/)
+  })
+})
+
+describe('hostMcp sólo sale de la config del host', () => {
+  it('un agente no la puede apagar ni ampliar', () => {
+    expect(mergeClaudeCliConfig({ hostMcp: [] }, { hostMcp: ['slack'] }).hostMcp).toEqual([])
+    expect(mergeClaudeCliConfig({}, { hostMcp: ['slack'] }).hostMcp).toBeUndefined()
+    expect(mergeClaudeCliConfig({ hostMcp: ['playwright'] }, { model: 'opus' }).hostMcp).toEqual([
+      'playwright',
+    ])
+  })
+
+  it('con hostMcp, args no puede traer flags que lo pisen', async () => {
+    for (const flag of [
+      '--mcp-config',
+      '--strict-mcp-config',
+      '--settings=x',
+      '--setting-sources',
+    ]) {
+      expect(mcpGuardViolation([flag], 'hostMcp')).toMatch(/con hostMcp no se acepta/)
+    }
+    let launched: LaunchSpec | undefined
+    const launcher: Launcher = {
+      launch: async (spec) => {
+        launched = spec
+        throw new Error('no debería lanzar')
+      },
+    }
+    const base = {
+      endpoints: ENDPOINTS,
+      cwd: tmpdir(),
+      label: 'implementer-task-1',
+      prompt: 'p',
+      systemPrompts: [],
+      exits: ['submit_done'],
+      mcpServers: [],
+      session: { id: 's', resume: false },
+      launchers: { print: launcher, tmux: launcher },
+    }
+    await expect(
+      launchCli({ ...base, config: { hostMcp: [], args: ['--mcp-config', '/tmp/x.json'] } }),
+    ).rejects.toThrow(/args trae --mcp-config, que con hostMcp no se acepta/)
+    expect(launched).toBeUndefined()
+  })
+})
