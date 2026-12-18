@@ -82,6 +82,13 @@ const McpEntrySchema = z.strictObject({
    * el `tools/list` del servidor (todas con `readOnlyHint`) antes de ponerla.
    */
   assumeReadOnly: z.literal(true).optional(),
+  /** El nombre viejo de `assumeReadOnly`: no carga, y el error dice por qué. */
+  readOnly: z
+    .never({
+      error:
+        'readOnly se renombró a assumeReadOnly (y no filtra nada; el filtro es proxy.readOnly)',
+    })
+    .optional(),
   /** La variante de lectura de este MCP (el id de otra entrada con `assumeReadOnly: true`): es la
    *  que hereda un subagente cuyo padre declara éste. */
   readOnlyAs: z.string().min(1).optional(),

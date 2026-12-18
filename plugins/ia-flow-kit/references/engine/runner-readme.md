@@ -187,7 +187,10 @@ agents:
 —`write`, o `propose` como las `assistant_propose_*`, que dejan una card en la bandeja o en el chat
 de una persona— o con `allowWrite`), `bash_run` (su `env` trae credenciales y red), `run_agent`, otro subagente
 (profundidad 1), un MCP sin marca de lectura, y nada del `ref` (sus actions ni sus MCP). Lo que el
-padre tiene y el subagente no recibe se loguea al cargar.
+padre tiene y el subagente no recibe se loguea al cargar. Todo depende de que cada action declare
+bien su `sideEffects`: las del runner están fijas en un test (`actions/builtin/sideEffects.test.ts`);
+la de una config (`actions/*.ts`) la declara quien la escribe, y si no dice nada es `write` (no se
+hereda).
 
 **Al cargar** (rompe `mountRunner`, diciendo dónde): el `ref` existe, no es el mismo agente ni
 declara sus propios `agents:` (profundidad 1), no hay dos entradas al mismo agente, el nombre es de
