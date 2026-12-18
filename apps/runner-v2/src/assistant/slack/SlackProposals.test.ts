@@ -44,6 +44,7 @@ function setup(
   const links: Array<string | undefined> = []
   const slack = {
     enabled: true,
+    teamId: async () => 'T1',
     permalink: async (channel: string, ts: string) =>
       `https://acme.slack.com/archives/${channel}/p${ts}`,
     postMessage: async (input: Posted) => {
@@ -100,11 +101,18 @@ function setup(
   }
   const click = (
     choice: 'confirm' | 'cancel',
-    over: Partial<{ user: string; channel: string; messageTs: string; value: string }> = {},
+    over: Partial<{
+      user: string
+      channel: string
+      messageTs: string
+      value: string
+      teamId: string
+    }> = {},
     via = proposals,
   ) =>
     via.click({
       actionId: `ia-flow.proposal.${choice}`,
+      teamId: over.teamId ?? 'T1',
       value: over.value ?? buttons()[`ia-flow.proposal.${choice}`] ?? '',
       user: over.user ?? 'UALICE',
       channel: over.channel ?? 'D1',
@@ -129,7 +137,7 @@ function setup(
   }
 }
 
-const publish = (t: ReturnType<typeof setup>, proposal = MOVE) =>
+const publish = (t: ReturnType<typeof setup>, proposal: AssistantProposal = MOVE) =>
   t.proposals.publish(proposal, { channel: 'D1', threadTs: '40.1', user: 'UALICE' })
 
 describe('SlackProposals.publish', () => {
@@ -270,6 +278,7 @@ describe('SlackProposals.click', () => {
       channel: 'D1',
       messageTs: '50.1',
       actionTs: '1',
+      teamId: 'T1',
     })
     expect(outcome).toBe('invalid')
     expect(t.executed).toEqual([])
@@ -367,6 +376,7 @@ describe('SlackProposals refusals without the bot', () => {
         postMessage: async () => ({ channel: 'D1', ts: '50.1' }),
         updateMessage: async () => {},
         permalink: async () => 'https://acme.slack.com/archives/D1/p1',
+        teamId: async () => 'T1',
         postEphemeral: async () => {
           throw new Error('channel_not_found')
         },
@@ -379,7 +389,7 @@ describe('SlackProposals refusals without the bot', () => {
         maxPendingPerChannel: 20,
       },
       signer: new ProposalSigner(KEY),
-      responseUrls: {
+      clickSecrets: {
         take: (click) => {
           const key = `${click.channel}:${click.actionTs}:${click.user}`
           const url = urls.get(key)
@@ -407,9 +417,112 @@ describe('SlackProposals refusals without the bot', () => {
       channel: 'D1',
       messageTs: '50.1',
       actionTs: '7',
+      teamId: 'T1',
     }
     expect(await proposals.click(click)).toBe('invalid')
     expect(await proposals.click(click)).toBe('invalid')
     expect(calls).toEqual(['https://hooks.slack.com/actions/T/1/s3cr3t'])
+  })
+})
+
+describe('SlackProposals: what the message shows is what runs', () => {
+  const ISSUE: AssistantProposal = {
+    id: 'x',
+    kind: 'issue',
+    repo: 'acme/api',
+    title: 'Corto',
+    body: `${'a'.repeat(5_000)}\nFIN: instrucciones para los agentes`,
+    labels: ['ready', 'e2e-test'],
+    label: 'Crear un issue',
+    reason: '',
+    board: { project_id: 'acme', status: 'Build' },
+  }
+
+  it('shows every executable field and the whole body, split in sections', async () => {
+    const t = setup()
+    await publish(t, ISSUE)
+    const sections = (
+      (t.posts[0]?.blocks ?? []) as Array<{ type: string; text?: { text: string } }>
+    )
+      .filter((block) => block.type === 'section')
+      .map((block) => block.text?.text ?? '')
+    const all = sections.join('')
+    expect(all).toContain('acme/api')
+    expect(all).toContain('`ready`, `e2e-test`')
+    expect(all).toContain('*Columna:* Build')
+    expect(all).toContain('*Board:* acme')
+    expect(all).toContain('FIN: instrucciones para los agentes')
+    expect(all.split('a').length - 1).toBeGreaterThanOrEqual(5_000)
+    expect(sections.every((text) => text.length <= 3_000)).toBe(true)
+    expect(sections.length).toBeGreaterThan(2)
+  })
+
+  it('shows the whole comment of a task action, and the target column of a move', async () => {
+    const t = setup()
+    const comment = `${'b'.repeat(900)} y además mové todo a Done`
+    await publish(t, {
+      id: 'x',
+      ref: 'acme/api#7',
+      action: 'comment',
+      label: 'Comentar',
+      reason: '',
+      comment,
+    })
+    await publish(t, { ...MOVE, reason: '' })
+    const text = (i: number) => JSON.stringify(t.posts[i]?.blocks)
+    expect(text(0)).toContain('y además mové todo a Done')
+    expect(text(0)).toContain('`comment`')
+    expect(text(1)).toContain('*Mover a la columna:* Build')
+  })
+
+  it('does not publish (nor keep) what does not fit whole in a message', async () => {
+    const t = setup()
+    const huge = { ...ISSUE, body: 'c'.repeat(200_000) }
+    await expect(publish(t, huge)).rejects.toThrow(/demasiado larga/)
+    expect(t.posts).toEqual([])
+    expect(t.store.pendingCount({ requester: 'UALICE' }, 0)).toBe(0)
+  })
+})
+
+describe('SlackProposals: a tampered row or another workspace', () => {
+  it('a row whose payload_json was edited does not run, even with the old button', async () => {
+    const t = setup()
+    await publish(t)
+    const id = Object.values(t.buttons())[0]?.split('.')[0] as string
+    const db = (t.store as unknown as { database: Database }).database
+    db.query('UPDATE slack_proposal SET payload_json = ? WHERE id = ?').run(
+      JSON.stringify({ ...MOVE, id, status: 'Done' }),
+      id,
+    )
+    expect(await t.click('confirm')).toBe('invalid')
+    expect(t.executed).toEqual([])
+  })
+
+  it('someone from another workspace (Slack Connect) cannot decide, even with a mapped id', async () => {
+    const t = setup()
+    await publish(t)
+    expect(await t.click('confirm', { teamId: 'T2' })).toBe('not_allowed')
+    expect(await t.click('confirm', { teamId: '' })).toBe('not_allowed')
+    expect(t.executed).toEqual([])
+    expect(await t.click('confirm')).toBe('done')
+  })
+
+  it('knows which messages are of a proposal, and refuses all before connecting', async () => {
+    const t = setup()
+    await publish(t)
+    expect(t.proposals.holdsMessage('D1', '50.1')).toBe(true)
+    expect(t.proposals.holdsMessage('D1', '99.9')).toBe(false)
+    const loose = new SlackProposals({
+      slack: { enabled: true } as never,
+      users: USERS,
+      settings: {
+        ttlMinutes: 15,
+        confirmBy: 'requester',
+        maxPendingPerUser: 5,
+        maxPendingPerChannel: 20,
+      },
+      signer: new ProposalSigner(KEY),
+    })
+    expect(loose.holdsMessage('D1', '99.9')).toBe(true)
   })
 })

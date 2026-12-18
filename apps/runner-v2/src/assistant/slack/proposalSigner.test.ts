@@ -40,6 +40,15 @@ describe('ProposalSigner', () => {
     expect(signer.keyId).toMatch(/^[0-9a-f]{8}$/)
   })
 
+  it('accepts only the canonical mac, not a variant that decodes to the same bytes', () => {
+    const mac = ProposalSigner.parse(signer.sign(binding()))?.mac ?? ''
+    expect(signer.verify(binding(), mac)).toBe(true)
+    expect(signer.verify(binding(), `${mac}=`)).toBe(false)
+    expect(signer.verify(binding(), `${mac}==`)).toBe(false)
+    const asBase64 = Buffer.from(mac, 'base64url').toString('base64')
+    if (asBase64 !== mac) expect(signer.verify(binding(), asBase64)).toBe(false)
+  })
+
   it('rejects values without the shape, and garbage macs', () => {
     expect(ProposalSigner.parse('confirm')).toBeUndefined()
     expect(ProposalSigner.parse(`${ID}.confirm`)).toBeUndefined()

@@ -35,6 +35,9 @@ describe('SqliteSlackProposals', () => {
     s.published('a'.repeat(32), '5.5')
     s.published('a'.repeat(32), '6.6')
     expect(s.get('a'.repeat(32))?.message_ts).toBe('5.5')
+    expect(s.holdsMessage('C1', '5.5')).toBe(true)
+    expect(s.holdsMessage('C1', '6.6')).toBe(false)
+    expect(s.holdsMessage('C2', '5.5')).toBe(false)
   })
 
   it('claims once: a second click loses, and it cannot be claimed after finishing', () => {

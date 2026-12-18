@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import type { DomainEvent } from '@ia-flow/agent-engine'
 import type { SlackSocketEvent } from '@ia-flow/slack-socket'
 import { listenedTypes } from './listening.js'
+import { SlackClickSecrets } from './slackClickSecrets.js'
 import {
   SLACK_ACTION_FIELDS,
   SLACK_HOME_OPENED_FIELDS,
@@ -12,7 +13,6 @@ import {
   slackScope,
   startSlackIngress,
 } from './slackIngress.js'
-import { SlackResponseUrls } from './slackResponseUrls.js'
 
 /** Reintenta `check` hasta que no tire (o vence): lo que `vi.waitFor` hace en vitest. */
 async function waitFor(check: () => unknown, timeoutMs = 1_000): Promise<void> {
@@ -141,7 +141,7 @@ function ingress(
     token?: string | undefined
     botUserId?: () => Promise<string>
     replies?: (ref: { channel: string; ts: string }) => Promise<unknown[]>
-    responseUrls?: SlackResponseUrls
+    clickSecrets?: SlackClickSecrets
   } = {},
 ) {
   FakeSocket.all = []
@@ -172,7 +172,7 @@ function ingress(
     startSlackIngress(mounted as never, slack, {
       appToken: () => ('token' in opts ? opts.token : 'xapp-1'),
       log: (line) => logs.push(line),
-      ...(opts.responseUrls ? { responseUrls: opts.responseUrls } : {}),
+      ...(opts.clickSecrets ? { clickSecrets: opts.clickSecrets } : {}),
       socket: {
         fetchImpl: (async () =>
           new Response(
@@ -381,16 +381,28 @@ const CLICK = {
 }
 
 describe('slackActionEvent', () => {
-  it('carries the click without the response_url (a one-time secret the journal would keep)', () => {
+  it('carries no secret the journal would keep: response_url, trigger_id, a runner button value', () => {
     const event = slackActionEvent(CLICK)
     expect(event.type).toBe('slack.action')
-    expect(JSON.stringify(event.payload)).not.toContain('hooks.slack.com')
+    const saved = JSON.stringify(event.payload)
+    expect(saved).not.toContain('hooks.slack.com')
+    expect(saved).not.toContain('"tr"')
+    expect(event.payload).not.toHaveProperty('value')
+    expect(event.payload).not.toHaveProperty('triggerId')
     expect(event.scope).toEqual({ source: 'slack', channel: 'C1', user: 'U1', thread: 'C1:4.4' })
+  })
+
+  it('carries the value of a button of a config, which is not a secret', () => {
+    expect(
+      slackActionEvent({ ...CLICK, actionId: 'pick_column', value: 'Build' }).payload,
+    ).toMatchObject({ actionId: 'pick_column', value: 'Build' })
   })
 
   it('declares exactly what the slack.action carries', () => {
     expect(
-      Object.keys(slackActionEvent({ ...CLICK, blockId: 'b', teamId: 'T' }).payload).sort(),
+      Object.keys(
+        slackActionEvent({ ...CLICK, actionId: 'pick', blockId: 'b', teamId: 'T' }).payload,
+      ).sort(),
     ).toEqual(SLACK_ACTION_FIELDS.map((field) => field.path).sort())
   })
 })
@@ -410,9 +422,9 @@ describe('startSlackIngress: clicks', () => {
     },
   }
 
-  it('dispatches a click as slack.action and keeps its response_url aside, once', async () => {
-    const responseUrls = new SlackResponseUrls()
-    const i = ingress({ on: ['slack.action'], responseUrls })
+  it('dispatches a click as slack.action and keeps its response_url and value aside, once', async () => {
+    const clickSecrets = new SlackClickSecrets()
+    const i = ingress({ on: ['slack.action'], clickSecrets })
     const { socket } = await started(i)
     socket.receive(interactive)
     await waitFor(() => expect(i.dispatched).toHaveLength(1))
@@ -421,8 +433,11 @@ describe('startSlackIngress: clicks', () => {
       user: 'U1',
     })
     const click = { channel: 'C1', actionTs: '9.9', user: 'U1' }
-    expect(responseUrls.take(click)).toBe('https://hooks.slack.com/actions/T/1/secret')
-    expect(responseUrls.take(click)).toBeUndefined()
+    expect(i.dispatched[0]?.payload).not.toHaveProperty('value')
+    expect(clickSecrets.takeValue(click)).toBe('v')
+    expect(clickSecrets.takeValue(click)).toBeUndefined()
+    expect(clickSecrets.take(click)).toBe('https://hooks.slack.com/actions/T/1/secret')
+    expect(clickSecrets.take(click)).toBeUndefined()
   })
 
   it('drops clicks silently when no pipeline listens to slack.action', async () => {

@@ -14,7 +14,7 @@ import { loadRunnerConfig } from '../config/RunnerConfig.js'
 import { LocalClaims } from '../engine/LocalClaims.js'
 import { TaskDesk } from '../inbox/TaskDesk.js'
 import { UserCommentLedger } from '../intake/heldComments.js'
-import { SlackResponseUrls } from '../intake/slackResponseUrls.js'
+import { SlackClickSecrets } from '../intake/slackClickSecrets.js'
 import { workspaceTargetFor } from '../workspace/workspaceTarget.js'
 import { BUILTIN_ACTIONS } from './builtin/index.js'
 import type { RunnerServices } from './defineAction.js'
@@ -68,7 +68,7 @@ const services: RunnerServices = {
     },
     signer: new ProposalSigner(Buffer.alloc(32, 1)),
   }),
-  slackResponseUrls: new SlackResponseUrls(),
+  slackClickSecrets: new SlackClickSecrets(),
   tasks: new TaskDesk(),
   userComments: new UserCommentLedger(),
   localClaims: new LocalClaims(undefined),

@@ -12,24 +12,34 @@ const ctx = (type: string, payload: Record<string, unknown>): PipelineExecutionC
 
 const CLICK = {
   actionId: 'ia-flow.proposal.confirm',
-  value: 'v',
   user: 'U1',
+  teamId: 'T1',
   channel: 'C1',
   messageTs: '5.5',
   actionTs: '9.9',
   threadTs: '4.4',
 }
 
-function action() {
+function action(values: Record<string, string> = { 'C1:9.9:U1': 'v' }) {
   const clicks: unknown[] = []
   return {
     clicks,
-    action: new SlackConfirmProposalAction({
-      click: async (click) => {
-        clicks.push(click)
-        return 'done'
+    action: new SlackConfirmProposalAction(
+      {
+        click: async (click) => {
+          clicks.push(click)
+          return 'done'
+        },
       },
-    }),
+      {
+        takeValue: ({ channel, actionTs, user }) => {
+          const key = `${channel}:${actionTs}:${user}`
+          const value = values[key]
+          delete values[key]
+          return value
+        },
+      },
+    ),
   }
 }
 
@@ -40,8 +50,18 @@ describe('slack_confirm_proposal', () => {
     expect(await t.action.execute({}, ctx('slack.action', { ...CLICK, element: 'button' }))).toBe(
       'done',
     )
-    expect(t.clicks).toEqual([CLICK])
+    expect(t.clicks).toEqual([{ ...CLICK, value: 'v' }])
     expect(() => t.action.input.parse({ value: 'otro' })).toThrow()
+  })
+
+  it('takes the value from the ingress, never from the event, and only once', async () => {
+    const t = action()
+    await t.action.execute({}, ctx('slack.action', { ...CLICK, value: 'forjado' }))
+    await t.action.execute({}, ctx('slack.action', CLICK))
+    expect(t.clicks).toEqual([
+      { ...CLICK, value: 'v' },
+      { ...CLICK, value: '' },
+    ])
   })
 
   it('ignores buttons that are not of a proposal, and incomplete clicks', async () => {
@@ -49,7 +69,7 @@ describe('slack_confirm_proposal', () => {
     expect(await t.action.execute({}, ctx('slack.action', { ...CLICK, actionId: 'pick' }))).toBe(
       'ignored',
     )
-    expect(await t.action.execute({}, ctx('slack.action', { ...CLICK, value: '' }))).toBe('ignored')
+    expect(await t.action.execute({}, ctx('slack.action', { ...CLICK, user: '' }))).toBe('ignored')
     expect(t.clicks).toEqual([])
   })
 

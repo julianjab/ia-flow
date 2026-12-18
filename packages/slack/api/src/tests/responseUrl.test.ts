@@ -103,3 +103,16 @@ describe('SlackClient: blocks, update and ephemeral', () => {
     expect(body(fetchImpl)).toEqual({ channel: 'C1', user: 'U1', text: 'venció', thread_ts: '1.0' })
   })
 })
+
+describe('SlackClient.teamId', () => {
+  it('reads the workspace from the same auth.test as the bot id, once', async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify({ ok: true, user_id: 'UBOT', team_id: 'T1' })),
+    )
+    const client = new SlackClient({ token: 'xoxb', fetchImpl: fetchImpl as never })
+    expect(await client.teamId()).toBe('T1')
+    expect(await client.botUserId()).toBe('UBOT')
+    expect(await client.teamId()).toBe('T1')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+})

@@ -94,4 +94,17 @@ describe('slack_update_message', () => {
     await action.handler({ channel: 'C1', ts: '3.0', text: 'ok' })
     expect(calls).toHaveLength(1)
   })
+
+  it('never edits a protected message (a proposal of the runner)', async () => {
+    const { client, calls } = fakeSlack()
+    const action = new SlackUpdateMessageAction(client, {
+      protectedMessage: (channel, ts) => channel === 'C1' && ts === '3.0',
+    }).asTool(ctx())
+    await expect(
+      action.handler({ channel: 'C1', ts: '3.0', text: '✅ Confirmada por @alice' }),
+    ).rejects.toThrow(/es del runner/)
+    expect(calls).toEqual([])
+    await action.handler({ channel: 'C1', ts: '4.0', text: 'otro' })
+    expect(calls).toHaveLength(1)
+  })
 })
