@@ -57,6 +57,11 @@ export class DefinitionPipelineSource implements PipelineSource {
     return this.refresh().capabilities ?? {}
   }
 
+  /** Un agente de `agents/` por id, de la versión de ahora (`PipelineSource.agent`). */
+  agent(id: string): Runnable | undefined {
+    return this.refresh().agent(id)
+  }
+
   list(): Pipeline[] {
     return this.refresh().list()
   }
