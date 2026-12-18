@@ -196,10 +196,11 @@ describe('la lista de permitidos de MCP (PreToolUse, falla cerrado)', () => {
     // motivo en stderr y el JSON de deny en stdout.
     const run = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
       (resolve) => {
+        // Sin escribirle stdin: el hook no lo lee y sale enseguida (escribirle daría EPIPE).
         const child = execFile('/bin/sh', ['-c', command], (error, stdout, stderr) =>
           resolve({ code: error ? (error.code as number) : 0, stdout, stderr }),
         )
-        child.stdin?.end('{"tool_name":"mcp__x__y"}')
+        child.stdin?.end()
       },
     )
     expect(run.code).toBe(2)
