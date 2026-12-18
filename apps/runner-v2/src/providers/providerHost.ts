@@ -190,9 +190,9 @@ export async function mountHost(
     maxConcurrent: settings.maxConcurrent,
     accepts: settings.accepts,
     // La memoria, el disco de sus worktrees y cuántos hay: el runner los muestra con este host.
-    stats: () => {
+    stats: async () => {
       const resources = machineResources({ diskPath: root, worktreesRoot: root })
-      return { ...resources, availability: gate.check(resources) }
+      return { ...resources, availability: await gate.check(resources) }
     },
     // Con `pauseWhen`, más seguido: la pausa llega antes al selector del runner.
     ...(cfg.host.pauseWhen ? { statsEveryMs: 10_000 } : {}),

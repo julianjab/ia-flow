@@ -8,9 +8,9 @@
  * Lo lee el proceso del host del sistema (`loadavg`, la memoria disponible); nada que un agente
  * pueda escribir. Sin `pauseWhen`, siempre acepta.
  */
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { freemem } from 'node:os'
+import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { promisify } from 'node:util'
 import type { HostAvailability } from '@ia-flow/provider-remote'
 import type { MachineResources } from '@ia-flow/shared'
 
@@ -31,7 +31,7 @@ const DEFAULT_RESUME_AFTER_SECONDS = 120
 export interface LoadGateDeps {
   now?: () => number
   /** La memoria disponible en bytes; `undefined` si no se pudo leer (no pausa por memoria). */
-  availableMemory?: (resources: MachineResources) => number | undefined
+  availableMemory?: (resources: MachineResources) => Promise<number | undefined>
 }
 
 export class LoadGate {
@@ -39,20 +39,20 @@ export class LoadGate {
   /** Desde cuándo está por debajo de los umbrales con margen, estando en pausa. */
   private calmSince: number | undefined
   private readonly now: () => number
-  private readonly availableMemory: (resources: MachineResources) => number | undefined
+  private readonly availableMemory: (resources: MachineResources) => Promise<number | undefined>
 
   constructor(
     private readonly config: PauseWhen | undefined,
     deps: LoadGateDeps = {},
   ) {
     this.now = deps.now ?? Date.now
-    this.availableMemory = deps.availableMemory ?? availableMemoryBytes
+    this.availableMemory = deps.availableMemory ?? ((resources) => availableMemoryBytes(resources))
   }
 
   /** Con los recursos que se acaban de leer: si acepta trabajo nuevo. */
-  check(resources: MachineResources): HostAvailability {
+  async check(resources: MachineResources): Promise<HostAvailability> {
     if (!this.config) return { accepting: true }
-    const { over, calm } = this.measure(resources)
+    const { over, calm } = await this.measure(resources)
     if (over) {
       this.paused = over
       this.calmSince = undefined
@@ -74,7 +74,7 @@ export class LoadGate {
   }
 
   /** `over`: por qué pasa un umbral ahora; `calm`: si está por debajo con margen para volver. */
-  private measure(resources: MachineResources): { over?: string; calm: boolean } {
+  private async measure(resources: MachineResources): Promise<{ over?: string; calm: boolean }> {
     const { loadPerCpu, freeMemoryMb } = this.config ?? {}
     const reasons: string[] = []
     let calm = true
@@ -84,7 +84,7 @@ export class LoadGate {
       if (perCpu > loadPerCpu) reasons.push(`carga ${perCpu.toFixed(2)} por CPU > ${loadPerCpu}`)
       if (perCpu > loadPerCpu * RESUME_LOAD) calm = false
     }
-    const available = freeMemoryMb !== undefined ? this.availableMemory(resources) : undefined
+    const available = freeMemoryMb !== undefined ? await this.availableMemory(resources) : undefined
     if (freeMemoryMb !== undefined && available !== undefined) {
       const mb = available / 1024 / 1024
       if (mb < freeMemoryMb) reasons.push(`${Math.round(mb)} MB disponibles < ${freeMemoryMb}`)
@@ -94,26 +94,45 @@ export class LoadGate {
   }
 }
 
+/** Cómo se lee la memoria del sistema (los tests la reemplazan). */
+export interface MemoryIo {
+  platform: NodeJS.Platform
+  /** `/usr/bin/vm_stat`, por ruta absoluta: un `vm_stat` en el PATH del host lo podría dejar un
+   *  agente, y esto corre cada 10 s. */
+  vmStat(): Promise<string>
+  meminfo(): Promise<string>
+}
+
+const execFileAsync = promisify(execFile)
+const nodeIo: MemoryIo = {
+  platform: process.platform,
+  vmStat: async () =>
+    (await execFileAsync('/usr/bin/vm_stat', [], { encoding: 'utf8', timeout: 2000 })).stdout,
+  meminfo: () => readFile('/proc/meminfo', 'utf8'),
+}
+
 /**
  * La memoria que el sistema puede dar sin swap. En un contenedor con tope, lo que queda del
  * cgroup; en Linux, `MemAvailable`; en macOS, las páginas libres, inactivas, especulativas y
- * purgables de `vm_stat` (`os.freemem()` ahí no cuenta la caché y daría casi siempre poco).
+ * purgables de `vm_stat`. Si no se puede leer, `undefined` (no pausa por memoria): `os.freemem()`
+ * no sirve de respaldo, porque en macOS no cuenta la caché y dejaría al host en pausa siempre.
  */
-export function availableMemoryBytes(resources: MachineResources): number | undefined {
+export async function availableMemoryBytes(
+  resources: MachineResources,
+  io: MemoryIo = nodeIo,
+): Promise<number | undefined> {
   const memory = resources.memory
   if (memory?.source === 'cgroup') return Math.max(0, memory.total_bytes - memory.used_bytes)
   try {
-    if (process.platform === 'linux') {
-      const kb = /^MemAvailable:\s+(\d+) kB/m.exec(readFileSync('/proc/meminfo', 'utf8'))?.[1]
-      if (kb) return Number(kb) * 1024
+    if (io.platform === 'linux') {
+      const kb = /^MemAvailable:\s+(\d+) kB/m.exec(await io.meminfo())?.[1]
+      return kb ? Number(kb) * 1024 : undefined
     }
-    if (process.platform === 'darwin') {
-      return darwinAvailable(execFileSync('vm_stat', { encoding: 'utf8', timeout: 2000 }))
-    }
+    if (io.platform === 'darwin') return darwinAvailable(await io.vmStat())
   } catch {
-    // Sin poder leerla, la de node: mejor que nada para el umbral.
+    // No se pudo leer: no se pausa por memoria.
   }
-  return freemem()
+  return undefined
 }
 
 /** De la salida de `vm_stat`: (libres + inactivas + especulativas + purgables) × tamaño de página. */

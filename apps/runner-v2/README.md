@@ -815,8 +815,11 @@ host:
 - **Histéresis:** vuelve recién cuando la carga baja al 80 % del umbral y la memoria sube al 120 %,
   y se sostiene `resumeAfterSeconds`. Un pico en medio reinicia la cuenta.
 - **La memoria disponible** se lee del cgroup en un contenedor con tope, de `MemAvailable` en
-  Linux y de `vm_stat` en macOS (libres, inactivas, especulativas y purgables): `os.freemem()` ahí
-  no cuenta la caché. Si no se puede leer, no pausa por memoria.
+  Linux y de `/usr/bin/vm_stat` en macOS, por ruta absoluta y sin bloquear (libres, inactivas,
+  especulativas y purgables). Si no se puede leer, no pausa por memoria: `os.freemem()` no sirve de
+  respaldo, porque en macOS no cuenta la caché y dejaría al host en pausa siempre.
+- **El motivo llega saneado** al runner, sin saltos de línea ni caracteres de control y con a lo
+  sumo 200 caracteres: un host no puede inyectar líneas en su log.
 - **La calcula el proceso del host** con lo que lee del sistema: no hay un archivo que un agente
   pueda escribir. Un host que no manda `availability` (uno anterior), o que manda algo que no
   cumple el contrato, acepta como siempre. Sin `pauseWhen`, nada cambia.

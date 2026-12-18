@@ -95,8 +95,18 @@ export type HostStats = z.infer<typeof HostStats>
  */
 export const HostAvailability = z.object({
   accepting: z.boolean(),
-  /** Por qué no acepta: va al motivo del selector y a los logs. */
-  reason: z.string().max(200).optional(),
+  /** Por qué no acepta: va al motivo del selector, a los logs y a la UI. Llega del host, así que
+   *  se sanea: sin saltos de línea ni caracteres de control (no puede inyectar líneas en el log
+   *  del runner) y a lo sumo 200 caracteres. */
+  reason: z
+    .string()
+    .transform((text) =>
+      text
+        .replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')
+        .trim()
+        .slice(0, 200),
+    )
+    .optional(),
 })
 export type HostAvailability = z.infer<typeof HostAvailability>
 
