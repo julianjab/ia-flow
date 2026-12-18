@@ -54,8 +54,11 @@ export interface LaunchedCli {
 /** Los flags que cambian qué config de MCP o qué settings lee el CLI: con `rejectProjectMcp` o
  *  `hostMcp`, un `args` del agente no puede traerlos (pisarían la protección). */
 const MCP_GUARD_FLAGS = ['--settings', '--setting-sources', '--mcp-config', '--strict-mcp-config']
-/** Con `hostMcp`, además, los que traen MCP de otro lado: Chrome y un plugin suelto. */
-const HOST_MCP_GUARD_FLAGS = [...MCP_GUARD_FLAGS, '--chrome', '--plugin-dir']
+/** Con `hostMcp`, además, los que traen MCP de otro lado: Chrome, el IDE y un plugin suelto. */
+const HOST_MCP_GUARD_FLAGS = [...MCP_GUARD_FLAGS, '--chrome', '--ide', '--plugin-dir']
+/** Con `hostMcp`, las variables del CLI que vuelven a prender MCP que la sesión no tiene que ver
+ *  (en el `env` de la config: el agente lo puede traer). */
+const HOST_MCP_GUARD_ENV = ['ENABLE_CLAUDEAI_MCP_SERVERS']
 
 /** Por qué `args` no se puede usar con `rejectProjectMcp` (o con `hostMcp`, `guard`), o
  *  `undefined` si se puede. */
@@ -75,10 +78,17 @@ export function mcpGuardViolation(
   return `args trae ${flag.split('=')[0]}, que con ${guard} no se acepta: ${risk}`
 }
 
-/** Con `rejectProjectMcp` o `hostMcp`, tira si `args` trae un flag que los podría pisar. */
+/** Con `rejectProjectMcp` o `hostMcp`, tira si `args` (o, con `hostMcp`, `env`) trae algo que
+ *  los podría pisar. */
 function assertMcpGuard(config: ClaudeCliConfig): void {
   const args = config.args ?? []
+  const env = config.hostMcp
+    ? HOST_MCP_GUARD_ENV.find((key) => config.env?.[key] !== undefined)
+    : undefined
   const why =
+    (env
+      ? `env trae ${env}, que con hostMcp no se acepta: prende MCP que la sesión no tiene que ver`
+      : undefined) ??
     (config.hostMcp ? mcpGuardViolation(args, 'hostMcp') : undefined) ??
     (config.rejectProjectMcp ? mcpGuardViolation(args) : undefined)
   if (why) throw new Error(why)

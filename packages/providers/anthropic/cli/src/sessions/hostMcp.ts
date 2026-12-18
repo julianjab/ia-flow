@@ -15,6 +15,18 @@ import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+/** La versión del CLI con la que se probó qué carga `--strict-mcp-config` y qué hay que apagar
+ *  aparte (`--no-chrome`, `BUILTIN_PLUGIN_MCPS`). Con otra, la lista de permitidos del
+ *  `PreToolUse` sigue negando lo que sobre, pero hay que repetir la prueba (README). */
+export const HOST_MCP_TESTED_CLI = '2.1.352'
+
+/** Un aviso si `claude --version` (su salida) no es la versión probada; `undefined` si lo es. */
+export function hostMcpCliNotice(versionOutput: string): string | undefined {
+  const version = versionOutput.match(/\d+\.\d+\.\d+/)?.[0]
+  if (version === HOST_MCP_TESTED_CLI) return undefined
+  return `hostMcp se probó con Claude Code ${HOST_MCP_TESTED_CLI} y este host tiene ${version ?? 'una versión que no se pudo leer'}: la lista de permitidos sigue negando los MCP que sobren, pero conviene repetir la prueba de /mcp (README del provider)`
+}
+
 /** La config de usuario del CLI: `$CLAUDE_CONFIG_DIR/.claude.json`, o `~/.claude.json`. */
 export function userConfigPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')

@@ -70,18 +70,31 @@ providerRegistry.register(
       ni `--strict-mcp-config`.
     - Sin la clave (el runner, los pods) nada cambia. Un host con identidad (`host.auth: github`)
       con `claude-cli` y sin `hostMcp` lo avisa al montar.
-    - Probado con Claude Code 2.1.352 (`/mcp` en una sesión real, con config de usuario, plugins
-      instalados, un `--plugin-dir` de prueba y un `.mcp.json` de proyecto):
+    - **Lista de permitidos que falla cerrado.** El `--settings` lleva un `PreToolUse` local (un
+      `printf`, sin red) que niega cualquier tool `mcp__<servidor>__*` de un servidor que no está
+      en el `--mcp-config`. Lo que el CLI cargue de más no se puede llamar: uno propio de una
+      versión nueva, Chrome, `computer-use`, el IDE o un conector de claude.ai. Un nombre que el
+      CLI normalice distinto también queda negado. El matcher está probado con tests sobre los
+      nombres de tools reales. Falta una prueba con el CLI real que intente llamar una tool
+      negada: necesita mandar un prompt al modelo.
+    - Además, para que no se carguen, la sesión va con `--no-chrome` y el `--settings` apaga
+      `BUILTIN_PLUGIN_MCPS`. `computer-use` arranca apagado; ia-flow no lo apaga (no hay clave
+      conocida para eso), pero sus tools quedan negadas por la lista.
+    - Probado con Claude Code 2.1.352, mirando `/mcp` en una sesión real, sin prompts. La sesión
+      tenía config de usuario, plugins instalados, un `--plugin-dir` de prueba y un `.mcp.json`
+      de proyecto:
       - `--strict-mcp-config` deja afuera los de usuario, los conectores de claude.ai, los de
         plugins (instalados y `--plugin-dir`) y los del proyecto.
-      - NO deja afuera los que trae el propio CLI: `claude-in-chrome` (20 tools, el Chrome de la
-        persona) y el plugin `cc-plugin-easel@builtin` (1 tool). Por eso, con `hostMcp`, la
-        sesión también va con `--no-chrome` y el `--settings` apaga ese plugin
-        (`BUILTIN_PLUGIN_MCPS`).
-      - Queda sólo el `--mcp-config` más `computer-use`, que arranca apagado.
-      - Una versión nueva del CLI puede traer otro MCP propio: cuando cambie la versión, hay que
-        repetir la prueba.
-    - Con `hostMcp`, `args` tampoco puede traer `--chrome` ni `--plugin-dir`.
+      - NO deja afuera los que trae el propio CLI: `claude-in-chrome` (20 tools) y el plugin
+        `cc-plugin-easel@builtin` (1 tool).
+      - Con `--no-chrome` y ese plugin apagado, queda sólo el `--mcp-config` más `computer-use`
+        (apagado).
+      - El `--settings` le gana a un `.claude/settings.json` del repo que vuelve a prender el
+        plugin.
+    - Con otra versión del CLI, el host lo avisa al montar (`HOST_MCP_TESTED_CLI`): la lista
+      sigue negando lo que sobre, pero hay que repetir la prueba de `/mcp`.
+    - Con `hostMcp`, `args` tampoco puede traer `--chrome`, `--ide` ni `--plugin-dir`, y `env`
+      no puede traer `ENABLE_CLAUDEAI_MCP_SERVERS`.
     - **No cubre** lo demás que el repo define en `.claude/settings.json`: `hooks` (como
       `SessionStart`), `statusLine`, `apiKeyHelper` y plugins. Eso corre al aceptar la confianza.
       En la máquina de una persona, un host sólo debería tomar repos de confianza.

@@ -31,3 +31,15 @@ describe('el aviso de un host de persona sin hostMcp', () => {
     ).toBeUndefined()
   })
 })
+
+describe('cuándo hay que mirar la versión del CLI', () => {
+  it('sólo con claude-cli y hostMcp', async () => {
+    const { hostUsesHostMcp } = await import('./hostMcpWarning.js')
+    const host = { provider: 'claude', auth: 'github' as const }
+    expect(hostUsesHostMcp({ host, providers: { claude: { ...cli, hostMcp: [] } } })).toBe(true)
+    expect(hostUsesHostMcp({ host, providers: { claude: cli } })).toBe(false)
+    expect(hostUsesHostMcp({ host: {}, providers: { claude: { ...cli, hostMcp: [] } } })).toBe(
+      false,
+    )
+  })
+})

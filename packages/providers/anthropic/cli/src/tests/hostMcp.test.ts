@@ -4,9 +4,19 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { launchCli, mcpGuardViolation } from '../CliLauncher.js'
 import { mergeClaudeCliConfig } from '../config.js'
-import { type SessionSpec, writeSessionFiles } from '../SessionFiles.js'
+import {
+  mcpAllowlistHook,
+  mcpToolPrefix,
+  type SessionSpec,
+  writeSessionFiles,
+} from '../SessionFiles.js'
 import type { Launcher, LaunchSpec } from '../sessions/CliSession.js'
-import { hostMcpServers, userConfigPath } from '../sessions/hostMcp.js'
+import {
+  HOST_MCP_TESTED_CLI,
+  hostMcpCliNotice,
+  hostMcpServers,
+  userConfigPath,
+} from '../sessions/hostMcp.js'
 
 const ENDPOINTS = {
   mcp: 'http://127.0.0.1:1/mcp/t',
@@ -137,6 +147,78 @@ describe('los MCP del host que ve la sesión (hostMcp)', () => {
   })
 })
 
+describe('la lista de permitidos de MCP (PreToolUse, falla cerrado)', () => {
+  const allowed = ['ia-flow', 'github-mcp', 'github-actions-mcp', 'playwright']
+  const matches = (tool: string) =>
+    new RegExp(mcpAllowlistHook(allowed).matcher as string).test(tool)
+
+  it('niega las tools de cualquier MCP que no es de la corrida', () => {
+    for (const tool of [
+      'mcp__claude-in-chrome__navigate',
+      'mcp__computer-use__screenshot',
+      'mcp__claude_ai_Slack__send_message',
+      'mcp__plugin_slack_slack__slack_send_message',
+      'mcp__easel__draw',
+      'mcp__ide__getDiagnostics',
+      'mcp__github-mcp-evil__x',
+      'mcp__ia-flow2__submit_done',
+    ]) {
+      expect(matches(tool), tool).toBe(true)
+    }
+  })
+
+  it('deja las de la corrida, las del agente y las que presta el host, y las tools que no son MCP', () => {
+    for (const tool of [
+      'mcp__ia-flow__submit_done',
+      'mcp__github-mcp__create_pull_request',
+      'mcp__github-actions-mcp__get_job_logs',
+      'mcp__playwright__browser_navigate',
+      'Bash',
+      'Read',
+    ]) {
+      expect(matches(tool), tool).toBe(false)
+    }
+  })
+
+  it('el matcher compila también con la flag u, y el hook contesta deny sin red', () => {
+    const hook = mcpAllowlistHook(['we ird.name', 'ok'])
+    expect(() => new RegExp(hook.matcher as string, 'u')).not.toThrow()
+    expect(mcpToolPrefix('we ird.name')).toBe('we_ird_name')
+    const command = (hook.hooks as { command: string }[])[0]?.command as string
+    expect(command).not.toMatch(/curl|http/)
+    const json = command.match(/^printf '%s\\n' '(.*)'$/)?.[1] as string
+    expect(JSON.parse(json).hookSpecificOutput).toMatchObject({
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+    })
+  })
+
+  it('con hostMcp, el --settings lleva el hook ANTES del del canal, con los MCP del --mcp-config', async () => {
+    const files = await writeSessionFiles({ ...SPEC, hostMcp: {} })
+    const settingsPath = files.argv[files.argv.indexOf('--settings') + 1] as string
+    const pre = JSON.parse(await readFile(settingsPath, 'utf8')).hooks.PreToolUse
+    expect(pre).toHaveLength(2)
+    expect(pre[0].matcher).toBe('^mcp__(?!(?:ia-flow|github-mcp|github-actions-mcp)__).*$')
+    expect(pre[1].matcher).toBe('.*')
+    await files.cleanup()
+  })
+
+  it('sin hostMcp, sólo el hook del canal (como hoy)', async () => {
+    const files = await writeSessionFiles(SPEC)
+    const settingsPath = files.argv[files.argv.indexOf('--settings') + 1] as string
+    expect(JSON.parse(await readFile(settingsPath, 'utf8')).hooks.PreToolUse).toHaveLength(1)
+    await files.cleanup()
+  })
+})
+
+describe('la versión del CLI con la que se probó hostMcp', () => {
+  it('avisa si no es la probada, o si no se pudo leer', () => {
+    expect(hostMcpCliNotice(`${HOST_MCP_TESTED_CLI} (Claude Code)`)).toBeUndefined()
+    expect(hostMcpCliNotice('2.1.999 (Claude Code)')).toMatch(/este host tiene 2\.1\.999/)
+    expect(hostMcpCliNotice('')).toMatch(/no se pudo leer/)
+  })
+})
+
 describe('hostMcp sólo sale de la config del host', () => {
   it('un agente no la puede apagar ni ampliar', () => {
     expect(mergeClaudeCliConfig({ hostMcp: [] }, { hostMcp: ['slack'] }).hostMcp).toEqual([])
@@ -153,6 +235,7 @@ describe('hostMcp sólo sale de la config del host', () => {
       '--settings=x',
       '--setting-sources',
       '--chrome',
+      '--ide',
       '--plugin-dir=/x',
     ]) {
       expect(mcpGuardViolation([flag], 'hostMcp')).toMatch(/con hostMcp no se acepta/)
@@ -180,6 +263,9 @@ describe('hostMcp sólo sale de la config del host', () => {
     await expect(
       launchCli({ ...base, config: { hostMcp: [], args: ['--mcp-config', '/tmp/x.json'] } }),
     ).rejects.toThrow(/args trae --mcp-config, que con hostMcp no se acepta/)
+    await expect(
+      launchCli({ ...base, config: { hostMcp: [], env: { ENABLE_CLAUDEAI_MCP_SERVERS: '1' } } }),
+    ).rejects.toThrow(/env trae ENABLE_CLAUDEAI_MCP_SERVERS, que con hostMcp no se acepta/)
     expect(launched).toBeUndefined()
   })
 })

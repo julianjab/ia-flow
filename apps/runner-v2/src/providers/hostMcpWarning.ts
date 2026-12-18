@@ -11,6 +11,13 @@ interface HostView {
   providers: Record<string, Record<string, unknown>>
 }
 
+/** Si el provider del host es `claude-cli` con `hostMcp`: entonces hay que mirar la versión del CLI
+ *  (`hostMcpCliNotice`). */
+export function hostUsesHostMcp({ host, providers }: HostView): boolean {
+  const config = host.provider ? providers[host.provider] : undefined
+  return config?.type === CLAUDE_CLI_TYPE && config.hostMcp !== undefined
+}
+
 /** El aviso, o `undefined` si no corresponde. */
 export function personalHostMcpWarning({ host, providers }: HostView): string | undefined {
   if (host.auth !== 'github' || !host.provider) return undefined

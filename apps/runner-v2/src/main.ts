@@ -18,8 +18,11 @@
  *
  * Bun carga solo el `.env` del directorio desde el que corre (gitignoreado).
  */
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { hostMcpCliNotice } from '@ia-flow/provider-anthropic-cli'
 import { createLogger, type TraceJournal } from '@ia-flow/telemetry'
 import { NodeShellRunner } from '@ia-flow/workspace'
 import type { AppLoginConfig } from './app/GithubUserApi.js'
@@ -36,7 +39,7 @@ import { mountInbox } from './inbox/mountInbox.js'
 import { listPriceUsd, pricingTable } from './inbox/pricing.js'
 import { dispatchRaw, replayPullRequest, simulateIssue } from './intake/dispatch.js'
 import { type McpHost, startMcpHost } from './mcp/mcpHost.js'
-import { personalHostMcpWarning } from './providers/hostMcpWarning.js'
+import { hostUsesHostMcp, personalHostMcpWarning } from './providers/hostMcpWarning.js'
 import { hostTelemetryIngest } from './providers/hostTelemetry.js'
 import {
   hostSettings,
@@ -340,12 +343,23 @@ function sweepClosedPrWorktrees(mounted: MountedRunner, log: (line: string) => v
   return () => clearInterval(timer)
 }
 
-/** Un host de persona que le deja a cada corrida todos los MCP de la máquina: se avisa al montar. */
-function warnPersonalHostMcp(cfg: Parameters<typeof personalHostMcpWarning>[0]): void {
-  const warning = personalHostMcpWarning(cfg)
-  if (!warning) return
-  console.log(`→ aviso: ${warning}`)
-  runnerLog.warn(warning)
+/** Un host de persona que le deja a cada corrida todos los MCP de la máquina, o uno con `hostMcp`
+ *  y una versión del CLI distinta de la probada: se avisa al montar. */
+async function warnPersonalHostMcp(
+  cfg: Parameters<typeof personalHostMcpWarning>[0],
+): Promise<void> {
+  const warnings = [personalHostMcpWarning(cfg)]
+  if (hostUsesHostMcp(cfg)) {
+    const version = await promisify(execFile)('claude', ['--version'], { timeout: 10_000 })
+      .then(({ stdout }) => stdout.toString())
+      .catch(() => '')
+    warnings.push(hostMcpCliNotice(version))
+  }
+  for (const warning of warnings) {
+    if (!warning) continue
+    console.log(`→ aviso: ${warning}`)
+    runnerLog.warn(warning)
+  }
 }
 
 /** El host: se suscribe al runner y toma tareas hasta que lo apaguen. Sin servidor propio. */
@@ -466,7 +480,7 @@ async function main(): Promise<'serving' | 'done'> {
   }
   if (args.host) {
     console.log(`→ config: ${cfg.runnerPath} — host`)
-    warnPersonalHostMcp(cfg)
+    await warnPersonalHostMcp(cfg)
     const mountedHost = await mountHost(cfg, {
       ...(process.env.WORKSPACE_DIR ? { workspaceDir: process.env.WORKSPACE_DIR } : {}),
       log,
