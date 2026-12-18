@@ -41,12 +41,14 @@ describe('changedRefs', () => {
 
 describe('Boards — la bandeja', () => {
   it('un webhook (markStale) no frena: sirve lo que tenía y avisa qué cambió al releer', async () => {
+    let now = 0
     const { board, state } = fakeBoard([[card('o/r#1')], [card('o/r#1', 'Review')]])
-    const boards = new Boards([board])
+    const boards = new Boards([board], { now: () => now })
     const changes: string[][] = []
     boards.onCardsChanged((refs) => changes.push(refs))
 
     expect((await boards.cards({ projectId: 'p' }))[0]?.status).toBe('Build')
+    now = 61_000
     boards.markStale()
     expect((await boards.cards({ projectId: 'p' }))[0]?.status).toBe('Build')
     await tick()
@@ -55,6 +57,20 @@ describe('Boards — la bandeja', () => {
     expect(state.reads).toBe(2)
     // Cada relectura es de verdad: suelta el cache corto del propio board antes de leer.
     expect(state.invalidations).toBe(2)
+  })
+
+  it('dentro del minuto, un webhook no relee el board en el momento (cuota de GraphQL)', async () => {
+    let now = 0
+    const { board, state } = fakeBoard([[card('o/r#1')], [card('o/r#1', 'Review')]])
+    const boards = new Boards([board], { now: () => now })
+    await boards.cards({ projectId: 'p' })
+    now = 10_000
+    boards.markStale()
+    expect((await boards.cards({ projectId: 'p' }))[0]?.status).toBe('Build')
+    boards.markStale()
+    await boards.cards({ projectId: 'p' })
+    await tick()
+    expect(state.reads).toBe(1)
   })
 
   it('una relectura sin cambios no avisa', async () => {
