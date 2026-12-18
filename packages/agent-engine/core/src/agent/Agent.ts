@@ -191,6 +191,7 @@ export class Agent extends Runnable {
         tools: toolsFor(provider, tools),
         ctx,
         ...(ctx.onText ? { onText: ctx.onText } : {}),
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
         ...(execution ? { inbox: () => this.readInbox(execution) } : {}),
         ...(message && conversation !== undefined ? { resume: { conversation, message } } : {}),
         ...(ctx.saveProgress
