@@ -144,4 +144,46 @@ describe('RefreshingCache', () => {
     source.fail(new Error('sin acceso al board'))
     await expect(first).rejects.toThrow('sin acceso al board')
   })
+  it('minRefreshMs: un webhook dentro del piso no relee ya, deja UNA pedida para cuando se cumpla', async () => {
+    let now = 0
+    const source = manualLoad()
+    const cache = new RefreshingCache(source.load, {
+      ttlMs: 60_000,
+      minRefreshMs: 20,
+      now: () => now,
+    })
+    const first = cache.get()
+    source.resolve(1)
+    await first
+    now = 5
+    cache.markStale()
+    expect(await cache.get()).toBe(1)
+    cache.markStale()
+    expect(await cache.get()).toBe(1)
+    expect(source.started()).toBe(0)
+    now = 25
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(source.started()).toBe(1)
+    source.resolve(2)
+    await tick()
+    expect(await cache.get()).toBe(2)
+    expect(source.started()).toBe(0)
+  })
+
+  it('minRefreshMs: pasado el piso, un webhook relee en el momento', async () => {
+    let now = 0
+    const source = manualLoad()
+    const cache = new RefreshingCache(source.load, {
+      ttlMs: 60_000,
+      minRefreshMs: 1_000,
+      now: () => now,
+    })
+    const first = cache.get()
+    source.resolve(1)
+    await first
+    now = 1_500
+    cache.markStale()
+    expect(await cache.get()).toBe(1)
+    expect(source.started()).toBe(1)
+  })
 })
