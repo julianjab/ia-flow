@@ -148,7 +148,7 @@ describe('subagentAgent', () => {
         maxToolRounds: 40,
         registry,
       }),
-    ).toThrow(/sólo escribe con fs_write, fs_edit o bash_run/)
+    ).toThrow(/sólo escribe con fs_write o fs_edit/)
     expect(subagentLimits([])).toContain('No podés escribir')
     expect(subagentLimits(['fs_write'])).toContain(
       'Podés escribir en el worktree de la task con fs_write',
