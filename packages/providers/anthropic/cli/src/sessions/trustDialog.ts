@@ -50,12 +50,17 @@ export function isDialogFor(screen: string, expected: string | string[]): boolea
   return [expected].flat().some((path) => norm(path) === norm(shown))
 }
 
-/** El diálogo con que el CLI pide aprobar un servidor MCP de un `.mcp.json` del repo. */
-const MCP_DIALOG = /New MCP server found in this project/i
+/** El título del diálogo con que el CLI pide aprobar servidores MCP de un `.mcp.json` del repo,
+ *  en sus dos formas («New MCP server found…», «2 new MCP servers found…»), al principio de una
+ *  línea. */
+const MCP_DIALOG_TITLE = /^\s*(?:\d+\s+)?new MCP servers? found in this project\b/im
+/** Y su pie: un menú esperando la elección. */
+const MCP_DIALOG_FOOTER = /^\s*Enter to confirm · Esc to (?:cancel|reject)\s*$/m
 
-/** Si `screen` es el diálogo que pide aprobar un MCP del repo. */
+/** Si `screen` es el diálogo que pide aprobar un MCP del repo: el título y el pie del menú, con
+ *  una opción marcada. Un texto que sólo lo menciona (un README que el agente lee) no cuenta. */
 export function isProjectMcpDialog(screen: string): boolean {
-  return MCP_DIALOG.test(screen)
+  return MCP_DIALOG_TITLE.test(screen) && MCP_DIALOG_FOOTER.test(screen) && /❯/.test(screen)
 }
 
 /** Si `screen` es el diálogo de confianza con "No, exit" elegido: hay que bajar a "Yes". */

@@ -63,15 +63,21 @@ export function parseClaudeCliConfig(raw: unknown): ClaudeCliConfig {
   return parsed.data
 }
 
-/** La del agente sobre la del provider, clave por clave (`env` y `args` se suman). */
+/** La del agente sobre la del provider, clave por clave (`env` y `args` se suman). Salvo
+ *  `rejectProjectMcp`, que sólo sale de la config del provider (la del host): un agente no la
+ *  puede apagar. */
 export function mergeClaudeCliConfig(
   defaults: ClaudeCliConfig,
   agent: ClaudeCliConfig,
 ): ClaudeCliConfig {
-  return {
+  const { rejectProjectMcp: _ignored, ...fromAgent } = agent
+  const merged: ClaudeCliConfig = {
     ...defaults,
-    ...agent,
+    ...fromAgent,
     env: { ...defaults.env, ...agent.env },
     args: [...(defaults.args ?? []), ...(agent.args ?? [])],
   }
+  if (defaults.rejectProjectMcp === undefined) delete merged.rejectProjectMcp
+  else merged.rejectProjectMcp = defaults.rejectProjectMcp
+  return merged
 }

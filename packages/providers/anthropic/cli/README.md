@@ -36,6 +36,13 @@ providerRegistry.register(
       la corrida falla con el motivo. Un `.mcp.json` que aparece a mitad de corrida no abre el
       diálogo: el CLI los lee al arrancar.
     - Sin la clave (el runner, los pods) nada cambia.
+    - Sólo sale de la config del provider (la del host): el `providerConfig` de un agente no la
+      puede apagar (`mergeClaudeCliConfig` la ignora).
+    - Le gana a un `.claude/settings.json` del repo que habilite el servidor
+      (`enableAllProjectMcpServers`, `enabledMcpjsonServers`): probado con Claude Code 2.1.311.
+    - **No cubre** lo demás que el repo define en `.claude/settings.json`: `hooks` (como
+      `SessionStart`), `statusLine`, `apiKeyHelper` y plugins. Eso corre al aceptar la confianza.
+      En la máquina de una persona, un host sólo debería tomar repos de confianza.
   - **Riesgo conocido:** aceptar la confianza habilita lo que el repo clonado define para el CLI:
     los hooks de su `.claude/settings.json` (y su `.mcp.json`, si se aprueba), o sea, código del
     repo que corre al arrancar con el usuario del host. En la máquina de una persona, un host
