@@ -137,7 +137,16 @@ function setup(
   )
   const request: SubagentRequest = {
     sourceId: 'acme',
-    parent: { id: 'codi', providers: [{ id: 'parent-provider' }], actionIds: ['read_board'] },
+    // El padre: lo que el subagente puede heredar (sólo lo que no escribe).
+    parent: {
+      id: 'codi',
+      providers: [{ id: 'parent-provider' }],
+      actions: [
+        action('read_board', 'none'),
+        action('slack_post_message', 'write'),
+        action('bash_run', 'write').allowWrite(),
+      ],
+    },
     name: 'prd',
     description: 'Arma un PRD contra el código',
     agent: refiner,
@@ -189,14 +198,15 @@ function setup(
 }
 
 describe('SubagentDesk: a person asks (Slack)', () => {
-  it('runs on a read-only copy with only disk tools, on the parent provider, and returns data', async () => {
+  it("runs on a read-only copy with the parent's reads, on the parent provider, and returns data", async () => {
     const t = setup()
     const out = await t.call()
     const [seen] = t.seen
+    // Lo del padre que lee; ni lo que escribe, ni la consola, ni lo del referido (read_any_issue).
     expect(seen?.tools.sort()).toEqual(
-      ['fail_turn', 'fs_grep', 'fs_list', 'fs_read', 'submit_done'].sort(),
+      ['fail_turn', 'fs_grep', 'fs_list', 'fs_read', 'read_board', 'submit_done'].sort(),
     )
-    expect(seen?.mcp).toEqual([])
+    expect(seen?.mcp).toEqual(['github-mcp-readonly'])
     expect(seen?.read).toContain('(copia)')
     expect(seen?.prompt).toContain('a pedido de @alice')
     expect(seen?.prompt).toContain('Armá el PRD de login con SSO')
@@ -205,7 +215,7 @@ describe('SubagentDesk: a person asks (Slack)', () => {
     expect(t.ws.released).toEqual(t.ws.created)
   })
 
-  it('a person asking from inside a task is still the strict mode (person first)', async () => {
+  it('a person asking from inside a task reads a copy, after checking their permission (person first)', async () => {
     const t = setup()
     await t.call({
       ctx: t.ctx('issue_comment', {
@@ -218,7 +228,7 @@ describe('SubagentDesk: a person asks (Slack)', () => {
       repo: 'acme/api',
     })
     expect(t.seen[0]?.read).toContain('(copia)')
-    expect(t.seen[0]?.mcp).toEqual([])
+    expect(t.seen[0]?.prompt).toContain('a pedido de @alice')
   })
 
   it('refuses a Slack person outside slack.users, even in the thread of a task', async () => {
@@ -263,14 +273,15 @@ describe('SubagentDesk: a person asks (Slack)', () => {
 })
 
 describe('SubagentDesk: inside a task, without a person', () => {
-  it('reads the task worktree, keeps what the parent has, and fills the task variables', async () => {
+  it('reads the task worktree, inherits what the parent reads, and fills the task variables', async () => {
     const t = setup()
     await t.call({ ctx: t.taskCtx() })
     const [seen] = t.seen
     expect(seen?.read).toContain('(worktree de la task)')
-    // read_board lo tiene el padre; read_any_issue no; bash_run escribe.
+    // read_board es del padre y lee; read_any_issue es del referido; lo demás escribe.
     expect(seen?.tools).toContain('read_board')
     expect(seen?.tools).not.toContain('read_any_issue')
+    expect(seen?.tools).not.toContain('slack_post_message')
     expect(seen?.tools).not.toContain('bash_run')
     expect(seen?.mcp).toEqual(['github-mcp-readonly'])
     expect(seen?.prompt).toContain('Refiná Login con SSO')

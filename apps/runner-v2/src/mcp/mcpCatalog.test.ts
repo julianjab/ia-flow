@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { resolveMcpCatalog } from './mcpCatalog.js'
+import { readOnlyMcpOf, resolveMcpCatalog } from './mcpCatalog.js'
 
 let local: ReturnType<typeof Bun.serve> | undefined
 afterEach(() => {
@@ -82,5 +82,25 @@ describe('resolveMcpCatalog with hosted MCPs', () => {
     expect(warnings).toEqual([
       'mcp "figma-mcp": el mcpHost "figma" no está publicado — los agentes corren sin él',
     ])
+  })
+})
+
+describe('readOnlyMcpOf: what a subagent inherits from each MCP of its parent', () => {
+  const entry = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    config: { type: 'http' as const, url: `https://x/${id}` },
+    ...extra,
+  })
+  const of = readOnlyMcpOf([
+    entry('github-mcp', { readOnlyAs: 'github-mcp-readonly' }),
+    entry('github-mcp-readonly', { readOnly: true as const }),
+    entry('jira-mcp'),
+  ])
+
+  it('itself if it reads, its variant if it has one, and nothing otherwise', () => {
+    expect(of('github-mcp-readonly')).toBe('github-mcp-readonly')
+    expect(of('github-mcp')).toBe('github-mcp-readonly')
+    expect(of('jira-mcp')).toBeUndefined()
+    expect(of('nope')).toBeUndefined()
   })
 })

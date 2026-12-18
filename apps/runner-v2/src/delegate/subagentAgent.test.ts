@@ -4,9 +4,9 @@ import type { SubagentRequest } from '@ia-flow/agent-engine-definitions'
 import { z } from 'zod'
 import {
   assertPhaseOneParent,
-  droppedForPerson,
+  inheritedActions,
+  notInherited,
   SUBAGENT_BRIEF,
-  sharedActions,
   subagentAgent,
 } from './subagentAgent.js'
 
@@ -56,7 +56,16 @@ const request = (over: Partial<SubagentRequest> = {}): SubagentRequest => ({
   parent: {
     id: 'assistant',
     providers: [{ id: 'fake', config: { model: 'p', maxToolRounds: 100 } }],
-    actionIds: ['read_board', 'run_agent'],
+    // Lo que tiene quien llama: lo único que el subagente puede heredar.
+    actions: [
+      action('read_board', 'none'),
+      action('read_thread', 'none'),
+      action('fs_read', 'none'),
+      action('slack_post_message', 'write'),
+      action('move_card', 'write').allowWrite(),
+      action('bash_run', 'none'),
+      action('run_agent', 'none'),
+    ],
   },
   name: 'prd',
   description: 'Arma un PRD contra el código',
@@ -71,29 +80,30 @@ const DISK = [action('fs_read', 'none'), action('fs_list', 'none'), action('fs_g
 const ids = (agent: Agent) =>
   (agent.definition.actions ?? []).map((entry) => ('action' in entry ? entry.action : entry).id)
 
-const build = (mode: 'person' | 'task', over: Partial<SubagentRequest> = {}) =>
-  subagentAgent({ request: request(over), mode, diskTools: DISK, maxToolRounds: 40, registry })
+const build = (over: Partial<SubagentRequest> = {}) =>
+  subagentAgent({ request: request(over), diskTools: DISK, maxToolRounds: 40, registry })
 
 describe('subagentAgent', () => {
-  it('for a person: only the read-only disk tools on the copy, no MCP, no own actions', () => {
-    const agent = build('person')
-    expect(ids(agent)).toEqual(['fs_read', 'fs_list', 'fs_grep'])
-    expect(agent.definition.mcpServers).toBeUndefined()
-    expect(agent.definition.tools).toBeUndefined()
-  })
-
-  it('inside a task: also its read-only actions the parent has, and the MCP mapped to the parent', () => {
-    const agent = build('task')
-    // read_any_issue no lo tiene el padre; run_agent nunca; los que escriben, nunca.
-    expect(ids(agent)).toEqual(['fs_read', 'fs_list', 'fs_grep', 'read_board'])
+  it("inherits the parent's reads and MCP, never the referred agent's", () => {
+    const agent = build()
+    // read_any_issue y post_comment son del referido; lo que escribe, bash_run y run_agent, nunca.
+    expect(ids(agent)).toEqual(['fs_read', 'fs_list', 'fs_grep', 'read_board', 'read_thread'])
     expect(agent.definition.mcpServers).toEqual([MAPPED])
-    expect(sharedActions(request()).map((a) => ('action' in a ? a.action : a).id)).toEqual([
+    expect(agent.definition.tools).toBeUndefined()
+    expect(inheritedActions(request()).map((a) => ('action' in a ? a.action : a).id)).toEqual([
       'read_board',
+      'read_thread',
     ])
   })
 
+  it('a parent with nothing to inherit gives only the disk tools, and no MCP', () => {
+    const agent = build({ parent: { ...request().parent, actions: [] }, mcpServers: [] })
+    expect(ids(agent)).toEqual(['fs_read', 'fs_list', 'fs_grep'])
+    expect(agent.definition.mcpServers).toBeUndefined()
+  })
+
   it("runs on the parent's providers, not the referred one's, with the rounds capped", () => {
-    const agent = build('person')
+    const agent = build()
     expect(agent.definition.provider).toBeUndefined()
     expect(agent.definition.providers).toEqual([
       { id: 'fake', config: { model: 'p', maxToolRounds: 40 } },
@@ -102,7 +112,7 @@ describe('subagentAgent', () => {
   })
 
   it('puts the brief before the prompt and drops onStart, injects and waits', () => {
-    const agent = build('person')
+    const agent = build()
     expect(agent.definition.prompt.startsWith(SUBAGENT_BRIEF)).toBe(true)
     expect(agent.definition.prompt.endsWith('Refiná {{task.title}}')).toBe(true)
     expect(agent.definition.onStart).toBeUndefined()
@@ -112,7 +122,6 @@ describe('subagentAgent', () => {
     expect(() =>
       subagentAgent({
         request: request(),
-        mode: 'task',
         diskTools: [...DISK, action('fs_write', 'write').allowWrite()],
         maxToolRounds: 40,
         registry,
@@ -120,13 +129,11 @@ describe('subagentAgent', () => {
     ).toThrow(/sólo recibe fs_read/)
   })
 
-  it('says what a person-mode subagent does not get', () => {
-    expect(droppedForPerson(request())).toEqual([
-      'MCP github-mcp',
+  it('says what it does not inherit from the parent', () => {
+    expect(notInherited(request())).toEqual([
+      'slack_post_message',
+      'move_card',
       'bash_run',
-      'post_comment',
-      'read_board',
-      'read_any_issue',
       'run_agent',
     ])
   })
@@ -135,7 +142,7 @@ describe('subagentAgent', () => {
 describe('assertPhaseOneParent', () => {
   const parent = (providers: Array<{ id: string }>) => ({
     where: 'w',
-    parent: { id: 'assistant', providers, actionIds: [] },
+    parent: { id: 'assistant', providers, actions: [] },
   })
   it('a parent on the runner can have subagents; on a remote host or the CLI, not yet (phase 3)', () => {
     expect(() => assertPhaseOneParent(parent([{ id: 'fake' }]), new Set())).not.toThrow()

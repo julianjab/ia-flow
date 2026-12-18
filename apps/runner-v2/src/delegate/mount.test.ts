@@ -91,10 +91,13 @@ describe('agents: in a real config', () => {
     }
   })
 
-  it('a subagent whose agent declares an MCP without mapping breaks the mount, naming agent and MCP', async () => {
-    await expect(mount(instance({ refinerMcp: 'github-mcp' }))).rejects.toThrow(
-      /agente "refiner" declara el MCP "github-mcp"/,
-    )
+  it('the MCP of the referred agent does not matter (it is not inherited); mcp: naming one the parent lacks breaks the mount', async () => {
+    const mounted = await mount(instance({ refinerMcp: 'github-mcp' }))
+    mounted.stop()
+    const dir = instance()
+    const file = join(dir, 'projects', 'desarrollo', 'agents', '90-asistente.yaml')
+    writeFileSync(file, `${readFileSync(file, 'utf8')}    mcp:\n      github-mcp: false\n`)
+    await expect(mount(dir)).rejects.toThrow(/mcp: el agente que lo llama no declara github-mcp/)
   })
 
   it('a parent on a remote host or the CLI cannot have subagents yet (phase 3)', async () => {
