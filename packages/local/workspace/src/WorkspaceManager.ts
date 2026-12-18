@@ -51,6 +51,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -793,7 +794,7 @@ export class WorkspaceManager {
       mkdirSync(join(this.#base, 'snapshots', OWNERS), { recursive: true, mode: 0o700 })
       writeFileSync(
         ownerFile(this.#base, id),
-        JSON.stringify({ pid: process.pid, host: hostname(), at: Date.now() }),
+        JSON.stringify({ pid: process.pid, host: hostname(), ns: pidNamespace(), at: Date.now() }),
       )
       this.#log.info({ worktree: path, ref }, 'snapshot worktree')
       return { path, ref }
@@ -1634,10 +1635,20 @@ function readRunMarker(worktree: string): string | undefined {
 const OWNERS = '.owners'
 const ownerFile = (base: string, id: string) => join(base, 'snapshots', OWNERS, `${id}.json`)
 
-/** Una copia sin dueño vivo: su proceso era de esta máquina y ya no está, o pasó `maxAgeMs`
- *  (también la de otra máquina, o una sin dueño anotado). */
+/** El espacio de PIDs de este proceso (Linux: `/proc/self/ns/pid`); en otros SO, ninguno. Dos
+ *  contenedores con el mismo hostname y distinto espacio no pueden mirar sus PIDs. */
+function pidNamespace(): string | undefined {
+  try {
+    return readlinkSync('/proc/self/ns/pid')
+  } catch {
+    return undefined
+  }
+}
+
+/** Una copia sin dueño vivo: su proceso era de esta máquina (mismo host y espacio de PIDs) y ya no
+ *  está, o pasó `maxAgeMs` (también la de otra máquina u otro contenedor, o una sin dueño). */
 function orphaned(owner: string, path: string, maxAgeMs: number): boolean {
-  let info: { pid?: number; host?: string; at?: number } = {}
+  let info: { pid?: number; host?: string; ns?: string; at?: number } = {}
   try {
     info = JSON.parse(readFileSync(owner, 'utf8'))
   } catch {
@@ -1645,7 +1656,9 @@ function orphaned(owner: string, path: string, maxAgeMs: number): boolean {
   }
   const at = typeof info.at === 'number' ? info.at : statSync(path).mtimeMs
   if (Date.now() - at > maxAgeMs) return true
-  if (info.host !== hostname() || typeof info.pid !== 'number') return false
+  if (info.host !== hostname() || info.ns !== pidNamespace() || typeof info.pid !== 'number') {
+    return false
+  }
   try {
     process.kill(info.pid, 0)
     return false

@@ -5,6 +5,7 @@
  */
 import { spawn } from 'node:child_process'
 import { realpathSync, statSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import {
   GIT_LIMITS,
   GIT_PREFIX,
@@ -114,7 +115,7 @@ export function runGitRead(
       const stdout = Buffer.concat(out).toString('utf8')
       if (truncated) return resolve({ stdout, truncated })
       if (code !== 0) {
-        const why = scrubStderr(stderr.trim(), [dir, realOf(dir)]).slice(0, 1000)
+        const why = scrubStderr(stderr.trim(), [dir, realOf(dir)], RUNNER_PREFIXES).slice(0, 1000)
         reject(new Error(why || `git salió con ${code}`))
         return
       }
@@ -122,6 +123,9 @@ export function runGitRead(
     })
   })
 }
+
+/** Carpetas del runner que no tienen que llegar al modelo, aunque tengan espacios. */
+const RUNNER_PREFIXES = [homedir(), tmpdir(), realOf(homedir()), realOf(tmpdir())]
 
 let versionCheck: Promise<void> | undefined
 

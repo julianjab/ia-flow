@@ -181,14 +181,30 @@ export const originContainsArgs = (sha: string) => [
   'refs/remotes/origin/',
 ]
 
-/** El stderr que vuelve al modelo, sin rutas del runner: el directorio de la corrida es
- *  `<copia>`, y cualquier otra ruta absoluta, `<ruta>`. */
-export function scrubStderr(text: string, dirs: readonly string[]): string {
+/**
+ * El stderr que vuelve al modelo, sin rutas del runner: el directorio de la corrida es `<copia>`;
+ * las carpetas conocidas (`prefixes`: el home, el tmp; pueden tener espacios) y cualquier otra
+ * ruta absoluta o `file://`, `<ruta>`. Una ruta entre comillas se tapa entera (git las cita);
+ * suelta, hasta el primer espacio.
+ */
+export function scrubStderr(
+  text: string,
+  dirs: readonly string[],
+  prefixes: readonly string[] = [],
+): string {
   let out = text
-  for (const dir of [...dirs].sort((a, b) => b.length - a.length)) {
-    if (dir) out = out.split(dir).join('<copia>')
-  }
-  return out.replace(/(^|[\s'"(=])\/[^\s'"):]+/g, '$1<ruta>')
+  const longestFirst = (list: readonly string[]) =>
+    [...list].filter(Boolean).sort((a, b) => b.length - a.length)
+  for (const dir of longestFirst(dirs)) out = out.split(dir).join('<copia>')
+  for (const prefix of longestFirst(prefixes)) out = out.split(prefix).join('<ruta>')
+  return out
+    .replace(/file:\/\/[^\s'"]*/g, '<ruta>')
+    .replace(/'\/[^'\n]*'/g, "'<ruta>'")
+    .replace(/"\/[^"\n]*"/g, '"<ruta>"')
+    .replace(/(^|[\s(=])\/[^\s'"):]+/g, '$1<ruta>')
+    .replace(/<(copia|ruta)>\/[^\s'"):]*/g, (match) =>
+      match.startsWith('<copia>') ? match : '<ruta>',
+    )
 }
 
 /** El rev resuelto con su sufijo: `<sha>~3`. Desde acá ningún nombre de ref llega a git. */
