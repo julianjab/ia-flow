@@ -1,6 +1,7 @@
 /**
  * Las `options` de `delegate_agent` en el YAML de un agente: en qué agentes de la config puede
- * delegar y con qué topes. La lista la escribe la config, no el modelo: cada entrada es UNA tool
+ * delegar y con qué topes. No hay cómo darle a un delegado más que la copia del repo (ni MCP ni
+ * actions suyas): ver `delegateAgent`. La lista la escribe la config, no el modelo: cada entrada es UNA tool
  * con su propio nombre (`as`), así el modelo nunca elige el id de un agente.
  *
  * ```yaml
@@ -11,7 +12,6 @@
  *         refiner:
  *           as: draft_prd
  *           description: Arma un PRD técnico contra el código de un repo, sin issue
- *           mcp: { github-mcp: github-mcp-readonly, figma-mcp: false }
  *       maxConcurrent: 2
  *       timeoutMinutes: 20
  * ```
@@ -27,15 +27,6 @@ const DelegateTarget = z.strictObject({
   as: ToolName,
   /** Para qué sirve: lo lee el modelo para decidir cuándo delegar. */
   description: z.string().min(10),
-  /**
-   * Cada MCP que el agente declara, a su variante de lectura (`github-mcp: github-mcp-readonly`) o
-   * `false` para correr sin él. Uno que el agente declara y no está acá no carga: un MCP que
-   * escribe (con la identidad del runner) nunca llega a un delegado por descuido.
-   */
-  mcp: z.record(z.string().min(1), z.union([z.string().min(1), z.literal(false)])).default({}),
-  /** Actions propias del agente, de SOLO lectura (`sideEffects: none`), que el delegado conserva
-   *  además de las de disco. Una que escribe, o que el agente no tiene, no carga. */
-  allowTools: z.array(z.string().min(1)).default([]),
 })
 export type DelegateTarget = z.infer<typeof DelegateTarget>
 

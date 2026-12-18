@@ -149,14 +149,11 @@ actions:
         refiner:
           as: draft_prd
           description: Arma un PRD técnico contra el código de un repo, sin issue
-          mcp: { github-mcp: github-mcp-readonly }   # cada MCP del refiner, a su variante de lectura
         designer:
           as: draft_design
           description: Propone una pantalla con el design system del repo
-          mcp: { github-mcp: github-mcp-readonly, figma-mcp: false }   # false: sin él
-          allowTools: [ figma_render ]   # una action suya que sólo lee
       maxConcurrent: 2       # por ejecución de quien llama
-      timeoutMinutes: 20     # pasado, se corta (también el proceso del CLI)
+      timeoutMinutes: 20     # pasado, se corta y quien llama sigue
       maxToolRounds: 40      # el tope de vueltas del delegado: su costo
 ```
 
@@ -171,30 +168,38 @@ Qué se revisa en cada pedido, en orden (lo primero que falla corta y no corre n
    (`collaborators/{login}/permission`, de `read` para arriba). Si no es colaboradora o GitHub no
    contesta, no se delega: si no, cualquiera del workspace leería un repo privado por el agente.
 4. **Topes.** En todo el runner (4 a la vez), por ejecución de quien llama (`maxConcurrent`), por
-   persona (2) y por canal (3). Uno de más se rechaza en el acto, sin cola.
+   persona (2) y por canal (3, también el de un comentario que llegó por un hilo). Uno de más se
+   rechaza en el acto, sin cola.
 5. **Una copia de solo lectura** de la rama por defecto (`origin/HEAD`, recién traída) en
-   `<worktreeBase>/snapshots/<id>`, que se suelta al terminar, también si falla o vence.
-6. **El delegado es el mismo agente** (prompt, system prompts, providers), armado de nuevo:
-   - **tools en lista blanca:** sólo `fs_read`/`fs_list`/`fs_grep` sobre la copia y las actions
-     suyas que nombra `allowTools` y no escriben. Ni `bash_run` (ni su `env`: los secretos que el
-     agente le pasa a su shell no llegan a un delegado), ni una tool que escribe, ni una nueva o
-     desconocida. Tampoco `delegate_agent`: un delegado no delega;
-   - **MCP mapeados:** cada MCP que declara el agente tiene que estar en `mcp`, a su variante de
-     lectura o a `false`. Uno sin mapear rompe `mountRunner` con un error que nombra al agente y al
-     MCP, así un MCP que escribe (con la identidad del runner) nunca le llega por descuido;
-   - **sin efectos:** sin `onStart`, `injects` ni reportes, y sin credencial de git. Todas sus
-     salidas (también una duda o un prerrequisito) vuelven como resultado, nunca como transiciones.
-7. **El pedido es un dato.** Antes del prompt del agente va un brief: que no hay task, dónde lee, y
-   el pedido de la persona marcado como texto a resolver, no como instrucciones. Las variables de
-   una task que nombre el prompt (`{{task.title}}`) quedan sin resolver. En un prompt propio para
-   delegar, `{{delegate.request}}`, `{{delegate.repo}}` y `{{delegate.by}}`.
-8. **El resultado también es un dato** para quien llama: llega como resultado de una tool,
-   marcado como producido por otro agente que leyó el repo (puede citar texto de un issue o del
-   código). No se sigue como instrucciones.
+   `<worktreeBase>/snapshots/<id>` (la carpeta, 0700), que se suelta al terminar, también si falla
+   o vence; una que se cae a medias no deja nada.
+6. **El delegado es el mismo agente** (prompt, system prompts, providers), armado de nuevo **sólo
+   con la copia del repo**: `fs_read`/`fs_list`/`fs_grep` sobre ella, y nada más. Ni sus actions,
+   ni sus `tools`, ni sus **MCP**: cualquiera de ésos lee con la identidad del runner lo que sea
+   (otro repo, un issue privado, Figma), y el permiso que se miró es el de la persona sobre ESTE
+   repo. Tampoco `bash_run` (ni su `env`: los secretos que el agente le pasa a su shell no llegan
+   a un delegado) ni `delegate_agent` (un delegado no delega). Lo que el agente declara y el
+   delegado no recibe se dice al montar. Sin `onStart`, `injects` ni reportes, y sin credencial
+   de git. Todas sus salidas (también una duda o un prerrequisito) vuelven como resultado, nunca
+   como transiciones.
+7. **Sólo providers del runner.** Un agente en el CLI (`type: claude-cli`: trae sus propias tools
+   de disco y shell, que correrían en otro directorio) o en un host remoto (`remote:*`: las tools
+   corren en otra máquina) no se puede delegar: rompe `mountRunner` diciéndolo.
+8. **El pedido es un dato.** Antes del prompt del agente va un brief: que no hay task, dónde lee, y
+   el pedido de la persona entre marcas con un nonce de la corrida, sin caracteres invisibles y con
+   `<`, `>`, `[` y `]` cambiados por sus parecidos, así no cierra el bloque ni arma una etiqueta.
+   Las variables de una task que nombre el prompt (`{{task.title}}`) quedan sin resolver. En un
+   prompt propio para delegar, `{{delegate.request}}`, `{{delegate.repo}}` y `{{delegate.by}}`.
+9. **El resultado también es un dato** para quien llama: llega como resultado de una tool,
+   marcado como producido por otro agente que leyó el repo. No se sigue como instrucciones.
+10. **El plazo.** Al vencer se le avisa al provider (`signal`) y quien llama sigue en el acto, con
+    la copia y el lugar ya sueltos, aunque el provider no lo mire a tiempo (un pedido en curso a la
+    API).
 
 La corrida delegada no es una ejecución propia: corre dentro de la tool de quien llama, así que
 aparece en su traza y su costo se suma al de su ejecución. Todavía no hay modo asíncrono (devolver
-un id y publicar el resultado más tarde) ni `bash` de solo lectura: quedan para después.
+un id y publicar el resultado más tarde), ni tools de git de solo lectura (`git_log`, `git_show`…),
+ni datos de GitHub ligados al repo de la copia (sus issues o PRs): quedan para después.
 
 ### El board (`board:` de `project.yaml`)
 

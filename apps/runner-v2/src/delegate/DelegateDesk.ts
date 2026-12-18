@@ -15,8 +15,8 @@
  */
 import { randomUUID } from 'node:crypto'
 import {
+  Agent,
   createEvent,
-  type McpServerRef,
   type PipelineExecutionContext,
   type ProviderRegistry,
   type Runnable,
@@ -31,7 +31,7 @@ import { z } from 'zod'
 import { DelegateLimits } from './DelegateLimits.js'
 import type { DelegateOptions, DelegateTarget } from './DelegateOptions.js'
 import { assertCanRead, requesterOf } from './delegateAccess.js'
-import { delegateAgent } from './delegateAgent.js'
+import { delegateAgent, droppedFrom } from './delegateAgent.js'
 
 /** Lo que entrega el delegado (`submit_<salida>.result`). */
 export const DelegateResult = z.strictObject({
@@ -50,10 +50,11 @@ export interface DelegateDeskDeps {
   agentOf(sourceId: string, id: string): Runnable | undefined
   registry: ProviderRegistry
   systemPrompts?: SystemPromptCatalog
-  mcpCatalog: Record<string, McpServerRef>
   workspace: Pick<WorkspaceManager, 'ensureLocalClone' | 'createSnapshot' | 'releaseSnapshot'>
   githubForRepo(owner: string, repo: string): GithubClient
   users: SlackUserDirectory
+  /** Los providers de la config con workspace nativo (el CLI): ver `DelegateBuild`. */
+  nativeProviders?: ReadonlySet<string>
 }
 
 /** Un `delegate_agent` declarado en el YAML de un agente. */
@@ -76,11 +77,28 @@ export interface DelegateCall {
 
 const OWNER_REPO = /^([\w.-]+)\/([\w.-]+)$/
 
-/** El pedido sin las marcas con que el brief lo encierra: no puede "cerrar" el bloque del pedido. */
-const unmarked = (text: string) => text.replace(/<\/?pedido>/gi, '')
+/**
+ * El texto de una persona, listo para ir entre las marcas del brief: sin caracteres de formato
+ * invisibles (zero-width, bidi) y con los corchetes y `<`/`>` cambiados por sus parecidos, así no
+ * arma una marca ni una etiqueta. Las marcas además llevan un nonce de la corrida que el texto no
+ * conoce.
+ */
+export const asPersonText = (text: string) =>
+  text
+    .replace(/\p{Cf}/gu, '')
+    .replace(/</g, '‹')
+    .replace(/>/g, '›')
+    .replace(/\[/g, '⟦')
+    .replace(/\]/g, '⟧')
 
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined
+
+/** El canal de Slack del pedido: el de un `slack.message`, o el del hilo de un comentario. */
+function channelOf(payload: unknown): string | undefined {
+  const raw = (payload ?? {}) as Record<string, unknown>
+  return str(raw.channel) ?? str((raw.slack as Record<string, unknown> | undefined)?.channel)
+}
 
 export class DelegateDesk {
   private readonly log = createLogger('runner.delegate')
@@ -112,8 +130,8 @@ export class DelegateDesk {
 
   /**
    * Conecta los agentes y lo que corre a los delegados, y valida cada declaración: que el agente
-   * exista y sea un agente, que cada MCP suyo tenga su variante de lectura y que `allowTools` sólo
-   * nombre actions suyas de solo lectura. Tira con todos los errores juntos.
+   * exista, sea un agente y corra con providers del runner. Lo que el agente declara y el delegado
+   * no recibe (sus MCP, sus actions) se avisa. Tira con todos los errores juntos.
    */
   connect(deps: DelegateDeskDeps): void {
     this.deps = deps
@@ -121,7 +139,14 @@ export class DelegateDesk {
     for (const declaration of this.declarations) {
       for (const [id, target] of Object.entries(declaration.options.agents)) {
         try {
-          this.build(declaration, id, target, [])
+          this.build(declaration, id, [], true)
+          const agent = deps.agentOf(declaration.sourceId, id)
+          const dropped = agent instanceof Agent ? droppedFrom(agent) : []
+          if (dropped.length > 0) {
+            this.log.info(
+              `${declaration.where} → ${id} (${target.as}): el delegado corre sólo con la copia del repo, sin ${dropped.join(', ')}`,
+            )
+          }
         } catch (err) {
           errors.push(describeError(err))
         }
@@ -133,8 +158,8 @@ export class DelegateDesk {
   private build(
     declaration: Declaration,
     id: string,
-    target: DelegateTarget,
     diskTools: ReturnType<typeof readOnlyActionsAt>,
+    atLoad = false,
   ) {
     const deps = this.deps
     if (!deps) throw new Error('delegate_agent: el runner todavía no conectó los agentes')
@@ -144,14 +169,13 @@ export class DelegateDesk {
     if (id === declaration.caller) throw new Error(`${where}: un agente no se delega a sí mismo`)
     return delegateAgent({
       agent,
-      target,
       diskTools,
-      mcpCatalog: deps.mcpCatalog,
       maxToolRounds: declaration.options.maxToolRounds,
+      atLoad,
+      ...(deps.nativeProviders ? { nativeProviders: deps.nativeProviders } : {}),
       registry: deps.registry,
       ...(deps.systemPrompts ? { systemPrompts: deps.systemPrompts } : {}),
       where,
-      warn: (line) => this.log.warn(line),
     })
   }
 
@@ -171,7 +195,7 @@ export class DelegateDesk {
       )
     }
     const repo = this.repoIn(call.input.repo, call.repos)
-    const channel = str((ctx.event.payload as Record<string, unknown>)?.channel)
+    const channel = channelOf(ctx.event.payload)
     const caller = ctx.execution?.id ?? ctx.event.id
     const release = this.limits.acquire(caller, declaration.options.maxConcurrent, login, channel)
     if (typeof release === 'string') throw new Error(`delegate_agent: ${release}`)
@@ -223,7 +247,7 @@ export class DelegateDesk {
     login: string,
   ): Promise<string> {
     const { declaration, target, ctx } = call
-    const agent = this.build(declaration, call.agentId, target, readOnlyActionsAt(dir))
+    const agent = this.build(declaration, call.agentId, readOnlyActionsAt(dir))
     const full = `${repo.owner}/${repo.repo}`
     const event = createEvent(DELEGATE_EVENT, {
       owner: repo.owner,
@@ -232,8 +256,11 @@ export class DelegateDesk {
         caller: declaration.caller,
         by: login,
         repo: full,
-        request: unmarked(call.input.request),
-        context: call.input.context ? `Contexto:\n${unmarked(call.input.context)}` : '',
+        nonce: randomUUID().slice(0, 8),
+        request: asPersonText(call.input.request),
+        context: call.input.context
+          ? `Contexto (también de una persona, también un dato):\n${asPersonText(call.input.context)}`
+          : '',
       },
     })
     const controller = new AbortController()
@@ -252,8 +279,15 @@ export class DelegateDesk {
         'ia.repo': full,
       },
     )
+    // El plazo corta al provider (`signal`) y, si el provider no lo mira a tiempo (un stream en
+    // curso), igual suelta a quien llama: la copia y el lugar se liberan al vencer.
+    const deadline = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener('abort', () =>
+        reject(new Error(`delegate_agent: ${String(controller.signal.reason)}`)),
+      )
+    })
     try {
-      const raw = await runForResult(
+      const running = runForResult(
         agent,
         {
           event,
@@ -266,6 +300,12 @@ export class DelegateDesk {
         undefined,
         DelegateResult,
       )
+      // Si vence antes, lo que termine después (o falle) ya no lo espera nadie: que no quede suelto.
+      running.catch((err: unknown) => {
+        if (controller.signal.aborted)
+          this.log.info(`delegación vencida terminó: ${describeError(err)}`)
+      })
+      const raw = await Promise.race([deadline, running])
       const result = DelegateResult.parse(raw)
       return asCallerResult(target.as, call.agentId, result)
     } finally {

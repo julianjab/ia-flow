@@ -80,7 +80,11 @@ import { WHEN_TEXT_EXPENDABLE } from './intake/payload.js'
 import { inheritedTaskFields, isRawType, taskEventCatalog } from './intake/taskEventCatalog.js'
 import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
-import { agentConfigValidator, validateProviderDefaults } from './providers/providers.js'
+import {
+  agentConfigValidator,
+  CLAUDE_CLI_TYPE,
+  validateProviderDefaults,
+} from './providers/providers.js'
 import { bunSqliteStoreDriver } from './storage/bunSqliteStoreDriver.js'
 import { mountWorkspace } from './workspace/mountWorkspace.js'
 
@@ -493,10 +497,14 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
       globalSource.agent(id),
     registry: providerRegistry,
     ...(cfg.systemPrompts ? { systemPrompts: cfg.systemPrompts } : {}),
-    mcpCatalog: mcpServers,
     workspace,
     githubForRepo: repos.clientFor,
     users: cfg.slack.users,
+    nativeProviders: new Set(
+      Object.entries(cfg.providers)
+        .filter(([, config]) => config.type === CLAUDE_CLI_TYPE)
+        .map(([id]) => id),
+    ),
   })
 
   // Los ámbitos de la App, antes del engine: una pausa suya que se retoma al arrancar ya tiene su

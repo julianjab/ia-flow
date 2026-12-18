@@ -44,7 +44,15 @@
 //     ia-flow config dir; the worktree base is `/tmp/ia-flow` by default and
 //     is overridable via the constructor.
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import {
   branchNameFor,
@@ -764,12 +772,17 @@ export class WorkspaceManager {
       if (existsSync(path)) throw new Error(`snapshot: ya existe "${path}"`)
       await this.#gitFetch(repoBasePath)
       const ref = `origin/${await this.#resolveBaseBranch(repoBasePath)}`
-      mkdirSync(dirname(path), { recursive: true })
+      // Sólo el dueño entra: la copia de un repo privado no la lee otro usuario de la máquina.
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+      chmodSync(dirname(path), 0o700)
       const r = await this.#shell.run(
         ['git', 'worktree', 'add', '--detach', path, ref],
         repoBasePath,
       )
       if (r.exitCode !== 0) {
+        // Lo que haya dejado a medias (la carpeta, el registro en `worktrees/` del clone), fuera.
+        rmSync(path, { recursive: true, force: true })
+        await this.#shell.run(['git', 'worktree', 'prune'], repoBasePath)
         throw new Error(`snapshot de ${ref} en "${path}": ${(r.stderr || r.stdout).trim()}`)
       }
       this.#log.info({ worktree: path, ref }, 'snapshot worktree')
