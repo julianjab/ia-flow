@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.54.1](https://github.com/julianjab/ia-flow/compare/v2.54.0...v2.54.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **provider-cli:** el diálogo de confianza repite la ↓ que se pierde y no deja la corrida colgada ([#539](https://github.com/julianjab/ia-flow/issues/539)) ([d550408](https://github.com/julianjab/ia-flow/commit/d5504088e7ca19efdc48e0453d9d8150a65aa98e))
+* **runner:** la bandeja no relee el board más de una vez por minuto ni con cada webhook del CI ([#544](https://github.com/julianjab/ia-flow/issues/544)) ([6ff5608](https://github.com/julianjab/ia-flow/commit/6ff560839fc9e89fbe1f75f52acad5e8e11bb0a3))
+
 ## [2.54.0](https://github.com/julianjab/ia-flow/compare/v2.53.0...v2.54.0) (2026-12-18)
 
 
