@@ -8,10 +8,11 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { NodeShellRunner } from '../shell.js'
@@ -53,6 +54,27 @@ function setup() {
 }
 
 const repo = { name: 'api', githubOwner: 'acme', githubRepo: 'api' }
+
+/** El espacio de PIDs de este proceso, como lo anota `createSnapshot` (Linux; en otros SO, nada). */
+function ownNamespace(): string | undefined {
+  try {
+    return readlinkSync('/proc/self/ns/pid')
+  } catch {
+    return undefined
+  }
+}
+
+/** Un PID que ningún proceso de esta máquina tiene ahora. */
+function deadPid(): number {
+  for (let pid = 4_000_000; pid > 30_000; pid -= 7919) {
+    try {
+      process.kill(pid, 0)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ESRCH') return pid
+    }
+  }
+  throw new Error('no encontré un PID libre')
+}
 
 describe('WorkspaceManager snapshots', () => {
   it('checks out the default branch, freshly fetched and detached, and releases it', async () => {
@@ -109,5 +131,57 @@ describe('WorkspaceManager snapshots', () => {
     await expect(wm.createSnapshot(clone, 'broken')).rejects.toThrow(/snapshot de origin\/main/)
     expect(existsSync(join(root, 'worktrees', 'snapshots', 'broken'))).toBe(false)
     expect(git(clone, 'worktree', 'list')).not.toContain('broken')
+  })
+
+  it('sweepSnapshots leaves the copies of a live process alone, even from another manager', async () => {
+    const { wm, root } = setup()
+    const clone = await wm.ensureLocalClone(repo)
+    const live = await wm.createSnapshot(clone, 'live-1')
+    // Otro proceso (otra réplica, un `--event` a mano) sobre la misma base: su dueño sigue vivo.
+    const other = new WorkspaceManager(new NodeShellRunner(), {
+      reposBase: join(root, 'repos'),
+      worktreeBase: join(root, 'worktrees'),
+    })
+    expect(await other.sweepSnapshots()).toBe(0)
+    expect(existsSync(live.path)).toBe(true)
+  })
+
+  it('sweepSnapshots drops the copies of a dead process, and old ones, and prunes their registration', async () => {
+    const { wm, root } = setup()
+    const clone = await wm.ensureLocalClone(repo)
+    const dead = await wm.createSnapshot(clone, 'dead-1')
+    const old = await wm.createSnapshot(clone, 'old-1')
+    const live = await wm.createSnapshot(clone, 'live-2')
+    const owners = join(root, 'worktrees', 'snapshots', '.owners')
+    // Un PID de esta máquina que no existe (no el de un proceso que terminó: en una máquina
+    // cargada se reusa enseguida).
+    const gone = deadPid()
+    writeFileSync(
+      join(owners, 'dead-1.json'),
+      JSON.stringify({ pid: gone, host: hostname(), ns: ownNamespace(), at: Date.now() }),
+    )
+    // Uno de otra máquina, de hace dos días.
+    writeFileSync(
+      join(owners, 'old-1.json'),
+      JSON.stringify({ pid: 1, host: 'otra', at: Date.now() - 48 * 3600_000 }),
+    )
+    // Uno de otro contenedor con el mismo hostname: su PID no se puede mirar, y no se toca.
+    const sibling = await wm.createSnapshot(clone, 'sibling-1')
+    writeFileSync(
+      join(owners, 'sibling-1.json'),
+      JSON.stringify({ pid: gone, host: hostname(), ns: 'pid:[1]', at: Date.now() }),
+    )
+    expect(await wm.sweepSnapshots()).toBe(2)
+    expect(existsSync(sibling.path)).toBe(true)
+    await wm.releaseSnapshot(clone, sibling.path)
+    expect([existsSync(dead.path), existsSync(old.path), existsSync(live.path)]).toEqual([
+      false,
+      false,
+      true,
+    ])
+    expect(readdirSync(owners)).toEqual(['live-2.json'])
+    expect(git(clone, 'worktree', 'list')).not.toMatch(/dead-1|old-1/)
+    await wm.releaseSnapshot(clone, live.path)
+    expect(readdirSync(owners)).toEqual([])
   })
 })

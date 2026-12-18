@@ -162,7 +162,7 @@ agents:
 
 **Qué hereda el subagente** (fase 1):
 
-- `fs_read`/`fs_list`/`fs_grep` sobre el directorio de la corrida (abajo), las tenga o no el padre;
+- `fs_read`/`fs_list`/`fs_grep` y las `git_*` de lectura (abajo) sobre el directorio de la corrida, las tenga o no el padre;
 - **las actions del padre que no escriben** (`sideEffects: none`), menos `withoutActions`;
 - **los MCP del padre en su variante de lectura**, menos los que `mcp:` pone en `false`. La variante
   la dice el catálogo de `runner.yaml`, no el agente:
@@ -235,8 +235,9 @@ respetar `ctx.signal`**. Esto se sabe por `Provider.workspace`: un provider nuev
 propias tiene que declarar `native`. El tope de gasto de cada llamada es `maxToolRounds`.
 
 La corrida no es una ejecución propia: corre dentro de la tool de quien llama, así que aparece en su
-traza y su costo se suma al de su ejecución. Todavía no: el modo asíncrono, las tools `git_*` de
-solo lectura, `from: claude` y los padres en el CLI o en un host remoto.
+traza y su costo se suma al de su ejecución. Todavía no: el modo asíncrono, `from: claude` y los
+padres en el CLI o en un host remoto. Al servir (`--serve`), las copias que dejó un proceso anterior
+(un crash a mitad de una corrida) se sueltan y su registro en `.git/worktrees` se poda.
 
 ### El board (`board:` de `project.yaml`)
 
@@ -432,6 +433,7 @@ Lo que el YAML nombra (del runner, salvo las marcadas como del proyecto):
 | `react_to_comment`, `review_pull_request`, `pr_checks`, `create_github_issue`, … | las tools de GitHub del proyecto |
 | `publish_branch` | paso de pipeline: publica los commits locales del worktree de la corrida que el agente no pudo pushear (sin force, nunca un commit `WIP autosalvage`). Por default lo que no publicó lo dice y la ruta sigue (así va en un `onError`); con `with: { required: true }` (la salida `done` de un implementer) tira si no publicó, y lo que seguía —abrir el PR, esperar su CI, mover la card— no corre: el error va al `onError`. Con `with: { wip: true }` (el `onInterrupt` de un agente con worktree) antes commitea lo que quedó sin commitear como `wip: interrumpido por <motivo>`; nunca tira, y lo que hizo se suma a `steps.interruption.progress`. Una corrida en un host remoto que cede su turno hace lo mismo al cerrar, sin el motivo |
 | `approve_pull_request`, `request_changes_pull_request`, `dismiss_pull_request_approval` | pasos de pipeline (no tools del modelo): el veredicto formal de la App fijado al commit que vio el gate —APPROVE (no aprueba si el PR avanzó) o REQUEST_CHANGES, `with.body`; un PR de la propia App se informa sin tirar— y el retiro de esos veredictos (marca `<!-- ia-flow:approval -->`) al empezar otra revisión |
+| `git_log`, `git_show`, `git_diff`, `git_blame`, `git_ls_files` | git de solo lectura sobre el worktree de la task (sin `options`): revs `HEAD`, `origin/<rama>` o un hash, rutas literales; lee objetos, nunca el worktree ni el índice. Ver `@ia-flow/workspace` |
 | `fs_read`, `fs_list`, `fs_grep`, `fs_write`, `fs_edit`, `bash_run` | disco sobre el worktree de la task; `bash_run` con `options` (`allow`, `deny`, `githubAuth`, `timeout`, `maxTimeout`, `maxMemoryMb`, `env`: las vars del entorno del runner que reciben sus comandos además de PATH/HOME/…, por nombre exacto) |
 | `issue_body` | del proyecto: las tools del body del issue que el agente puede tocar (`options: { write, check }`) |
 | `blockedReport` | del proyecto: el reporte de una corrida que falló (el `onError` del proyecto) |
