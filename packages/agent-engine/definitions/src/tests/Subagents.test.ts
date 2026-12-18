@@ -16,6 +16,15 @@ const tool = (id: string) =>
     }
   })({ id })
 
+const writer = (id: string) =>
+  new (class extends Action<typeof Free> {
+    readonly description = id
+    readonly input = Free
+    execute() {
+      return id
+    }
+  })({ id })
+
 const providers = new ProviderRegistry().register({
   id: 'fake',
   run: async () => ({ outcome: 'success' }),
@@ -39,7 +48,11 @@ const agentDoc = (doc: Record<string, unknown>) => ({
 })
 
 /** Una fuente con un asistente (el padre, usado por una pipeline) y sus subagentes posibles. */
-function build(assistant: Record<string, unknown>, others: Record<string, unknown>[] = []) {
+function build(
+  assistant: Record<string, unknown>,
+  others: Record<string, unknown>[] = [],
+  on: string[] = ['slack.message'],
+) {
   const requests: SubagentRequest[] = []
   const source = () =>
     new DefinitionPipelineSource(
@@ -51,15 +64,19 @@ function build(assistant: Record<string, unknown>, others: Record<string, unknow
           agentDoc({ id: 'designer' }),
           ...others.map(agentDoc),
         ],
-        pipelines: [
-          pipelineDoc({ id: 'slack', on: ['slack.message'], do: [{ agent: 'assistant' }] }),
-        ],
+        pipelines: [pipelineDoc({ id: 'slack', on, do: [{ agent: 'assistant' }] })],
       }),
       {
         providers,
         mcpServers: MCP,
         readOnlyMcp: (id) => READ_ONLY[id],
-        actions: { read_board: tool('read_board'), read_thread: tool('read_thread') },
+        actions: {
+          read_board: tool('read_board'),
+          read_thread: tool('read_thread'),
+          fs_write: writer('fs_write'),
+          bash_run: writer('bash_run'),
+          post_comment: writer('post_comment'),
+        },
         subagents: (request) => {
           requests.push(request)
           return tool(request.name)
@@ -123,6 +140,8 @@ describe('agents: subagents of an agent', () => {
     (assistant: Record<string, unknown>, others: Record<string, unknown>[] = []) =>
     () =>
       build(assistant, others).source()
+  const broken2 = (assistant: Record<string, unknown>, on: string[]) => () =>
+    build(assistant, [], on).source()
 
   it('mcp and withoutActions only name what the parent has: anything else does not load', () => {
     expect(broken({ agents: { prd: { ...PRD, mcp: { 'jira-mcp': false } } } })).toThrow(
@@ -186,6 +205,39 @@ describe('agents: subagents of an agent', () => {
     expect(
       broken({ agents: { repo: { from: 'claude', description: 'Los agentes del repo' } } }),
     ).toThrow(/fase 2/)
+  })
+
+  it('allowWrite: the parent own disk tools, the same instances, outside a conversation', () => {
+    const { source, requests } = build(
+      {
+        allowWrites: true,
+        actions: ['read_board', 'fs_write', 'bash_run'],
+        agents: { prd: { ...PRD, allowWrite: ['fs_write', 'bash_run'] } },
+      },
+      [],
+      ['item.status_changed'],
+    )
+    source()
+    const ids = requests[0]?.writes.map((a) => ('action' in a ? a.action : a).id)
+    expect(ids).toEqual(['fs_write', 'bash_run'])
+    expect(build({ agents: { prd: PRD } }, [], ['item.status_changed']).source).not.toThrow()
+  })
+
+  it('allowWrite: only disk tools the parent has, and never in a conversational parent', () => {
+    const parent = { allowWrites: true, actions: ['fs_write', 'post_comment'] }
+    const off = ['item.status_changed']
+    expect(
+      broken2({ ...parent, agents: { prd: { ...PRD, allowWrite: ['post_comment'] } } }, off),
+    ).toThrow(/post_comment no es una tool de disco/)
+    expect(
+      broken2({ ...parent, agents: { prd: { ...PRD, allowWrite: ['bash_run'] } } }, off),
+    ).toThrow(/bash_run, que el agente que lo llama no tiene/)
+    // Una pipeline de Slack usa al padre: sus subagentes sólo leen.
+    expect(
+      broken2({ ...parent, agents: { prd: { ...PRD, allowWrite: ['fs_write'] } } }, [
+        'slack.message',
+      ]),
+    ).toThrow(/recibe pedidos de personas \(la pipeline slack \(on: slack.message\)\)/)
   })
 
   it('without an app that runs subagents, an agent that declares them does not load', () => {
