@@ -219,12 +219,17 @@ describe('ResetWorkspaceAction', () => {
 })
 
 describe('readOnlyActionsAt', () => {
-  it('reads, lists and greps a fixed directory, without a session, and never writes', async () => {
+  it('reads, lists, greps and reads git of a fixed directory, without a session, and never writes', async () => {
     const actions = readOnlyActionsAt(dir)
     expect(actions.map((action) => [action.id, action.sideEffects])).toEqual([
       ['fs_read', 'none'],
       ['fs_list', 'none'],
       ['fs_grep', 'none'],
+      ['git_log', 'none'],
+      ['git_show', 'none'],
+      ['git_diff', 'none'],
+      ['git_blame', 'none'],
+      ['git_ls_files', 'none'],
     ])
     const read = actions.find((action) => action.id === 'fs_read')
     expect(await read?.asTool(run()).handler({ path: 'a.txt' })).toContain('hola')
