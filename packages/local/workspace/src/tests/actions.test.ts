@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -11,10 +11,12 @@ import {
 import { describe, expect, it, vi } from 'vitest'
 import {
   CleanupWorkspaceAction,
+  PublishBranchAction,
   ResetWorkspaceAction,
   readOnlyActionsAt,
   WorkspaceSession,
   type WorkspaceTarget,
+  withReapedBackground,
   workspaceAction,
 } from '../actions/index.js'
 import type { WorkspaceManager } from '../WorkspaceManager.js'
@@ -242,8 +244,9 @@ describe('readOnlyActionsAt', () => {
 })
 
 describe('WorkspaceSession: writes on one worktree', () => {
-  it('withWriteLock runs one write at a time, and releases on a failure', async () => {
+  it('with a writer subagent, withWriteLock runs one write at a time, and releases on a failure', async () => {
     const { session: s } = session()
+    const release = s.claimWriter(dir)
     let running = 0
     let max = 0
     const slow =
@@ -263,8 +266,79 @@ describe('WorkspaceSession: writes on one worktree', () => {
     ])
     expect(max).toBe(1)
     expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled'])
+    release?.()
     // Otro worktree no espera.
     await expect(s.withWriteLock(`${dir}-other`, slow())).resolves.toBe('ok')
+  })
+
+  it('without a writer subagent, writes do not wait for each other (a long bash_run does not block fs_write)', async () => {
+    const { session: s } = session()
+    let running = 0
+    let max = 0
+    const slow = (ms: number) => async () => {
+      running++
+      max = Math.max(max, running)
+      await new Promise((resolve) => setTimeout(resolve, ms))
+      running--
+    }
+    await Promise.all([s.withWriteLock(dir, slow(30)), s.withWriteLock(dir, slow(5))])
+    expect(max).toBe(2)
+  })
+
+  it('a write that a writer claims after waits for the ones already running', async () => {
+    const { session: s } = session()
+    const order: string[] = []
+    const long = s.withWriteLock(dir, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      order.push('padre')
+    })
+    const release = s.claimWriter(dir)
+    await s.withWriteLock(dir, async () => {
+      order.push('subagente')
+    })
+    await long
+    release?.()
+    expect(order).toEqual(['padre', 'subagente'])
+  })
+
+  it('guard: what a writer subagent registers runs before a new run uses the worktree, and before publishing', async () => {
+    const { session: s, manager } = session()
+    const check = vi.fn(async () => {})
+    s.guard(dir, check)
+    await s.dirFor(run())
+    expect(check).toHaveBeenCalledTimes(1)
+    // La misma corrida no lo repite; otra, sí.
+    const ctx = run()
+    await s.dirFor(ctx)
+    await s.dirFor(ctx)
+    expect(check).toHaveBeenCalledTimes(2)
+    ;(manager as unknown as { publishBranch: unknown }).publishBranch = vi.fn(async () => ({
+      kind: 'pushed',
+      commits: 1,
+    }))
+    await new PublishBranchAction(s).execute({}, ctx)
+    expect(check).toHaveBeenCalledTimes(3)
+    // Si la verificación falla, no se usa el worktree.
+    s.guard(dir, async () => {
+      throw new Error('no pude restaurar')
+    })
+    await expect(s.dirFor(run())).rejects.toThrow(/no pude restaurar/)
+  })
+
+  it('withReapedBackground: the same run (same worktree), and its bash_run reaps the background', async () => {
+    const { session: s } = session()
+    const ctx = run()
+    const marked = withReapedBackground(ctx)
+    expect(marked.event).toBe(ctx.event)
+    expect(await s.dirFor(marked)).toBe(await s.dirFor(ctx))
+    const bash = workspaceAction('bash_run', s, { deny: [] })
+    const marker = join(dir, 'bg-marker')
+    await bash.execute(
+      { command: `sh -c "(sleep 0.4; touch ${marker}) > /dev/null 2>&1 &"` },
+      marked,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    expect(existsSync(marker)).toBe(false)
   })
 
   it('claimWriter: one writer per worktree, without a queue; released once', () => {
