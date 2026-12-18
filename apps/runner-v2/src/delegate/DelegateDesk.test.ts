@@ -290,7 +290,7 @@ describe('DelegateDesk.run', () => {
 })
 
 describe('DelegateDesk with the real Anthropic provider', () => {
-  it('a request that never answers (a stream that does not look at the signal) still frees the caller at the deadline', async () => {
+  it('a request that never answers still frees the caller at the deadline, but keeps its place until it ends', async () => {
     const registry = new ProviderRegistry().register(
       new AnthropicProvider({
         id: 'anthropic-api',
@@ -306,7 +306,7 @@ describe('DelegateDesk with the real Anthropic provider', () => {
     )
     const ws = workspace()
     const limits = new DelegateLimits({ global: 1, perPerson: 1, perChannel: 1 })
-    const desk = new DelegateDesk({ timeoutMs: 80, limits })
+    const desk = new DelegateDesk({ timeoutMs: 80, abortGraceMs: 300, limits })
     const options = parseDelegateOptions(
       { agents: { refiner: { as: 'draft_prd', description: 'Arma un PRD técnico' } } },
       'acme (codi)',
@@ -337,7 +337,57 @@ describe('DelegateDesk with the real Anthropic provider', () => {
     await expect(call()).rejects.toThrow(/pasó su plazo/)
     expect(Date.now() - started).toBeLessThan(2_000)
     expect(ws.released).toHaveLength(1)
-    // El lugar se soltó: la siguiente no choca con el tope.
+    // Esta corrida no miró el abort (el fetch nunca contesta): sigue contando para el tope…
+    await expect(call()).rejects.toThrow(/delegaciones/)
+    // …hasta el tope de gracia; después, la siguiente entra.
+    await new Promise((resolve) => setTimeout(resolve, 350))
     await expect(call()).rejects.toThrow(/pasó su plazo/)
+  })
+})
+
+describe('DelegateDesk: repeated timeouts', () => {
+  it('runs that do not stop when cut keep counting: repeating timeouts never goes over the cap', async () => {
+    const registry = new ProviderRegistry().register({
+      id: 'deaf',
+      // No mira la señal: sigue hasta que termina sola.
+      run: () => new Promise(() => {}),
+    })
+    const refiner = new Agent({ id: 'refiner', provider: 'deaf', prompt: 'p' }, registry)
+    const ws = workspace()
+    const desk = new DelegateDesk({
+      timeoutMs: 30,
+      abortGraceMs: 60_000,
+      limits: new DelegateLimits({ global: 2, perPerson: 9, perChannel: 9 }),
+    })
+    const options = parseDelegateOptions(
+      { agents: { refiner: { as: 'draft_prd', description: 'Arma un PRD técnico' } } },
+      'w',
+    )
+    const declaration = desk.declare({ sourceId: 'acme', caller: 'codi', options, where: 'w' })
+    desk.connect({
+      agentOf: () => refiner,
+      registry,
+      workspace: ws,
+      githubForRepo: () => github(),
+      users: { alice: { id: 'UALICE' } },
+    })
+    const call = (n: number) =>
+      desk.run({
+        declaration,
+        agentId: 'refiner',
+        target: options.agents.refiner as never,
+        input: { repo: 'acme/api', request: 'Armá el PRD de login con SSO' },
+        repos: ['acme/api'],
+        ctx: {
+          event: createEvent('slack.message', { author: 'UALICE', channel: `D${n}`, ts: '1.0' }),
+          steps: {},
+          bus: new EventBus(),
+          pipelineId: `slack-${n}`,
+        },
+      })
+    await expect(call(1)).rejects.toThrow(/pasó su plazo/)
+    await expect(call(2)).rejects.toThrow(/pasó su plazo/)
+    await expect(call(3)).rejects.toThrow(/en el runner/)
+    expect(ws.released).toHaveLength(2)
   })
 })
