@@ -23,18 +23,42 @@ const actionOf = (entry: ActionEntry) => ('action' in entry ? entry.action : ent
 /**
  * Lo que un subagente nunca escribe, en cualquier nivel del worktree (sin distinguir mayúsculas):
  * lo que ejecuta otra cosa después sobre ese árbol. Un `claude` posterior (`.claude/`, `.mcp.json`,
- * `CLAUDE.md`, `AGENTS.md`), el CI con sus secretos cuando el padre publique (`.github/`), los hooks
- * de git (`.husky/`) y direnv (`.envrc`). Los scripts de `package.json` no: un subagente que arregla
- * tests los toca de verdad; el padre revisa el diff antes de publicar.
+ * `CLAUDE.md`, `AGENTS.md`); el CI con sus secretos cuando el padre publique (`.github/`,
+ * `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`); los hooks de git (`.husky/`,
+ * `.pre-commit-config.yaml`, `.gitmodules`); lo que corre el gestor de paquetes (`.npmrc`,
+ * `.yarnrc(.yml)`, `bunfig.toml`, `.pnpmfile.cjs`); el editor y el contenedor de desarrollo
+ * (`.vscode/`, `.devcontainer/`); `Makefile` y direnv (`.envrc`).
+ *
+ * Es una lista de EXCLUSIÓN y no es exhaustiva: los scripts de `package.json` y el código no se
+ * protegen (un subagente que arregla tests los toca de verdad). La barrera de fondo es que el padre
+ * revise el diff antes de publicar.
  */
-export const PROTECTED_DIRS: ReadonlySet<string> = new Set(['.claude', '.github', '.husky'])
+export const PROTECTED_DIRS: ReadonlySet<string> = new Set([
+  '.claude',
+  '.github',
+  '.husky',
+  '.circleci',
+  '.devcontainer',
+  '.vscode',
+])
 export const PROTECTED_FILES: ReadonlySet<string> = new Set([
   '.mcp.json',
   '.envrc',
   'claude.md',
   'agents.md',
+  '.gitlab-ci.yml',
+  'jenkinsfile',
+  '.pre-commit-config.yaml',
+  '.gitmodules',
+  '.npmrc',
+  '.yarnrc',
+  '.yarnrc.yml',
+  'bunfig.toml',
+  '.pnpmfile.cjs',
+  'makefile',
 ])
-const PROTECTED_LIST = '.claude/, .github/, .husky/, .mcp.json, .envrc, CLAUDE.md ni AGENTS.md'
+const PROTECTED_LIST =
+  'lo que ejecuta otra cosa después (.claude/, .github/ y otros CI, hooks de git, configs del gestor de paquetes, .vscode/, .devcontainer/, Makefile, CLAUDE.md, AGENTS.md…)'
 
 /** Si `path` (relativo a `dir`) cae en algo protegido, también por un symlink. */
 export async function protectedPath(dir: string, path: string): Promise<boolean> {
@@ -80,7 +104,7 @@ class ParentWrite extends Action<ToolInputSchema, unknown> {
   async execute(input: unknown, _ctx: PipelineExecutionContext): Promise<unknown> {
     const path = (input as { path?: unknown } | undefined)?.path
     if (typeof path === 'string' && (await protectedPath(this.dir, path))) {
-      throw new Error(`${this.id}: un subagente no escribe en ${PROTECTED_LIST}`)
+      throw new Error(`${this.id}: un subagente no escribe ${PROTECTED_LIST}`)
     }
     return this.inner.execute(input as never, this.parentCtx)
   }
@@ -94,7 +118,7 @@ export function parentWrites(
 ): ActionEntry[] {
   return writes.map((entry) => {
     const inner = actionOf(entry)
-    const note = `Escribe en el worktree de la task, fuera de ${PROTECTED_LIST}.`
+    const note = `Escribe en el worktree de la task; no ${PROTECTED_LIST}.`
     return new ParentWrite(inner, parentCtx, dir, note).allowWrite()
   })
 }
