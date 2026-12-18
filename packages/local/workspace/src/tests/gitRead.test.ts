@@ -253,6 +253,12 @@ describe('git_*: the evasion table', () => {
     const text = `fatal: '/tmp/ia-flow/snapshots/x/a' no; see ${f.copy}/b and (/Users/someone/.ia-flow)`
     const out = scrubStderr(text, [f.copy])
     expect(out).toBe("fatal: '<ruta>' no; see <copia>/b and (<ruta>)")
+    // Con espacios: la carpeta conocida entera, o lo que git cita entre comillas.
+    expect(scrubStderr('at /Users/John Doe/x and /Users/John Doe', [], ['/Users/John Doe'])).toBe(
+      'at <ruta> and <ruta>',
+    )
+    expect(scrubStderr("fatal: '/srv/My Repo/x' not found", [])).toBe("fatal: '<ruta>' not found")
+    expect(scrubStderr('fetch file:///tmp/x failed', [])).toBe('fetch <ruta> failed')
   })
 
   it('the runner env does not reach git (GIT_DIR, GIT_CONFIG_PARAMETERS, GIT_SSH_COMMAND…)', async () => {

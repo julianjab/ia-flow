@@ -142,7 +142,15 @@ describe('WorkspaceManager snapshots', () => {
       join(owners, 'old-1.json'),
       JSON.stringify({ pid: 1, host: 'otra', at: Date.now() - 48 * 3600_000 }),
     )
+    // Uno de otro contenedor con el mismo hostname: su PID no se puede mirar, y no se toca.
+    const sibling = await wm.createSnapshot(clone, 'sibling-1')
+    writeFileSync(
+      join(owners, 'sibling-1.json'),
+      JSON.stringify({ pid: gone, host: hostname(), ns: 'pid:[1]', at: Date.now() }),
+    )
     expect(await wm.sweepSnapshots()).toBe(2)
+    expect(existsSync(sibling.path)).toBe(true)
+    await wm.releaseSnapshot(clone, sibling.path)
     expect([existsSync(dead.path), existsSync(old.path), existsSync(live.path)]).toEqual([
       false,
       false,
