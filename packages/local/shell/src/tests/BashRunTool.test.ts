@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -292,5 +293,27 @@ describe('bash_run', () => {
         reason,
       )
     })
+  })
+})
+
+describe('bash_run: reapOnExit', () => {
+  const later = (marker: string) => `sh -c "(sleep 0.4; touch ${marker}) > /dev/null 2>&1 &"`
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  it('kills what the command left in the background when it ends', async () => {
+    const marker = join(baseDir, 'reaped')
+    const tool = new BashRunTool({ baseDir, policy: { deny: [] }, reapOnExit: true })
+    const result = JSON.parse(await tool.handler({ command: later(marker) }))
+    expect(result.status).toBe('exit 0')
+    await wait(900)
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  it('without it, the background keeps running (what an agent that starts a server expects)', async () => {
+    const marker = join(baseDir, 'alive')
+    const tool = new BashRunTool({ baseDir, policy: { deny: [] } })
+    JSON.parse(await tool.handler({ command: later(marker) }))
+    await wait(900)
+    expect(existsSync(marker)).toBe(true)
   })
 })
