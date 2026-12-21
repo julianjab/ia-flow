@@ -29,6 +29,7 @@ import { Log } from '../log.js'
 import type { Card } from '../model/cards.js'
 import { diff, type FlowEvent } from '../model/events.js'
 import { emptySnapshot, type Snapshot } from '../model/snapshot.js'
+import type { Assistant } from '../pulse/assist.js'
 import type { Pane } from '../pulse/custodia.js'
 import { PulseLink } from '../pulse/link.js'
 import type { Sessions } from '../pulse/sessions.js'
@@ -73,6 +74,8 @@ export type DaemonOptions = {
   } | null
   /** `null`: sin pulse-termd. */
   termSocket: string | null
+  /** El asistente de las preguntas (`assistant.ts`); sin él (los tests), lo escrito vuelve con «Reintentar». */
+  assist?: Assistant
   fetchImpl?: typeof fetch
   exec?: Exec
   env?: NodeJS.ProcessEnv
@@ -183,6 +186,7 @@ export class Daemon {
           enabled: () => opts.cfg.asks,
           group: () => opts.cfg.custodia_group,
           runAction: (ref, action, comment) => this.runAction(ref, action, comment),
+          assist: opts.assist,
           prFacts: (ref, fresh) => prFacts.get(ref, Date.now(), fresh),
           afterAction: () => this.schedule('all'),
           log: (m) => this.log.write(m),
