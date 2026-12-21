@@ -424,7 +424,7 @@ const VERB: Record<string, string> = {
 }
 
 /** Lo que va en el pedido `ask` de pulse-termd (docs/protocol.md de pulse-term, «Para ordenarla y mostrarla»). */
-export function askRequest(spec: AskSpec): Record<string, unknown> {
+export function askRequest(spec: AskSpec, features: string[] = []): Record<string, unknown> {
   const confirms = (spec.confirms ?? [])
     .map((text, option) => (text ? { option, text: text.slice(0, 200) } : null))
     .filter((c) => c !== null)
@@ -447,8 +447,22 @@ export function askRequest(spec: AskSpec): Record<string, unknown> {
     source: SOURCE,
     ...(confirms.length ? { confirms } : {}),
     ...(spec.detail_kind ? { detail_kind: spec.detail_kind } : {}),
+    ...(otherHintInAsk(features) && readsOther(spec.kind) ? { other_hint: OTHER_HINT } : {}),
   }
 }
+
+/** Lo que dice el pie de «Otra respuesta» (`ask_other_hint`, 1 a 80 caracteres). */
+export const OTHER_HINT = 'La lee el asistente de iaflow'
+
+/** Con `ask_other_hint`, la ventana muestra ese texto en el pie en vez de «Le llega a iaflow». */
+export const otherHintInAsk = (features: string[]) => features.includes('ask_other_hint')
+
+/**
+ * Qué preguntas pasan lo escrito por el asistente (`planFor`): el merge y las que vuelven de él. En las demás
+ * el texto va directo como comentario en GitHub, así que el pie no lo diría con verdad.
+ */
+export const readsOther = (kind: AskKind) =>
+  kind === 'merge' || kind === 'merge_confirm' || kind === 'assist' || kind === 'assist_failed'
 
 export const SOURCE = { kind: 'runner', label: 'ia-flow', icon: 'runner' }
 
