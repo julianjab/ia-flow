@@ -11,7 +11,10 @@ import {
   DOUBT_TEXT_WAIT_MS,
   desiredAsks,
   noticeFor,
+  OTHER_HINT,
+  otherHintInAsk,
   planFor,
+  readsOther,
 } from '../src/pulse/asks.js'
 import { annotation, indicators, phase, target } from '../src/pulse/custodia.js'
 import { runnerView } from '../src/view/runner.js'
@@ -107,6 +110,24 @@ describe('las preguntas', () => {
     expect(merge.confirms).toEqual([
       { option: 0, text: '¿Mergear lh-seller#4861 a main? Squash, y se borra la rama.' },
     ])
+  })
+
+  test('other_hint sólo con la feature y sólo donde lo escrito lo lee el asistente', () => {
+    const asks = desiredAsks(snapshot())
+    const merge = asks.find((a) => a.kind === 'merge')!
+    const prd = asks.find((a) => a.kind === 'prd')!
+    const doubt = asks.find((a) => a.kind === 'doubt')!
+    expect(OTHER_HINT.length).toBeLessThanOrEqual(80)
+    expect(askRequest(merge, ['ask_lane']).other_hint).toBeUndefined()
+    expect(askRequest(merge).other_hint).toBeUndefined()
+    expect(askRequest(merge, ['ask_other_hint']).other_hint).toBe('La lee el asistente de iaflow')
+    // el PRD y la duda mandan el texto como comentario en GitHub: no dicen que lo lee el asistente
+    expect(askRequest(prd, ['ask_other_hint']).other_hint).toBeUndefined()
+    expect(askRequest(doubt, ['ask_other_hint']).other_hint).toBeUndefined()
+    expect(otherHintInAsk(['ask_other_hint'])).toBe(true)
+    const read = (['merge', 'merge_confirm', 'assist', 'assist_failed'] as const).every(readsOther)
+    expect(read).toBe(true)
+    expect(readsOther('prd_changes') || readsOther('doubt_text')).toBe(false)
   })
 
   test('la duda trae las opciones del agente y «Otra respuesta»', () => {
