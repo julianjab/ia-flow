@@ -49,7 +49,27 @@ const DOES: Record<string, string> = {
 const ASK_FIRST = new Set(['close_pr', 'stop'])
 const OPTIONS_MAX = 3
 
-const allowed = (spec: AskSpec): string[] => [...(spec.actions ?? []), 'later']
+/**
+ * Lo que va al issue cuando lo escrito es claramente para él: el comentario del PRD, los cambios que se piden, la
+ * respuesta a la duda. Corre con el texto tal cual; si no es claro, no se publica (pulse-term/T1180).
+ */
+const ISSUE_ANSWER: Partial<Record<AskSpec['kind'], string>> = {
+  prd: 'comment',
+  prd_changes: 'back_to_refine',
+  doubt: 'answer_and_unblock',
+  doubt_text: 'answer_and_unblock',
+}
+
+const allowed = (spec: AskSpec): string[] => {
+  const own = ISSUE_ANSWER[spec.kind]
+  return [...new Set([...(spec.actions ?? []), ...(own ? [own] : []), 'later'])]
+}
+
+function issueRule(spec: AskSpec): string {
+  const own = ISSUE_ANSWER[spec.kind]
+  if (!own) return ''
+  return `Si lo que escribió es claramente el comentario o la respuesta para el issue, la acción es ${own} (se publica su texto tal cual). Si no es claro que es para el issue (una pregunta a ti, una orden, algo para otra cosa), no se publica en GitHub: sure = no, o ejecuta sólo si está claro con otra de las acciones.`
+}
 
 function question(spec: AskSpec): string {
   const opts = spec.options.map((o, i) => `${i + 1}. ${o}`).join('\n')
@@ -86,6 +106,7 @@ export function readPrompt(spec: AskSpec, text: string, before: string[] = []): 
     before.length ? `Antes escribió:\n${before.map(quote).join('\n\n')}` : '',
     `Lo que escribió ahora:\n${quote(text)}`,
     `Acciones posibles (id: qué hace):\n${actionsText(spec)}`,
+    issueRule(spec),
     SHAPE,
     '{"understood": "lo que entendiste, en una frase", "sure": "yes|no", "action": "<id> o none", "comment": "el comentario que lleva la acción, o vacío", "options": [{"label": "rótulo corto", "action": "<id>", "comment": "…"}], "recommend": 1}',
     `sure = yes sólo si lo que pide es claro y es una de las acciones. Si no, sure = no, action = none y propón de 1 a ${OPTIONS_MAX} opciones (recommend: el número de la que recomiendas, desde 1).`,
@@ -268,7 +289,15 @@ export function planFromRead(
   if (v.action && !ASK_FIRST.has(v.action.action)) {
     // una key propia: la confirmación de un merge es otra pregunta que la de una vez anterior
     const base = { ...from, key: `${from.key}:assist-${now}` }
-    return planChoice(base, v.action, [], undefined, 'assistant')
+    // para el issue, se publica lo que escribió, no una versión del asistente
+    const own = v.action.action === ISSUE_ANSWER[from.kind]
+    return planChoice(
+      base,
+      own ? { ...v.action, comment: text } : v.action,
+      [],
+      undefined,
+      'assistant',
+    )
   }
   return { do: 'ask', spec: reask(from, text, v, before, now) }
 }

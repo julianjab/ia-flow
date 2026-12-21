@@ -30,8 +30,8 @@ este paquete importa el runner ni código de pulse-term.
 - Una acción de una card sólo sale si el runner la ofrece (`actions` de `/api/tasks`).
 - **Una respuesta escrita no se pierde** (pulse-term/T1176): la que la pregunta no sabe usar la lee el
   asistente de pulse-term (sin un LLM propio); si está seguro corre lo que pide, si no vuelve a preguntar, y si
-  falla vuelve con «Reintentar». Sólo propone acciones que la card ofrece. Se le llama sólo con texto libre sin
-  regla o con una pregunta que dice por qué no queda clara (`unclear`): una clara no gasta asistente.
+  falla vuelve con «Reintentar». Sólo propone acciones que la card ofrece. Se le llama con todo texto libre (también en el PRD y
+  la duda: sólo si es claramente para el issue se publica, tal cual; si no, no va a GitHub, T1180) o con una pregunta que dice por qué no queda clara (`unclear`): una clara no gasta asistente.
 - Los textos de la vista son los de SPEC-39 y Runner.html; no inventar otros.
 - La salida de `view` se queda lejos de los 256 KiB de la op `run` (hoy ~11 KB con 5 cards).
 
