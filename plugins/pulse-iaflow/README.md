@@ -37,7 +37,18 @@ ln -sf "$PWD/plugins/pulse-iaflow/pulse-term-plugin.toml" ~/.config/pulse-term/p
 Después, en pulse-term, Ajustes › Plugins › pulse-iaflow › «Activo» arranca el daemon
 (`pulse-iaflow daemon --detach`). A mano: `pulse-iaflow daemon` en primer plano.
 
-## El token del runner
+## Lo que escribes en una pregunta
+
+«Otra respuesta» no se pierde. En un PRD es un comentario y en una duda, la respuesta al agente, como siempre; en
+las demás (un merge, por ejemplo) la lee el asistente de pulse-term (`pulse-agent ask --read-only --json`, puede
+leer el PR con `gh`, no corre nada) junto con la pregunta: si está seguro, se hace lo que pide (un merge, con su
+confirmación de siempre); si no, te vuelve a preguntar con lo que entendió y lo que propone. Si falla (timeout,
+429), la pregunta vuelve con lo que escribiste y «Reintentar».
+
+Antes de preguntar, sólo si la pregunta no queda clara —hoy, un merge con request changes—, el asistente suma al
+detalle lo que necesitas saber y opciones que cubran el caso («Devolver a Build»…). Las demás salen sin llamarlo.
+
+
 
 pulse-iaflowd lo busca en este orden y nunca lo loguea, lo guarda en su carpeta ni lo manda por el
 socket de pulse-term:
