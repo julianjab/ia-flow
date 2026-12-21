@@ -58,13 +58,74 @@ describe('una respuesta escrita va al asistente', () => {
       text: 'Tiene request changes',
       from: merge,
     })
-    // las reglas de siempre se quedan: en un PRD es comentario, en una duda es la respuesta
+    // T1180: en un PRD o una duda también lo lee el asistente antes de publicar nada
     const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
-    expect(planFor(prd, { text: 'falta el caso offline' })).toMatchObject({ action: 'comment' })
+    expect(planFor(prd, { text: 'falta el caso offline' })).toMatchObject({
+      do: 'assist',
+      from: prd,
+    })
     const doubt = desiredAsks(snapshot()).find((a) => a.kind === 'doubt')!
     expect(planFor(doubt, { text: 'usa el de la lib' })).toMatchObject({
-      action: 'answer_and_unblock',
+      do: 'assist',
+      from: doubt,
     })
+  })
+
+  test('PRD: claro para el issue, se publica tal cual; si no, no se publica', () => {
+    const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
+    expect(readPrompt(prd, 'falta el caso offline')).toContain('la acción es comment')
+    const clear = said({
+      understood: 'comentario',
+      sure: 'yes',
+      action: 'comment',
+      comment: 'otra versión',
+    })
+    expect(planFromRead(prd, 'falta el caso offline', clear, undefined, 9)).toEqual({
+      do: 'action',
+      ref: prd.ref,
+      action: 'comment',
+      comment: 'falta el caso offline',
+      by: 'assistant',
+    })
+    const unclear = said({
+      understood: 'te pregunta algo',
+      sure: 'no',
+      action: 'none',
+      options: [],
+    })
+    const plan = planFromRead(prd, 'dime cómo va el CI', unclear, undefined, 9)
+    expect(plan.do).toBe('ask')
+    if (plan.do === 'ask') expect(plan.spec.detail).toContain('Entendí: te pregunta algo')
+    const failed = planFromRead(
+      prd,
+      'dime cómo va el CI',
+      { ok: false, reason: 'timeout' },
+      undefined,
+      9,
+    )
+    if (failed.do !== 'ask') throw new Error('esperaba la pregunta de reintento')
+    expect(failed.spec.kind).toBe('assist_failed')
+    expect(failed.spec.options[0]).toBe(RETRY)
+    expect(failed.spec.detail).toContain('dime cómo va el CI')
+  })
+
+  test('duda: la respuesta clara se publica tal cual; si no, no se publica', () => {
+    const doubt = desiredAsks(snapshot()).find((a) => a.kind === 'doubt')!
+    expect(readPrompt(doubt, 'usa el de la lib')).toContain('la acción es answer_and_unblock')
+    const clear = said({ understood: 'responde', sure: 'yes', action: 'answer_and_unblock' })
+    expect(planFromRead(doubt, 'usa el de la lib', clear, undefined, 9)).toMatchObject({
+      do: 'action',
+      action: 'answer_and_unblock',
+      comment: 'usa el de la lib',
+      by: 'assistant',
+    })
+    const order = said({ understood: 'una orden para otra cosa', sure: 'no', action: 'none' })
+    expect(planFromRead(doubt, 'corre los tests', order, undefined, 9).do).toBe('ask')
+    // la segunda pregunta («La escribo en GitHub») también pasa por el asistente
+    const doubtText = planFor(doubt, { option: 2, text: 'Otra respuesta' })
+    if (doubtText.do !== 'ask') throw new Error('esperaba la segunda pregunta')
+    expect(planFor(doubtText.spec, { text: 'usa el de la lib' })).toMatchObject({ do: 'assist' })
+    expect(doubtText.spec.actions).toEqual(doubt.actions)
   })
 
   test('el pedido lleva la pregunta, sus opciones, el contexto, lo escrito y las acciones de la card', () => {
