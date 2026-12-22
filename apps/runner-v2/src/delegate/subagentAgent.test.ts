@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { Action, Agent, ProviderRegistry } from '@ia-flow/agent-engine'
+import { Action, Agent, Condition, ProviderRegistry } from '@ia-flow/agent-engine'
 import type { SubagentRequest } from '@ia-flow/agent-engine-definitions'
 import { z } from 'zod'
 import {
@@ -37,6 +37,9 @@ const refiner = new Agent(
     provider: 'other',
     providerConfig: { model: 'm', maxToolRounds: 80 },
     prompt: 'Refiná {{task.title}}',
+    // Las de su fuente (un proyecto): no gatean al subagente.
+    when: Condition.fromRows([{ field: 'scope.projectId', op: 'eq', value: 'acme' }]),
+    whenText: { text: 'sólo tareas del proyecto acme' },
     actions: [
       action('fs_read', 'none'),
       action('bash_run', 'write').allowWrite(),
@@ -118,6 +121,13 @@ describe('subagentAgent', () => {
     expect(agent.definition.prompt.startsWith(SUBAGENT_BRIEF)).toBe(true)
     expect(agent.definition.prompt.endsWith('Refiná {{task.title}}')).toBe(true)
     expect(agent.definition.onStart).toBeUndefined()
+  })
+
+  it("drops the referred agent's conditions: it runs because it is called, not by the event", () => {
+    const agent = build()
+    expect(agent.definition.when).toBeUndefined()
+    expect(agent.definition.whenText).toBeUndefined()
+    expect(agent.when).toEqual([])
   })
 
   it('refuses disk tools that are not the read-only ones', () => {

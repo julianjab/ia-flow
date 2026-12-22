@@ -1,3 +1,4 @@
+import { parseSlackBlockActions, type SlackActionEvent } from './actions.js'
 import {
   parseSlackEvent,
   parseSlackHomeOpened,
@@ -23,6 +24,9 @@ export interface SlackSocketOptions {
   /** Cada vez que alguien abre la pestaña Home de la app, una sola vez por evento. Sin esto, se
    *  ignora. */
   onHomeOpened?: (event: SlackHomeOpenedEvent) => void | Promise<void>
+  /** Cada clic en un botón o un menú de un mensaje (`interactive` → `block_actions`), una sola vez
+   *  por `action_ts`. Sin esto, los sobres interactivos reciben el ack y se descartan. */
+  onAction?: (event: SlackActionEvent) => void | Promise<void>
   /** El id del bot (`U…`): sus propios mensajes se descartan. */
   botUserId?: string
   log?: (line: string) => void
@@ -156,6 +160,10 @@ export class SlackSocketClient {
       return
     }
     if (message.envelope_id) socket.send(JSON.stringify({ envelope_id: message.envelope_id }))
+    if (message.type === 'interactive') {
+      this.onInteractive(message.payload)
+      return
+    }
     if (message.type !== 'events_api') return
     const home = this.options.onHomeOpened ? parseSlackHomeOpened(message.payload) : undefined
     if (home) {
@@ -166,6 +174,28 @@ export class SlackSocketClient {
       ...(this.options.botUserId ? { botUserId: this.options.botUserId } : {}),
     })
     if (event && !this.alreadySeen(event)) this.deliver(event)
+  }
+
+  /** Un clic: Slack reintenta el sobre si el ack no llega a tiempo, con el mismo `action_ts`. */
+  private onInteractive(payload: unknown): void {
+    if (!this.options.onAction) return
+    const actions = parseSlackBlockActions(payload, {
+      ...(this.options.botUserId ? { botUserId: this.options.botUserId } : {}),
+    })
+    for (const action of actions) {
+      const key = `action:${action.user}:${action.actionId}:${action.actionTs}`
+      if (!this.remember(key)) this.deliverAction(action)
+    }
+  }
+
+  private deliverAction(event: SlackActionEvent): void {
+    Promise.resolve()
+      .then(() => this.options.onAction?.(event))
+      .catch((error: unknown) => {
+        this.log(
+          `slack-socket: onAction falló (${event.channel} ${event.actionId}): ${error instanceof Error ? error.message : String(error)}`,
+        )
+      })
   }
 
   /** La misma mención llega como `app_mention` y como `message`, y un reintento repite el evento. */

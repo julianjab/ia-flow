@@ -32,6 +32,7 @@ interface SlackResponse {
 export class SlackClient {
   private readonly names = new Map<string, string>()
   private botId?: string
+  private team?: string
 
   constructor(private readonly options: SlackClientOptions) {}
 
@@ -40,11 +41,13 @@ export class SlackClient {
     return Boolean(this.token())
   }
 
-  /** Publica en un canal, o dentro de un hilo con `threadTs`. */
+  /** Publica en un canal, o dentro de un hilo con `threadTs`. Con `blocks` (Block Kit), `text` es
+   *  el resumen que se ve en la notificación. */
   async postMessage(input: {
     channel: string
     text: string
     threadTs?: string
+    blocks?: unknown[]
   }): Promise<{ channel: string; ts: string }> {
     const { channel, ts } = await this.call<{ channel: string; ts: string }>(
       'chat.postMessage',
@@ -52,10 +55,44 @@ export class SlackClient {
         channel: input.channel,
         text: input.text,
         ...(input.threadTs ? { thread_ts: input.threadTs } : {}),
+        ...(input.blocks?.length ? { blocks: input.blocks } : {}),
       },
       'POST',
     )
     return { channel, ts }
+  }
+
+  /** Reemplaza un mensaje del bot (`chat.update`): sin `blocks`, le saca los que tenía (los botones). */
+  async updateMessage(input: {
+    channel: string
+    ts: string
+    text: string
+    blocks?: unknown[]
+  }): Promise<void> {
+    await this.call(
+      'chat.update',
+      { channel: input.channel, ts: input.ts, text: input.text, blocks: input.blocks ?? [] },
+      'POST',
+    )
+  }
+
+  /** Un mensaje que sólo ve `user` (`chat.postEphemeral`), en el canal o el hilo. */
+  async postEphemeral(input: {
+    channel: string
+    user: string
+    text: string
+    threadTs?: string
+  }): Promise<void> {
+    await this.call(
+      'chat.postEphemeral',
+      {
+        channel: input.channel,
+        user: input.user,
+        text: input.text,
+        ...(input.threadTs ? { thread_ts: input.threadTs } : {}),
+      },
+      'POST',
+    )
   }
 
   /** Publica la pestaña Home de la app para `userId`: reemplaza la vista entera con `blocks`
@@ -160,9 +197,26 @@ export class SlackClient {
    *  sola vez. */
   async botUserId(): Promise<string> {
     if (this.botId) return this.botId
-    const { user_id } = await this.call<{ user_id: string }>('auth.test', {}, 'POST')
+    await this.identify()
+    return this.botId as string
+  }
+
+  /** El workspace del bot (`T…`, de `auth.test`): para reconocer a alguien de otro workspace (un
+   *  canal compartido de Slack Connect). Se pide una sola vez. */
+  async teamId(): Promise<string> {
+    if (this.team) return this.team
+    await this.identify()
+    return this.team as string
+  }
+
+  private async identify(): Promise<void> {
+    const { user_id, team_id } = await this.call<{ user_id: string; team_id: string }>(
+      'auth.test',
+      {},
+      'POST',
+    )
     this.botId = user_id
-    return user_id
+    this.team = team_id
   }
 
   private token(): string | undefined {

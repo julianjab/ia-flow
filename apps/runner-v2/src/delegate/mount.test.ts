@@ -4,7 +4,7 @@
  * o uno que no existe, rompe el montaje diciendo por qué.
  */
 import { describe, expect, it } from 'bun:test'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isAgent } from '@ia-flow/agent-engine'
@@ -123,6 +123,47 @@ describe('agents: in a real config', () => {
       ),
     )
     await expect(mount(cli)).rejects.toThrow(/workspace nativo/)
+  })
+
+  it('a global agent can delegate in an agent of a project (ref: <project>/<agent>)', async () => {
+    const dir = instance()
+    // El asistente pasa a la fuente global: atiende Slack fuera de toda task.
+    const own = join(dir, 'projects', 'desarrollo', 'agents', '90-asistente.yaml')
+    const global = join(dir, 'global')
+    mkdirSync(global, { recursive: true })
+    writeFileSync(
+      join(global, 'asistente.yaml'),
+      readFileSync(own, 'utf8').replace('ref: refiner', 'ref: desarrollo/refiner'),
+    )
+    rmSync(own)
+    rmSync(join(dir, 'projects', 'desarrollo', 'pipelines', '90-slack.yaml'))
+    writeFileSync(join(global, 'slack.yaml'), SLACK_PIPELINE)
+    const runner = join(dir, 'runner.yaml')
+    writeFileSync(
+      runner,
+      readFileSync(runner, 'utf8').replace(
+        'sources:\n',
+        'sources:\n  agents: ./global/asistente.yaml\n  pipelines: ./global/slack.yaml\n',
+      ),
+    )
+    const mounted = await mount(dir)
+    try {
+      const pipeline = mounted.pipelines().find((p) => p.id === 'slack-asistente')
+      const step = pipeline?.do[0]
+      if (!step || !isAgent(step)) throw new Error('sin asistente')
+      const tools = (step.definition.actions ?? []).map((a) => ('action' in a ? a.action : a).id)
+      expect(tools).toContain('draft_prd')
+    } finally {
+      mounted.stop()
+    }
+    writeFileSync(
+      join(global, 'asistente.yaml'),
+      readFileSync(join(global, 'asistente.yaml'), 'utf8').replace(
+        'ref: desarrollo/refiner',
+        'ref: nope/refiner',
+      ),
+    )
+    await expect(mount(dir)).rejects.toThrow(/la fuente "nope" no existe — hay: desarrollo/)
   })
 
   it('allowWrite in an agent a Slack pipeline uses breaks the mount: its subagents only read', async () => {

@@ -35,13 +35,16 @@ export class DefinitionPipelineSource implements PipelineSource {
   private loadedVersion: string
   private currentDeprecations: string[] = []
   private currentUnknownTriggers: UnknownTrigger[] = []
+  /** Las otras fuentes que leyó la carga (el `ref` de un subagente a otra): si una cambia, ésta se
+   *  vuelve a armar, para que el subagente tenga el prompt nuevo. */
+  private usedSources: string[] = []
 
   constructor(
     private readonly datasource: DefinitionSource,
     private readonly catalogs: Catalogs = {},
   ) {
-    this.loadedVersion = datasource.version()
     this.current = this.build()
+    this.loadedVersion = this.version()
   }
 
   get id(): string {
@@ -78,16 +81,29 @@ export class DefinitionPipelineSource implements PipelineSource {
     const built = builder.build(this.datasource.read())
     this.currentDeprecations = [...builder.deprecations]
     this.currentUnknownTriggers = builder.unknownTriggers
+    this.usedSources = [...builder.usedSources].sort()
     return built
   }
 
+  /** La de la fuente más la de cada otra fuente que leyó la última carga. */
+  private version(): string {
+    const own = this.datasource.version()
+    if (this.usedSources.length === 0) return own
+    const others = this.usedSources.map(
+      (id) => `${id}@${this.catalogs.sources?.get(id)?.version() ?? '-'}`,
+    )
+    return [own, ...others].join('|')
+  }
+
   private refresh(): StaticPipelineSource {
-    const version = this.datasource.version()
+    const version = this.version()
     if (version === this.loadedVersion) return this.current
     // Se marca antes de cargar: una versión rota se loguea una vez, no en cada evento.
     this.loadedVersion = version
     try {
       this.current = this.build()
+      // La carga nueva puede leer otras fuentes: su versión es con ellas.
+      this.loadedVersion = this.version()
       this.log.info(`${this.current.id}: fuente recargada`, { 'ia.source.id': this.current.id })
     } catch (error) {
       this.log.error(

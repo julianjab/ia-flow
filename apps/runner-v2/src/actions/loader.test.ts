@@ -7,12 +7,15 @@ import { GithubClient } from '@ia-flow/github-api'
 import { SlackClient } from '@ia-flow/slack-api'
 import { NodeShellRunner, WorkspaceManager, WorkspaceSession } from '@ia-flow/workspace'
 import { AssistantDesk } from '../assistant/AssistantDesk.js'
+import { ProposalSigner } from '../assistant/slack/proposalSigner.js'
+import { SlackProposals } from '../assistant/slack/SlackProposals.js'
 import { Boards } from '../board/Boards.js'
 import { loadRunnerConfig } from '../config/RunnerConfig.js'
 import { SubagentDesk } from '../delegate/SubagentDesk.js'
 import { LocalClaims } from '../engine/LocalClaims.js'
 import { TaskDesk } from '../inbox/TaskDesk.js'
 import { UserCommentLedger } from '../intake/heldComments.js'
+import { SlackClickSecrets } from '../intake/slackClickSecrets.js'
 import { workspaceTargetFor } from '../workspace/workspaceTarget.js'
 import { BUILTIN_ACTIONS } from './builtin/index.js'
 import type { RunnerServices } from './defineAction.js'
@@ -56,6 +59,18 @@ const services: RunnerServices = {
   boards: new Boards([]),
   assistant: new AssistantDesk(),
   subagents: new SubagentDesk(),
+  slackProposals: new SlackProposals({
+    slack: new SlackClient({ token: 'test' }),
+    users: {},
+    settings: {
+      ttlMinutes: 15,
+      confirmBy: 'requester',
+      maxPendingPerUser: 5,
+      maxPendingPerChannel: 20,
+    },
+    signer: new ProposalSigner(Buffer.alloc(32, 1)),
+  }),
+  slackClickSecrets: new SlackClickSecrets(),
   tasks: new TaskDesk(),
   userComments: new UserCommentLedger(),
   localClaims: new LocalClaims(undefined),

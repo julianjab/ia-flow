@@ -158,6 +158,36 @@ agents:
     maxToolRounds: 40      # el tope de vueltas del subagente: su costo
 ```
 
+**Un agente de otra fuente: `ref: <fuente>/<agente>`.** Sin `/`, el `ref` es un agente de la misma
+fuente. Con `/`, es uno de otra fuente de la config: `<fuente>` es el id del proyecto tal como está
+en `sources.projects` (o `runner`, la fuente global), y `<agente>` su id en esa fuente. Sirve, por
+ejemplo, para un asistente GLOBAL que atiende Slack fuera de toda task y necesita al refiner de un
+proyecto: el asistente no puede vivir en el proyecto, porque esa fuente sólo recibe eventos con
+`scope.projectId`.
+
+```yaml
+# sources.agents de runner.yaml (la fuente global)
+id: asistente
+agents:
+  draft_prd:
+    ref: acme-ai-flow/refiner   # el refiner del proyecto acme-ai-flow
+    description: Arma un PRD técnico contra el código de un repo del proyecto
+```
+
+- Del referido sale lo mismo que con un `ref` local —prompt, `brief`, `exits` y sus `systemPrompts`—,
+  **resuelto contra SU fuente**: los `systemPrompts` de su `project.yaml` y sus `{ id }` resuelven
+  allá, y su prompt lleva las notas de repo de su proyecto si las tiene. Lo que puede hacer sigue
+  saliendo del padre, con las mismas reglas de abajo; tampoco cuentan sus condiciones (`when`,
+  `whenText`): un subagente corre porque lo llaman. El repo donde lee sale del catálogo de la
+  fuente del **padre** (la global ve los de todos los proyectos).
+- Vale de cualquier fuente a cualquier otra: global → proyecto, proyecto → proyecto, proyecto →
+  `runner/<agente>`. La otra fuente se lee al armar al padre y sólo sus agentes, así que no importa
+  el orden en que se montan, y no hay ciclos (el referido no delega: profundidad 1). Si la otra
+  fuente cambia, la del padre se vuelve a armar. Los ámbitos de la App no se pueden nombrar así.
+- Al cargar, además: `la fuente "X" no existe — hay: …` y `no hay un agente "Y" en la fuente "X" —
+  hay: …`, con el archivo y la entrada del padre (`…/asistente.yaml: agents.draft_prd`). Una
+  fuente referida que no carga rompe también la del padre, diciendo por qué.
+
 **Qué hereda el subagente** (fase 1):
 
 - `fs_read`/`fs_list`/`fs_grep` y las `git_*` de lectura (abajo) sobre el directorio de la corrida, las tenga o no el padre;
@@ -450,6 +480,118 @@ lo abrió»:
             - { field: root.fromSelf, op: eq, value: true }
             - { field: author, op: neq, valueFrom: root.author }
 ```
+
+**Slack: botones y propuestas que se confirman con un clic (`slack.action`).** Un clic en un
+botón (`button`) o un menú (`static_select`) de un mensaje del bot llega como `slack.action`, con
+`actionId`, `value`, `element`, `blockId`, `user`, `teamId`, `channel`, `messageTs`, `threadTs`,
+`actionTs` e `isDm` (en el catálogo: un `when` con un campo que no existe no carga). Llega una vez
+por clic (dedupe por `action_ts`), y si ninguna pipeline escucha `slack.action` se descarta en
+silencio. Los eventos se guardan en la base y se ven en la bandeja, así que el evento no lleva
+secretos: el `response_url` (de un solo uso) y el `value` de un botón del runner (`action_id`
+`ia-flow.*`, que lleva el MAC de una propuesta) quedan en memoria 30 minutos, y el `trigger_id` no
+se guarda. Un agente publica botones con `slack_post_message` y
+`blocks`, y una pipeline sobre `slack.action` reemplaza ese mensaje con `slack_update_message`
+(`onlyOrigin: true`: sólo el del clic). Nunca edita el mensaje de una propuesta: ese lo cambia sólo
+el runner, al decidirla. Por ejemplo, elegir una columna:
+
+```yaml
+- id: pick-column
+  on: [ slack.action ]
+  when:
+    - { field: actionId, op: eq, value: pick_column }
+  do:
+    - action: slack_update_message
+      with: { channel: '{{channel}}', ts: '{{messageTs}}', text: 'Elegiste {{value}}' }
+```
+
+El `value` lo manda quien hizo clic: es un dato, como el texto de un mensaje. Una pipeline que lo
+usa para algo más que mostrarlo lo valida como cualquier input.
+
+Las **propuestas del asistente** (`assistant_propose_action`, `assistant_propose_move`,
+`assistant_propose_labels`, `assistant_propose_add_to_board`, `assistant_draft_issue`) no se
+rechazan cuando el pedido vino de una persona por Slack (un DM, una mención, o un comentario que
+llegó por un hilo). El runner las valida como siempre y las guarda en `slack_proposal` (sqlite:
+sobreviven a un reinicio). Después las publica en ese hilo con **Confirmar** y **Cancelar**. El
+mensaje muestra **todo lo que se ejecuta**. Lo que escribió el modelo se muestra sin formato, a
+propósito: va como texto plano, así un `*`, un `` ` `` o un salto de línea no dibujan campos falsos,
+y un `<!channel>` o un link no se activan. Muestra el repo, la tarea, la acción, la columna, los labels y
+el cuerpo o el comentario completos, partidos en secciones si hace falta. Lo que no entra entero en
+un mensaje no se publica: el modelo recibe un error que le dice que la persona la confirme desde la
+web. Hay que agregar una pipeline que atienda los clics:
+
+```yaml
+- id: slack-proposals
+  on: [ slack.action ]
+  when:
+    - { field: actionId, op: matches, value: '^ia-flow\.proposal\.' }
+  do:
+    - action: slack_confirm_proposal   # sin input: decide con lo que guardó el runner
+```
+
+Qué se revisa en cada clic, en orden (lo primero que falla corta, y nada se ejecuta):
+
+1. El `value` del botón es `<id>.<opción>.<mac>`. El MAC es un HMAC-SHA256 que ata el id y la
+   opción al canal, a quien pidió la propuesta, al hash de lo que se ejecuta, al vencimiento y a la
+   clave. Se recalcula con los datos de la fila, no con nada del sobre: un `value` armado a mano, uno
+   de otra propuesta o uno de una fila que cambió no verifican. La opción tiene que ser una de las
+   que guardó la fila, y el `action_id` el de esa opción. El MAC ata el hash, y el hash se recalcula
+   con el `payload_json` de la fila: una fila editada en la base no ejecuta con el botón viejo.
+2. El clic viene del mensaje original (mismo canal y mismo `ts`). Un mensaje reenviado o copiado no
+   sirve.
+3. La propuesta no venció (`slack.proposals.ttlMinutes`, 15 por default) y sigue pendiente.
+4. Quien hizo clic es del workspace del bot (`teamId` contra `auth.test`: alguien de otro workspace
+   en un canal compartido no decide; en Enterprise Grid el `team_id` de una persona puede ser el
+   de su workspace y no el del bot, y entonces no puede confirmar) y tiene login de GitHub en
+   `slack.users`. Con
+   `confirmBy: requester` (el default),
+   además es quien la pidió. Con `confirmBy: writer`, puede ser cualquiera con permiso.
+5. GitHub dice que ese login puede escribir en el repo (`collaborators/{login}/permission`, con la
+   identidad del runner). Si GitHub no contesta o contesta un error, no hay permiso. Quien la pidió
+   puede cancelarla sin este paso.
+6. `pending → executing` atómico: un doble clic, un reintento de Slack o dos personas a la vez, y
+   sólo uno ejecuta. Una fila que quedó en `executing` (un reinicio en medio) no se reintenta a
+   propósito: no se sabe si llegó a escribir en GitHub. La persona la pide de nuevo.
+7. Se ejecuta por **el mismo camino que la confirmación de la web** (`TaskActions`, `BoardMoves`),
+   que revalida la tarea: que la acción aplique ahora y que no haya un agente trabajando. El mensaje
+   pierde los botones y dice quién la confirmó y qué pasó, o por qué no se pudo.
+
+A quien no pasa un control le llega un efímero corto, que no muestra la propuesta (puede no ser
+suya). Si el bot no puede mandarlo, sale por el `response_url` del clic, sólo si es
+`https://hooks.slack.com`. Los clics de más (por persona y por botón, en un minuto) no se procesan
+ni se contestan. Cada persona puede tener hasta 5 propuestas pendientes y cada canal hasta 20.
+
+> **La identidad cambia respecto de la web.** En la web, la persona confirma con su token de
+> GitHub y lo que se escribe queda a su nombre. Desde Slack el runner no tiene el token de la
+> persona: ejecuta con **su propia identidad** (la App o el token del runner) **a nombre de** quien
+> hizo clic. El permiso que cuenta es el de ese login. Su login queda en la fila
+> (`decided_by`, `decided_slack`), en el log y la traza, y en el mensaje de Slack. El comentario o
+> el issue que se escribe lleva al final «Confirmado desde Slack por @login», con el link al mensaje
+> donde se confirmó sólo si el repo es privado (el link dice el workspace y el canal). En GitHub, en cambio,
+> **el autor visible es el runner**: un movimiento de columna o un cambio de labels aparece como
+> hecho por el bot.
+
+La clave de las firmas es `IA_FLOW_SLACK_ACTION_KEY` (32 bytes en base64, `openssl rand -base64
+32`). Varias réplicas tienen que compartirla. Sin ella, el runner genera una en
+`slack-proposals.key`, junto a la base (`IA_FLOW_HOME`), sólo legible por el dueño (0600), y la
+carga recién al publicar la primera propuesta. Si la clave cambia, las propuestas pendientes vencen
+y no se ejecutan con la nueva. Ni la clave ni el `response_url` aparecen en un log o un error.
+
+```yaml
+# runner.yaml — todo opcional, estos son los defaults
+slack:
+  users:
+    alice: { id: U0ALICE }      # login de GitHub → usuario de Slack (quién hizo clic)
+    bob: { id: U0BOB }
+  proposals:
+    ttlMinutes: 15              # cuánto vale un botón (hasta 1440)
+    confirmBy: requester        # o writer: cualquiera con permiso de escritura en el repo
+    maxPendingPerUser: 5
+    maxPendingPerChannel: 20
+```
+
+En la app de Slack: **Interactivity & Shortcuts** prendido. Con Socket Mode no pide Request URL:
+los clics llegan por la misma conexión que los mensajes, autenticada con el app token. Scopes del
+bot: `chat:write`, que cubre publicar, `chat.update` y los efímeros.
 
 **Qué cards muestra la bandeja: el `when` del proyecto** (`project.yaml`). Las mismas filas, sólo
 sobre la card (`item.labels`, `item.status`, `item.type`, `item.repos`, `item.blocked`); sin él,
@@ -938,6 +1080,35 @@ host:
     - { field: repo, op: in, value: [ subscriptions, eks ] }
     - { field: agentId, op: neq, value: reviewer }
 ```
+
+**Que la máquina no se ahogue (`host.pauseWhen`).** Un host toma trabajo mientras tenga lugar
+(`maxConcurrent`), aunque la máquina esté ocupada con otra cosa. Con `pauseWhen`, deja de aceptar
+trabajo nuevo mientras esté cargada:
+
+```yaml
+# runner.yaml de la máquina que presta
+host:
+  pauseWhen:
+    loadPerCpu: 0.8          # la carga del último minuto, dividida por las CPUs
+    freeMemoryMb: 4096       # la memoria disponible (la que el sistema da sin swap)
+    resumeAfterSeconds: 120  # cuánto tiene que sostenerse por debajo para volver (default 120)
+```
+
+- **Lo anuncia en sus stats** (`availability: { accepting, reason }`), cada 10 s mientras tenga
+  `pauseWhen`. El runner lo trata como al tope: la corrida pasa al siguiente candidato y el motivo
+  queda en el selector («`remote:<name>` en pausa: carga 1.40 por CPU > 0.8»).
+- **Sólo frena trabajo nuevo.** Lo que ya corre en esa máquina sigue y entrega su resultado.
+- **Histéresis:** vuelve recién cuando la carga baja al 80 % del umbral y la memoria sube al 120 %,
+  y se sostiene `resumeAfterSeconds`. Un pico en medio reinicia la cuenta.
+- **La memoria disponible** se lee del cgroup en un contenedor con tope, de `MemAvailable` en
+  Linux y de `/usr/bin/vm_stat` en macOS, por ruta absoluta y sin bloquear (libres, inactivas,
+  especulativas y purgables). Si no se puede leer, no pausa por memoria: `os.freemem()` no sirve de
+  respaldo, porque en macOS no cuenta la caché y dejaría al host en pausa siempre.
+- **El motivo llega saneado** al runner, sin saltos de línea ni caracteres de control y con a lo
+  sumo 200 caracteres: un host no puede inyectar líneas en su log.
+- **La calcula el proceso del host** con lo que lee del sistema: no hay un archivo que un agente
+  pueda escribir. Un host que no manda `availability` (uno anterior), o que manda algo que no
+  cumple el contrato, acepta como siempre. Sin `pauseWhen`, nada cambia.
 
 **El runner** no declara hosts: con `IA_FLOW_HOST_TOKEN` en su ambiente (el mismo que presenta el
 host), `--serve` monta la API de hosts en el puerto de los webhooks (`/v1/hosts/*`, `/v1/runs/*`) y

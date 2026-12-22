@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process'
+import { realpath } from 'node:fs/promises'
 import { promisify } from 'node:util'
+import { createLogger } from '@ia-flow/telemetry'
 import {
   type CliSession,
   cliEnv,
@@ -58,9 +60,13 @@ export interface TmuxLauncherOptions {
   /** Cada cuánto se mira si la sesión sigue viva. Default: 3 s. */
   pollMs?: number
   /** Cuánto se mira el panel al arrancar por si aparece el diálogo de confianza del CLI
-   *  (`trustDialog.ts`). Default: 30 s; `0` no lo mira. */
+   *  (`trustDialog.ts`). Default: 90 s (el shell de login y el CLI pueden tardar en una máquina
+   *  cargada); `0` no lo mira. Si al final el diálogo sigue abierto, la sesión se cierra y la
+   *  corrida termina con el motivo. */
   trustWatchMs?: number
 }
+
+const log = createLogger('provider-anthropic-cli')
 
 /**
  * La sesión interactiva del CLI en tmux (`iaflow-<agente>-task-<n>`): corre igual que `print`,
@@ -100,8 +106,10 @@ export class TmuxLauncher implements Launcher {
       cliEnv(),
     )
     if (spec.surface) await surfaceInIterm(name)
+    // Un diálogo de confianza por otra carpeta: la sesión se cierra y la corrida termina con esto.
+    let refused: string | undefined
     const watching = new AbortController()
-    const trustWatchMs = this.options.trustWatchMs ?? 30_000
+    const trustWatchMs = this.options.trustWatchMs ?? 90_000
     if (trustWatchMs > 0) {
       const target = `=${name}:`
       void acceptTrustDialog({
@@ -110,15 +118,26 @@ export class TmuxLauncher implements Launcher {
         confirm: async () => {
           await run('tmux', ['send-keys', '-t', target, 'Enter'])
         },
+        down: async () => {
+          await run('tmux', ['send-keys', '-t', target, 'Down'])
+        },
+        expectedPath: [spec.cwd, await realpath(spec.cwd).catch(() => spec.cwd)],
+        ...(spec.rejectProjectMcp ? { rejectProjectMcp: true } : {}),
+        refuse: async (reason) => {
+          refused = reason
+          await run('tmux', ['kill-session', '-t', `=${name}`]).catch(() => {})
+        },
         timeoutMs: trustWatchMs,
         signal: watching.signal,
+        log: (message) => log.info(`${name}: ${message}`),
       })
     }
     let stopped = false
     const exited = new Promise<SessionExit>((resolve) => {
       const poll = async () => {
         if (stopped) return resolve({ code: null, output: '' })
-        if ((await tmuxLiveness(name)) === 'dead') return resolve({ code: null, output: '' })
+        if ((await tmuxLiveness(name)) === 'dead')
+          return resolve({ code: null, output: refused ?? '' })
         setTimeout(poll, this.options.pollMs ?? 3_000).unref?.()
       }
       void poll()

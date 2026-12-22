@@ -9,6 +9,10 @@
  * daemon no la anuncia, o la respuesta no llega de la ventana (que confirma con `confirms`), la
  * confirmación del merge es una segunda pregunta («¿Mergear #4861 a main?»): el merge nunca corre
  * con un solo toque.
+ *
+ * Una respuesta escrita que la pregunta no sabe usar (la de un merge, por ejemplo) no se pierde: `planFor` la manda
+ * al asistente (`assist`, `assist.ts`), que la lee con la pregunta y hace lo que pide o vuelve a preguntar. Una
+ * pregunta que no queda clara (`unclear`) la formula el asistente antes de mandarla.
  */
 import { ballOf, type Card, short } from '../model/cards.js'
 import { clip } from '../model/format.js'
@@ -24,9 +28,25 @@ export type PrFacts = {
   additions?: number
   deletions?: number
   files?: number
+  /** Quiénes tienen su último review en «changes requested» (pulse-term/T1176). */
+  changes_requested?: string[]
 }
 
-export type AskKind = 'prd' | 'prd_changes' | 'merge' | 'merge_confirm' | 'doubt' | 'doubt_text'
+export type AskKind =
+  | 'prd'
+  | 'prd_changes'
+  | 'merge'
+  | 'merge_confirm'
+  | 'doubt'
+  | 'doubt_text'
+  | 'assist'
+  | 'assist_failed'
+
+/** Lo que corre una opción propuesta por el asistente: una acción del runner (con su comentario) o `later`. */
+export type Choice = { label: string; action: string; comment?: string }
+
+/** Lo que Julián escribió y a qué pregunta, en las que vuelven del asistente (`assist`, `assist_failed`). */
+export type Said = { text: string; from: AskSpec; before?: string[] }
 
 export type AskSpec = {
   key: string
@@ -45,6 +65,15 @@ export type AskSpec = {
   confirm_in_ask?: boolean
   /** Cuándo hace falta (`ask_lane`): sin él, `now`. «Lo veo después» la vuelve a hacer en `later`. */
   lane?: 'now' | 'later'
+  /** Las acciones que el runner ofrece en la card: las únicas que puede proponer el asistente. */
+  actions?: string[]
+  /** Lo que el asistente lee además del detalle: la etapa, el issue, el PR. */
+  context?: string
+  /** Por qué la pregunta no queda clara así: el asistente la formula antes de mandarla. Sin él, no se le pregunta. */
+  unclear?: string
+  /** Por opción, lo que corre si la propuso el asistente; `null`, la regla de su `kind`. */
+  choices?: (Choice | null)[]
+  said?: Said
 }
 
 /** Una respuesta: `option` (índice) o `text`, y por dónde llegó (`answered.where`: window, cli, phone…). */
@@ -52,13 +81,16 @@ export type AnswerIn = { option?: number; text: string; where?: string }
 
 /** Lo que se hace al contestar. */
 export type Plan =
-  | { do: 'action'; ref: string; action: string; comment?: string }
+  | { do: 'action'; ref: string; action: string; comment?: string; by?: 'assistant' }
   | { do: 'ask'; spec: AskSpec }
   | { do: 'later' }
+  /** Leer lo escrito con el asistente (`assist.ts`): `from` es la pregunta a la que se contestó. */
+  | { do: 'assist'; text: string; from: AskSpec; before?: string[] }
   | { do: 'nothing'; note?: string }
 
-const LATER = 'Lo veo después'
+export const LATER = 'Lo veo después'
 const OTHER = 'Otra respuesta'
+export const RETRY = 'Reintentar'
 
 export function keyOf(kind: AskKind, c: Pick<Card, 'ref' | 'since'>): string {
   return `iaflow:${kind}:${c.ref}:${c.since}`
@@ -125,6 +157,8 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
         link: c.url,
         detail_kind: 'prd',
         detail_data: { ref: c.ref, url: c.url },
+        actions: c.actions,
+        context: contextOf(c),
       })
     } else if (ball.ask === 'merge' && c.actions.includes('merge')) {
       const facts = prFacts[c.ref]
@@ -132,7 +166,11 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
       if (facts?.state && facts.state !== 'OPEN') continue
       // con checks pendientes o en rojo no se pregunta: vuelve cuando terminen en verde
       if (!checksGreen(facts)) continue
+      const changes = facts?.changes_requested?.length
+        ? `Tiene request changes de ${facts.changes_requested.map((u) => `@${u}`).join(', ')}`
+        : ''
       const lines = [
+        changes,
         prSummary(facts),
         c.why ?? '',
         'Después: sube a producción con el próximo deploy.',
@@ -149,6 +187,12 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
         confirms: [mergeConfirm(c), null],
         detail_kind: 'pr',
         detail_data: { ref: c.ref, pr: c.pr?.number ?? null, ...(facts ?? {}) },
+        actions: c.actions,
+        context: contextOf(c),
+        // con request changes, «Mergear…» y «Lo veo después» no cubren lo que suele tocar: devolverlo
+        ...(changes
+          ? { unclear: `${changes} y las opciones son sólo mergear o verlo después.` }
+          : {}),
       })
     } else if (
       (ball.ask === 'doubt' || ball.ask === 'prerequisite') &&
@@ -171,6 +215,8 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
           options: ['Contestar…', LATER],
           link: c.url,
           detail_kind: 'text',
+          actions: c.actions,
+          context: contextOf(c),
         })
         continue
       }
@@ -185,10 +231,19 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
         recommended: opts.length ? 0 : undefined,
         link: c.url,
         detail_kind: 'text',
+        actions: c.actions,
+        context: contextOf(c),
       })
     }
   }
   return out
+}
+
+/** Lo que el asistente lee de la card además del detalle. */
+function contextOf(c: Card): string {
+  return [c.status ? `Etapa: ${c.status}` : '', `Issue: ${c.url}`, c.pr ? `PR: ${c.pr.url}` : '']
+    .filter(Boolean)
+    .join('\n')
 }
 
 const norm = (t: string) =>
@@ -208,7 +263,8 @@ export function optionOf(spec: AskSpec, answer: AnswerIn): number | undefined {
 /**
  * Qué hacer con la respuesta. El merge corre en un paso sólo si la pregunta se creó con
  * `confirms` (`confirm_in_ask`) y la contestó la ventana, que confirma antes; desde la CLI, el
- * teléfono u otro cliente, pasa por una segunda pregunta.
+ * teléfono u otro cliente, pasa por una segunda pregunta. Lo escrito que la pregunta no sabe usar
+ * va al asistente (`assist`): «Otra respuesta» en un PRD o en una duda sigue siendo su comentario.
  */
 export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
   const option = optionOf(spec, raw)
@@ -217,6 +273,9 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
   const free = picked === undefined && answer.text.trim() ? answer.text.trim() : undefined
   const ref = spec.ref
   const s = short(ref)
+  const choice = option !== undefined ? spec.choices?.[option] : undefined
+  if (choice) return planChoice(spec, choice, option === undefined ? [] : [option], answer.where)
+  const assist = (text: string): Plan => ({ do: 'assist', text, from: spec })
   switch (spec.kind) {
     case 'prd':
       // «Otra respuesta» es un comentario en el issue, sin mover la card (T645): el comentario de
@@ -244,22 +303,12 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
         ? { do: 'action', ref, action: 'back_to_refine', comment: free }
         : { do: 'nothing' }
     case 'merge':
+      if (free) return assist(free)
       if (picked === LATER) return { do: 'later' }
       if (answer.option !== 0) return { do: 'nothing' }
-      if (spec.confirm_in_ask && answer.where === 'window')
-        return { do: 'action', ref, action: 'merge' }
-      return {
-        do: 'ask',
-        spec: {
-          key: `${spec.key}:confirm`,
-          ref,
-          kind: 'merge_confirm',
-          title: mergeConfirm({ ref }),
-          options: ['Cancelar', 'Mergear'],
-          link: spec.link,
-        },
-      }
+      return planChoice(spec, { label: picked ?? '', action: 'merge' }, [0], answer.where)
     case 'merge_confirm':
+      if (free) return assist(free)
       return answer.option === 1 ? { do: 'action', ref, action: 'merge' } : { do: 'nothing' }
     case 'doubt': {
       if (free) return { do: 'action', ref, action: 'answer_and_unblock', comment: free }
@@ -284,6 +333,61 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
       return free
         ? { do: 'action', ref, action: 'answer_and_unblock', comment: free }
         : { do: 'nothing' }
+    case 'assist':
+    case 'assist_failed': {
+      // las que vuelven del asistente: otra respuesta escrita se lee otra vez (con lo de antes, si ésta ya se
+      // leyó); «Reintentar» lee lo mismo; una opción de la pregunta de antes corre como ahí, con la key de ésta
+      // (la confirmación de un merge es otra pregunta que la de la vez anterior) y sin `where`: el merge pasa
+      // por su confirmación
+      const said = spec.said
+      if (!said) return { do: 'nothing' }
+      const read = spec.kind === 'assist' ? [...(said.before ?? []), said.text] : said.before
+      if (free) return { do: 'assist', text: free, from: said.from, before: read }
+      if (picked === RETRY && spec.kind === 'assist_failed')
+        return { do: 'assist', text: said.text, from: said.from, before: said.before }
+      if (picked === undefined) return { do: 'nothing' }
+      const from = { ...said.from, key: spec.key }
+      return planFor(from, { option: from.options.indexOf(picked), text: picked })
+    }
+  }
+}
+
+/**
+ * Lo que corre una opción: `later`, el merge (con la confirmación de siempre: en un paso sólo si la ventana ya la
+ * confirmó con `confirms`) o la acción con su comentario. `option` es su índice en `spec` (vacío: no la eligió
+ * Julián, la decidió el asistente, y el merge siempre pregunta).
+ */
+export function planChoice(
+  spec: AskSpec,
+  choice: Choice,
+  option: number[],
+  where?: string,
+  by?: 'assistant',
+): Plan {
+  const ref = spec.ref
+  if (choice.action === 'later') return { do: 'later' }
+  if (choice.action === 'merge') {
+    const i = option[0]
+    if (i !== undefined && spec.confirm_in_ask && spec.confirms?.[i] && where === 'window')
+      return { do: 'action', ref, action: 'merge' }
+    return {
+      do: 'ask',
+      spec: {
+        key: `${spec.key}:confirm`,
+        ref,
+        kind: 'merge_confirm',
+        title: mergeConfirm({ ref }),
+        options: ['Cancelar', 'Mergear'],
+        link: spec.link,
+      },
+    }
+  }
+  return {
+    do: 'action',
+    ref,
+    action: choice.action,
+    ...(choice.comment ? { comment: choice.comment } : {}),
+    ...(by ? { by } : {}),
   }
 }
 
@@ -292,6 +396,7 @@ export function noticeFor(
   action: string,
   ref: string,
   result: { ok: boolean; message: string },
+  by?: 'assistant',
 ): { title: string; tone: 'ok' | 'bad' } {
   const s = short(ref)
   if (!result.ok)
@@ -306,7 +411,8 @@ export function noticeFor(
     answer_and_unblock: `Contestado · ${s} vuelve a su etapa`,
     comment: `Comentado · ${s}`,
   }
-  return { title: done[action] ?? `${action} · ${s}`, tone: 'ok' }
+  const title = done[action] ?? `${action} · ${s}`
+  return { title: by ? `El asistente leyó tu respuesta: ${title}` : title, tone: 'ok' }
 }
 
 const VERB: Record<string, string> = {

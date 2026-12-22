@@ -1,3 +1,4 @@
+export { parseSlackBlockActions, type SlackActionEvent } from './actions.js'
 export {
   parseMentions,
   parseSlackEvent,

@@ -15,6 +15,8 @@ import {
 import { TASK_EVENTS, TASK_FIELDS } from '@ia-flow/shared'
 import { RAW_PREFIX, SLACK_PREFIX } from './listening.js'
 import {
+  SLACK_ACTION,
+  SLACK_ACTION_FIELDS,
   SLACK_HOME_OPENED,
   SLACK_HOME_OPENED_FIELDS,
   SLACK_MESSAGE,
@@ -65,6 +67,7 @@ export function taskEventCatalog(): EventCatalog {
     ...schemas,
     { type: SLACK_MESSAGE, fields: SLACK_MESSAGE_FIELDS },
     { type: SLACK_HOME_OPENED, fields: SLACK_HOME_OPENED_FIELDS },
+    { type: SLACK_ACTION, fields: SLACK_ACTION_FIELDS },
   ])
 }
 

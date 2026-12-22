@@ -117,7 +117,32 @@ export class SourceBuilder {
     this.steps = new StepFactoryRegistry(catalogs.steps)
   }
 
+  /** Las otras fuentes que leyó esta carga: las de un subagente con `ref: <fuente>/<agente>`. Su
+   *  versión es parte de la de esta fuente (`DefinitionPipelineSource`). */
+  readonly usedSources = new Set<string>()
+  /** El builder de cada otra fuente leída, sólo con sus agentes (sin sus pipelines). */
+  private readonly foreign = new Map<string, SourceBuilder>()
+
   build(raw: SourceDocs): StaticPipelineSource {
+    const docs = this.load(raw)
+    const pipelines = docs.pipelines.map((located) => this.pipeline(located))
+    this.warnDeprecations()
+    const { path, doc } = docs.source
+    const context = this.context(path, new Map())
+    return located(
+      path,
+      () =>
+        new StaticPipelineSource(pipelines, {
+          id: this.sourceId,
+          defaults: this.projectDefaults(doc, context, path),
+          capabilities: this.capabilities(doc, context, path),
+        }),
+    )
+  }
+
+  /** Lo de la fuente que un agente necesita para armarse: su id, sus system prompts, sus
+   *  políticas, sus agentes y su catálogo de eventos. Sin armar ninguna pipeline. */
+  private load(raw: SourceDocs, quiet = false): SourceDocs {
     // Los `ref` a condiciones con nombre se resuelven antes que nada: lo demás ve árboles sin `ref`.
     const docs = resolveConditionRefs(raw)
     this.sourceId = docs.id
@@ -136,22 +161,10 @@ export class SourceBuilder {
     this.conversational = conversationalAgents(docs)
     this.events = sourceEventCatalog(docs, this.catalogs)
     this.unknownTriggers = unknownTriggers(docs, this.events, this.catalogs.publishedOutside)
-    if (this.unknownTriggers.length > 0) {
+    if (!quiet && this.unknownTriggers.length > 0) {
       this.log.warn(`${this.sourceId}: ${unknownTriggersWarning(this.unknownTriggers)}`)
     }
-    const pipelines = docs.pipelines.map((located) => this.pipeline(located))
-    this.warnDeprecations()
-    const { path, doc } = docs.source
-    const context = this.context(path, new Map())
-    return located(
-      path,
-      () =>
-        new StaticPipelineSource(pipelines, {
-          id: this.sourceId,
-          defaults: this.projectDefaults(doc, context, path),
-          capabilities: this.capabilities(doc, context, path),
-        }),
-    )
+    return docs
   }
 
   /** El agente de la fuente: el compartido, o una instancia propia de un paso (`variant`). */
@@ -771,13 +784,17 @@ export class SourceBuilder {
         )
       }
       if (node.from) throw new Error(`${where(name)}: from: claude todavía no (fase 2)`)
-      const ref = node.ref
-      if (!ref) throw new Error(`${where(name)}: falta ref (el agente en el que delega)`)
-      if (ref === doc.id) throw new Error(`${where(name)}: un agente no es subagente de sí mismo`)
-      const target = this.agentDocs.get(ref)
+      if (!node.ref) throw new Error(`${where(name)}: falta ref (el agente en el que delega)`)
+      const { builder, id: refId } = this.subagentSource(node.ref, where(name))
+      const ref = builder === this ? refId : `${builder.sourceId}/${refId}`
+      if (builder === this && refId === doc.id) {
+        throw new Error(`${where(name)}: un agente no es subagente de sí mismo`)
+      }
+      const target = builder.agentDocs.get(refId)
       if (!target) {
+        const inSource = builder === this ? 'en agents/' : `en la fuente "${builder.sourceId}"`
         throw new Error(
-          `${where(name)}: no hay un agente "${ref}" en agents/ — hay: ${[...this.agentDocs.keys()].join(', ')}`,
+          `${where(name)}: no hay un agente "${refId}" ${inSource} — hay: ${[...builder.agentDocs.keys()].join(', ') || 'ninguno'}`,
         )
       }
       if (target.doc.agents && Object.keys(target.doc.agents).length > 0) {
@@ -785,11 +802,12 @@ export class SourceBuilder {
           `${where(name)}: "${ref}" declara sus propios subagentes: un subagente no delega (profundidad 1)`,
         )
       }
-      const twice = seen.get(ref)
+      const key = `${builder.sourceId}/${refId}`
+      const twice = seen.get(key)
       if (twice) {
         throw new Error(`${where(name)}: "${ref}" ya es el subagente "${twice}": uno por agente`)
       }
-      seen.set(ref, name)
+      seen.set(key, name)
       if (own.includes(name)) {
         throw new Error(`${where(name)}: "${name}" ya es una action del agente: elegí otro nombre`)
       }
@@ -815,7 +833,8 @@ export class SourceBuilder {
         writes: this.subagentWrites(doc.id, actions ?? [], node.allowWrite ?? [], where(name)),
         name,
         description: node.description,
-        agent: this.agent(ref, {
+        // Armado en SU fuente: su prompt, sus salidas y sus system prompts resuelven allá.
+        agent: builder.agent(refId, {
           ...(node.brief !== undefined ? { brief: node.brief } : {}),
           ...(node.exits ? { exits: node.exits } : {}),
         }),
@@ -827,6 +846,45 @@ export class SourceBuilder {
       })
     })
     return [...(actions ?? []), ...tools]
+  }
+
+  /**
+   * Dónde vive el agente de un `ref`: `<agente>` es de esta fuente; `<fuente>/<agente>`, de otra de
+   * la app (`catalogs.sources`), con su id tal como lo monta la app (el de `sources.projects`, o el
+   * de la global). Un `ref` que es el id entero de un agente de esta fuente sigue siendo de ésta.
+   * La otra fuente se lee recién acá, y sólo sus agentes: no importa en qué orden la app arma las
+   * suyas, y no hay ciclos (el referido no delega: profundidad 1).
+   */
+  private subagentSource(ref: string, where: string): { builder: SourceBuilder; id: string } {
+    const slash = ref.lastIndexOf('/')
+    if (slash < 0 || this.agentDocs.has(ref)) return { builder: this, id: ref }
+    const sourceId = ref.slice(0, slash)
+    const id = ref.slice(slash + 1)
+    if (!sourceId || !id) {
+      throw new Error(`${where}: ref "${ref}": es <agente> o <fuente>/<agente>`)
+    }
+    if (sourceId === this.sourceId) return { builder: this, id }
+    const cached = this.foreign.get(sourceId)
+    if (cached) return { builder: cached, id }
+    const sources = this.catalogs.sources
+    const source = sources?.get(sourceId)
+    if (!source) {
+      const known = sources?.ids().filter((other) => other !== this.sourceId) ?? []
+      throw new Error(
+        `${where}: ref "${ref}": la fuente "${sourceId}" no existe — hay: ${known.join(', ') || 'ninguna otra'}`,
+      )
+    }
+    const builder = new SourceBuilder(this.catalogs)
+    try {
+      builder.load(source.read(), true)
+    } catch (error) {
+      throw new Error(
+        `${where}: ref "${ref}": la fuente "${sourceId}" no carga — ${(error as Error).message}`,
+      )
+    }
+    this.foreign.set(sourceId, builder)
+    this.usedSources.add(sourceId)
+    return { builder, id }
   }
 
   /** Las actions del padre que un subagente puede heredar: todas menos `withoutActions`, que

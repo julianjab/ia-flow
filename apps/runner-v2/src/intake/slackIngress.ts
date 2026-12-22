@@ -15,6 +15,7 @@ import { createEvent, type DomainEvent } from '@ia-flow/agent-engine'
 import type { EventFieldSchema } from '@ia-flow/agent-engine-definitions'
 import type { SlackClient } from '@ia-flow/slack-api'
 import {
+  type SlackActionEvent,
   type SlackHomeOpenedEvent,
   SlackSocketClient,
   type SlackSocketEvent,
@@ -24,12 +25,14 @@ import { createLogger, describeError, errorAttributes } from '@ia-flow/telemetry
 import type { MountedRunner } from '../boot.js'
 import { listenedTypes, SLACK_PREFIX } from './listening.js'
 import type { SlackThreadRoot } from './slack.js'
+import type { SlackClickSecrets } from './slackClickSecrets.js'
 import { ThreadRoots } from './slackRoot.js'
 
 const telemetryLog = createLogger('ia-flow-runner-v2.slack')
 
 export const SLACK_MESSAGE = 'slack.message'
 export const SLACK_HOME_OPENED = 'slack.home_opened'
+export const SLACK_ACTION = 'slack.action'
 
 export interface SlackIngressOptions {
   /** El app token (`xapp-…`, `SLACK_APP_TOKEN`), o de dónde pedirlo. Sin él, no se levanta. */
@@ -37,6 +40,8 @@ export interface SlackIngressOptions {
   log: (line: string) => void
   /** Para inyectar `fetch`/`WebSocket`/`delay` en los tests. */
   socket?: Pick<SlackSocketOptions, 'fetchImpl' | 'webSocketImpl' | 'delay' | 'backoff'>
+  /** Donde quedan los `response_url` de los clics (no van en el evento: es un secreto). */
+  clickSecrets?: SlackClickSecrets
 }
 
 /** El scope de un mensaje: de dónde vino. Las pipelines globales lo completan con el del proyecto. */
@@ -81,6 +86,65 @@ export const SLACK_HOME_OPENED_FIELDS: readonly EventFieldSchema[] = [
   { path: 'tab', type: 'string' },
   { path: 'eventId', type: 'string' },
 ]
+
+/**
+ * Los campos del `slack.action` (`slackActionEvent`), para el catálogo: el `when` de la pipeline
+ * que atiende los clics (p.ej. `actionId matches ^ia-flow\.proposal\.`) se valida al cargar.
+ */
+export const SLACK_ACTION_FIELDS: readonly EventFieldSchema[] = [
+  { path: 'actionId', type: 'string' },
+  { path: 'value', type: 'string' },
+  { path: 'element', type: 'string' },
+  { path: 'blockId', type: 'string' },
+  { path: 'user', type: 'string' },
+  { path: 'teamId', type: 'string' },
+  { path: 'channel', type: 'string' },
+  { path: 'messageTs', type: 'string' },
+  { path: 'threadTs', type: 'string' },
+  { path: 'actionTs', type: 'string' },
+  { path: 'isDm', type: 'boolean' },
+]
+
+/** El prefijo de los `action_id` de los botones del runner (las propuestas): su `value` lleva un
+ *  MAC y no va en el evento. */
+const RUNNER_ACTION_PREFIX = 'ia-flow.'
+
+/** Si el clic es en un botón del runner: su `value` queda en `SlackClickSecrets`, no en el evento. */
+export const isRunnerAction = (actionId: string) => actionId.startsWith(RUNNER_ACTION_PREFIX)
+
+/**
+ * El `slack.action` de un clic: qué elemento (`actionId`), qué eligió (`value`), quién y en qué
+ * mensaje. El `value` es un dato de quien hizo clic, como el texto de un mensaje: nada lo ejecuta.
+ * El evento se guarda en la base y se ve en la bandeja, así que no lleva secretos: ni el
+ * `response_url` (de un solo uso), ni el `value` de un botón del runner (lleva el MAC de una
+ * propuesta), ni el `trigger_id`. Los dos primeros quedan en `SlackClickSecrets`.
+ */
+export function slackActionEvent(event: SlackActionEvent): DomainEvent<Record<string, unknown>> {
+  return createEvent(
+    SLACK_ACTION,
+    {
+      actionId: event.actionId,
+      ...(isRunnerAction(event.actionId) ? {} : { value: event.value }),
+      element: event.element,
+      ...(event.blockId ? { blockId: event.blockId } : {}),
+      user: event.user,
+      ...(event.teamId ? { teamId: event.teamId } : {}),
+      channel: event.channel,
+      messageTs: event.messageTs,
+      ...(event.threadTs ? { threadTs: event.threadTs } : {}),
+      actionTs: event.actionTs,
+      isDm: event.isDm,
+    },
+    {
+      scope: {
+        source: 'slack',
+        channel: event.channel,
+        user: event.user,
+        ...(event.threadTs ? { thread: `${event.channel}:${event.threadTs}` } : {}),
+      },
+    },
+  )
+}
 
 /**
  * El `slack.message` de un mensaje: lo que trae y los hechos con los que una config decide si es
@@ -174,6 +238,13 @@ export async function startSlackIngress(
     send(slackMessageEvent(event, botUserId, await rootOf(event)), `${event.channel} ${event.ts}`)
   const dispatchHome = (event: SlackHomeOpenedEvent) =>
     send(slackHomeOpenedEvent(event), event.user)
+  const dispatchAction = (event: SlackActionEvent) => {
+    options.clickSecrets?.remember(event, {
+      ...(event.responseUrl ? { responseUrl: event.responseUrl } : {}),
+      ...(isRunnerAction(event.actionId) ? { value: event.value } : {}),
+    })
+    return send(slackActionEvent(event), `${event.channel} ${event.actionId}`)
+  }
 
   const socket = new SlackSocketClient({
     appToken: options.appToken,
@@ -182,6 +253,7 @@ export async function startSlackIngress(
     ...options.socket,
     onEvent: dispatch,
     onHomeOpened: dispatchHome,
+    onAction: dispatchAction,
   })
   if (!socket.enabled) return undefined
   try {

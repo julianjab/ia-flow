@@ -121,6 +121,7 @@ describe('los on que publica el runner no avisan como "nadie lo publica"', () =>
     'github.workflow_run',
     'slack.message',
     'slack.home_opened',
+    'slack.action',
     'issue.child_closed',
     'issue.unblocked',
     'issue.related_merged',
@@ -194,6 +195,31 @@ describe('slack.message en el catálogo del runner', () => {
   it('el when del intake de Slack se valida: un campo que no existe no carga', () => {
     expect(intake('root.fromSelf')).not.toThrow()
     expect(intake('root.fromSelff')).toThrow(/root\.fromSelff/)
+  })
+
+  it('el when sobre slack.action se valida: actionId matches sí, un campo mal escrito no carga', () => {
+    const click = (field: string) => () =>
+      new SourceBuilder({
+        events: taskEventCatalog(),
+        functions: { noop: () => undefined },
+      }).build({
+        id: 'global',
+        source: { path: 'runner.yaml', doc: {} },
+        agents: [],
+        pipelines: [
+          {
+            path: 'runner.yaml: sources.pipelines[0]',
+            doc: {
+              id: 'slack-proposals',
+              on: ['slack.action'],
+              when: [{ field, op: 'matches', value: '^ia-flow\\.proposal\\.' }],
+              do: [{ function: 'noop' }],
+            } as never,
+          },
+        ],
+      })
+    expect(click('actionId')).not.toThrow()
+    expect(click('actionid')).toThrow(/actionid/)
   })
 
   it('el when sobre slack.home_opened también: tab sí, un campo mal escrito no carga', () => {

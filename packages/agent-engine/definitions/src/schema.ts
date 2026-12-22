@@ -285,7 +285,8 @@ export type StepExitNode = z.infer<typeof StepExitNode>
  * `withoutActions`, `exits`). Qué puede hacer y dónde corre lo decide la app (`Catalogs.subagents`).
  */
 export const SubagentNode = z.strictObject({
-  /** El agente de la fuente (`agents/*.yaml`) en el que se delega. */
+  /** El agente en el que se delega: `<agente>` de la fuente (`agents/*.yaml`), o
+   *  `<fuente>/<agente>` de otra fuente de la app (`Catalogs.sources`). */
   ref: z.string().min(1).optional(),
   /** `claude`: los `.claude/agents/*.md` del repo (todavía no: fase 2). */
   from: z.literal('claude').optional(),

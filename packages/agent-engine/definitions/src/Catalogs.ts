@@ -9,6 +9,7 @@ import type {
   Tool,
   ToolInputSchema,
 } from '@ia-flow/agent-engine'
+import type { DefinitionSource } from './DefinitionSource.js'
 import type { EventCatalog, EventFieldSchema } from './EventCatalog.js'
 import type { StepFactory } from './StepFactory.js'
 
@@ -62,6 +63,18 @@ export interface SubagentRequest {
 /** Arma la tool de un subagente; la app decide qué puede hacer y dónde corre. */
 export type SubagentProvider = (request: SubagentRequest) => Action
 
+/**
+ * Las fuentes de la app por id, para el `ref` de un subagente que vive en otra
+ * (`agents.<nombre>.ref: <fuente>/<agente>`). Se leen al armar al padre, no antes: el orden en que
+ * la app arma sus fuentes no importa.
+ */
+export interface SourceDirectory {
+  /** Los ids de las fuentes, para decir cuáles hay. */
+  ids(): string[]
+  /** La fuente `id` (sus definiciones y su versión), o `undefined` si no hay. */
+  get(id: string): DefinitionSource | undefined
+}
+
 /** Un host al que los pasos `http` le hablan por nombre, con su credencial. */
 export interface HttpConnection {
   /** Ej. `https://api.github.com`. El path de cada paso se agrega acá: no puede cambiar el host. */
@@ -93,6 +106,8 @@ export interface Catalogs {
   /** Las tools de los subagentes (`agents:` de un agente). Sin esto, un agente que declara
    *  subagentes no carga. */
   subagents?: SubagentProvider
+  /** Las otras fuentes de la app: sin esto, el `ref` de un subagente sólo mira su propia fuente. */
+  sources?: SourceDirectory
   /** La variante de lectura de un MCP del catálogo (él mismo, otro id o `undefined` si no tiene):
    *  un subagente sólo hereda ésa. Sin esto, ningún MCP llega a un subagente. */
   readOnlyMcp?: (id: string) => string | undefined

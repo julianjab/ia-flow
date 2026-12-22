@@ -133,7 +133,10 @@ export async function serve(mounted: MountedRunner, opts: ServeOptions): Promise
     `→ escuchando webhooks en http://${opts.host ?? 'localhost'}:${opts.port}${GITHUB_WEBHOOK_PATH}`,
   )
   if (opts.slack) {
-    const ingress = await startSlackIngress(mounted, mounted.services.slack, opts.slack)
+    const ingress = await startSlackIngress(mounted, mounted.services.slack, {
+      ...opts.slack,
+      clickSecrets: mounted.services.slackClickSecrets,
+    })
     server.once('close', () => ingress?.stop())
   }
   if (!opts.secret?.trim()) {
