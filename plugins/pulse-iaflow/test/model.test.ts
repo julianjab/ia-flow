@@ -11,6 +11,8 @@ import {
   DOUBT_TEXT_WAIT_MS,
   desiredAsks,
   noticeFor,
+  OTHER_HINT,
+  otherHintInAsk,
   planFor,
 } from '../src/pulse/asks.js'
 import { annotation, indicators, phase, target } from '../src/pulse/custodia.js'
@@ -109,6 +111,21 @@ describe('las preguntas', () => {
     ])
   })
 
+  test('other_hint sólo con la feature y sólo donde lo escrito lo lee el asistente', () => {
+    const asks = desiredAsks(snapshot())
+    const merge = asks.find((a) => a.kind === 'merge')!
+    const prd = asks.find((a) => a.kind === 'prd')!
+    const doubt = asks.find((a) => a.kind === 'doubt')!
+    expect(OTHER_HINT.length).toBeLessThanOrEqual(80)
+    expect(askRequest(merge, ['ask_lane']).other_hint).toBeUndefined()
+    expect(askRequest(merge).other_hint).toBeUndefined()
+    expect(askRequest(merge, ['ask_other_hint']).other_hint).toBe('La lee el asistente de iaflow')
+    // lo escrito en un PRD o en una duda también lo lee el asistente (T1180)
+    expect(askRequest(prd, ['ask_other_hint']).other_hint).toBe(OTHER_HINT)
+    expect(askRequest(doubt, ['ask_other_hint']).other_hint).toBe(OTHER_HINT)
+    expect(otherHintInAsk(['ask_other_hint'])).toBe(true)
+  })
+
   test('la duda trae las opciones del agente y «Otra respuesta»', () => {
     expect(agentOptions('¿Qué uso?\n1. Exponencial con jitter\n2. Lineal cada 30 s')).toEqual([
       'Exponencial con jitter',
@@ -122,9 +139,10 @@ describe('las preguntas', () => {
       action: 'answer_and_unblock',
       comment: 'Lineal cada 30 s',
     })
+    // lo escrito lo lee el asistente: sólo si es claramente para el issue se publica
     expect(planFor(doubt, { text: 'usa el de la lib' })).toMatchObject({
-      action: 'answer_and_unblock',
-      comment: 'usa el de la lib',
+      do: 'assist',
+      text: 'usa el de la lib',
     })
   })
 
@@ -172,12 +190,10 @@ describe('las preguntas', () => {
     const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
     expect(planFor(prd, { text: 'aprobar' })).toMatchObject({ action: 'approve_prd' })
     expect(planFor(prd, { text: 'Pedir cambios' }).do).toBe('ask')
-    // «Otra respuesta» se publica como comentario y la card no se mueve (T645)
-    expect(planFor(prd, { text: 'falta el caso sin teléfono' })).toEqual({
-      do: 'action',
-      ref: prd.ref,
-      action: 'comment',
-      comment: 'falta el caso sin teléfono',
+    // «Otra respuesta» la lee el asistente; si es claramente para el issue, va como comentario (T645, T1180)
+    expect(planFor(prd, { text: 'falta el caso sin teléfono' })).toMatchObject({
+      do: 'assist',
+      text: 'falta el caso sin teléfono',
     })
   })
 
@@ -185,11 +201,9 @@ describe('las preguntas', () => {
     const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
     const changes = planFor(prd, { option: 1, text: 'Pedir cambios' })
     if (changes.do !== 'ask') throw new Error('esperaba la segunda pregunta')
-    expect(planFor(changes.spec, { text: 'sin teléfono, que falle' })).toEqual({
-      do: 'action',
-      ref: prd.ref,
-      action: 'back_to_refine',
-      comment: 'sin teléfono, que falle',
+    expect(planFor(changes.spec, { text: 'sin teléfono, que falle' })).toMatchObject({
+      do: 'assist',
+      text: 'sin teléfono, que falle',
     })
     expect(planFor(changes.spec, { option: 0, text: 'Lo escribo en GitHub' })).toEqual({
       do: 'nothing',

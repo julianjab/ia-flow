@@ -264,7 +264,7 @@ export function optionOf(spec: AskSpec, answer: AnswerIn): number | undefined {
  * Qué hacer con la respuesta. El merge corre en un paso sólo si la pregunta se creó con
  * `confirms` (`confirm_in_ask`) y la contestó la ventana, que confirma antes; desde la CLI, el
  * teléfono u otro cliente, pasa por una segunda pregunta. Lo escrito que la pregunta no sabe usar
- * va al asistente (`assist`): «Otra respuesta» en un PRD o en una duda sigue siendo su comentario.
+ * va al asistente (`assist`): lo escrito en un PRD o en una duda también pasa por él: si es claramente el comentario o la respuesta para el issue, va como tal.
  */
 export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
   const option = optionOf(spec, raw)
@@ -280,7 +280,7 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
     case 'prd':
       // «Otra respuesta» es un comentario en el issue, sin mover la card (T645): el comentario de
       // una persona ya despierta al pipeline de comentarios. «Pedir cambios» sí la devuelve a Refine.
-      if (free) return { do: 'action', ref, action: 'comment', comment: free }
+      if (free) return assist(free)
       if (answer.option === 0) return { do: 'action', ref, action: 'approve_prd' }
       if (picked === LATER) return { do: 'later' }
       if (answer.option === 1)
@@ -295,13 +295,13 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
               'Escríbelos como respuesta: van como comentario tuyo y la card vuelve a Refine.',
             options: ['Lo escribo en GitHub'],
             link: spec.link,
+            actions: spec.actions,
+            context: spec.context,
           },
         }
       return { do: 'nothing' }
     case 'prd_changes':
-      return free
-        ? { do: 'action', ref, action: 'back_to_refine', comment: free }
-        : { do: 'nothing' }
+      return free ? assist(free) : { do: 'nothing' }
     case 'merge':
       if (free) return assist(free)
       if (picked === LATER) return { do: 'later' }
@@ -311,7 +311,7 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
       if (free) return assist(free)
       return answer.option === 1 ? { do: 'action', ref, action: 'merge' } : { do: 'nothing' }
     case 'doubt': {
-      if (free) return { do: 'action', ref, action: 'answer_and_unblock', comment: free }
+      if (free) return assist(free)
       if (picked === OTHER || picked === 'Contestar…')
         return {
           do: 'ask',
@@ -323,6 +323,8 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
             detail: spec.detail,
             options: ['La escribo en GitHub'],
             link: spec.link,
+            actions: spec.actions,
+            context: spec.context,
           },
         }
       if (picked === LATER) return { do: 'later' }
@@ -330,9 +332,7 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
       return { do: 'nothing' }
     }
     case 'doubt_text':
-      return free
-        ? { do: 'action', ref, action: 'answer_and_unblock', comment: free }
-        : { do: 'nothing' }
+      return free ? assist(free) : { do: 'nothing' }
     case 'assist':
     case 'assist_failed': {
       // las que vuelven del asistente: otra respuesta escrita se lee otra vez (con lo de antes, si ésta ya se
@@ -424,7 +424,7 @@ const VERB: Record<string, string> = {
 }
 
 /** Lo que va en el pedido `ask` de pulse-termd (docs/protocol.md de pulse-term, «Para ordenarla y mostrarla»). */
-export function askRequest(spec: AskSpec): Record<string, unknown> {
+export function askRequest(spec: AskSpec, features: string[] = []): Record<string, unknown> {
   const confirms = (spec.confirms ?? [])
     .map((text, option) => (text ? { option, text: text.slice(0, 200) } : null))
     .filter((c) => c !== null)
@@ -447,8 +447,15 @@ export function askRequest(spec: AskSpec): Record<string, unknown> {
     source: SOURCE,
     ...(confirms.length ? { confirms } : {}),
     ...(spec.detail_kind ? { detail_kind: spec.detail_kind } : {}),
+    ...(otherHintInAsk(features) ? { other_hint: OTHER_HINT } : {}),
   }
 }
+
+/** Lo que dice el pie de «Otra respuesta» (`ask_other_hint`, 1 a 80 caracteres). */
+export const OTHER_HINT = 'La lee el asistente de iaflow'
+
+/** Con `ask_other_hint`, la ventana muestra ese texto en el pie en vez de «Le llega a iaflow». */
+export const otherHintInAsk = (features: string[]) => features.includes('ask_other_hint')
 
 export const SOURCE = { kind: 'runner', label: 'ia-flow', icon: 'runner' }
 
