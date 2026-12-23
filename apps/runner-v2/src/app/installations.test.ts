@@ -306,6 +306,10 @@ function bareRemote(root: string, name: string): string {
   return bare
 }
 
+/** Decenas de procesos de git real (clone, fetch, push de tres repos): solo tarda 2-5 s, y con la
+ *  máquina cargada pasa los 5 s por defecto. */
+const GIT_REAL_TIMEOUT_MS = 20_000
+
 const REPOS = ['one', 'two', 'three'] as const
 
 /** git real; de cada comando de red, el subcomando, el repo (por su cwd o su URL) y el token del
@@ -334,54 +338,60 @@ class RecordingShell implements ShellRunner {
 }
 
 describe('repos of two installations, outside of a scope action', () => {
-  it('the workspace clones, fetches and pushes each repo with the token of its installation', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'ia-flow-installation-git-'))
-    const bares = Object.fromEntries(REPOS.map((name) => [name, bareRemote(root, name)]))
-    const shell = new RecordingShell()
-    const { mounted, app } = await mount({
-      workspaceDir: join(root, 'workspace'),
-      workspace: { shell, cloneUrl: (repo) => `file://${bares[repo.githubRepo]}` },
-    })
-    try {
-      mounted.app?.enable(repoScope(42, '1001', 'one'))
-      mounted.app?.enable(repoScope(77, '2002', 'two'))
-      const { workspace } = mounted.services
-      // Intercalados, y `three` sin ámbito: el token sale del repo de cada operación.
-      for (const name of ['two', 'three', 'one']) {
-        const clone = await workspace.ensureLocalClone({
-          name,
-          githubOwner: 'acme',
-          githubRepo: name,
-        })
-        const { path } = await workspace.getOrCreateWorktree(
-          { id: `acme/${name}#7`, issueNumber: 7 },
-          clone,
-          { branch: 'ia-flow/7' },
-        )
-        writeFileSync(join(path, 'change.txt'), `${name}\n`)
-        git(path, 'add', '.')
-        git(path, 'commit', '-q', '-m', `change ${name}`)
-        expect(await workspace.publishBranch(path, 'ia-flow/7')).toMatchObject({ status: 'pushed' })
-      }
+  it(
+    'the workspace clones, fetches and pushes each repo with the token of its installation',
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'ia-flow-installation-git-'))
+      const bares = Object.fromEntries(REPOS.map((name) => [name, bareRemote(root, name)]))
+      const shell = new RecordingShell()
+      const { mounted, app } = await mount({
+        workspaceDir: join(root, 'workspace'),
+        workspace: { shell, cloneUrl: (repo) => `file://${bares[repo.githubRepo]}` },
+      })
+      try {
+        mounted.app?.enable(repoScope(42, '1001', 'one'))
+        mounted.app?.enable(repoScope(77, '2002', 'two'))
+        const { workspace } = mounted.services
+        // Intercalados, y `three` sin ámbito: el token sale del repo de cada operación.
+        for (const name of ['two', 'three', 'one']) {
+          const clone = await workspace.ensureLocalClone({
+            name,
+            githubOwner: 'acme',
+            githubRepo: name,
+          })
+          const { path } = await workspace.getOrCreateWorktree(
+            { id: `acme/${name}#7`, issueNumber: 7 },
+            clone,
+            { branch: 'ia-flow/7' },
+          )
+          writeFileSync(join(path, 'change.txt'), `${name}\n`)
+          git(path, 'add', '.')
+          git(path, 'commit', '-q', '-m', `change ${name}`)
+          expect(await workspace.publishBranch(path, 'ia-flow/7')).toMatchObject({
+            status: 'pushed',
+          })
+        }
 
-      const tokensOf = (name: string) => [
-        ...new Set(shell.network.filter((call) => call.repo === name).map((call) => call.token)),
-      ]
-      const commandsOf = (name: string) =>
-        new Set(shell.network.filter((call) => call.repo === name).map((call) => call.command))
-      for (const name of REPOS) {
-        expect(commandsOf(name)).toEqual(new Set(['clone', 'fetch', 'ls-remote', 'push']))
+        const tokensOf = (name: string) => [
+          ...new Set(shell.network.filter((call) => call.repo === name).map((call) => call.token)),
+        ]
+        const commandsOf = (name: string) =>
+          new Set(shell.network.filter((call) => call.repo === name).map((call) => call.command))
+        for (const name of REPOS) {
+          expect(commandsOf(name)).toEqual(new Set(['clone', 'fetch', 'ls-remote', 'push']))
+        }
+        expect(tokensOf('one')).toEqual(['tok-42'])
+        expect(tokensOf('two')).toEqual(['tok-77'])
+        // Un repo sin instalación: la identidad del runner, como antes.
+        expect(tokensOf('three')).toEqual(['test'])
+        expect(shell.network.every((call) => call.repo !== undefined)).toBe(true)
+      } finally {
+        mounted.stop()
+        app.close()
       }
-      expect(tokensOf('one')).toEqual(['tok-42'])
-      expect(tokensOf('two')).toEqual(['tok-77'])
-      // Un repo sin instalación: la identidad del runner, como antes.
-      expect(tokensOf('three')).toEqual(['test'])
-      expect(shell.network.every((call) => call.repo !== undefined)).toBe(true)
-    } finally {
-      mounted.stop()
-      app.close()
-    }
-  })
+    },
+    GIT_REAL_TIMEOUT_MS,
+  )
 
   it('the inbox readers read each repo with the client of its installation', async () => {
     const { mounted, app, github } = await mount({
