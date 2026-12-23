@@ -76,7 +76,9 @@ export function toolsFor<T extends Pick<Tool, 'workspace'>>(
 
 export interface Provider {
   readonly id: string
-  /** Ver `ProviderWorkspace`. Default: `runner`. */
+  /** Ver `ProviderWorkspace`. Default: `runner`. Un provider que trae sus propias tools de disco
+   *  o shell TIENE que declarar `native`: es lo que mira quien restringe qué tools recibe un agente
+   *  (un delegado sólo corre donde las tools son las del runner). */
   readonly workspace?: ProviderWorkspace
   /** Cuántos agentes corren a la vez sobre este provider, entre todas las tasks. Default: sin
    *  tope (el engine sólo lo aplica si le da `EngineOptions.limits`). */

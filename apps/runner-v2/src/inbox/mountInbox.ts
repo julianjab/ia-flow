@@ -37,6 +37,7 @@ import { noOpReason, relaunchEvent } from './relaunch.js'
 import { resumeStage } from './resumeStage.js'
 import { runnerApi } from './runnerApi.js'
 import { toTraceEntry } from './SqliteActivity.js'
+import { slackProposalExecutor } from './slackProposalExecutor.js'
 import { TaskActions } from './TaskActions.js'
 
 export interface MountedInbox {
@@ -45,6 +46,17 @@ export interface MountedInbox {
    *  suelta lo leído de ese repo (`GET /api/repos/issues`). */
   delivered(delivery: Delivery): void
   close(): void
+}
+
+/** Los webhooks del CI: más de la mitad de lo que llega. Del board sólo cambian el estado del CI
+ *  de la card, y ése cambia al terminar (`completed`); los demás (`requested`, `in_progress`) no
+ *  piden releer el board. */
+const CI_EVENTS = new Set(['workflow_run', 'workflow_job', 'check_suite', 'check_run'])
+
+/** Si un webhook puede haber cambiado lo que la bandeja lee del board. */
+export function marksBoardStale(delivery: Delivery): boolean {
+  if (!CI_EVENTS.has(delivery.event)) return true
+  return delivery.payload.action === 'completed'
 }
 
 /** Las `taskActions` que declaró un proyecto; sin proyecto o sin declaraciones, ninguna. */
@@ -300,6 +312,17 @@ export function mountInbox(
     },
   })
 
+  // Las propuestas del asistente en Slack se ejecutan por el mismo camino que las de la web, con la
+  // identidad del runner a nombre de quien hizo clic.
+  mounted.services.slackProposals.connect({
+    store: store.slackProposals,
+    executor: slackProposalExecutor({
+      actions,
+      moves,
+      githubForRepo: (owner, repo) => mounted.githubForRepo(owner, repo),
+    }),
+  })
+
   const config = (options?: { fullPromptOf?: string }) =>
     configSummary(
       {
@@ -323,6 +346,7 @@ export function mountInbox(
     config,
     improvements: store.improvements,
     traces: store.traceInsight,
+    slackProposals: mounted.services.slackProposals,
     status: () => ({
       projects: specs().map(
         (spec) => `${spec.projectId} (${boards.of(spec.projectId).describe()})`,
@@ -414,7 +438,7 @@ export function mountInbox(
   return {
     api,
     delivered: (delivery) => {
-      boards.markStale()
+      if (marksBoardStale(delivery)) boards.markStale()
       const repo = issuesWebhookRepo(delivery.event, delivery.payload)
       if (repo) repoIssues.invalidate(repo)
     },

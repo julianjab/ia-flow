@@ -64,6 +64,9 @@ export interface PipelineExecutionContext {
   /** El texto del modelo a medida que se escribe (`ProviderRunContext.onText`): quien corre un
    *  agente fuera de una pipeline (una capacidad pedida por la web) lo muestra en vivo. */
   onText?: (delta: string) => void
+  /** Cortar desde afuera lo que corre con este contexto (`ProviderRunContext.signal`): quien corre
+   *  un agente fuera de una pipeline —uno delegado— le pone un plazo. */
+  signal?: AbortSignal
   /** El carril de un paso que corre dentro de un grupo `parallel`: el id del miembro. Dos
    *  miembros comparten el evento, así que una app que prepara terreno por evento (un worktree)
    *  lo usa para no darles el mismo. Ausente fuera de un grupo. */

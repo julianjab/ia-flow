@@ -10,7 +10,45 @@ const Input = z.strictObject({
     .string()
     .optional()
     .describe('El link de un mensaje del hilo donde responder. Sin esto, un mensaje nuevo.'),
+  blocks: z
+    .union([z.array(z.record(z.string(), z.unknown())), z.string()])
+    .optional()
+    .describe(
+      'Opcional: bloques de Block Kit (o su JSON), p.ej. un `actions` con botones (`button`, hasta 25) o un menú (`static_select`). `text` queda como resumen de la notificación. Los `action_id` que empiezan con `ia-flow.` son del runner y no se aceptan.',
+    ),
 })
+
+/** El prefijo de los `action_id` que publica el runner (las propuestas): un agente no los usa, así
+ *  un botón suyo nunca se confunde con uno firmado por el runner. */
+export const RESERVED_ACTION_PREFIX = 'ia-flow.'
+
+/** Los bloques del input: el JSON de una plantilla (`{{steps.x.blocks}}`) o la lista. */
+export function parseBlocks(input: unknown): Record<string, unknown>[] | undefined {
+  if (input === undefined || input === '') return undefined
+  const value = typeof input === 'string' ? JSON.parse(input) : input
+  if (!Array.isArray(value) || !value.every((b) => typeof b === 'object' && b !== null)) {
+    throw new Error('slack_post_message: `blocks` tiene que ser una lista de bloques de Block Kit')
+  }
+  if (value.length > 50) throw new Error('slack_post_message: Slack acepta hasta 50 bloques')
+  if (reservedActionIds(value).length > 0) {
+    throw new Error(
+      `slack_post_message: los action_id que empiezan con \`${RESERVED_ACTION_PREFIX}\` son del runner`,
+    )
+  }
+  return value as Record<string, unknown>[]
+}
+
+/** Los `action_id` con el prefijo del runner, en cualquier nivel de los bloques. */
+function reservedActionIds(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(reservedActionIds)
+  if (typeof value !== 'object' || value === null) return []
+  const found = Object.entries(value).flatMap(([key, inner]) =>
+    key === 'action_id' && typeof inner === 'string' && inner.startsWith(RESERVED_ACTION_PREFIX)
+      ? [inner]
+      : reservedActionIds(inner),
+  )
+  return found
+}
 
 /** De dónde vino el pedido en Slack: el canal (o DM) y el hilo donde se contesta. */
 export interface SlackOrigin {
@@ -47,10 +85,12 @@ export class SlackPostMessageAction extends Action<typeof Input, string> {
   async execute(input: z.infer<typeof Input>, ctx: PipelineExecutionContext): Promise<string> {
     const threadTs = input.thread ? threadTsOf(input.thread) : undefined
     if (this.options.origin) confine(this.options.origin(ctx), input.channel, threadTs)
+    const blocks = parseBlocks(input.blocks)
     const posted = await this.client.postMessage({
       channel: input.channel,
       text: input.text,
       ...(threadTs ? { threadTs } : {}),
+      ...(blocks ? { blocks } : {}),
     })
     if (threadTs) await this.clearMark(input.channel, threadTs)
     return this.client.permalink(posted.channel, posted.ts)

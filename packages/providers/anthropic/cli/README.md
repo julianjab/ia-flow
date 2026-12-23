@@ -18,6 +18,51 @@ providerRegistry.register(
   `tmux`, si el CLI abre con el diálogo de confianza del worktree ("Yes, I trust this folder"),
   el launcher lo acepta solo (`sessions/trustDialog.ts`): `--dangerously-skip-permissions` no lo
   saltea y cada task trae un worktree nuevo.
+  - Sólo si el diálogo pregunta por **el worktree de esa corrida** (la ruta, o su `realpath`). Si
+    pregunta por otra carpeta, no presiona nada: cierra la sesión y la corrida falla con el motivo.
+  - Si abre con "No, exit" marcado (Claude Code 2.1.3xx), baja con ↓ y da Enter recién cuando la
+    pantalla muestra "Yes" marcado. Nunca da Enter con "No" marcado. Una ↓ que llega antes de que
+    el CLI lea el teclado se pierde sin redibujar nada: si en 1 s la pantalla no cambió, la repite
+    (hasta 4 en toda la mirada). Después de una ↓, el Enter espera 1 s desde la última y "Yes"
+    en dos capturas seguidas: una ↓ que llegó tarde no vuelve a "No" detrás del Enter.
+  - Deja de mirar en cuanto el CLI muestra su prompt listo: lo que imprima el agente después
+    (aunque imite el diálogo) no recibe teclas.
+  - Mira el panel 90 s desde que arranca la sesión (`trustWatchMs`): el shell de login y el CLI
+    pueden tardar en una máquina cargada. Si al final el diálogo sigue abierto, cierra la sesión y
+    la corrida falla con el motivo, en vez de quedar colgada hasta el timeout de la corrida.
+  - Cada paso queda en el log (`provider-anthropic-cli`): qué marca vio, cada tecla y por qué se
+    negó. Nunca el contenido del panel.
+  - Un diálogo con otro texto no se reconoce y no se toca: la corrida espera hasta su timeout.
+  - **Los MCP del repo (`rejectProjectMcp: true`, para un host en la máquina de una persona).**
+    Al lanzar, el provider lee el `.mcp.json` del worktree y los de las carpetas de arriba (el CLI
+    también los lee), hasta el home, partiendo del `realpath`. Pone todos sus servidores en
+    `disabledMcpjsonServers` del `--settings`, en JSON y nunca por la línea de comandos: el CLI no
+    los lanza ni pregunta por ellos. Siguen los MCP de la corrida (`--mcp-config`) y los del propio
+    host (su config de usuario y sus plugins: el Playwright de un e2e, por ejemplo). No se usa
+    `--strict-mcp-config`, porque también apagaría los del host.
+    - Falla cerrado: un `.mcp.json` que es un symlink, que no se puede leer o que no es JSON válido
+      hace fallar el lanzamiento con el motivo.
+    - Si el CLI igual pide aprobar un MCP del repo, el launcher no lo acepta: cierra la sesión y
+      la corrida falla con el motivo. Un `.mcp.json` que aparece a mitad de corrida no abre el
+      diálogo: el CLI los lee al arrancar.
+    - Sin la clave (el runner, los pods) nada cambia.
+    - Sólo sale de la config del provider (la del host): el `providerConfig` de un agente no la
+      puede apagar (`mergeClaudeCliConfig` la ignora). Y con ella activa, la corrida no arranca si
+      `args` trae `--settings`, `--setting-sources`, `--mcp-config` o `--strict-mcp-config`
+      (también `--flag=valor`): un segundo `--settings` podría pisar el que la aplica.
+    - Un `.mcp.json` que es un symlink y no es del usuario del host (sólo puede pasar arriba del
+      home) se ignora, pero el CLI lo sigue y lee. No se ejecuta nada: el `--settings` deja
+      `enableAllProjectMcpServers: false` y, si el CLI pregunta por uno de sus servidores, el
+      launcher lo rechaza.
+    - Le gana a un `.claude/settings.json` del repo que habilite el servidor
+      (`enableAllProjectMcpServers`, `enabledMcpjsonServers`): probado con Claude Code 2.1.311.
+    - **No cubre** lo demás que el repo define en `.claude/settings.json`: `hooks` (como
+      `SessionStart`), `statusLine`, `apiKeyHelper` y plugins. Eso corre al aceptar la confianza.
+      En la máquina de una persona, un host sólo debería tomar repos de confianza.
+  - **Riesgo conocido:** aceptar la confianza habilita lo que el repo clonado define para el CLI:
+    los hooks de su `.claude/settings.json` (y su `.mcp.json`, si se aprueba), o sea, código del
+    repo que corre al arrancar con el usuario del host. En la máquina de una persona, un host
+    sólo debería tomar repos de confianza.
 - **Servidor local** (`RunServer`, `127.0.0.1`, puerto efímero, un token por corrida):
   - `POST /mcp/<token>` — el MCP `ia-flow`: `tools/list` y `tools/call` sobre el `Tool[]` de la
     corrida (sus actions + `submit_*`/`fail_turn`/`yield_turn`/`wait_for_event`). Se ejecutan en

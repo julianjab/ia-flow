@@ -12,6 +12,8 @@ export interface LaunchSpec {
   label: string
   /** Sólo tmux: traerla al frente en iTerm. */
   surface?: boolean
+  /** Los MCP del repo no se aceptan: si el CLI igual pregunta por uno, la sesión se cierra. */
+  rejectProjectMcp?: boolean
 }
 
 /** Cómo terminó el proceso: su código (si se sabe) y lo que escribió, para el resumen. */

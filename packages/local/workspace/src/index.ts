@@ -1,4 +1,5 @@
 export * from './actions/index.js'
+export { GIT_LIMITS, GIT_READ_TOOLS, type GitReadTool } from './gitRead.js'
 export {
   branchNameFor,
   DEFAULT_WORKTREE_BASE,

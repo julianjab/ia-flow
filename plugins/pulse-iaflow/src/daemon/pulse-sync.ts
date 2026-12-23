@@ -23,6 +23,14 @@ import {
   type PrFacts,
   planFor,
 } from '../pulse/asks.js'
+import {
+  type Assistant,
+  type AssistReply,
+  framed,
+  framePrompt,
+  planFromRead,
+  readPrompt,
+} from '../pulse/assist.js'
 import { annotation, annotationKey, type Pane, target } from '../pulse/custodia.js'
 import type { AskEvent, PulseLink } from '../pulse/link.js'
 
@@ -32,7 +40,7 @@ export type ActionResult = { ok: boolean; message: string; status?: number }
 export type ActionRunner = (ref: string, action: string, comment?: string) => Promise<ActionResult>
 
 /** Los sufijos de las preguntas de seguimiento: se quitan para saber de qué pregunta base son. */
-const FOLLOW = /(:(changes|confirm|text|again-\d+|later-\d+))+$/
+const FOLLOW = /(:(changes|confirm|text|again-\d+|later-\d+|assist-\d+))+$/
 const DONE_DAYS = 14
 /**
  * Una decisión que el runner no pudo ejecutar (no contestó o dio 5xx) se vuelve a preguntar cuando
@@ -88,6 +96,11 @@ export class PulseSync {
   /** Si la última lectura dice que el runner no contesta: entonces no se pregunta nada (T661). */
   private down = false
   private queued: Snapshot | null = null
+  /** Las keys de las preguntas que pide la última lectura: una formulada que llega tarde sólo sale si sigue. */
+  private wanted = new Set<string>()
+  /** Las que el asistente está formulando, y las ya formuladas por key base (vuelven con `:again-`). */
+  private framing = new Set<string>()
+  private framedBy = new Map<string, AskSpec>()
 
   constructor(
     private readonly link: PulseLink,
@@ -99,6 +112,8 @@ export class PulseSync {
       prFacts: (ref: string, fresh?: boolean) => Promise<PrFacts | undefined>
       afterAction: () => void
       log: (msg: string) => void
+      /** El asistente de pulse-term (`pulse-agent ask --read-only`); sin él, lo escrito vuelve con «Reintentar». */
+      assist?: Assistant
       /** Los paneles de cada sincronización (los checkouts de «⤓ Aquí»). */
       panes?: (panes: Pane[]) => void
     },
@@ -194,6 +209,8 @@ export class PulseSync {
     for (const ref of [...this.facts.keys()]) if (!merging.has(ref)) this.facts.delete(ref)
     const want = desiredAsks(snap, prFacts)
     const keys = new Set(want.map((s) => s.key))
+    this.wanted = keys
+    for (const k of [...this.framedBy.keys()]) if (!keys.has(k)) this.framedBy.delete(k)
     // las que ya no hacen falta (la card avanzó por otro lado, o el CI de su PR volvió a correr) se
     // retiran; las de seguimiento siguen mientras su card espere
     for (const [key, o] of [...this.open]) {
@@ -210,10 +227,45 @@ export class PulseSync {
     }
     for (const raw of want) {
       const spec = this.rearmed(raw)
-      if (!this.open.has(spec.key) && !this.done.has(spec.key)) await this.ask(spec)
+      if (this.open.has(spec.key) || this.done.has(spec.key)) continue
+      if (!spec.unclear) await this.ask(spec)
+      else {
+        const known = this.framedBy.get(raw.key)
+        if (known) await this.ask({ ...known, key: spec.key })
+        else this.frame(raw)
+      }
     }
     await this.retryAsks(keys, snap, now)
     this.save()
+  }
+
+  /**
+   * Una pregunta que no queda clara la formula el asistente antes de mandarla (una vez por pregunta; la que vuelve
+   * con `:again-` usa la misma). Corre aparte, sin frenar la sincronización: sale cuando contesta, si la card la
+   * sigue esperando. Si falla, sale como estaba.
+   */
+  private frame(raw: AskSpec): void {
+    if (this.framing.has(raw.key)) return
+    this.framing.add(raw.key)
+    void (async () => {
+      const reply = await this.assistant(framePrompt(raw))
+      this.opts.log(
+        `${raw.kind} de ${raw.ref}: formulada por el asistente (${reply.ok ? 'ok' : reply.reason})`,
+      )
+      const spec = framed(raw, reply)
+      this.framedBy.set(raw.key, spec)
+      const key = this.rearmed(raw).key
+      if (!this.wanted.has(raw.key) || this.open.has(key) || this.done.has(key) || !this.link.up)
+        return
+      await this.ask({ ...spec, key })
+    })()
+      .catch((e) => this.opts.log(`formular: ${(e as Error).message}`))
+      .finally(() => this.framing.delete(raw.key))
+  }
+
+  private async assistant(prompt: string): Promise<AssistReply> {
+    if (!this.opts.assist) return { ok: false, reason: 'sin asistente' }
+    return this.opts.assist(prompt).catch((e) => ({ ok: false, reason: (e as Error).message }))
   }
 
   /** La pregunta con la key con que vuelve, si se retiró antes con su card esperando todavía. */
@@ -275,6 +327,15 @@ export class PulseSync {
 
   private async execute(plan: Plan, from: AskSpec): Promise<void> {
     if (plan.do === 'ask') return this.ask(plan.spec)
+    if (plan.do === 'assist') {
+      // lo escrito no se loguea: sólo de qué pregunta es y qué salió
+      const reply = await this.assistant(readPrompt(plan.from, plan.text, plan.before))
+      const next = planFromRead(plan.from, plan.text, reply, plan.before, Date.now())
+      this.opts.log(
+        `asistente con la respuesta a ${plan.from.kind} de ${plan.from.ref}: ${reply.ok ? next.do : reply.reason}`,
+      )
+      return this.execute(next, from)
+    }
     if (plan.do === 'nothing') return
     // «Lo veo después» no contesta: la pregunta vuelve, ahora en «pueden esperar» (`lane: later`). Con el runner
     // caído no se vuelve a crear: espera a que conteste, como una que falló (T661)
@@ -300,7 +361,7 @@ export class PulseSync {
         status: (err as { status?: number }).status,
       }
     }
-    const n = noticeFor(plan.action, plan.ref, result)
+    const n = noticeFor(plan.action, plan.ref, result, plan.by)
     this.opts.log(
       `${plan.action} ${plan.ref}: ${result.ok ? 'ok' : `falló (${result.status ?? 'sin respuesta'})`}`,
     )

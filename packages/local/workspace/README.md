@@ -14,6 +14,9 @@ enchufan a [`@ia-flow/agent-engine`](../../agent-engine/core).
   - `workspaceAction(name, session, policy?)` — `fs_read`/`fs_list`/`fs_grep`/`fs_write`/
     `fs_edit`/`bash_run` como `Action` sobre ese worktree. Se le dan a un agente como cualquier
     otra acción; sacarla del agente es sacarla de su lista.
+  - `GitReadAction` (`git_log`, `git_show`, `git_diff`, `git_blame`, `git_ls_files`) — git de
+    solo lectura sobre el directorio de la corrida, para quien no tiene `bash_run` (un subagente).
+    Ver «Las `git_*`» abajo.
   - `CleanupWorkspaceAction` — paso opcional de pipeline (`cleanup_workspace`) que suelta el
     worktree si no tiene trabajo en riesgo.
   - `RunAgentAction` (`run_agent`) — delega en un sub-agente de Claude Code del repo
@@ -79,6 +82,10 @@ esa corrida lo reusan. Un agente sin tools de disco no clona nada.
   deja la misma branch en dos worktrees). Son de lectura: para verificar, no para pushear. Se
   refrescan con `checkout --force` (lo ignorado, como `node_modules`, sobrevive) y se borran con el
   worktree de la task.
+- **Copias sin task** (`createSnapshot`/`releaseSnapshot`): un worktree en `--detach` de la rama
+  por defecto (`origin/HEAD`, recién traída) en `<worktreeBase>/snapshots/<id>`, para leer un repo
+  sin una task (el agente que delega `delegate_agent` del runner). Sin branch ni nada que publicar;
+  quien la pide la suelta.
 - No se portó `provisioners.ts`: depende de los tipos del engine de ia-flow (`WorkspacePlan`);
   su rol acá lo cumplen `WorkspaceSession` + `workspaceAction`.
 
@@ -91,3 +98,53 @@ esa corrida lo reusan. Un agente sin tools de disco no clona nada.
   que un agente dejó en el clone compartido leería el token.
 - `WorkspaceSession` no toma el lock por task del manager (el engine no tiene un "fin de corrida"
   donde soltarlo): que dos corridas de la MISMA task no se pisen es trabajo del que despacha.
+
+## Las `git_*` (`gitRead.ts`, `gitProcess.ts`, `actions/GitReadAction.ts`)
+
+El modelo nunca le pasa a git un string que git interprete a su manera:
+
+- **Revs:** `HEAD`, `origin/<rama>` o un hash (7–64 hex), con `~N` (N ≤ 999) o `^`. Sin `-`
+  adelante, sin `..` (un rango se pide con `from`/`to` y lo arma el código), sin `@{…}`, `:` ni
+  componentes que empiecen o terminen en `.` o terminen en `.lock`. Cada uno se resuelve ANTES a
+  un SHA completo: `HEAD^{commit}`, `refs/remotes/origin/<rama>^{commit}` explícito, o
+  `--disambiguate=<hash>` (que mira objetos, no nombres de ref). Ningún tag, otro remoto,
+  `refs/pull/*` ni rama local llega a resolverse; un tag con el nombre de un hash corto no gana.
+  Un hash, además, tiene que ser un commit que alcance HEAD o alguna rama de `origin`: el clone es
+  compartido, y `--disambiguate` encontraría también el commit sin pushear de la rama local de
+  otra task.
+- **Rutas:** relativas, sin `..`/`.`, sin `-`, `/` ni `:` adelante, siempre después de `--` (o de
+  `--end-of-options` y el SHA, en `ls-tree`) y con `GIT_LITERAL_PATHSPECS=1`.
+- **Sólo objetos:** `git_diff` compara dos commits, `git_blame` lee el blob de un rev (nunca
+  `--contents`), `git_ls_files` es `ls-tree` del commit. Ninguna toca el worktree ni el índice: no
+  corre un filtro `clean`, no se refresca el índice, no se toma un lock.
+- **Neutralizado:** el git del sistema por ruta absoluta (`systemGit`: `/usr/bin/git` o `/bin/git`,
+  de root y no escribible por grupo u otros; si no, falla cerrado), sin shell, `PATH=/usr/bin:/bin`,
+  el stderr que vuelve al modelo sin rutas del runner (`<copia>`, `<ruta>`), env vacío (`gitEnv`: nada del runner, ni `GIT_DIR` ni
+  `GIT_CONFIG_PARAMETERS`; `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL=/dev/null`,
+  `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH`, `GIT_CEILING_DIRECTORIES` = el padre del
+  directorio), y `-c` que pisan lo del `.git/config` del clone que podría ejecutar algo
+  (`core.pager`, `core.fsmonitor`, `core.hooksPath`, `diff.external`, `gpg.*`,
+  `log.showSignature`, `protocol.allow=never`…), más `--no-ext-diff --no-textconv
+  --no-show-signature --ignore-submodules=all` donde aplica.
+- **Topes:** 64 KB de salida, 20 s, `max_count` ≤ 200, patrones ≤ 200 caracteres, `blame` ≤ 2000
+  líneas. El proceso nace en su propio grupo: el plazo o el tope matan el grupo entero.
+- **Versión:** git ≥ 2.24 (`--end-of-options`); se mira una vez y falla cerrado.
+- **Dónde está git:** sólo `/usr/bin/git` o `/bin/git`. Una imagen con git sólo en
+  `/usr/local/bin` hace fallar cerrado las `git_*` (no el runner): instalalo en `/usr/bin`. En
+  macOS, `/usr/bin/git` es el shim de `xcrun`: sin las Command Line Tools, la primera `git_*` abre
+  el diálogo de instalación en esa Mac.
+
+**Copias huérfanas:** `createSnapshot` anota su dueño (`snapshots/.owners/<id>.json`: PID, host,
+hora) y `sweepSnapshots` sólo suelta una cuyo dueño es de esta máquina y ya no vive, o que tiene
+más de 24 h: otro proceso sobre el mismo `snapshots/` (otra réplica, un `--event` a mano) no pierde
+las suyas. El dueño anota también el espacio de PIDs (`/proc/self/ns/pid`): dos contenedores con el
+mismo hostname y el volumen compartido no se miran los PIDs entre sí (sólo cuenta la edad).
+
+**Qué ve:** la copia de `createSnapshot` es un worktree cuyo `.git` apunta al gitdir del clone
+compartido: lee su `config` (lo escribe el runner) y los objetos de TODAS sus ramas. Es lo que la
+persona ya puede leer del repo (`assertCanRead`), pero sólo se llega por los revs de arriba.
+
+`tests/gitRead.test.ts` corre cada defensa con git real contra un clone cuyo `.git/config` y
+`.gitattributes` intentan ejecutar algo (pager, alias, diff externo, textconv, filtro, fsmonitor,
+gpg) y con variables del runner que no tienen que llegar; cada una tiene un test que se rompe si
+se la saca.

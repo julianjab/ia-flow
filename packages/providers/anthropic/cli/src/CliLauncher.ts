@@ -7,6 +7,7 @@ import type { RunEndpoints } from './RunServer.js'
 import { writeSessionFiles } from './SessionFiles.js'
 import type { CliSession, Launcher } from './sessions/CliSession.js'
 import { PrintLauncher } from './sessions/PrintLauncher.js'
+import { projectMcpServers } from './sessions/projectMcp.js'
 import { TmuxLauncher } from './sessions/TmuxLauncher.js'
 
 /** Lo que hace falta para lanzar una sesión del CLI contra el canal de una corrida. */
@@ -49,7 +50,28 @@ export interface LaunchedCli {
  * tools por MCP, los hooks) es de quien espera el resultado. Lo usan el `ClaudeCliProvider` (canal
  * en su servidor local) y un host remoto (canal en la API del runner que le dio la tarea).
  */
+/** Los flags que cambian qué config de MCP o qué settings lee el CLI: con `rejectProjectMcp`, un
+ *  `args` del agente no puede traerlos (el último `--settings` pisaría la protección). */
+const MCP_GUARD_FLAGS = ['--settings', '--setting-sources', '--mcp-config', '--strict-mcp-config']
+
+/** Por qué `args` no se puede usar con `rejectProjectMcp`, o `undefined` si se puede. */
+export function mcpGuardViolation(args: string[]): string | undefined {
+  const flag = args.find((arg) =>
+    MCP_GUARD_FLAGS.some((guarded) => arg === guarded || arg.startsWith(`${guarded}=`)),
+  )
+  return flag === undefined
+    ? undefined
+    : `args trae ${flag.split('=')[0]}, que con rejectProjectMcp no se acepta: podría volver a habilitar los MCP del repo`
+}
+
+/** Con `rejectProjectMcp`, tira si `args` trae un flag que la podría pisar. */
+function assertMcpGuard(config: ClaudeCliConfig): void {
+  const why = config.rejectProjectMcp ? mcpGuardViolation(config.args ?? []) : undefined
+  if (why) throw new Error(why)
+}
+
 export async function launchCli(spec: CliLaunchSpec): Promise<LaunchedCli> {
+  assertMcpGuard(spec.config)
   const files = await writeSessionFiles({
     endpoints: spec.endpoints,
     systemPrompts: spec.systemPrompts,
@@ -61,6 +83,10 @@ export async function launchCli(spec: CliLaunchSpec): Promise<LaunchedCli> {
     args: spec.config.args ?? [],
     session: spec.session,
     ...(spec.deadline ? { deadline: spec.deadline } : {}),
+    // Antes de escribir nada: un `.mcp.json` del repo ilegible o raro hace fallar el lanzamiento.
+    ...(spec.config.rejectProjectMcp
+      ? { rejectedProjectMcp: await projectMcpServers(spec.cwd) }
+      : {}),
   })
   try {
     const promptFile = join(files.dir, 'prompt.md')
@@ -75,6 +101,7 @@ export async function launchCli(spec: CliLaunchSpec): Promise<LaunchedCli> {
       cwd: spec.cwd,
       label: spec.label,
       ...(spec.config.surface ? { surface: true } : {}),
+      ...(spec.config.rejectProjectMcp ? { rejectProjectMcp: true } : {}),
     })
     return { session, cleanup: () => files.cleanup() }
   } catch (error) {

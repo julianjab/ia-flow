@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   CleanupWorkspaceAction,
   ResetWorkspaceAction,
+  readOnlyActionsAt,
   WorkspaceSession,
   type WorkspaceTarget,
   workspaceAction,
@@ -214,5 +215,28 @@ describe('ResetWorkspaceAction', () => {
       branch: 'ia-flow/7',
     })
     expect(result).toBe(`Worktree recreado en ${dir} (branch ia-flow/7): rompí el lockfile`)
+  })
+})
+
+describe('readOnlyActionsAt', () => {
+  it('reads, lists, greps and reads git of a fixed directory, without a session, and never writes', async () => {
+    const actions = readOnlyActionsAt(dir)
+    expect(actions.map((action) => [action.id, action.sideEffects])).toEqual([
+      ['fs_read', 'none'],
+      ['fs_list', 'none'],
+      ['fs_grep', 'none'],
+      ['git_log', 'none'],
+      ['git_show', 'none'],
+      ['git_diff', 'none'],
+      ['git_blame', 'none'],
+      ['git_ls_files', 'none'],
+    ])
+    const read = actions.find((action) => action.id === 'fs_read')
+    expect(await read?.asTool(run()).handler({ path: 'a.txt' })).toContain('hola')
+  })
+
+  it('stays inside the directory', async () => {
+    const read = readOnlyActionsAt(dir).find((action) => action.id === 'fs_read')
+    await expect(read?.asTool(run()).handler({ path: '../../etc/passwd' })).rejects.toThrow()
   })
 })

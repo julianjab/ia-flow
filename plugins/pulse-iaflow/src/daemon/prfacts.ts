@@ -21,6 +21,7 @@ export function parsePrView(json: any): PrFacts {
   const approvers = new Set(
     reviews.filter((r: any) => r?.state === 'APPROVED').map((r: any) => r?.author?.login ?? '?'),
   )
+  const changes = changesRequested(reviews)
   return {
     ...(typeof json?.state === 'string' ? { state: json.state } : {}),
     ...(checks.length ? { checks: { passed, total: checks.length } } : {}),
@@ -28,7 +29,22 @@ export function parsePrView(json: any): PrFacts {
     ...(typeof json?.additions === 'number' ? { additions: json.additions } : {}),
     ...(typeof json?.deletions === 'number' ? { deletions: json.deletions } : {}),
     ...(typeof json?.changedFiles === 'number' ? { files: json.changedFiles } : {}),
+    ...(changes.length ? { changes_requested: changes } : {}),
   }
+}
+
+/**
+ * Quiénes tienen su último review en «changes requested» (pulse-term/T1176). Un comentario no cambia lo que pidió
+ * antes; una aprobación o un review descartado (`DISMISSED`), sí. Los reviews llegan del más viejo al más nuevo.
+ */
+export function changesRequested(reviews: any[]): string[] {
+  const last = new Map<string, string>()
+  for (const r of reviews) {
+    const state = String(r?.state ?? '')
+    if (state === 'COMMENTED' || state === 'PENDING') continue
+    last.set(r?.author?.login ?? '?', state)
+  }
+  return [...last].filter(([, s]) => s === 'CHANGES_REQUESTED').map(([who]) => who)
 }
 
 export class PrFactsCache {

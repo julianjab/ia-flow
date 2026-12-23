@@ -1,5 +1,42 @@
 # Changelog
 
+## [2.56.0](https://github.com/julianjab/ia-flow/compare/v2.55.0...v2.56.0) (2026-12-18)
+
+
+### Features
+
+* **agent-engine,runner:** el ref de un subagente puede ser de otra fuente (T97) ([#547](https://github.com/julianjab/ia-flow/issues/547)) ([86afe09](https://github.com/julianjab/ia-flow/commit/86afe09c35181e5cfc950077047ec477fd898ca7))
+
+## [2.55.0](https://github.com/julianjab/ia-flow/compare/v2.54.1...v2.55.0) (2026-12-18)
+
+
+### Features
+
+* **agent-engine,runner:** subagentes (agents:) de un agente, fase 1 (T381) ([#536](https://github.com/julianjab/ia-flow/issues/536)) ([c1a7862](https://github.com/julianjab/ia-flow/commit/c1a786209c6e1c955f42d712e705bc881f64a3d5))
+* **slack:** las propuestas del asistente se confirman con un clic en Slack (slack.action) (T380) ([#534](https://github.com/julianjab/ia-flow/issues/534)) ([5341736](https://github.com/julianjab/ia-flow/commit/534173637b5cd3c3a70cba2b6dc3e62b06a23fab))
+
+## [2.54.1](https://github.com/julianjab/ia-flow/compare/v2.54.0...v2.54.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **provider-cli:** el diálogo de confianza repite la ↓ que se pierde y no deja la corrida colgada ([#539](https://github.com/julianjab/ia-flow/issues/539)) ([d550408](https://github.com/julianjab/ia-flow/commit/d5504088e7ca19efdc48e0453d9d8150a65aa98e))
+* **runner:** la bandeja no relee el board más de una vez por minuto ni con cada webhook del CI ([#544](https://github.com/julianjab/ia-flow/issues/544)) ([6ff5608](https://github.com/julianjab/ia-flow/commit/6ff560839fc9e89fbe1f75f52acad5e8e11bb0a3))
+
+## [2.54.0](https://github.com/julianjab/ia-flow/compare/v2.53.0...v2.54.0) (2026-12-18)
+
+
+### Features
+
+* **provider-cli:** rejectProjectMcp — un host no lanza ni aprueba los MCP del .mcp.json del repo ([#533](https://github.com/julianjab/ia-flow/issues/533)) ([120eb83](https://github.com/julianjab/ia-flow/commit/120eb83c72954d7c4b498ccb6121469c2a23b930))
+* **runner:** host.pauseWhen — un host deja de aceptar trabajo nuevo con la máquina cargada ([#532](https://github.com/julianjab/ia-flow/issues/532)) ([851187e](https://github.com/julianjab/ia-flow/commit/851187e60ae8d72cd613683e5e4996bf48c57bb9))
+
+
+### Bug Fixes
+
+* **provider-cli:** el diálogo de confianza que abre en "No, exit" se acepta, sólo por el worktree de la corrida ([#531](https://github.com/julianjab/ia-flow/issues/531)) ([4c715eb](https://github.com/julianjab/ia-flow/commit/4c715eb72aa6a8884eef1989808c648b0e5b8fc0))
+* **runner:** un host con la Messages API traduce el providerConfig escrito para el CLI (T366) ([#522](https://github.com/julianjab/ia-flow/issues/522)) ([7f00221](https://github.com/julianjab/ia-flow/commit/7f00221ce4d5c442d4404ff03f68047eb6a1d4a2))
+
 ## [2.53.0](https://github.com/julianjab/ia-flow/compare/v2.52.1...v2.53.0) (2026-12-17)
 
 

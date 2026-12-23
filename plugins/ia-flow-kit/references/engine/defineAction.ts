@@ -20,11 +20,14 @@ import type { GithubClient } from '@ia-flow/github-api'
 import type { SlackClient, SlackUserDirectory } from '@ia-flow/slack-api'
 import type { WorkspaceManager, WorkspaceSession } from '@ia-flow/workspace'
 import type { AssistantDesk } from '../assistant/AssistantDesk.js'
+import type { SlackProposals } from '../assistant/slack/SlackProposals.js'
 import type { Boards } from '../board/Boards.js'
 import type { ProjectConfig } from '../config/RunnerConfig.js'
+import type { SubagentDesk } from '../delegate/SubagentDesk.js'
 import type { LocalClaims } from '../engine/LocalClaims.js'
 import type { TaskDesk } from '../inbox/TaskDesk.js'
 import type { UserCommentLedger } from '../intake/heldComments.js'
+import type { SlackClickSecrets } from '../intake/slackClickSecrets.js'
 
 export type { AssistantDesk } from '../assistant/AssistantDesk.js'
 export type { AssistantSession } from '../assistant/AssistantSession.js'
@@ -71,6 +74,13 @@ export interface RunnerServices {
   slackUsers: SlackUserDirectory
   /** Los pedidos abiertos al asistente de la web: las actions `assistant_*` encuentran el suyo. */
   assistant: AssistantDesk
+  /** Los subagentes de un agente (`agents:`): arma sus tools y las corre. Se conecta al montar. */
+  subagents: SubagentDesk
+  /** Las propuestas del asistente publicadas en Slack con botones, y los clics que las deciden
+   *  (`slack_confirm_proposal`). Se conecta a la bandeja al servir. */
+  slackProposals: SlackProposals
+  /** Los `response_url` de los clics recientes (no viajan en el `slack.action`). */
+  slackClickSecrets: SlackClickSecrets
   /** Lo que el runner hace sobre una task fuera de GitHub (relanzar, re-ejecutar el review). */
   tasks: TaskDesk
   /** Los comentarios que el runner publicó a nombre de una persona (`post_user_comment`): el intake

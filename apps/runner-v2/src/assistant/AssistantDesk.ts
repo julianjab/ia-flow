@@ -14,9 +14,37 @@
 import type { PipelineExecutionContext } from '@ia-flow/agent-engine'
 import type { AssistantScope, AssistantStreamEvent } from '@ia-flow/shared'
 import { type AssistantBackend, AssistantSession } from './AssistantSession.js'
+import type { SlackRequester } from './slack/SlackProposals.js'
 
 /** La clave del payload de la capacidad con el id de la sesión. */
 export const SESSION_KEY = 'session'
+
+const str = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined
+
+/**
+ * Quién pidió y dónde, si el evento vino de una persona por Slack: un `slack.message` (un DM, una
+ * mención) o un comentario que llegó por un hilo (`slack.*` del `issue_comment`). De un bot, nada:
+ * una propuesta la pide una persona. Las propuestas se publican en ese hilo.
+ */
+export function slackRequesterOf(
+  event: PipelineExecutionContext['event'],
+): SlackRequester | undefined {
+  const payload = (event.payload ?? {}) as Record<string, unknown>
+  if (event.type === 'slack.message') {
+    const channel = str(payload.channel)
+    const user = str(payload.author)
+    const threadTs = str(payload.threadTs) ?? str(payload.ts)
+    if (!channel || !user || payload.authorIsBot === true) return undefined
+    return { channel, user, ...(threadTs ? { threadTs } : {}) }
+  }
+  const slack = payload.slack as Record<string, unknown> | undefined
+  const channel = str(slack?.channel)
+  const user = str(slack?.author)
+  if (!channel || !user || slack?.authorIsBot === true) return undefined
+  const threadTs = str(slack?.threadTs) ?? str(slack?.ts)
+  return { channel, user, ...(threadTs ? { threadTs } : {}) }
+}
 
 export class AssistantDesk {
   private backend?: AssistantBackend
@@ -59,12 +87,14 @@ export class AssistantDesk {
     if (SESSION_KEY in payload) return this.sessionOf(payload)
     const ref = (payload.task as { id?: unknown } | undefined)?.id
     if (!this.backend) throw new Error('el asistente no está conectado a la bandeja (--serve)')
+    const slack = slackRequesterOf(ctx.event)
     // Un mensaje de Slack (un DM o una mención) que no es de una tarea: el contexto es todo el
     // runner, como un pedido general desde la web.
     if (typeof ref !== 'string' && ctx.event.type.startsWith('slack.')) {
       return new AssistantSession({ kind: 'general' }, this.backend, () => {}, {
         agent: agent ?? 'pipeline',
         ...(ctx.execution ? { execution_id: ctx.execution.id } : {}),
+        ...(slack ? { slack } : {}),
       })
     }
     if (typeof ref !== 'string') {
@@ -77,6 +107,7 @@ export class AssistantDesk {
       agent: agent ?? 'pipeline',
       ...(ctx.execution ? { execution_id: ctx.execution.id } : {}),
       ...(typeof pr === 'string' ? { pr_url: pr } : {}),
+      ...(slack ? { slack } : {}),
     })
   }
 }

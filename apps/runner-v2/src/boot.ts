@@ -17,6 +17,7 @@
  *      ejecuciones en SQLite (`bun-sqlite`), el tick y el clasificador de los `whenText`. Lee las
  *      fuentes en cada evento: las fijas y las de los ámbitos prendidos.
  */
+import { dirname } from 'node:path'
 import {
   type DispatchJournal,
   type Engine,
@@ -36,6 +37,7 @@ import { YamlDefinitionSource } from '@ia-flow/agent-engine-datasource-yaml'
 import {
   DefinitionPipelineSource,
   type DefinitionSource,
+  type SubagentRequest,
   unknownTriggersWarning,
 } from '@ia-flow/agent-engine-definitions'
 import { GithubClient } from '@ia-flow/github-api'
@@ -53,10 +55,15 @@ import { type BlockDefinitions, ScopeBlocks } from './app/ScopeBlocks.js'
 import { ScopeCatalog } from './app/ScopeCatalog.js'
 import type { ScopeEvents } from './app/scopeReplay.js'
 import { AssistantDesk } from './assistant/AssistantDesk.js'
+import { loadSlackProposalKey } from './assistant/slack/proposalKey.js'
+import { ProposalSigner } from './assistant/slack/proposalSigner.js'
+import { SlackProposals } from './assistant/slack/SlackProposals.js'
 import type { Boards } from './board/Boards.js'
 import { createBoards } from './board/createBoards.js'
 import { ProjectRegistry } from './config/ProjectRegistry.js'
 import type { ProjectConfig, RunnerConfig } from './config/RunnerConfig.js'
+import { runnerHome } from './config/runnerHome.js'
+import { SubagentDesk } from './delegate/SubagentDesk.js'
 import { commentFeedback } from './engine/commentFeedback.js'
 import { LocalClaims } from './engine/LocalClaims.js'
 import { memoryDriver, mountEngine, type StoreDriver } from './engine/mountEngine.js'
@@ -76,10 +83,15 @@ import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
 import { WHEN_TEXT_EXPENDABLE } from './intake/payload.js'
+import { SlackClickSecrets } from './intake/slackClickSecrets.js'
 import { inheritedTaskFields, isRawType, taskEventCatalog } from './intake/taskEventCatalog.js'
-import { resolveMcpCatalog } from './mcp/mcpCatalog.js'
+import { readOnlyMcpOf, resolveMcpCatalog } from './mcp/mcpCatalog.js'
 import type { McpHost } from './mcp/mcpHost.js'
-import { agentConfigValidator, validateProviderDefaults } from './providers/providers.js'
+import {
+  agentConfigValidator,
+  CLAUDE_CLI_TYPE,
+  validateProviderDefaults,
+} from './providers/providers.js'
 import { bunSqliteStoreDriver } from './storage/bunSqliteStoreDriver.js'
 import { mountWorkspace } from './workspace/mountWorkspace.js'
 
@@ -397,6 +409,26 @@ function templateActions(cfg: RunnerConfig): Record<string, string[]> {
   )
 }
 
+/**
+ * El firmante de los botones de Slack, con la clave cargada al primer uso: del ambiente o de un
+ * archivo junto a la base del runner (`IA_FLOW_HOME`). Un runner que nunca publica una propuesta
+ * —un test, `bun run runner`— no crea nada en disco.
+ */
+function lazySigner(cfg: RunnerConfig): () => ProposalSigner {
+  let signer: ProposalSigner | undefined
+  return () => {
+    if (!signer) {
+      const executions = cfg.engine.executions
+      const home =
+        executions?.driver === 'bun-sqlite' && executions.path
+          ? dirname(executions.path)
+          : runnerHome()
+      signer = new ProposalSigner(loadSlackProposalKey(process.env, home))
+    }
+    return signer
+  }
+}
+
 export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promise<MountedRunner> {
   const warnings: string[] = []
   const identity = await githubIdentity(cfg, opts)
@@ -428,6 +460,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
   const boards = createBoards(registry, github, cfg.inbox.labels.blocked, (installationId) =>
     installations.clientFor(installationId),
   )
+  const slack = new SlackClient({ token: () => process.env.SLACK_BOT_TOKEN })
+  const slackClickSecrets = new SlackClickSecrets()
   const services: RunnerServices = {
     github,
     githubFor: (installationId) => installations.clientFor(installationId),
@@ -438,9 +472,26 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     // rama. Por el repo de la task, como el clone: una pipeline global sobre la task de un ámbito
     // pushea con el token de esa instalación (T212).
     gitCredential: (repo) => repos.credentialFor(repo),
-    slack: new SlackClient({ token: () => process.env.SLACK_BOT_TOKEN }),
+    slack,
     slackUsers: cfg.slack.users,
     assistant: new AssistantDesk(),
+    // Un padre en el CLI (`type: claude-cli`) no puede tener subagentes todavía (fase 3).
+    subagents: new SubagentDesk({
+      nativeProviders: new Set(
+        Object.entries(cfg.providers)
+          .filter(([, config]) => config.type === CLAUDE_CLI_TYPE)
+          .map(([id]) => id),
+      ),
+    }),
+    // La clave de los botones: la del ambiente o una de IA_FLOW_HOME (0600), nunca en el repo.
+    slackProposals: new SlackProposals({
+      slack,
+      users: cfg.slack.users,
+      settings: cfg.slack.proposals,
+      signer: lazySigner(cfg),
+      clickSecrets: slackClickSecrets,
+    }),
+    slackClickSecrets,
     tasks: new TaskDesk(),
     userComments: new UserCommentLedger(),
     localClaims: new LocalClaims(cfg.inbox.labels.local),
@@ -456,11 +507,25 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     templateActions(cfg),
   )
   assertTaskActionsRegistered(cfg.projects, actions.registered, GLOBAL_SOURCE)
+  // Las fuentes de la config por id (la global y las de `sources.projects`): el `ref` de un
+  // subagente puede ser de otra (`<fuente>/<agente>`). Se leen al armar al padre.
+  const definitions = new Map<string, DefinitionSource>([
+    [GLOBAL_SOURCE, new YamlDefinitionSource({ id: GLOBAL_SOURCE, ...cfg.source })],
+    ...cfg.projects.map((project): [string, DefinitionSource] => [
+      project.id,
+      projectSource(project),
+    ]),
+  ])
   // `systemPrompts`: los de la config (`runner.yaml`), que cualquier agente nombra por id.
   const catalogs = {
     ...actions.catalogs,
     providers: providerRegistry,
     mcpServers,
+    // `agents:` de un agente: la tool de cada subagente la arma el runner.
+    subagents: (request: SubagentRequest) => services.subagents.tool(request),
+    sources: { ids: () => [...definitions.keys()], get: (id: string) => definitions.get(id) },
+    // Un subagente hereda de su padre sólo la variante de lectura de cada MCP.
+    readOnlyMcp: readOnlyMcpOf(cfg.mcp),
     systemPrompts: cfg.systemPrompts,
     // Los eventos de una task y sus campos: un `when` sobre un campo que no existe no carga.
     events: taskEventCatalog(),
@@ -471,17 +536,34 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     ...(cfg.engine.unknownWhenField ? { unknownWhenField: cfg.engine.unknownWhenField } : {}),
   }
 
-  const globalSource = new DefinitionPipelineSource(
-    new YamlDefinitionSource({ id: GLOBAL_SOURCE, ...cfg.source }),
-    catalogs,
-  )
+  const sourceOf = (id: string) => definitions.get(id) as DefinitionSource
+  const globalSource = new DefinitionPipelineSource(sourceOf(GLOBAL_SOURCE), catalogs)
   const sources: MountedSource[] = [
     { id: GLOBAL_SOURCE, source: globalSource },
     ...cfg.projects.map((project) => ({
       id: project.id,
-      source: new DefinitionPipelineSource(projectSource(project), catalogs),
+      source: new DefinitionPipelineSource(sourceOf(project.id), catalogs),
     })),
   ]
+
+  // Los subagentes (`agents:`) corren con el workspace, GitHub y Slack del runner.
+  services.subagents.connect({
+    registry: providerRegistry,
+    ...(cfg.systemPrompts ? { systemPrompts: cfg.systemPrompts } : {}),
+    workspace,
+    session,
+    githubForRepo: repos.clientFor,
+    users: cfg.slack.users,
+    reposOf: (sourceId) =>
+      (sourceId === GLOBAL_SOURCE
+        ? projects()
+        : projects().filter((project) => project.id === sourceId)
+      ).flatMap((project) =>
+        project.repos.flatMap((repo) =>
+          repo.githubOwner && repo.githubRepo ? [`${repo.githubOwner}/${repo.githubRepo}`] : [],
+        ),
+      ),
+  })
 
   // Los ámbitos de la App, antes del engine: una pausa suya que se retoma al arrancar ya tiene su
   // fuente.

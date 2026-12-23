@@ -76,8 +76,42 @@ const McpEntrySchema = z.strictObject({
       allowTools: z.array(z.string().min(1)).optional(),
     })
     .optional(),
+  /**
+   * Que sólo lee, según quien escribe la config: un subagente (`agents:`) hereda este MCP de su
+   * padre. NO filtra nada (eso es `proxy.readOnly`): es una afirmación que hay que verificar contra
+   * el `tools/list` del servidor (todas con `readOnlyHint`) antes de ponerla.
+   */
+  assumeReadOnly: z.literal(true).optional(),
+  /** El nombre viejo de `assumeReadOnly`: no carga, y el error dice por qué. */
+  readOnly: z
+    .never({
+      error:
+        'readOnly se renombró a assumeReadOnly (y no filtra nada; el filtro es proxy.readOnly)',
+    })
+    .optional(),
+  /** La variante de lectura de este MCP (el id de otra entrada con `assumeReadOnly: true`): es la
+   *  que hereda un subagente cuyo padre declara éste. */
+  readOnlyAs: z.string().min(1).optional(),
 })
 export type McpEntry = z.infer<typeof McpEntrySchema>
+
+/** `readOnlyAs` apunta a otra entrada, que lee (`assumeReadOnly: true`); una entrada no dice las
+ *  dos. */
+function checkReadOnlyMcp(entries: McpEntry[], ctx: z.RefinementCtx): void {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]))
+  entries.forEach((entry, index) => {
+    if (!entry.readOnlyAs) return
+    const target = byId.get(entry.readOnlyAs)
+    const problem = entry.assumeReadOnly
+      ? 'una entrada con assumeReadOnly: true no lleva readOnlyAs'
+      : !target
+        ? `readOnlyAs: "${entry.readOnlyAs}" no es un MCP de la lista`
+        : target.assumeReadOnly !== true
+          ? `readOnlyAs: "${entry.readOnlyAs}" no está marcado assumeReadOnly: true`
+          : undefined
+    if (problem) ctx.addIssue({ code: 'custom', path: [index, 'readOnlyAs'], message: problem })
+  })
+}
 
 /** Un directorio, un archivo o un glob (relativos al archivo que lo declara), o el documento. */
 const Entry = z.union([z.string().min(1), z.record(z.string(), z.unknown())])
@@ -171,6 +205,14 @@ const TemplateName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]*$/, 'el nombre de una carpeta de templates/')
 
+/** `slack.proposals` resuelto: cómo se confirman las propuestas del asistente en Slack. */
+export interface SlackProposalSettings {
+  ttlMinutes: number
+  confirmBy: 'requester' | 'writer'
+  maxPendingPerUser: number
+  maxPendingPerChannel: number
+}
+
 export const RunnerFileSchema = z.strictObject({
   /** Slack: quién es cada persona allá. `users` mapea el login de GitHub al usuario de Slack, para
    *  taguear al asignado de una task (`request_slack_review`). Se lee al arrancar. */
@@ -182,6 +224,20 @@ export const RunnerFileSchema = z.strictObject({
           const ids = Object.values(users).map((user) => user.id)
           return new Set(ids).size === ids.length
         }, 'dos logins con el mismo id de Slack: la búsqueda inversa (Slack → GitHub) sería ambigua')
+        .optional(),
+      /** Las propuestas del asistente en Slack (un mensaje con Confirmar y Cancelar). */
+      proposals: z
+        .strictObject({
+          /** Cuánto vale un botón desde que se publica, en minutos (default 15, hasta 24 h). */
+          ttlMinutes: z.number().int().positive().max(1440).optional(),
+          /** Quién puede confirmar: sólo quien la pidió (`requester`, default) o cualquiera que
+           *  pueda escribir en el repo (`writer`). Siempre con permiso de escritura y con login
+           *  en `slack.users`. */
+          confirmBy: z.enum(['requester', 'writer']).optional(),
+          /** Cuántas pendientes a la vez por persona (default 5) y por canal (default 20). */
+          maxPendingPerUser: z.number().int().positive().max(100).optional(),
+          maxPendingPerChannel: z.number().int().positive().max(500).optional(),
+        })
         .optional(),
     })
     .optional(),
@@ -242,6 +298,20 @@ export const RunnerFileSchema = z.strictObject({
        *  evento más `agentId` y `eventType` (ej. `{ field: repo, op: in, value: [eks] }`). Sin
        *  condiciones, todo. Las evalúa el runner, antes de darle la tarea. */
       accepts: z.array(AcceptRow).optional(),
+      /** Deja de aceptar trabajo nuevo mientras la máquina esté cargada (`hostLoadGate.ts`): la
+       *  carga del último minuto por CPU por encima de `loadPerCpu`, o la memoria disponible por
+       *  debajo de `freeMemoryMb`. Vuelve cuando baja con margen y se sostiene
+       *  `resumeAfterSeconds` (default 120). Lo que ya corre sigue. Sin esto, acepta siempre. */
+      pauseWhen: z
+        .strictObject({
+          loadPerCpu: z.number().positive().optional(),
+          freeMemoryMb: z.number().int().positive().optional(),
+          resumeAfterSeconds: z.number().int().min(0).optional(),
+        })
+        .refine((p) => p.loadPerCpu !== undefined || p.freeMemoryMb !== undefined, {
+          message: 'pauseWhen necesita loadPerCpu o freeMemoryMb',
+        })
+        .optional(),
       /** Cómo se presenta ante el runner. `token` (default): el bearer compartido, en
        *  IA_FLOW_HOST_TOKEN. `github`: un token de GitHub de quien presta la máquina, sólo para
        *  esto (IA_FLOW_HOST_GITHUB_TOKEN, nunca GITHUB_TOKEN): el runner lo verifica contra
@@ -294,7 +364,7 @@ export const RunnerFileSchema = z.strictObject({
       return new Set(ids).size === ids.length
     }, 'dos system prompts con el mismo id')
     .default([]),
-  mcp: z.array(McpEntrySchema).default([]),
+  mcp: z.array(McpEntrySchema).superRefine(checkReadOnlyMcp).default([]),
   /** Los MCP que levanta el runner y publica en `/mcp/<id>` de su puerto (`mcp/mcpHost.ts`), por
    *  id. Sólo con `--serve`. Para que un agente los use, van también en `mcp` con `hosted: <id>`. */
   mcpHost: z.record(z.string().regex(/^[a-z0-9-]+$/), McpHostEntrySchema).default({}),
@@ -440,8 +510,9 @@ export interface RunnerConfig {
   runnerPath: string
   settings: NonNullable<RunnerFile['settings']>
   github: NonNullable<RunnerFile['github']>
-  /** `slack.users` de `runner.yaml`: login de GitHub → usuario de Slack. */
-  slack: { users: SlackUserDirectory }
+  /** `slack.users` de `runner.yaml`: login de GitHub → usuario de Slack. `proposals`, cómo se
+   *  confirman las propuestas en Slack. */
+  slack: { users: SlackUserDirectory; proposals: SlackProposalSettings }
   providers: Record<string, Record<string, unknown>>
   host: NonNullable<RunnerFile['host']>
   /** `hosts:` de runner.yaml: los hosts con identidad de GitHub (del lado del runner). */
@@ -676,7 +747,15 @@ export function loadRunnerConfig(path: string): RunnerConfig {
     runnerPath,
     settings: file.settings ?? {},
     github: withKeyPath(file.github ?? {}, dir),
-    slack: { users: file.slack?.users ?? {} },
+    slack: {
+      users: file.slack?.users ?? {},
+      proposals: {
+        ttlMinutes: file.slack?.proposals?.ttlMinutes ?? 15,
+        confirmBy: file.slack?.proposals?.confirmBy ?? 'requester',
+        maxPendingPerUser: file.slack?.proposals?.maxPendingPerUser ?? 5,
+        maxPendingPerChannel: file.slack?.proposals?.maxPendingPerChannel ?? 20,
+      },
+    },
     providers: file.providers,
     host: file.host ?? {},
     hosts: file.hosts ?? {},

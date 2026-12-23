@@ -18,6 +18,7 @@ import { isAbsolute } from 'node:path'
 
 import { configProblems, homeDir, loadConfig, paths, saveKey } from './config.js'
 import { ControlClient } from './control.js'
+import { pulseAgent } from './daemon/assistant.js'
 import { ClaimDirs, claudeConfigFile, trust } from './daemon/claim-dirs.js'
 import { Daemon } from './daemon/daemon.js'
 import { lockHolder, lockPath, pidAlive } from './daemon/lock.js'
@@ -91,6 +92,7 @@ async function cmdDaemon(args: string[]): Promise<void> {
       dirs: p.dirs,
     },
     termSocket: process.env.PULSE_IAFLOW_NO_TERM ? null : termSocket(),
+    assist: pulseAgent(),
   })
   const bye = () => {
     setTimeout(() => process.exit(0), 3000).unref()

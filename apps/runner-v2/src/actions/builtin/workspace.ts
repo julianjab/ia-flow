@@ -17,6 +17,8 @@
 import type { Action, PipelineExecutionContext } from '@ia-flow/agent-engine'
 import {
   CleanupWorkspaceAction,
+  GIT_READ_TOOLS,
+  GitReadAction,
   PublishBranchAction,
   passEnvRisk,
   ResetWorkspaceAction,
@@ -157,6 +159,16 @@ function runAgent(ctx: ActionContext): Action {
 export default [
   ...[...WORKSPACE_TOOLS].map((name) =>
     defineAction({ id: name, create: (ctx) => diskTool(name, ctx.options, ctx.services) }),
+  ),
+  // git de solo lectura sobre el worktree de la task: argv fijo, sin shell (`@ia-flow/workspace`).
+  ...GIT_READ_TOOLS.map((name) =>
+    defineAction({
+      id: name,
+      create: (ctx) => {
+        if (Object.keys(ctx.options).length > 0) throw new Error(`${name}: no lleva options`)
+        return new GitReadAction(name, ctx.services.session)
+      },
+    }),
   ),
   defineAction({ id: 'run_agent', create: runAgent }),
   // El agente descarta su worktree y arranca de nuevo (escribe: necesita `allowWrite`).

@@ -1,5 +1,7 @@
 import type {
   Action,
+  Agent,
+  AllowedAction,
   FunctionActionProps,
   McpServerRef,
   ProviderRegistry,
@@ -7,6 +9,7 @@ import type {
   Tool,
   ToolInputSchema,
 } from '@ia-flow/agent-engine'
+import type { DefinitionSource } from './DefinitionSource.js'
 import type { EventCatalog, EventFieldSchema } from './EventCatalog.js'
 import type { StepFactory } from './StepFactory.js'
 
@@ -25,6 +28,49 @@ export interface ActionRequest {
  * sólo tienen sentido como tools de un agente.
  */
 export type ActionProvider = (request: ActionRequest) => Action | Action[]
+
+/** Lo que la app recibe para armar la tool de un subagente (`agents.<nombre>` de un agente). */
+export interface SubagentRequest {
+  sourceId: string
+  /** El agente que lo declara (quien lo llama). */
+  parent: {
+    id: string
+    /** Sus providers, en orden: el subagente corre con éstos, no con los del referido. */
+    providers: Array<{ id: string; config?: Record<string, unknown> }>
+    /** Sus actions, sin las que saca `withoutActions` ni las tools de sus subagentes: lo único
+     *  que el subagente puede heredar (la app decide cuáles, p. ej. sólo las que no escriben). */
+    actions: Array<Action | AllowedAction>
+  }
+  /** El nombre de la tool. */
+  name: string
+  description: string
+  /** El agente referido, ya ajustado (`brief`, `exits`): de él salen el prompt y las salidas, no
+   *  lo que puede hacer. */
+  agent: Agent
+  /** Los MCP del padre que hereda: la variante de lectura de cada uno (`readOnlyMcp`), sin los que
+   *  saca `mcp: { <id>: false }`. */
+  mcpServers: McpServerRef[]
+  maxConcurrent?: number
+  timeoutMinutes?: number
+  maxToolRounds?: number
+  /** Dónde está declarado, para los errores. */
+  where: string
+}
+
+/** Arma la tool de un subagente; la app decide qué puede hacer y dónde corre. */
+export type SubagentProvider = (request: SubagentRequest) => Action
+
+/**
+ * Las fuentes de la app por id, para el `ref` de un subagente que vive en otra
+ * (`agents.<nombre>.ref: <fuente>/<agente>`). Se leen al armar al padre, no antes: el orden en que
+ * la app arma sus fuentes no importa.
+ */
+export interface SourceDirectory {
+  /** Los ids de las fuentes, para decir cuáles hay. */
+  ids(): string[]
+  /** La fuente `id` (sus definiciones y su versión), o `undefined` si no hay. */
+  get(id: string): DefinitionSource | undefined
+}
 
 /** Un host al que los pasos `http` le hablan por nombre, con su credencial. */
 export interface HttpConnection {
@@ -54,6 +100,14 @@ export interface Catalogs {
   actions?: Record<string, Action | ActionProvider>
   /** Servidores MCP por id, para `mcpServers:` de un agente. */
   mcpServers?: Record<string, McpServerRef>
+  /** Las tools de los subagentes (`agents:` de un agente). Sin esto, un agente que declara
+   *  subagentes no carga. */
+  subagents?: SubagentProvider
+  /** Las otras fuentes de la app: sin esto, el `ref` de un subagente sólo mira su propia fuente. */
+  sources?: SourceDirectory
+  /** La variante de lectura de un MCP del catálogo (él mismo, otro id o `undefined` si no tiene):
+   *  un subagente sólo hereda ésa. Sin esto, ningún MCP llega a un subagente. */
+  readOnlyMcp?: (id: string) => string | undefined
   /** Funciones para `{ function: <nombre> }` (un `FunctionAction`). */
   functions?: Record<string, FunctionActionProps['fn']>
   /** Tools por nombre, para `tools:` de un agente. */

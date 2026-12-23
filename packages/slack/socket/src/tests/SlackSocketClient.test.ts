@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { SlackActionEvent } from '../actions.js'
 import type { SlackSocketEvent } from '../events.js'
 import { SlackSocketClient, type SocketLike } from '../SlackSocketClient.js'
 
@@ -42,6 +43,7 @@ function setup(
     onEvent?: (event: SlackSocketEvent) => void | Promise<void>
     token?: string | undefined
     botUserId?: string
+    onAction?: (event: SlackActionEvent) => void | Promise<void>
   } = {},
 ) {
   FakeSocket.all = []
@@ -57,6 +59,7 @@ function setup(
     appToken: 'token' in opts ? (opts.token as string) : 'xapp-1',
     onEvent: opts.onEvent ?? ((event) => void events.push(event)),
     ...(opts.botUserId ? { botUserId: opts.botUserId } : {}),
+    ...(opts.onAction ? { onAction: opts.onAction } : {}),
     log: (line) => logs.push(line),
     fetchImpl: fetchImpl as unknown as typeof fetch,
     webSocketImpl: FakeSocket,
@@ -73,7 +76,63 @@ function setup(
   return { client, events, logs, delays, fetchImpl, start }
 }
 
+const click = (actionTs = '9.9', envelope = 'env-i', user = 'U2') => ({
+  type: 'interactive',
+  envelope_id: envelope,
+  payload: {
+    type: 'block_actions',
+    user: { id: user },
+    container: { type: 'message', channel_id: 'D1', message_ts: '5.5' },
+    actions: [{ type: 'button', action_id: 'ia-flow.proposal', value: 'v1', action_ts: actionTs }],
+  },
+})
+
 describe('SlackSocketClient', () => {
+  it('acks an interactive envelope and delivers each click once, by action_ts', async () => {
+    const actions: SlackActionEvent[] = []
+    const { start } = setup({ onAction: (event) => void actions.push(event) })
+    await start()
+    const socket = FakeSocket.all[0] as FakeSocket
+    socket.receive(click('9.9', 'a'))
+    socket.receive(click('9.9', 'b'))
+    socket.receive(click('9.10', 'c'))
+    expect(socket.sent).toEqual([{ envelope_id: 'a' }, { envelope_id: 'b' }, { envelope_id: 'c' }])
+    await vi.waitFor(() => expect(actions).toHaveLength(2))
+    expect(actions[0]).toMatchObject({
+      actionId: 'ia-flow.proposal',
+      value: 'v1',
+      user: 'U2',
+      channel: 'D1',
+    })
+  })
+
+  it('acks and drops interactive envelopes without onAction, and clicks of the bot itself', async () => {
+    const actions: SlackActionEvent[] = []
+    const plain = setup()
+    await plain.start()
+    const socket = FakeSocket.all[0] as FakeSocket
+    socket.receive(click())
+    expect(socket.sent).toEqual([{ envelope_id: 'env-i' }])
+
+    const withBot = setup({ botUserId: 'UBOT', onAction: (event) => void actions.push(event) })
+    await withBot.start()
+    const second = FakeSocket.all.at(-1) as FakeSocket
+    second.receive(click('1.1', 'x', 'UBOT'))
+    await Promise.resolve()
+    expect(actions).toEqual([])
+  })
+
+  it('logs a failing onAction and keeps the connection', async () => {
+    const { start, logs } = setup({
+      onAction: () => {
+        throw new Error('boom')
+      },
+    })
+    await start()
+    FakeSocket.all[0]?.receive(click())
+    await vi.waitFor(() => expect(logs.some((l) => l.includes('onAction falló'))).toBe(true))
+  })
+
   it('opens the connection with the app token and resolves on hello', async () => {
     const { start, fetchImpl } = setup()
     await start()

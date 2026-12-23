@@ -2,7 +2,9 @@
  * Las tools del agente `assistant` (el asistente de la web): leer la bandeja, una tarea, por qué
  * corrió o no algo, la traza, la config, los eventos recientes y el estado del runner, y PROPONER
  * una acción, mover una card, sumar un issue al board, cambiar labels —o abrir un issue
- * (`assistant_propose_issue`, `propose_improvement`)— que la persona confirma. Ninguna escribe en GitHub: `sideEffects: 'none'`.
+ * (`assistant_propose_issue`, `propose_improvement`)— que la persona confirma. Ninguna escribe en GitHub:
+ * las que leen son `sideEffects: 'none'`; las que proponen, `'propose'` (dejan algo en la bandeja o
+ * en el chat de una persona: un subagente no las hereda).
  *
  * Cada una atiende el pedido que la está usando (`AssistantDesk`, por el `session` del payload de
  * la capacidad), y es ese pedido el que impone el contexto: en el de una tarea, otra ref se
@@ -13,6 +15,7 @@ import {
   Action,
   type PipelineExecutionContext,
   render,
+  type SideEffects,
   type ToolInputSchema,
   templateRoot,
 } from '@ia-flow/agent-engine'
@@ -57,7 +60,7 @@ const ImprovementTarget = z.enum(ImprovementTargetSchema.options)
 
 /** Una tool del asistente: su input y qué le pide a la sesión del pedido. */
 class AssistantTool<S extends ToolInputSchema> extends Action<S, string> {
-  override readonly sideEffects = 'none' as const
+  override readonly sideEffects: SideEffects = 'none'
 
   constructor(
     id: string,
@@ -81,6 +84,11 @@ class AssistantTool<S extends ToolInputSchema> extends Action<S, string> {
     const value = await this.read(this.desk.sessionFor(ctx, this.agent), input, ctx)
     return asToolResult(value, { capped: this.capped })
   }
+}
+
+/** Una tool del asistente que deja una propuesta para una persona: no lee, propone. */
+class ProposalTool<S extends ToolInputSchema> extends AssistantTool<S> {
+  override readonly sideEffects: SideEffects = 'propose'
 }
 
 /**
@@ -235,7 +243,7 @@ function tools(
       agent,
       (session) => session.status(),
     ),
-    new AssistantTool(
+    new ProposalTool(
       'assistant_propose_action',
       `Propone una acción sobre una tarea. NO la ejecuta: la persona la confirma con un botón y queda firmada con su usuario de GitHub. Sólo las que la tarea tiene en "actions" (las del proyecto traen su nombre en "action_defs"). Acciones del runner: ${Object.entries(
         ACTION_LABELS,
@@ -264,7 +272,7 @@ function tools(
       (session, input) => session.propose(input),
     ),
     ...boardTools(desk, agent),
-    new AssistantTool(
+    new ProposalTool(
       'assistant_revise_improvement',
       'Ajusta una mejora propuesta que sigue pendiente (su título, cuerpo, labels o razón): la card de la bandeja pasa a mostrar la versión nueva y la persona la abre o la descarta como siempre. Usala cuando te pidan corregir o ajustar una mejora: NO pegues el issue en tu respuesta. Sólo cambia lo que pases.',
       z.strictObject({
@@ -283,7 +291,7 @@ function tools(
       agent,
       (session, input) => session.reviseImprovement(input),
     ),
-    new AssistantTool(
+    new ProposalTool(
       'assistant_add_improvement',
       'Propone una mejora. En una conversación y sin `based_on`, sale como la card de un issue en el chat: la persona lo abre con su login o lo ignora, y NO queda en la bandeja. Con `based_on` (el id de una mejora existente) hereda su destino, su tarea y su evidencia y queda como card nueva en la bandeja, al lado de esa: para proponer OTRA cosa que esa (otro problema, o la mitad que conviene separar). Sin mejoras en la bandeja, o sin relación con una, pasá `repo` (owner/repo donde se abriría), `target` y, si sale de una tarea, `task_ref` (en el contexto de una tarea, es esa). Una mejora de config o del engine que no nace de una tarea (en el chat general o de un proyecto) se guarda sin `task_ref`. Si es la misma mejora corregida, usá assistant_revise_improvement.',
       z.strictObject({
@@ -405,7 +413,7 @@ function listBoard(desk: AssistantDesk, agent: string | undefined): Action {
 function boardTools(desk: AssistantDesk, agent: string | undefined): Action[] {
   const reason = z.string().describe('Una frase: por qué conviene')
   return [
-    new AssistantTool(
+    new ProposalTool(
       'assistant_propose_move',
       'Propone mover la card de una tarea a otra columna del board (como moverla en GitHub: arranca el pipeline de esa columna). NO la mueve: la persona confirma con un botón, firmado con su usuario de GitHub. Sólo a una columna del board de la tarea, y no con un agente trabajando en ella (proponé antes stop).',
       z.strictObject({
@@ -417,7 +425,7 @@ function boardTools(desk: AssistantDesk, agent: string | undefined): Action[] {
       agent,
       (session, input) => session.board.move(input),
     ),
-    new AssistantTool(
+    new ProposalTool(
       'assistant_propose_add_to_board',
       'Propone sumar al board un issue abierto que todavía no está. NO lo suma: la persona confirma con un botón, firmado con su usuario de GitHub. Si ya está en el board, proponé moverlo.',
       z.strictObject({
@@ -438,7 +446,7 @@ function boardTools(desk: AssistantDesk, agent: string | undefined): Action[] {
       agent,
       (session, input) => session.board.addToBoard(input),
     ),
-    new AssistantTool(
+    new ProposalTool(
       'assistant_draft_issue',
       'Propone abrir un issue NUEVO a partir de lo que la persona te contó (un texto, una idea, un bug) y sumarlo al board para refinarlo: la base de la tarea, no el PRD. NO lo crea: la persona lo confirma con un botón (puede cambiar la columna) y queda abierto con su usuario de GitHub. Sólo en un repo del catálogo del proyecto (`repos` en assistant_runner_status); si no está claro cuál, preguntá antes. No en el contexto de una tarea.',
       z.strictObject({
@@ -466,7 +474,7 @@ function boardTools(desk: AssistantDesk, agent: string | undefined): Action[] {
       agent,
       (session, input) => session.board.draftIssue(input),
     ),
-    new AssistantTool(
+    new ProposalTool(
       'assistant_propose_labels',
       'Propone poner o sacar labels del issue de una tarea —p.ej. sacar `blocked`, que frena a los agentes—. NO los cambia: la persona confirma con un botón, firmado con su usuario de GitHub. Sólo labels que la tarea tiene (para sacar) o no tiene (para poner).',
       z.strictObject({
@@ -485,7 +493,7 @@ function boardTools(desk: AssistantDesk, agent: string | undefined): Action[] {
 /** Abrir un issue, aparte de las otras: sólo la tiene el agente de un deploy que la lista (y el
  *  repo lo fija su YAML con `with: { repo }`, así el modelo no elige dónde). */
 function proposeIssue(desk: AssistantDesk, agent: string | undefined): Action {
-  return new AssistantTool(
+  return new ProposalTool(
     'assistant_propose_issue',
     'Propone abrir un issue en GitHub. NO lo crea: la persona lo confirma con un botón y queda abierto con su usuario de GitHub. Antes, buscá si ya hay uno igual.',
     z.strictObject({
@@ -526,7 +534,7 @@ function proposeImprovement(
     return repo
   }
   return [
-    new AssistantTool(
+    new ProposalTool(
       'propose_improvement',
       `Propone abrir un issue con una mejora, según DÓNDE se arregla: docs (la documentación del repo de la tarea: AGENTS.md, CLAUDE.md, README)${repos.config ? `, config (la config del runner: agentes, prompts, pipelines — ${repos.config})` : ''}${repos.engine ? `, engine (el runner o el engine — ${repos.engine})` : ''}. NO lo crea: queda pendiente y una persona lo abre con su usuario de GitHub. Una mejora por llamada.`,
       z.strictObject({

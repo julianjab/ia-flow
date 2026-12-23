@@ -7,6 +7,7 @@ import { type McpProxyLimits, type McpProxyPolicy, RunMcpProxy } from './McpProx
 import {
   type AcceptRow,
   ConversationPost,
+  HostAvailability,
   HostStats,
   type HostTask,
   type InboxResponse,
@@ -74,6 +75,8 @@ export interface HostInfo {
   /** Lo último que mandó de sus recursos (`POST /stats`), tal cual, y cuándo. */
   stats?: HostStats
   statsAt?: string
+  /** Si acepta trabajo nuevo, de sus stats (`availability`). Sin esto, acepta. */
+  availability?: HostAvailability
 }
 
 /** Cómo terminó la espera de una corrida remota. */
@@ -139,6 +142,7 @@ class HostState {
   conditions: Condition[] = []
   stats: HostStats | undefined
   statsAt: number | undefined
+  availability: HostAvailability | undefined
 
   constructor(
     public subscription: SubscribeRequest,
@@ -240,6 +244,7 @@ export class RemoteHub {
       owner: host.owner,
       ...(host.stats ? { stats: host.stats } : {}),
       ...(host.statsAt !== undefined ? { statsAt: new Date(host.statsAt).toISOString() } : {}),
+      ...(host.availability ? { availability: host.availability } : {}),
     }))
   }
 
@@ -436,6 +441,16 @@ export class RemoteHub {
     if (host.owner !== owner) return json(403, { error: 'la sesión es de otro dueño' })
     host.stats = parse(HostStats, await body(req))
     host.statsAt = this.now()
+    const availability = HostAvailability.safeParse(host.stats.availability)
+    const before = host.availability?.accepting
+    host.availability = availability.success ? availability.data : undefined
+    if (host.availability?.accepting !== before && host.availability) {
+      this.log.info(
+        host.availability.accepting
+          ? `host ${host.name} vuelve a aceptar trabajo`
+          : `host ${host.name} en pausa: ${host.availability.reason ?? 'sin motivo'}`,
+      )
+    }
     return json(200, {})
   }
 
