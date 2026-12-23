@@ -69,7 +69,9 @@ class RecordingShell implements ShellRunner {
 
 const TOKENS: Record<string, string> = { alpha: 'tok-42', bravo: 'tok-77' }
 
-describe('a token per repo', () => {
+// Decenas de procesos de git real: solos tardan 2-5 s, y con la máquina cargada pasan los 5 s por
+// defecto.
+describe('a token per repo', { timeout: 20_000 }, () => {
   it('two repos of two installations clone, fetch, push and delete each with its own token', async () => {
     const root = mkdtempSync(join(tmpdir(), 'wm-tokens-'))
     const bares: Record<string, string> = {
