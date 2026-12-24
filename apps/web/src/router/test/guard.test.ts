@@ -13,6 +13,9 @@ vi.mock('@/views/AppShell.vue', () => ({ default: { template: '<div><router-view
 vi.mock('@/views/InboxView.vue', () => ({ default: { template: '<div/>' } }))
 vi.mock('@/views/WebhooksView.vue', () => ({ default: { template: '<div/>' } }))
 vi.mock('@/views/ServerPickerView.vue', () => ({ default: { template: '<div/>' } }))
+vi.mock('@/views/AppOrgsView.vue', () => ({ default: { template: '<div/>' } }))
+vi.mock('@/views/AppScopesView.vue', () => ({ default: { template: '<div/>' } }))
+vi.mock('@/views/AppLoginView.vue', () => ({ default: { template: '<div/>' } }))
 
 async function go(to: string): Promise<{ path: string; name: unknown }> {
   vi.resetModules()
@@ -46,6 +49,18 @@ describe('rutas y guard de server elegido', () => {
   it('/servers queda afuera del corte — es de donde se sale', async () => {
     hasChosenServer.mockReturnValue(false)
     expect(await go('/servers')).toEqual({ path: '/servers', name: 'servers' })
+  })
+
+  it('la App de configuración no pide runner elegido: usa el de esta web y el login de la persona', async () => {
+    hasChosenServer.mockReturnValue(false)
+    expect(await go('/configurar')).toEqual({ path: '/configurar', name: 'app-orgs' })
+    expect(await go('/configurar/entrar?code=c&state=s')).toMatchObject({
+      path: '/configurar/entrar',
+      name: 'app-login',
+    })
+    expect(await go('/configurar/7')).toMatchObject({ path: '/configurar/7', name: 'app-scopes' })
+    // Lo que no es la App sigue pidiendo un runner.
+    expect((await go('/configurarx')).path).toBe('/servers')
   })
 
   it('una ruta de la web vieja (dashboard, projects…) cae en la bandeja', async () => {
