@@ -92,6 +92,12 @@ function agentSaid(found: Classification, activity: TaskActivity): string | unde
   return undefined
 }
 
+/** Las respuestas que el agente declaró para su pregunta: sólo mientras la card la espera. */
+function agentOptions(found: Classification, activity: TaskActivity): string[] | undefined {
+  if (found.kind !== 'doubt' && found.kind !== 'prerequisite') return undefined
+  return activity.lastClosed?.options
+}
+
 interface ActivityContext {
   live: Map<string, ExecutionSummary>
   waiting: Set<string>
@@ -370,6 +376,7 @@ export class InboxService {
   ): InboxItem {
     const execution = activity.live ?? activity.lastClosed
     const offered = this.offered(card, activity, found, unlocks)
+    const options = agentOptions(found, activity)
     return {
       ref: card.ref,
       project_id: card.projectId,
@@ -387,6 +394,7 @@ export class InboxService {
       ...(card.blockedBy.length > 0 ? { blocked_by: card.blockedBy } : {}),
       ...(card.epic ? { epic: card.epic } : {}),
       ...(agentSaid(found, activity) ? { agent_said: agentSaid(found, activity) } : {}),
+      ...(options?.length ? { agent_options: options } : {}),
       actions: offered.actions,
       ...(offered.defs.length > 0 ? { action_defs: offered.defs } : {}),
     }

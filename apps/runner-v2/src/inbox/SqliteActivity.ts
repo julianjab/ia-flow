@@ -13,6 +13,7 @@ import type {
 import type { EventLogEntry, ExecutionSummary, TraceEntry } from '@ia-flow/shared'
 import { type ActivityPort, type OpenedBy, type StoredEvent, taskOfKey } from './ActivityPort.js'
 import { estimateCost, type Pricing, pricingTable } from './pricing.js'
+import { declaredOptions } from './question.js'
 
 /** Los eventos que el engine despachó a algo (lo que tiene sentido volver a despachar). */
 const DISPATCHED = new Set(['dispatched', 'injected', 'resumed'])
@@ -115,6 +116,7 @@ export class SqliteActivity implements ActivityPort {
 
   private buildSummary(row: ExecutionOverview): Summary {
     const outcome = this.reader.agentOutcome(row.id)
+    const options = declaredOptions(outcome)
     const failure =
       outcome?.failure ??
       (row.status === 'failed'
@@ -131,6 +133,7 @@ export class SqliteActivity implements ActivityPort {
       ...(outcome?.agentId ? { agent_id: outcome.agentId } : {}),
       ...(outcome?.exit ? { exit: outcome.exit } : {}),
       ...(outcome?.summary ? { summary: outcome.summary } : {}),
+      ...(options.length > 0 ? { options } : {}),
       ...(failure ? { failure } : {}),
       ...(row.status === 'paused' && row.pause
         ? {

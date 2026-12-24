@@ -13,6 +13,7 @@ import {
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { Agent } from '../../agent/Agent.js'
 import { ProviderRegistry } from '../../agent/Provider.js'
 import { Condition } from '../../condition/Condition.js'
@@ -24,6 +25,7 @@ import { EventBus } from '../../events/EventBus.js'
 import { FunctionAction } from '../../pipeline/actions/FunctionAction.js'
 import { PauseAction } from '../../pipeline/actions/PauseAction.js'
 import { Pipeline } from '../../pipeline/Pipeline.js'
+import { END } from '../../routing/ExitRoutes.js'
 
 const spans = new InMemorySpanExporter()
 const logRecords = new InMemoryLogRecordExporter()
@@ -159,6 +161,32 @@ describe('Engine tracing', () => {
       'ia.step.via': 'exit:done',
       'ia.step.output': 'marcado',
     })
+  })
+
+  it('records what the agent handed over in the own fields of its exit, and nothing without them', async () => {
+    const run = async (payload: Record<string, unknown>) => {
+      spans.reset()
+      const registry = new ProviderRegistry().register({
+        id: 'fake',
+        run: async (ctx) => {
+          await ctx.tools.find((tool) => tool.name === 'submit_doubt')?.handler(payload)
+          return { outcome: 'success' }
+        },
+      })
+      const input = z.strictObject({ options: z.array(z.string()).optional() })
+      const asker = new Agent(
+        { id: 'asker', provider: 'fake', prompt: 'p', routes: { doubt: { to: END, input } } },
+        registry,
+      )
+      const ask = new Pipeline({ id: 'ask', on: ['issue.status_changed'], do: [asker] })
+      await new Engine({
+        bus: new EventBus(),
+        pipelines: new StaticPipelineSource([ask]),
+      }).dispatch(EVENT())
+      return byName('agent asker').attributes['ia.agent.exit_input']
+    }
+    expect(await run({ options: ['Sí', 'No'] })).toBe('{"options":["Sí","No"]}')
+    expect(await run({})).toBeUndefined()
   })
 
   it('explains why each pipeline listening to the event did not run', async () => {

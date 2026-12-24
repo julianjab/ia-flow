@@ -70,6 +70,17 @@ describe('la plantilla desarrollo', () => {
         'refine',
         'review',
       ])
+      // la duda del refiner declara sus opciones: hasta 4, y ninguna también vale
+      const refine = mounted.pipelines().find((pipeline) => pipeline.id === 'refine')
+      const doubt = mounted
+        .routesOf(refine as Pipeline, 'refiner')
+        .exits.find((exit) => exit.name === 'doubt')
+      const accepts = (options?: string[]) => doubt?.input?.safeParse({ options }).success
+      expect([accepts(), accepts(['A', 'B']), accepts(['1', '2', '3', '4', '5'])]).toEqual([
+        true,
+        true,
+        false,
+      ])
       const review = mounted.pipelines().find((pipeline) => pipeline.id === 'review')
       const exits = mounted.routesOf(review as Pipeline, 'reviewer').exits.map((exit) => exit.name)
       expect(exits).toEqual(expect.arrayContaining(['approved', 'back_to_build']))

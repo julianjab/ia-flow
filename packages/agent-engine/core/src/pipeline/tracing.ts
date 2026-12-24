@@ -5,12 +5,20 @@
 import { type Attributes, markError, type TraceOptions, truncate } from '@ia-flow/telemetry'
 import type { Agent, AgentRunResult } from '../agent/Agent.js'
 import { SCOPE } from '../engine/tracing.js'
+import type { ResolvedExit } from '../routing/ExitRoutes.js'
 import { isAgent } from './isAgent.js'
 import type { Pipeline, StepRun, StepVia } from './Pipeline.js'
 import type { PipelineExecutionContext, Runnable } from './Runnable.js'
 import type { StepRunner } from './StepRunner.js'
 
 type StepArgs = [Runnable, unknown, PipelineExecutionContext, StepVia, boolean?]
+
+/** Lo que el agente entregó en los campos propios de la salida (`ExitRoute.input`), sin el input de
+ *  sus destinos ni el reporte: como JSON, para quien lee la traza. Vacío, nada. */
+function exitInput(exit: ResolvedExit, payload: Record<string, unknown>): Attributes {
+  const own = Object.entries(payload).filter(([key]) => key in (exit.input?.shape ?? {}))
+  return own.length > 0 ? { 'ia.agent.exit_input': truncate(Object.fromEntries(own)) } : {}
+}
 
 const stepName = (step: Runnable) => step.id ?? step.constructor.name
 
@@ -101,7 +109,11 @@ export const stepTrace: TraceOptions<StepRunner, StepArgs, StepRun> = {
     }
     const { exit, payload } = run.exit
     const targets = exit.targets.map(stepName)
-    span.setAttributes({ 'ia.agent.exit': exit.name, 'ia.agent.exit_origin': exit.origin })
+    span.setAttributes({
+      'ia.agent.exit': exit.name,
+      'ia.agent.exit_origin': exit.origin,
+      ...exitInput(exit, payload),
+    })
     span.addEvent('route', {
       'ia.route.exit': exit.name,
       'ia.route.targets': targets,

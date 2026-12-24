@@ -130,6 +130,7 @@ function brief(item: InboxItem) {
     priority: item.priority,
     reasons: item.reasons,
     agent_said: item.agent_said,
+    agent_options: item.agent_options,
     actions: item.actions,
   }
 }
