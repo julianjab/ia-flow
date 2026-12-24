@@ -1,7 +1,7 @@
 /**
  * Un pulse-termd de mentira para cuando pulse-term no está instalado: sólo las ops que usa
  * pulse-iaflow (`status`, `subscribe`, `list`, `ask`, `asks`, `unask`, `answer`, `annotate`,
- * `notice`, `notices`, `create`), con la misma forma que docs/protocol.md. Anota lo que recibe.
+ * `notice`, `notices`, `create`, `ref_done`), con la misma forma que docs/protocol.md. Anota lo que recibe.
  */
 import { createServer, type Server, type Socket } from 'node:net'
 
@@ -104,13 +104,28 @@ export class FakeTermd {
         this.emit({ event: 'ask_changed', ask: a })
         return a
       }
+      case 'ref_done': {
+        // como el de verdad: sólo las que nombran ese ref y esperan ese `how`
+        const gone = this.asks.filter(
+          (a) =>
+            a.state === 'open' &&
+            a.close_when?.includes(req.how) &&
+            a.refs?.some((r: any) => r.kind === req.ref.kind && r.id === req.ref.id),
+        )
+        for (const a of gone) {
+          a.state = 'withdrawn'
+          a.retired = { ref: req.ref, why: 'ref_done', how: req.how, at: Date.now() }
+          this.emit({ event: 'ask_changed', ask: a })
+        }
+        return { withdrawn: gone.map((a) => a.id) }
+      }
       case 'answer': {
         const a = this.asks.find((x) => x.id === req.ask)
         if (!a) return new Error('not_found')
         a.state = 'answered'
         a.answer =
           req.option !== undefined
-            ? { option: req.option, text: a.options[req.option], by: req.by }
+            ? { option: req.option, text: a.options[req.option], note: req.note, by: req.by }
             : { text: req.text, by: req.by }
         if (this.features.includes('ask_lane'))
           a.answered = {

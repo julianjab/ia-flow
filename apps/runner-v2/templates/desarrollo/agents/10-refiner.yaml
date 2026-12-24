@@ -83,6 +83,8 @@ exits:
         status: Build
   doubt:
     description: Falta una decisión de producto que sólo una persona puede tomar y que cambia el alcance; sin ella cualquier PRD sería una suposición.
+    # `options`: las respuestas posibles, que la bandeja ofrece como botones.
+    input: question
     default:
       - action: update_issue
         with:
@@ -142,7 +144,8 @@ systemPrompts:
         verificaste, qué decidiste y qué quedó fuera. La card pasa a Build y el implementer la
         construye sin preguntarle a nadie: el PRD tiene que bastarle.
       - `submit_doubt` si falta una decisión de producto que cambia el alcance: en `report`,
-        la pregunta concreta con las opciones que ves y cuál recomendás.
+        la pregunta concreta, con lo que hace falta para decidir y cuál recomendás; en `options`,
+        las respuestas posibles (hasta 4), si las hay.
       - `fail_turn` si no podés trabajar (el repo no está, una tool falla), con el detalle.
 
       Si sólo te preguntaron algo en un comentario, respondelo en el `report` y tocá el PRD

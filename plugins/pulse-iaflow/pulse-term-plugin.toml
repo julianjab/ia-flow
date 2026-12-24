@@ -71,6 +71,81 @@ id = "refresh"
 label = "Releer el runner"
 argv = ["<bin>", "refresh"]
 
+# Lo que corren las opciones de las preguntas de pulse-iaflow (`option_actions`, pulse-term/T1217): aquí tienen su
+# rótulo y su `effect`. Al contestar las corre pulse-iaflowd, una vez; en una automatización, la CLI, y siempre
+# preguntan antes. Las que no tienen la suya (comentar, revisar otra vez, las de un proyecto) van en `task_action`.
+[[actions]]
+id = "merge"
+label = "Mergear"
+does = "mergea el PR de la card"
+effect = "change"
+applies = ["event:ia-flow.card.pr_ready"]
+where = ["flow"]
+verb = "argv"
+argv = ["<bin>", "action", "{ref}", "merge"]
+approval = "ask"
+always_ask = true
+writes_as_me = true
+
+[[actions]]
+id = "approve_prd"
+label = "Aprobar el PRD"
+does = "aprueba el PRD de la card"
+effect = "change"
+applies = ["event:ia-flow.card.prd_ready"]
+where = ["flow"]
+verb = "argv"
+argv = ["<bin>", "action", "{ref}", "approve_prd"]
+approval = "ask"
+always_ask = true
+writes_as_me = true
+
+[[actions]]
+id = "back_to_refine"
+label = "Pedir cambios al PRD"
+does = "devuelve la card a Refine con un comentario"
+effect = "change"
+applies = ["event:ia-flow.card.prd_ready"]
+where = ["flow"]
+verb = "argv"
+argv = ["<bin>", "action", "{ref}", "back_to_refine", "--comment", "{comment}"]
+params = ["comment"]
+param_labels = { comment = "Comentario" }
+approval = "ask"
+always_ask = true
+writes_as_me = true
+
+[[actions]]
+id = "answer_and_unblock"
+label = "Contestar la duda"
+does = "contesta la duda del agente y destraba la card"
+effect = "change"
+applies = ["event:ia-flow.card.doubt"]
+where = ["flow"]
+verb = "argv"
+argv = ["<bin>", "action", "{ref}", "answer_and_unblock", "--comment", "{comment}"]
+params = ["comment"]
+param_labels = { comment = "Comentario" }
+approval = "ask"
+always_ask = true
+writes_as_me = true
+
+[[actions]]
+id = "task_action"
+label = "Pedirle algo al runner"
+does = "le pide {action} al runner para la card"
+effect = "change"
+applies = ["event:ia-flow.card.needs_you", "event:ia-flow.card.ci_red", "event:ia-flow.card.runs_cap"]
+where = ["flow"]
+verb = "argv"
+argv = ["<bin>", "action", "{ref}", "{action}", "--comment", "{comment}"]
+params = ["action", "comment"]
+param_labels = { action = "Acción", comment = "Comentario" }
+param_opt = ["comment"]
+approval = "ask"
+always_ask = true
+writes_as_me = true
+
 [[indicators]]
 id = "runner"
 label = "Runner caído o lento"

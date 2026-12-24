@@ -144,7 +144,8 @@ export function inbox(): Inbox {
       }),
       item('julianjab/ia-flow#88', 'need', 'doubt', 'El implementer tiene una duda', {
         actions: ['answer_and_unblock'],
-        agent_said: '¿Qué backoff uso?\n1. Exponencial con jitter\n2. Lineal cada 30 s',
+        agent_said: '¿Qué backoff uso? Afecta a los tres clientes.',
+        agent_options: ['Exponencial con jitter', 'Lineal cada 30 s'],
       }),
       item(
         'acme/lh-seller#4858',

@@ -67,6 +67,7 @@ export interface ModelUsageTotals extends ExecutionUsageTotals {
  * (`ia.step.kind = agent`). Los atributos los pone `stepTrace` del core:
  * - `ia.agent.id`: el agente; `ia.agent.exit`: la salida que eligió (`submit_<salida>`; el span
  *   event `route` repite el nombre como `ia.route.exit`, pero no es un atributo del span);
+ *   `ia.agent.exit_input`: lo que entregó en los campos propios de esa salida (JSON);
  *   `ia.agent.outcome`: lo que reportó el provider; `ia.agent.summary`: su resumen.
  * - Si falló, el span queda en ERROR y el motivo es su mensaje de estado: un `fail_turn` del
  *   modelo llega como "Agent(<id>): el agente declaró que falló: <motivo>" (`by: agent`); cualquier
@@ -76,6 +77,8 @@ export interface ModelUsageTotals extends ExecutionUsageTotals {
 export interface AgentOutcome {
   agentId: string
   exit?: string
+  /** Los campos propios de la salida, sin validar. */
+  exitInput?: Record<string, unknown>
   outcome?: string
   summary?: string
   status?: 'ok' | 'error' | 'unset'
@@ -115,6 +118,16 @@ type SeqRow = { v: number | null } | null | undefined
 
 /** `PRAGMA auto_vacuum`: 0 = NONE, 1 = FULL, 2 = INCREMENTAL. */
 const INCREMENTAL_VACUUM = 2
+
+/** `ia.agent.exit_input` de vuelta a un objeto; uno que el tope de los atributos cortó no se lee. */
+function parsedExitInput(json: string | undefined): Pick<AgentOutcome, 'exitInput'> {
+  if (json === undefined) return {}
+  try {
+    return { exitInput: JSON.parse(json) as Record<string, unknown> }
+  } catch {
+    return {}
+  }
+}
 
 const AGENT_FAILURE = /el agente declaró que falló: ([\s\S]*)$/
 
@@ -406,6 +419,7 @@ export class SqliteActivityReader {
     return {
       agentId: str('ia.agent.id') as string,
       ...optional('exit', str('ia.agent.exit')),
+      ...parsedExitInput(str('ia.agent.exit_input')),
       ...optional('outcome', str('ia.agent.outcome')),
       ...optional('summary', str('ia.agent.summary')),
       ...(row.status ? { status: row.status } : {}),

@@ -104,6 +104,38 @@ describe('SqliteActivity', () => {
     ])
   })
 
+  it('carries the options the agent declared for its question; without them, or with a bad shape, none', () => {
+    const optionsOf = (exitInput?: unknown) => {
+      const { repository, traces, activity } = setup()
+      repository.save({
+        id: 'e1',
+        key: KEY,
+        pipelineId: 'refine',
+        status: 'done',
+        startedAt: '2026-09-29T11:00:00.000Z',
+        waitedMs: 0,
+        closedAt: '2026-09-29T11:05:00.000Z',
+      })
+      traces.write(
+        span({
+          attributes: {
+            'ia.execution.id': 'e1',
+            'ia.agent.id': 'refiner',
+            'ia.step.kind': 'agent',
+            'ia.agent.exit': 'doubt',
+            'ia.agent.summary': '¿Cuál?\n- A\n- B',
+            ...(exitInput ? { 'ia.agent.exit_input': JSON.stringify(exitInput) } : {}),
+          },
+        }),
+      )
+      return activity.executions({ taskRef: 'o/r#1' })[0]?.options
+    }
+    expect(optionsOf({ options: ['A', 'B'] })).toEqual(['A', 'B'])
+    expect(optionsOf()).toBeUndefined()
+    expect(optionsOf({ options: [] })).toBeUndefined()
+    expect(optionsOf({ options: 'A' })).toBeUndefined()
+  })
+
   it('estimates the cost of an execution from its model, with the prices of runner.yaml', () => {
     const { repository, traces, reader } = setup()
     const activity = new SqliteActivity(
