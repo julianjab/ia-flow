@@ -1,5 +1,6 @@
 import type { PipelineExecutionContext } from '../pipeline/Runnable.js'
 import type { AgentVariableValue, McpServerRef, Tool } from './AgentDefinition.js'
+import type { ConversationLimits, KeptConversation } from './ConversationMemory.js'
 
 /** Lo que `Agent.run()` arma para el Provider — el prompt ya interpolado, nunca `{{...}}`
  *  crudo. `ctx` es el `PipelineExecutionContext` completo del paso, por si un provider
@@ -26,7 +27,17 @@ export interface ProviderRunContext {
    * lo que pasó mientras tanto (`message`: el evento que la despertó, que venció la espera, que
    * el runner se reinició). Es opaca para el engine: sólo la entiende el provider que la armó.
    */
-  resume?: { conversation: unknown; message: string }
+  resume?: {
+    conversation: unknown
+    message: string
+    /** Con qué encabezado le llega `message` al modelo. Default: el de una espera
+     *  («[Mientras esperabas]»); una conversación retomada entre ejecuciones trae el suyo
+     *  (`CONVERSATION_RESUME_HEADING`). */
+    heading?: string
+  }
+  /** Quien corre al agente guarda su conversación al terminar (`conversation:`): el provider la
+   *  devuelve en `ProviderRunOutput.conversation` también cuando cierra sin tool terminal. */
+  keepsConversation?: boolean
   /** Guardar la conversación en curso, para retomarla si el proceso muere a mitad de camino.
    *  Un provider con loop la pasa después de cada vuelta; uno sin conversación, nunca. */
   saveConversation?: (conversation: unknown) => void
@@ -45,9 +56,9 @@ export interface ProviderRunOutput {
   outcome: string
   summary?: string
   structuredOutput?: Record<string, unknown>
-  /** La conversación hasta la tool terminal que cerró el turno, incluidos sus resultados — lo
-   *  que se retoma cuando el agente espera un evento (`wait_for_event`). Opaca, como en
-   *  `ProviderRunContext.resume`. */
+  /** La conversación hasta donde cerró el turno (la tool terminal con sus resultados, o el texto
+   *  final) — lo que se retoma cuando el agente espera un evento (`wait_for_event`) o, con
+   *  `conversation:`, en la próxima ejecución. Opaca, como en `ProviderRunContext.resume`. */
   conversation?: unknown
 }
 
@@ -90,6 +101,14 @@ export interface Provider {
    */
   canAccept?(request: { agentId: string; ctx: PipelineExecutionContext }): Promise<Admission>
   run(ctx: ProviderRunContext): Promise<ProviderRunOutput>
+  /**
+   * La forma de `conversation` (la de su `ProviderRunOutput`) que se guarda entre ejecuciones
+   * (`AgentDefinitionProps.conversation`), achicada a `limits`: resultados de tools recortados y,
+   * si igual no entra, sin los turnos más viejos. Tiene que poder retomarse aunque cambien las
+   * tools o el modelo del agente. `undefined`: no hay nada que guardar. Un provider sin este método
+   * no guarda conversaciones: el agente arranca de cero en cada ejecución.
+   */
+  keepConversation?(conversation: unknown, limits: ConversationLimits): KeptConversation | undefined
 }
 
 /** La respuesta de `Provider.canAccept`. */

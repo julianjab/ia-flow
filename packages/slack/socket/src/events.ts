@@ -28,7 +28,14 @@ export interface SlackSocketEvent {
   fromBot: boolean
   /** Es un mensaje directo al bot (`channel_type: im`): una conversación con él, no un canal. */
   isDm: boolean
+  /** El tipo de canal como lo manda Slack (`channel_type`): `im` (DM), `mpim` (DM de grupo),
+   *  `group` (canal privado) o `channel` (público). Lo traen los `message`; un `app_mention` no. */
+  channelType?: SlackChannelType
 }
+
+export type SlackChannelType = 'im' | 'mpim' | 'group' | 'channel'
+
+const CHANNEL_TYPES: ReadonlySet<string> = new Set(['im', 'mpim', 'group', 'channel'])
 
 /** Alguien abrió una pestaña de la app (`app_home_opened`): la Home o la de Mensajes. */
 export interface SlackHomeOpenedEvent {
@@ -123,7 +130,16 @@ export function parseSlackEvent(
     mentions: parseMentions(text),
     fromBot: author.fromBot,
     isDm: event.channel_type === 'im',
+    ...channelTypeOf(event),
   }
+}
+
+/** El `channel_type` del evento, si es uno de los que conocemos. */
+function channelTypeOf(event: RawSlackEvent): { channelType?: SlackChannelType } {
+  const type = event.channel_type
+  return typeof type === 'string' && CHANNEL_TYPES.has(type)
+    ? { channelType: type as SlackChannelType }
+    : {}
 }
 
 /**

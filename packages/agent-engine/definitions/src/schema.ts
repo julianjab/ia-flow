@@ -371,6 +371,20 @@ export const AgentDoc = z.strictObject({
       maxMinutes: z.number().int().positive().optional(),
     })
     .optional(),
+  /** Retomar su conversación entre ejecuciones: el próximo evento de la misma conversación de
+   *  origen (`by: slack.thread`, el hilo de Slack) sigue el historial guardado. Ver
+   *  `AgentConversationPolicy` en el core. */
+  conversation: z
+    .strictObject({
+      by: z.literal('slack.thread'),
+      /** Días sin actividad tras los que vence. Default: 7. */
+      ttlDays: z.number().int().positive().max(90).optional(),
+      /** Tope de lo guardado, en tokens estimados: se cortan los turnos más viejos. Default: 40000. */
+      maxTokens: z.number().int().min(1_000).max(200_000).optional(),
+      /** Tope de cada resultado de tool guardado (caracteres). Default: 2000. */
+      maxToolResultChars: z.number().int().min(100).max(50_000).optional(),
+    })
+    .optional(),
   /** Cuántas corridas de este agente a la vez, entre todas las tasks. */
   maxConcurrent: z.number().int().positive().optional(),
   providerConfig: z.record(z.string(), z.unknown()).optional(),
