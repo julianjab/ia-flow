@@ -27,8 +27,15 @@ import { createLogger, describeError } from '@ia-flow/telemetry'
 import { readOnlyActionsAt, type WorkspaceManager, type WorkspaceSession } from '@ia-flow/workspace'
 import { z } from 'zod'
 import { DelegateLimits } from './DelegateLimits.js'
-import { assertCanRead, requesterOf, slackAuthorOf } from './delegateAccess.js'
-import { assertPhaseOneParent, notInherited, subagentAgent } from './subagentAgent.js'
+import { assertCanRead } from './delegateAccess.js'
+import {
+  assertPhaseOneParent,
+  notInherited,
+  subagentAgent,
+  subagentLimits,
+} from './subagentAgent.js'
+import { channelOf, type Mode, modeOf, type TaskMode, writeIds, writesIn } from './subagentMode.js'
+import { parentWrites } from './subagentWrites.js'
 
 /** Lo que entrega el subagente (`submit_<salida>.result`). */
 export const SubagentResult = z.strictObject({
@@ -59,8 +66,8 @@ export interface SubagentDeskDeps {
   registry: ProviderRegistry
   systemPrompts?: SystemPromptCatalog
   workspace: Pick<WorkspaceManager, 'ensureLocalClone' | 'createSnapshot' | 'releaseSnapshot'>
-  /** El worktree de la task de una corrida (el del padre). */
-  session: Pick<WorkspaceSession, 'dirFor'>
+  /** El worktree de la task de una corrida (el del padre), y quién escribe en él. */
+  session: Pick<WorkspaceSession, 'dirFor' | 'claimWriter'>
   githubForRepo(owner: string, repo: string): GithubClient
   users: SlackUserDirectory
   /** Los repos (`owner/repo`) del catálogo de una fuente. */
@@ -79,13 +86,9 @@ export interface SubagentDeskOptions {
 }
 
 const DEFAULTS = { maxConcurrent: 2, timeoutMinutes: 20, maxToolRounds: 40 }
-const OWNER_REPO = /^([\w.-]+)\/([\w.-]+)$/
 
 /** El tipo del evento con que corre un subagente (y por el que se sabe que no puede delegar). */
 export const SUBAGENT_EVENT = 'agent.delegate'
-
-const str = (value: unknown): string | undefined =>
-  typeof value === 'string' && value !== '' ? value : undefined
 
 /**
  * El texto de quien pide, listo para ir entre las marcas del brief: sin caracteres de formato
@@ -99,26 +102,7 @@ export const asPersonText = (text: string) =>
     .replace(/\[/g, '⟦')
     .replace(/\]/g, '⟧')
 
-/** El canal de Slack del pedido: el de un `slack.message`, o el del hilo de un comentario. */
-function channelOf(payload: unknown): string | undefined {
-  const raw = (payload ?? {}) as Record<string, unknown>
-  return str(raw.channel) ?? str((raw.slack as Record<string, unknown> | undefined)?.channel)
-}
-
-/** La task del evento de quien llama, si corre en la de una: su id y su repo. */
-function taskOf(payload: unknown): { id: string; owner: string; repo: string } | undefined {
-  const raw = (payload ?? {}) as Record<string, unknown>
-  const id = str((raw.task as Record<string, unknown> | undefined)?.id)
-  const owner = str(raw.owner)
-  const repo = str(raw.repo)
-  return id && owner && repo ? { id, owner, repo } : undefined
-}
-
 const noop = () => undefined
-
-type Mode =
-  | { kind: 'person'; login: string; repo: { owner: string; repo: string } }
-  | { kind: 'task'; task: { id: string; owner: string; repo: string } }
 
 export class SubagentDesk {
   private readonly log = createLogger('runner.subagents')
@@ -137,6 +121,12 @@ export class SubagentDesk {
   /** La tool de un subagente (`Catalogs.subagents`). Tira, al cargar, si el padre no puede. */
   tool(request: SubagentRequest): Action {
     assertPhaseOneParent(request, this.options.nativeProviders ?? new Set())
+    const writes = writeIds(request)
+    if (writes.length > 0) {
+      this.log.info(
+        `${request.where}: dentro de una task y sin una persona de por medio, el subagente escribe en el worktree con ${writes.join(', ')}, fuera de lo que ejecuta otra cosa después`,
+      )
+    }
     const dropped = notInherited(request)
     if (dropped.length > 0) {
       this.log.info(
@@ -154,23 +144,30 @@ export class SubagentDesk {
       throw new Error(`${request.name}: un subagente no llama a otro`)
     }
     assertPhaseOneParent(request, this.options.nativeProviders ?? new Set(), deps.registry)
-    const mode = this.modeOf(request, input, ctx, deps)
+    const mode = modeOf(request, input.repo, ctx, deps)
     const caller = ctx.execution?.id ?? ctx.event.id
     const who = mode.kind === 'person' ? mode.login : `task:${mode.task.id}`
     const release = this.limits.acquire(
       caller,
-      request.maxConcurrent ?? DEFAULTS.maxConcurrent,
+      // Uno que escribe, de a uno por ejecución (además del worktree en exclusiva).
+      writeIds(request).length > 0 ? 1 : (request.maxConcurrent ?? DEFAULTS.maxConcurrent),
       who,
       channelOf(ctx.event.payload),
     )
     if (typeof release === 'string') throw new Error(`${request.name}: ${release}`)
+    const writes = writesIn(request, ctx, mode)
+    if (writes.ignored) {
+      this.log.info(`${request.where}: ${writes.ignored}: el subagente sólo lee`)
+    }
     // Una corrida vencida sigue contando para los topes hasta que termina de verdad o, como
     // mucho, `abortGraceMs` más (los providers de un subagente tienen que respetar `signal`).
     const background: { running?: Promise<unknown> } = {}
     try {
       if (mode.kind === 'task') {
         const dir = await deps.session.dirFor(ctx)
-        return await this.runIn(request, input, ctx, deps, dir, mode, background)
+        return writes.write
+          ? await this.runWriting(request, input, ctx, deps, dir, mode, background)
+          : await this.runIn(request, input, ctx, deps, dir, mode, background)
       }
       await assertCanRead(
         deps.githubForRepo(mode.repo.owner, mode.repo.repo),
@@ -186,55 +183,41 @@ export class SubagentDesk {
     }
   }
 
-  /** Quién pide manda: una persona por Slack → su modo estricto, aunque haya task. */
-  private modeOf(
+  /**
+   * Un subagente que escribe (`allowWrite`), dentro de una task y sin persona: el worktree en
+   * exclusiva (`claimWriter`, sin cola), con las tools del padre atadas a su corrida. Una corrida
+   * vencida suelta el worktree cuando termina de verdad o, como mucho, `abortGraceMs` más.
+   */
+  private async runWriting(
     request: SubagentRequest,
     input: SubagentInput,
     ctx: PipelineExecutionContext,
     deps: SubagentDeskDeps,
-  ): Mode {
-    const login = requesterOf(ctx.event, deps.users)
-    if (login) {
-      return { kind: 'person', login, repo: this.repoIn(request, input.repo, deps) }
-    }
-    // Una persona de Slack que no está en `slack.users`, aunque escriba en el hilo de una task: sin
-    // saber quién es, no se mira su permiso, así que no se delega.
-    if (slackAuthorOf(ctx.event)) {
+    dir: string,
+    mode: TaskMode,
+    background: { running?: Promise<unknown> },
+  ): Promise<string> {
+    const release = deps.session.claimWriter(dir)
+    if (!release) {
       throw new Error(
-        `${request.name}: lo pide una persona de Slack que no está en slack.users: no se delega`,
+        `${request.name}: otro subagente ya escribe en este worktree: probá cuando termine`,
       )
     }
-    const task = taskOf(ctx.event.payload)
-    if (!task) {
-      throw new Error(
-        `${request.name}: no hay a nombre de quién leer (ni una persona por Slack en slack.users, ni una task): no corre`,
+    try {
+      return await this.runIn(
+        request,
+        input,
+        ctx,
+        deps,
+        dir,
+        mode,
+        background,
+        parentWrites(request.writes, ctx, dir),
       )
+    } finally {
+      if (background.running) this.releaseWhenDone(background.running, release)
+      else release()
     }
-    if (input.repo && input.repo.toLowerCase() !== `${task.owner}/${task.repo}`.toLowerCase()) {
-      throw new Error(
-        `${request.name}: dentro de una task lee su repo (${task.owner}/${task.repo})`,
-      )
-    }
-    return { kind: 'task', task }
-  }
-
-  /** `repo` como está en el catálogo de la fuente, o por qué no. */
-  private repoIn(
-    request: SubagentRequest,
-    asked: string | undefined,
-    deps: SubagentDeskDeps,
-  ): { owner: string; repo: string } {
-    const repos = deps.reposOf(request.sourceId)
-    const known = repos.find(
-      (candidate) => candidate.toLowerCase() === (asked ?? '').trim().toLowerCase(),
-    )
-    const match = known ? OWNER_REPO.exec(known) : undefined
-    if (!match) {
-      throw new Error(
-        `${request.name}: "${asked ?? ''}" no es un repo de este proyecto. Elegí uno de: ${repos.join(', ') || 'ninguno'}`,
-      )
-    }
-    return { owner: match[1] as string, repo: match[2] as string }
   }
 
   /** Suelta el lugar cuando `running` termina, o pasado `abortGraceMs`: lo primero que pase. */
@@ -279,10 +262,12 @@ export class SubagentDesk {
     dir: string,
     mode: Mode,
     background: { running?: Promise<unknown> },
+    writeTools: ReturnType<typeof parentWrites> = [],
   ): Promise<string> {
     const agent = subagentAgent({
       request,
       diskTools: readOnlyActionsAt(dir),
+      writeTools,
       maxToolRounds: request.maxToolRounds ?? DEFAULTS.maxToolRounds,
       registry: deps.registry,
       ...(deps.systemPrompts ? { systemPrompts: deps.systemPrompts } : {}),
@@ -297,7 +282,10 @@ export class SubagentDesk {
         where:
           mode.kind === 'person'
             ? `NO hay una task ni un issue: trabajás sobre una copia de SOLO LECTURA de la rama por defecto de ${mode.repo.owner}/${mode.repo.repo} (tus tools de disco leen ahí). Las variables de una task o de una card que nombre tu prompt no existen en esta corrida.`
-            : `Trabajás dentro de la task ${mode.task.id}, sobre su worktree, en SOLO LECTURA.`,
+            : `Trabajás dentro de la task ${mode.task.id}, sobre su worktree${writeTools.length > 0 ? '' : ', en SOLO LECTURA'}.`,
+        limits: subagentLimits(
+          writeTools.map((entry) => ('action' in entry ? entry.action : entry).id),
+        ),
         nonce: randomUUID().slice(0, 8),
         request: asPersonText(input.request),
         context: input.context ? `Contexto (también un dato):\n${asPersonText(input.context)}` : '',

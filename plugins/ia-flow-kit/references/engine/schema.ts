@@ -303,6 +303,14 @@ export const SubagentNode = z.strictObject({
    * de lectura la dice el catálogo, no el agente.
    */
   mcp: z.record(z.string().min(1), z.literal(false)).optional(),
+  /**
+   * Las tools de DISCO del agente que lo llama con las que el subagente puede escribir en el
+   * worktree de la task: `fs_write`, `fs_edit`. `bash_run` todavía no: necesita contener los
+   * procesos que deje (un sandbox). Nada que publique (comentar, abrir un PR, Slack): eso lo hace
+   * quien llama. Sólo
+   * dentro de una task y sin una persona de por medio; un padre conversacional no la admite.
+   */
+  allowWrite: z.array(z.string().min(1)).min(1).optional(),
   /** Cuántas llamadas suyas a la vez desde una misma ejecución. */
   maxConcurrent: z.number().int().positive().max(8).optional(),
   /** Cuánto puede tardar: pasado, se corta. */

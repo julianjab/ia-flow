@@ -45,6 +45,10 @@ export class WorkspaceSession {
   private readonly byEvent = new WeakMap<DomainEvent, Map<string, Promise<PreparedWorkspace>>>()
   /** Los workspaces cuyo aviso de dependencias ya leyó el agente: se dice una vez por corrida. */
   private readonly noticed = new WeakSet<PreparedWorkspace>()
+  /** La cola de escrituras de cada worktree (`withWriteLock`): una a la vez. */
+  private readonly writes = new Map<string, Promise<unknown>>()
+  /** El subagente que escribe en cada worktree ahora (`claimWriter`): uno a la vez. */
+  private readonly writers = new Set<string>()
 
   constructor(
     readonly manager: WorkspaceManager,
@@ -76,6 +80,40 @@ export class WorkspaceSession {
 
   async dirFor(ctx: PipelineExecutionContext): Promise<string> {
     return (await this.prepare(ctx)).path
+  }
+
+  /**
+   * Una escritura en el worktree (`fs_write`, `fs_edit`, `bash_run`). Sin un subagente escritor
+   * (`claimWriter`), corre en el acto, como siempre. Con uno, espera a las que ya están corriendo en
+   * ese worktree (del agente o del subagente, aunque el modelo las pida en paralelo): no se pisan.
+   * Se suelta siempre, falle o no.
+   */
+  withWriteLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+    const before = this.writers.has(dir) ? (this.writes.get(dir) ?? Promise.resolve()) : undefined
+    const run = before ? before.then(fn, fn) : fn()
+    // Todas las que siguen en vuelo, para que una que llega con el escritor activo las espere.
+    const tail = Promise.allSettled([this.writes.get(dir), run]).then(() => undefined)
+    this.writes.set(dir, tail)
+    void tail.then(() => {
+      if (this.writes.get(dir) === tail) this.writes.delete(dir)
+    })
+    return run
+  }
+
+  /**
+   * Toma el worktree para un subagente que escribe: uno a la vez, sin cola. Devuelve cómo soltarlo,
+   * o `undefined` si otro lo tiene. No toma `withWriteLock` (lo toma cada tool): así no hay ciclo
+   * entre el subagente que espera una tool y la tool del padre que espera al subagente.
+   */
+  claimWriter(dir: string): (() => void) | undefined {
+    if (this.writers.has(dir)) return undefined
+    this.writers.add(dir)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.writers.delete(dir)
+    }
   }
 
   /**
