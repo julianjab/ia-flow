@@ -289,6 +289,7 @@ export class PulseSync {
     // con ask_lane, la ventana confirma el merge; se decide al crearla, no al contestarla
     const spec = raw.confirms ? { ...raw, confirm_in_ask: confirmsInAsk(this.link.features) } : raw
     const ask = await this.link.ask(askRequest(spec))
+    if (ask.deprecated) this.opts.log(`pulse-termd, ${spec.kind} de ${spec.ref}: ${ask.deprecated}`)
     if (ask.state === 'withdrawn') {
       // la misma key ya existía y alguien la retiró: no se vuelve a preguntar
       this.done.set(spec.key, Date.now())

@@ -73,11 +73,16 @@ export type AskSpec = {
   unclear?: string
   /** Por opción, lo que corre si la propuso el asistente; `null`, la regla de su `kind`. */
   choices?: (Choice | null)[]
+  /** Por opción, el rótulo del campo que abre para escribir (`ask_note`): lo escrito es el comentario. */
+  notes?: (string | null)[]
+  /** De qué trata, y con qué palabras de `ref_done` se retira sola (`ask_close_when`). */
+  refs?: AskRef[]
+  close_when?: string[]
   said?: Said
 }
 
-/** Una respuesta: `option` (índice) o `text`, y por dónde llegó (`answered.where`: window, cli, phone…). */
-export type AnswerIn = { option?: number; text: string; where?: string }
+/** Una respuesta: `option` (índice, con lo escrito en su campo en `note`) o `text`, y por dónde llegó (`answered.where`: window, cli, phone…). */
+export type AnswerIn = { option?: number; text: string; note?: string; where?: string }
 
 /** Lo que se hace al contestar. */
 export type Plan =
@@ -90,21 +95,31 @@ export type Plan =
 
 export const LATER = 'Lo veo después'
 const OTHER = 'Otra respuesta'
+const ANSWER = 'Contestar…'
+const CHANGES = 'Pedir cambios…'
+const ANSWER_NOTE = 'Tu respuesta al agente'
+const CHANGES_NOTE = 'Qué cambios pides'
 export const RETRY = 'Reintentar'
 
 export function keyOf(kind: AskKind, c: Pick<Card, 'ref' | 'since'>): string {
   return `iaflow:${kind}:${c.ref}:${c.since}`
 }
 
-/** Las opciones que el agente dejó en su duda: líneas «1. …», «- …» o «a) …». */
-export function agentOptions(said: string | undefined): string[] {
-  if (!said) return []
-  const out: string[] = []
-  for (const line of said.split('\n')) {
-    const m = /^\s*(?:\d+[.)]|[-•*]|[a-z]\))\s+(.{2,})$/.exec(line)
-    if (m) out.push(clip((m[1] as string).replace(/\*\*/g, ''), 80))
-  }
-  return out.slice(0, 7)
+/** De qué trata una pregunta (`Ref` de pulse-termd): el PR o el issue, como los nombra pulse-github. */
+export type AskRef = { kind: 'gh'; id: string; url: string }
+
+const issueRef = (c: Card): AskRef => ({ kind: 'gh', id: c.ref, url: c.url })
+
+/** El PR de la card, que puede estar en otro repo que su issue; sin PR, el issue. */
+function prRef(c: Card): AskRef {
+  if (!c.pr) return issueRef(c)
+  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(c.pr.url)
+  return { kind: 'gh', id: m ? `${m[1]}#${m[2]}` : `${c.repo}#${c.pr.number}`, url: c.pr.url }
+}
+
+/** Lo que una pregunta de seguimiento hereda: de qué trata y qué la retira. */
+export function about(from: AskSpec): Pick<AskSpec, 'link' | 'refs' | 'close_when'> {
+  return { link: from.link, refs: from.refs, close_when: from.close_when }
 }
 
 /** Si los checks del PR dejan mergear: sin checks (o sin saberlo), sí; con alguno pendiente o en
@@ -152,9 +167,12 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
         kind: 'prd',
         title: clip(`¿Apruebo el PRD de «${c.title}»?`, 200),
         detail: clip(c.description ?? c.why ?? '', 3800) || undefined,
-        options: ['Aprobar', 'Pedir cambios…', LATER],
+        options: ['Aprobar', CHANGES, LATER],
         recommended: 0,
+        notes: [null, CHANGES_NOTE, null],
         link: c.url,
+        refs: [issueRef(c)],
+        close_when: ['closed'],
         detail_kind: 'prd',
         detail_data: { ref: c.ref, url: c.url },
         actions: c.actions,
@@ -184,6 +202,8 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
         options: ['Mergear…', LATER],
         recommended: 0,
         link: c.pr?.url ?? c.url,
+        refs: [prRef(c)],
+        close_when: ['merged', 'closed'],
         confirms: [mergeConfirm(c), null],
         detail_kind: 'pr',
         detail_data: { ref: c.ref, pr: c.pr?.number ?? null, ...(facts ?? {}) },
@@ -212,24 +232,40 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
           kind: 'doubt',
           title,
           detail: `${agent} dejó una duda, pero el runner todavía no la mandó. Léela en GitHub o espera: esta pregunta se cambia por la duda cuando llegue.`,
-          options: ['Contestar…', LATER],
+          options: [ANSWER],
+          notes: [ANSWER_NOTE],
           link: c.url,
+          refs: [issueRef(c)],
+          close_when: ['closed'],
           detail_kind: 'text',
           actions: c.actions,
           context: contextOf(c),
         })
         continue
       }
-      const opts = agentOptions(said)
+      // sólo las que el agente declaró (`options` de su salida): de su texto no se saca ninguna
+      const opts = c.agent_options ?? []
       out.push({
         key: keyOf('doubt', c),
         ref: c.ref,
         kind: 'doubt',
         title,
         detail: clip(said, 3800),
-        options: opts.length ? [...opts, OTHER] : ['Contestar…', LATER],
-        recommended: opts.length ? 0 : undefined,
+        options: opts.length ? [...opts, OTHER] : [ANSWER],
+        ...(opts.length
+          ? {
+              recommended: 0,
+              // por su índice: una que diga «Lo veo después» es una respuesta como las demás
+              choices: [
+                ...opts.map((o) => ({ label: o, action: 'answer_and_unblock', comment: o })),
+                null,
+              ],
+            }
+          : {}),
+        notes: [...opts.map(() => null), ANSWER_NOTE],
         link: c.url,
+        refs: [issueRef(c)],
+        close_when: ['closed'],
         detail_kind: 'text',
         actions: c.actions,
         context: contextOf(c),
@@ -273,6 +309,7 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
   const free = picked === undefined && answer.text.trim() ? answer.text.trim() : undefined
   const ref = spec.ref
   const s = short(ref)
+  const note = answer.note?.trim()
   const choice = option !== undefined ? spec.choices?.[option] : undefined
   if (choice) return planChoice(spec, choice, option === undefined ? [] : [option], answer.where)
   const assist = (text: string): Plan => ({ do: 'assist', text, from: spec })
@@ -283,6 +320,8 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
       if (free) return { do: 'action', ref, action: 'comment', comment: free }
       if (answer.option === 0) return { do: 'action', ref, action: 'approve_prd' }
       if (picked === LATER) return { do: 'later' }
+      if (answer.option === 1 && note)
+        return { do: 'action', ref, action: 'back_to_refine', comment: note }
       if (answer.option === 1)
         return {
           do: 'ask',
@@ -293,15 +332,14 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
             title: `¿Qué cambios pides en el PRD de ${s}?`,
             detail:
               'Escríbelos como respuesta: van como comentario tuyo y la card vuelve a Refine.',
-            options: ['Lo escribo en GitHub'],
-            link: spec.link,
+            options: [CHANGES, 'Lo escribo en GitHub'],
+            notes: [CHANGES_NOTE, null],
+            ...about(spec),
           },
         }
       return { do: 'nothing' }
     case 'prd_changes':
-      return free
-        ? { do: 'action', ref, action: 'back_to_refine', comment: free }
-        : { do: 'nothing' }
+      return written(spec, 'back_to_refine', free ?? note, option)
     case 'merge':
       if (free) return assist(free)
       if (picked === LATER) return { do: 'later' }
@@ -312,7 +350,8 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
       return answer.option === 1 ? { do: 'action', ref, action: 'merge' } : { do: 'nothing' }
     case 'doubt': {
       if (free) return { do: 'action', ref, action: 'answer_and_unblock', comment: free }
-      if (picked === OTHER || picked === 'Contestar…')
+      if (note) return { do: 'action', ref, action: 'answer_and_unblock', comment: note }
+      if (picked === OTHER || picked === ANSWER)
         return {
           do: 'ask',
           spec: {
@@ -321,8 +360,9 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
             kind: 'doubt_text',
             title: `Tu respuesta sobre ${s}`,
             detail: spec.detail,
-            options: ['La escribo en GitHub'],
-            link: spec.link,
+            options: [ANSWER, 'La escribo en GitHub'],
+            notes: [ANSWER_NOTE, null],
+            ...about(spec),
           },
         }
       if (picked === LATER) return { do: 'later' }
@@ -330,9 +370,7 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
       return { do: 'nothing' }
     }
     case 'doubt_text':
-      return free
-        ? { do: 'action', ref, action: 'answer_and_unblock', comment: free }
-        : { do: 'nothing' }
+      return written(spec, 'answer_and_unblock', free ?? note, option)
     case 'assist':
     case 'assist_failed': {
       // las que vuelven del asistente: otra respuesta escrita se lee otra vez (con lo de antes, si ésta ya se
@@ -343,13 +381,25 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
       if (!said) return { do: 'nothing' }
       const read = spec.kind === 'assist' ? [...(said.before ?? []), said.text] : said.before
       if (free) return { do: 'assist', text: free, from: said.from, before: read }
-      if (picked === RETRY && spec.kind === 'assist_failed')
+      if (option === 0 && spec.kind === 'assist_failed')
         return { do: 'assist', text: said.text, from: said.from, before: said.before }
-      if (picked === undefined) return { do: 'nothing' }
+      if (option === undefined || picked === undefined) return { do: 'nothing' }
       const from = { ...said.from, key: spec.key }
-      return planFor(from, { option: from.options.indexOf(picked), text: picked })
+      // las de la pregunta de antes van al final, en su orden
+      return planFor(from, {
+        option: option - (spec.options.length - from.options.length),
+        text: picked,
+        note,
+      })
     }
   }
+}
+
+/** La segunda pregunta, la de escribir: lo escrito corre `action`. La opción que abre el campo, contestada sin nada
+ *  (el teléfono, un pulse-termd sin `ask_note`), no se pierde: vuelve a preguntarse. */
+function written(spec: AskSpec, action: string, text?: string, option?: number): Plan {
+  if (text) return { do: 'action', ref: spec.ref, action, comment: text }
+  return option !== undefined && spec.notes?.[option] ? { do: 'later' } : { do: 'nothing' }
 }
 
 /**
@@ -378,7 +428,7 @@ export function planChoice(
         kind: 'merge_confirm',
         title: mergeConfirm({ ref }),
         options: ['Cancelar', 'Mergear'],
-        link: spec.link,
+        ...about(spec),
       },
     }
   }
@@ -423,14 +473,51 @@ const VERB: Record<string, string> = {
   comment: 'comentar en',
 }
 
+/** Las que el manifiesto declara una por una; las demás (también las de un proyecto) van en `task_action`. */
+const DECLARED = new Set(['approve_prd', 'back_to_refine', 'answer_and_unblock', 'merge'])
+/** El tope de `args` de una acción en pulse-termd, en bytes de su JSON. */
+const ARGS_MAX = 4096
+
+export type OptionAction = {
+  option: number
+  action: { id: string; args: Record<string, string> }
+}
+
+/**
+ * Qué acción del catálogo de pulse-term (`[[actions]]` del manifiesto) corre cada opción. Sale de `planFor`, lo
+ * mismo que la corre al contestarla: lo declarado no se puede separar de lo que pasa. Una que no corre nada en el
+ * runner («Lo veo después», «Cancelar») no declara ninguna.
+ */
+export function optionActions(spec: AskSpec): OptionAction[] {
+  return spec.options.flatMap((text, option) => {
+    const noted = Boolean(spec.notes?.[option])
+    const plan = planFor(spec, { option, text, ...(noted ? { note: text } : {}) })
+    const merges = plan.do === 'ask' && plan.spec.kind === 'merge_confirm'
+    if (plan.do !== 'action' && !merges) return []
+    const action = plan.do === 'action' ? plan.action : 'merge'
+    // lo de un campo todavía no se escribió
+    const comment = plan.do === 'action' && !noted ? plan.comment : undefined
+    const declared = DECLARED.has(action)
+    const base = { ref: spec.ref, ...(declared ? {} : { action }) }
+    const full = comment ? { ...base, comment } : base
+    const args = Buffer.byteLength(JSON.stringify(full)) > ARGS_MAX ? base : full
+    return [{ option, action: { id: `${OWNER}.${declared ? action : 'task_action'}`, args } }]
+  })
+}
+
 /** Lo que va en el pedido `ask` de pulse-termd (docs/protocol.md de pulse-term, «Para ordenarla y mostrarla»). */
 export function askRequest(spec: AskSpec): Record<string, unknown> {
   const confirms = (spec.confirms ?? [])
     .map((text, option) => (text ? { option, text: text.slice(0, 200) } : null))
     .filter((c) => c !== null)
+  const notes = (spec.notes ?? [])
+    .map((label, option) => (label ? { option, label } : null))
+    .filter((n) => n !== null)
+  const actions = optionActions(spec)
   return {
     owner: OWNER,
     tag: 'decision',
+    class: 'decide',
     key: spec.key,
     title: spec.title,
     ...(spec.detail ? { detail: spec.detail } : {}),
@@ -446,6 +533,10 @@ export function askRequest(spec: AskSpec): Record<string, unknown> {
     lane: spec.lane ?? 'now',
     source: SOURCE,
     ...(confirms.length ? { confirms } : {}),
+    ...(notes.length ? { notes } : {}),
+    ...(actions.length ? { option_actions: actions } : {}),
+    ...(spec.refs?.length ? { refs: spec.refs } : {}),
+    ...(spec.close_when?.length ? { close_when: spec.close_when } : {}),
     ...(spec.detail_kind ? { detail_kind: spec.detail_kind } : {}),
   }
 }

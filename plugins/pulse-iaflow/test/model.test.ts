@@ -1,16 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 
+import manifest from '../pulse-term-plugin.toml'
 import { DEFAULTS } from '../src/config.js'
 import { ballOf, buildCards, mergeOrder } from '../src/model/cards.js'
 import { diff } from '../src/model/events.js'
 import { usd } from '../src/model/format.js'
 import { emptySnapshot, explainSentence, type Snapshot } from '../src/model/snapshot.js'
 import {
-  agentOptions,
   askRequest,
   DOUBT_TEXT_WAIT_MS,
   desiredAsks,
   noticeFor,
+  optionActions,
   planFor,
 } from '../src/pulse/asks.js'
 import { annotation, indicators, phase, target } from '../src/pulse/custodia.js'
@@ -109,11 +110,7 @@ describe('las preguntas', () => {
     ])
   })
 
-  test('la duda trae las opciones del agente y «Otra respuesta»', () => {
-    expect(agentOptions('¿Qué uso?\n1. Exponencial con jitter\n2. Lineal cada 30 s')).toEqual([
-      'Exponencial con jitter',
-      'Lineal cada 30 s',
-    ])
+  test('la duda trae las opciones que declaró el agente y «Otra respuesta»', () => {
     const doubt = desiredAsks(snapshot()).find((a) => a.kind === 'doubt')!
     expect(doubt.options).toEqual(['Exponencial con jitter', 'Lineal cada 30 s', 'Otra respuesta'])
     expect(planFor(doubt, { option: 1, text: 'Lineal cada 30 s' })).toEqual({
@@ -126,6 +123,122 @@ describe('las preguntas', () => {
       action: 'answer_and_unblock',
       comment: 'usa el de la lib',
     })
+  })
+
+  const doubtWith = (agent_said: string, agent_options?: string[]) => {
+    const s = snapshot()
+    Object.assign(card(s, 'julianjab/ia-flow#88'), { agent_said, agent_options })
+    return desiredAsks(s).find((a) => a.kind === 'doubt')!
+  }
+
+  test('una lista en el mensaje sin opciones declaradas da un solo botón', () => {
+    const doubt = doubtWith('¿Qué uso?\n- Exponencial\n- Lineal\n1. Otra')
+    expect(doubt.options).toEqual(['Contestar…'])
+    const req = askRequest(doubt)
+    expect(req.recommended).toBeUndefined()
+    expect(req.notes).toEqual([{ option: 0, label: 'Tu respuesta al agente' }])
+    expect(req.option_actions).toEqual([
+      { option: 0, action: { id: 'iaflow.answer_and_unblock', args: { ref: doubt.ref } } },
+    ])
+  })
+
+  test('una opción del agente corre por su índice, diga lo que diga', () => {
+    const doubt = doubtWith('¿Cuándo?', [LATER, 'Otra respuesta'])
+    for (const [option, text] of [LATER, 'Otra respuesta'].entries())
+      expect(planFor(doubt, { option, text })).toEqual({
+        do: 'action',
+        ref: doubt.ref,
+        action: 'answer_and_unblock',
+        comment: text,
+      })
+    expect(planFor(doubt, { option: 2, text: 'Otra respuesta' }).do).toBe('ask')
+  })
+
+  test('lo escrito en el campo de la opción corre en un paso; sin él, la segunda pregunta', () => {
+    const asks = desiredAsks(snapshot())
+    const doubt = doubtWith('¿Qué uso?')
+    const prd = asks.find((a) => a.kind === 'prd')!
+    expect(planFor(doubt, { option: 0, text: 'Contestar…', note: ' lineal ' })).toMatchObject({
+      action: 'answer_and_unblock',
+      comment: 'lineal',
+    })
+    expect(planFor(prd, { option: 1, text: 'Pedir cambios…', note: 'falta X' })).toMatchObject({
+      action: 'back_to_refine',
+      comment: 'falta X',
+    })
+    const next = planFor(doubt, { option: 0, text: 'Contestar…' })
+    if (next.do !== 'ask') throw new Error('esperaba la segunda pregunta')
+    // hereda de qué trata, y su opción de escribir vacía no se pierde
+    expect(next.spec).toMatchObject({ refs: doubt.refs, close_when: ['closed'] })
+    expect(planFor(next.spec, { option: 0, text: 'Contestar…', note: 'x' })).toMatchObject({
+      comment: 'x',
+    })
+    expect(planFor(next.spec, { option: 0, text: 'Contestar…' })).toEqual({ do: 'later' })
+    expect(planFor(next.spec, { option: 1, text: 'La escribo en GitHub' })).toEqual({
+      do: 'nothing',
+    })
+  })
+
+  test('cada pregunta dice su clase, de qué trata, qué la cierra y qué corre cada opción', () => {
+    const s = snapshot()
+    // el PR puede estar en otro repo y con otro número que el issue
+    card(s, 'acme/lh-seller#4861').pr = { number: 7, url: 'https://github.com/acme/web/pull/7' }
+    const req = (kind: string) => askRequest(desiredAsks(s).find((a) => a.kind === kind)!)
+    const ref = 'acme/lh-seller#4861'
+    expect(req('merge')).toMatchObject({
+      class: 'decide',
+      refs: [{ kind: 'gh', id: 'acme/web#7', url: 'https://github.com/acme/web/pull/7' }],
+      close_when: ['merged', 'closed'],
+      option_actions: [{ option: 0, action: { id: 'iaflow.merge', args: { ref } } }],
+    })
+    const prd = 'acme/subscriptions#2452'
+    expect(req('prd')).toMatchObject({
+      class: 'decide',
+      refs: [{ kind: 'gh', id: prd }],
+      close_when: ['closed'],
+      option_actions: [
+        { option: 0, action: { id: 'iaflow.approve_prd', args: { ref: prd } } },
+        { option: 1, action: { id: 'iaflow.back_to_refine', args: { ref: prd } } },
+      ],
+    })
+    const doubt = 'julianjab/ia-flow#88'
+    const comment = 'Lineal cada 30 s'
+    expect((req('doubt').option_actions as unknown[])[1]).toEqual({
+      option: 1,
+      action: { id: 'iaflow.answer_and_unblock', args: { ref: doubt, comment } },
+    })
+  })
+
+  test('toda acción que declara una opción está en el manifiesto', () => {
+    const inManifest = new Set(manifest.actions.map((a: { id: string }) => `iaflow.${a.id}`))
+    const merge = desiredAsks(snapshot()).find((a) => a.kind === 'merge')!
+    // una del asistente que no tiene la suya va en `task_action`, con cuál en sus args
+    const framed = {
+      ...merge,
+      options: ['Mergear…', 'Revisar otra vez', LATER],
+      choices: [null, { label: 'Revisar otra vez', action: 'rerun_review' }, null],
+    }
+    const actions = [...desiredAsks(snapshot()), framed].flatMap(optionActions)
+    expect(actions.filter((a) => !inManifest.has(a.action.id))).toEqual([])
+    expect(optionActions(framed)[1]).toEqual({
+      option: 1,
+      action: { id: 'iaflow.task_action', args: { ref: merge.ref, action: 'rerun_review' } },
+    })
+  })
+
+  test('las preguntas de seguimiento también declaran lo que corren', () => {
+    const asks = desiredAsks(snapshot())
+    const ids = (spec: Parameters<typeof askRequest>[0]) =>
+      optionActions(spec).map((a) => [a.option, a.action.id])
+    const next = (kind: string, option: number) => {
+      const spec = asks.find((a) => a.kind === kind)!
+      const plan = planFor(spec, { option, text: spec.options[option]! })
+      if (plan.do !== 'ask') throw new Error('esperaba otra pregunta')
+      return plan.spec
+    }
+    expect(ids(next('merge', 0))).toEqual([[1, 'iaflow.merge']])
+    expect(ids(next('prd', 1))).toEqual([[0, 'iaflow.back_to_refine']])
+    expect(ids(next('doubt', 2))).toEqual([[0, 'iaflow.answer_and_unblock']])
   })
 
   test('el merge nunca corre sin confirmación', () => {
@@ -150,8 +263,9 @@ describe('las preguntas', () => {
 
   test('«Lo veo después» no contesta: pide volver a preguntar en «pueden esperar»', () => {
     const asks = desiredAsks(snapshot())
-    // la duda con opciones del agente no ofrece «Lo veo después»; sin ellas sí
-    const doubt = { ...asks.find((x) => x.kind === 'doubt')!, options: ['Contestar…', LATER] }
+    // una duda ya no lo ofrece, pero una abierta de antes de T1217 sigue en asks.json con él
+    const { choices: _, ...old } = asks.find((x) => x.kind === 'doubt')!
+    const doubt = { ...old, options: ['Contestar…', LATER] }
     for (const a of [
       asks.find((x) => x.kind === 'prd')!,
       asks.find((x) => x.kind === 'merge')!,
@@ -191,7 +305,7 @@ describe('las preguntas', () => {
       action: 'back_to_refine',
       comment: 'sin teléfono, que falle',
     })
-    expect(planFor(changes.spec, { option: 0, text: 'Lo escribo en GitHub' })).toEqual({
+    expect(planFor(changes.spec, { option: 1, text: 'Lo escribo en GitHub' })).toEqual({
       do: 'nothing',
     })
   })
@@ -350,14 +464,14 @@ describe('una duda sin su texto (T652)', () => {
     expect(d?.key).toEndWith(':sin-texto')
     expect(d?.detail).toContain('el runner todavía no la mandó')
     expect(d?.detail).not.toContain('tiene una duda')
-    expect(d?.options).toEqual(['Contestar…', 'Lo veo después'])
+    expect(d?.options).toEqual(['Contestar…'])
     expect(d?.recommended).toBeUndefined()
   })
 
   test('cuando llega la duda la key vuelve a la de siempre, con sus opciones', () => {
-    const [d] = doubtOf('¿Qué backoff uso?\n1. Exponencial\n2. Lineal', 30)
+    const [d] = doubtOf('¿Qué backoff uso?', 30)
     expect(d?.key.endsWith(':sin-texto')).toBe(false)
     expect(d?.detail).toContain('¿Qué backoff uso?')
-    expect(d?.options).toEqual(['Exponencial', 'Lineal', 'Otra respuesta'])
+    expect(d?.options).toEqual(['Exponencial con jitter', 'Lineal cada 30 s', 'Otra respuesta'])
   })
 })

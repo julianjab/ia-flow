@@ -24,7 +24,9 @@ export type AskEvent = {
   key?: string
   owner?: string
   state: string
-  answer?: { option?: number; text: string; by?: string }
+  answer?: { option?: number; text: string; note?: string; by?: string }
+  /** `ask_deprecated`: lo que le falta declarar a la pregunta (sólo en la respuesta de `ask`). */
+  deprecated?: string
   /** `ask_lane`: por dónde se contestó (`window`, `cli`, `phone`…). */
   answered?: { where?: string; option?: number; text?: string; at?: number }
 }

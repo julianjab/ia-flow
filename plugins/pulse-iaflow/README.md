@@ -37,6 +37,14 @@ ln -sf "$PWD/plugins/pulse-iaflow/pulse-term-plugin.toml" ~/.config/pulse-term/p
 Después, en pulse-term, Ajustes › Plugins › pulse-iaflow › «Activo» arranca el daemon
 (`pulse-iaflow daemon --detach`). A mano: `pulse-iaflow daemon` en primer plano.
 
+## Las opciones de una duda
+
+Son las que el agente declaró al cerrar (`agent_options` de la bandeja: `input: question` en su salida `doubt`). Sin
+ellas sale un solo botón, «Contestar…», aunque su mensaje traiga una lista: de su texto no se saca ninguna.
+
+Cada pregunta le dice a pulse-term de qué trata (su PR o su issue), qué la cierra y qué corre cada opción: el merge
+del PR, hecho en cualquier lado, retira la suya.
+
 ## Lo que escribes en una pregunta
 
 «Otra respuesta» no se pierde. En un PRD es un comentario y en una duda, la respuesta al agente, como siempre; en

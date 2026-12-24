@@ -39,6 +39,8 @@ export type Card = {
   actions: string[]
   action_defs: TaskActionDef[]
   agent_said?: string
+  /** Las respuestas que el agente declaró para su duda. */
+  agent_options?: string[]
   /** Las ejecuciones (del detalle), de la más nueva a la más vieja. */
   runs?: ExecutionSummary[]
   /** El cuerpo del issue (el PRD, en Refined). */
@@ -97,6 +99,7 @@ export function buildCards(
       actions: t.actions.length ? t.actions : (item?.actions ?? []),
       action_defs: t.action_defs,
       agent_said: item?.agent_said ?? detail?.item.agent_said,
+      agent_options: item?.agent_options ?? detail?.item.agent_options,
       runs,
       description: detail?.description,
       cost_usd: costOf(runs ?? [t.live_run, t.last_run].filter((r) => !!r)),

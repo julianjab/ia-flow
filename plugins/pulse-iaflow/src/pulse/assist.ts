@@ -13,7 +13,7 @@
  */
 import { short } from '../model/cards.js'
 import { clip } from '../model/format.js'
-import { type AskSpec, type Choice, type Plan, planChoice, RETRY } from './asks.js'
+import { type AskSpec, about, type Choice, type Plan, planChoice, RETRY } from './asks.js'
 
 export type AssistReply = { ok: true; text: string } | { ok: false; reason: string }
 /** Le pasa el pedido al asistente y trae lo que dijo, o por qué no pudo. */
@@ -212,7 +212,7 @@ export function failedAsk(
     ].join('\n\n'),
     options: [RETRY, ...from.options],
     recommended: 0,
-    link: from.link,
+    ...about(from),
     detail_kind: 'text',
     actions: from.actions,
     said: { text, from, ...(before?.length ? { before } : {}) },
@@ -243,7 +243,7 @@ function reask(
     options: [...extra.map((o) => o.label), ...from.options],
     choices: [...extra, ...from.options.map(() => null)],
     ...(rec >= 0 ? { recommended: rec } : {}),
-    link: from.link,
+    ...about(from),
     detail_kind: 'text',
     actions: from.actions,
     said: { text, from, ...(before?.length ? { before } : {}) },
