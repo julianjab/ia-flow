@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.57.0](https://github.com/julianjab/ia-flow/compare/v2.56.0...v2.57.0) (2026-12-24)
+
+
+### Features
+
+* **pulse-iaflow:** el asistente lee la otra respuesta y formula las preguntas que no quedan claras (pulse-term/T1176) ([#551](https://github.com/julianjab/ia-flow/issues/551)) ([ad04731](https://github.com/julianjab/ia-flow/commit/ad04731d6aad84b566c07454c45c196e958f39b4))
+* **runner,pulse-iaflow:** las dudas llevan opciones declaradas y las preguntas dicen qué corren (pulse-term/T1217) ([#555](https://github.com/julianjab/ia-flow/issues/555)) ([9a6e9ff](https://github.com/julianjab/ia-flow/commit/9a6e9ff63a8dfebdb8b27611046711b46a94142d))
+
+
+### Bug Fixes
+
+* **provider-anthropic-api:** una corrida cortada desde afuera corta el pedido en curso (T391) ([#537](https://github.com/julianjab/ia-flow/issues/537)) ([579446f](https://github.com/julianjab/ia-flow/commit/579446f35385793823b4d7a26a4543678857219b))
+
 ## [2.56.0](https://github.com/julianjab/ia-flow/compare/v2.55.0...v2.56.0) (2026-12-18)
 
 
