@@ -94,6 +94,19 @@ describe('a run that fails on infrastructure (a GitHub secondary rate limit)', (
     expect(calls.filter((call) => call.startsWith('move'))).toEqual(['move#0', 'move#1'])
   })
 
+  it('waits out an hourly quota that comes back later than the backoff cap', async () => {
+    const { engine, calls } = setup([secondaryRateLimit(40 * TRANSIENT_RETRY_BASE_MS)])
+
+    await engine.dispatch(event('card')).catch(() => {})
+    engine.tick(Date.now() + 30 * TRANSIENT_RETRY_BASE_MS)
+    await flush()
+    expect(calls.filter((call) => call.startsWith('move'))).toEqual(['move#0'])
+
+    engine.tick(Date.now() + 41 * TRANSIENT_RETRY_BASE_MS)
+    await flush()
+    expect(calls.filter((call) => call.startsWith('move'))).toEqual(['move#0', 'move#1'])
+  })
+
   it('after the last retry it is a failure like any other: runs its onError once', async () => {
     const failures = Array.from({ length: MAX_TRANSIENT_RETRIES + 1 }, () => secondaryRateLimit())
     const { engine, calls, blocked } = setup(failures)

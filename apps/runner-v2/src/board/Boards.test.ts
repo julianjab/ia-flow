@@ -48,7 +48,7 @@ describe('Boards — la bandeja', () => {
     boards.onCardsChanged((refs) => changes.push(refs))
 
     expect((await boards.cards({ projectId: 'p' }))[0]?.status).toBe('Build')
-    now = 61_000
+    now = 121_000
     boards.markStale()
     expect((await boards.cards({ projectId: 'p' }))[0]?.status).toBe('Build')
     await tick()
@@ -59,7 +59,7 @@ describe('Boards — la bandeja', () => {
     expect(state.invalidations).toBe(2)
   })
 
-  it('dentro del minuto, un webhook no relee el board en el momento (cuota de GraphQL)', async () => {
+  it('antes del piso, un webhook no relee el board en el momento (cuota de GraphQL)', async () => {
     let now = 0
     const { board, state } = fakeBoard([[card('o/r#1')], [card('o/r#1', 'Review')]])
     const boards = new Boards([board], { now: () => now })
