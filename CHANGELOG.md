@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.57.1](https://github.com/julianjab/ia-flow/compare/v2.57.0...v2.57.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **runner:** releer el board cuesta menos y la cuota agotada se reintenta ([#557](https://github.com/julianjab/ia-flow/issues/557)) ([64614c4](https://github.com/julianjab/ia-flow/commit/64614c4b98e50922c6a759b8ed7d58d45c1e06fb))
+
 ## [2.57.0](https://github.com/julianjab/ia-flow/compare/v2.56.0...v2.57.0) (2026-12-29)
 
 
