@@ -45,13 +45,27 @@ export class ProjectsV2Board implements Board {
     return `${this.ref.owner}#${this.ref.number}`
   }
 
-  async cards(): Promise<BoardCard[]> {
-    const cards = await this.reader.cards({
+  private get spec() {
+    return {
       projectId: this.projectId,
       board: this.ref,
       ...(this.stackingLabel ? { stacking: true } : {}),
-    })
-    return withBuiltBlockers(cards, this.stackingLabel)
+    }
+  }
+
+  async cards(): Promise<BoardCard[]> {
+    return withBuiltBlockers(await this.reader.cards(this.spec), this.stackingLabel)
+  }
+
+  async card(ref: string): Promise<BoardCard | undefined> {
+    const card = await this.reader.card(this.spec, ref)
+    if (!card || !this.stackingLabel || !card.labels.includes(this.stackingLabel)) return card
+    // Con stacking, un blocker con PR abierto no frena: hay que leer cada blocker.
+    const blockers = await Promise.all(
+      card.blockedBy.map((blocker) => this.reader.card(this.spec, blocker)),
+    )
+    const found = blockers.filter((blocker) => blocker !== undefined)
+    return withBuiltBlockers([card, ...found], this.stackingLabel)[0]
   }
 
   meta(): Promise<BoardMeta> {

@@ -679,7 +679,7 @@ Reglas que no son obvias al leer el código:
   corre el `onError` del paso (el `+blocked` del proyecto: un 403 de ráfaga dejaba la card
   trabada); un paso `continueOnError` sigue sin él. `TransientRetries` re-despacha el evento
   (`transientRetries` + 1) SÓLO contra las pipelines que fallaron, en el `tick` que vence su espera
-  (`retryAfterMs` o 60 s × 2ⁿ, tope 15 min), pasando por las reglas como cualquier evento. Reglas
+  (60 s × 2ⁿ con tope de 15 min, o el `retryAfterMs` del upstream si es mayor, hasta 65 min), pasando por las reglas como cualquier evento. Reglas
   no obvias:
   - **Sólo se salta el `onError` si hay reintento** (`StepRunner.retryable`): quedan intentos
     (`MAX_TRANSIENT_RETRIES`, 3), la corrida no es una reanudación (`ctx.resumed`: no hay evento que

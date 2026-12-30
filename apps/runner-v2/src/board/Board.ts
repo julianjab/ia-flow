@@ -42,6 +42,9 @@ export interface RawDelivery {
 export interface BoardView {
   /** Las cards abiertas, ya con la forma de la bandeja (cache corto; `invalidate` lo suelta). */
   cards(): Promise<BoardCard[]>
+  /** La card de UN issue (`owner/repo#n`), leída ahora y sin releer el board: lo que usa quien
+   *  necesita el dato real de una task. Un board que no sabe hacerlo barato no lo trae. */
+  card?(ref: string): Promise<BoardCard | undefined>
   /** Sus links y el orden de sus columnas. */
   meta(): Promise<BoardMeta>
   /** Las cards cerradas, las más recientes primero. Un board que no las sabe leer no lo trae. */

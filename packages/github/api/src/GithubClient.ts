@@ -117,7 +117,7 @@ export class GithubClient {
    * paralelo); una mutation, una escritura (en serie).
    */
   async graphql<T = unknown>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-    const body = await this.sendJson<{
+    const { body, headers } = await this.sendJsonAndHeaders<{
       data?: T
       errors?: Array<{ message: string; type?: string }>
     }>(
@@ -127,15 +127,32 @@ export class GithubClient {
     )
     if (body.errors && body.errors.length > 0) {
       const message = `GithubClient: GraphQL → ${body.errors.map((error) => error.message).join('; ')}`
-      // La cuota de GraphQL agotada responde 200 con `type: RATE_LIMITED`.
-      const transient = body.errors.some((error) => error.type === 'RATE_LIMITED')
-      throw transient ? new GithubApiError(message, { transient }) : new Error(message)
+      // La cuota de GraphQL agotada responde 200. El `type` cambia (`RATE_LIMITED`, y otro cuando
+      // ya estaba agotada: «rate limit already exceeded»): vale también el mensaje.
+      const limited = body.errors.some(
+        (error) => error.type?.startsWith('RATE_LIMIT') || /rate limit/i.test(error.message),
+      )
+      if (!limited) throw new Error(message)
+      throw new GithubApiError(message, {
+        transient: true,
+        ...(headers.get('x-ratelimit-remaining') === '0'
+          ? { retryAfterMs: rateLimitWaitMs(headers, 1, this.clock.now(), () => 0) }
+          : {}),
+      })
     }
     if (body.data === undefined) throw new Error('GithubClient: GraphQL respondió sin data')
     return body.data
   }
 
   private async sendJson<T>(path: string, init: RequestInit, kind: RequestKind): Promise<T> {
+    return (await this.sendJsonAndHeaders<T>(path, init, kind)).body
+  }
+
+  private async sendJsonAndHeaders<T>(
+    path: string,
+    init: RequestInit,
+    kind: RequestKind,
+  ): Promise<{ body: T; headers: Headers }> {
     const res = await this.send(path, init, kind)
     if (!res.ok) {
       const body = await res.text()
@@ -150,7 +167,7 @@ export class GithubClient {
           : {}),
       })
     }
-    return (await res.json()) as T
+    return { body: (await res.json()) as T, headers: res.headers }
   }
 
   private async send(path: string, init: RequestInit, kind: RequestKind): Promise<Response> {
