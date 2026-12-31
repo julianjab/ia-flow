@@ -191,6 +191,11 @@ export class Daemon {
           group: () => opts.cfg.custodia_group,
           runAction: (ref, action, comment) => this.runAction(ref, action, comment),
           assist: opts.assist,
+          reruns: {
+            detail: (ref) => this.reader.details.get(ref),
+            read: (ref) => this.client.task(ref),
+            ingress: () => this.client.ingress(),
+          },
           prFacts: (ref, fresh) => prFacts.get(ref, Date.now(), fresh),
           afterAction: () => this.schedule('all'),
           log: (m) => this.log.write(m),

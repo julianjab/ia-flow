@@ -6,6 +6,8 @@
 import {
   type EpicDetail,
   EpicDetailSchema,
+  type EventLogEntry,
+  EventLogEntrySchema,
   type ExplainResult,
   ExplainResultSchema,
   type Inbox,
@@ -134,6 +136,11 @@ export class RunnerClient {
 
   explain(ref: string): Promise<ExplainResult> {
     return this.get(`/api/explain?ref=${encodeURIComponent(ref)}`, ExplainResultSchema)
+  }
+
+  /** Los últimos eventos crudos de GitHub que recibió el runner, del más nuevo. */
+  ingress(): Promise<EventLogEntry[]> {
+    return this.get('/api/ingress/github/events?limit=200', EventLogEntrySchema.array())
   }
 
   /** Una acción firmada (`x-github-token`): queda a nombre de quien la pide. */

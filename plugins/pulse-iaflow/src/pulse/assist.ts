@@ -20,6 +20,7 @@ import {
   type Choice,
   DETAIL_MAX,
   dress,
+  follow,
   LATER,
   type Plan,
   paragraphs,
@@ -329,9 +330,14 @@ export function answered(
   now: number,
 ): AskSpec {
   const said = answer.trim().slice(0, SAID_MAX)
-  return again(from, `${from.key}:assist-${now}`, `Preguntaste: «${clip(text, 300)}»\n${said}`, {
-    turns: [...turns, { text, answered: true }],
-  })
+  return again(
+    from,
+    follow(from.key, 'assist', now),
+    `Preguntaste: «${clip(text, 300)}»\n${said}`,
+    {
+      turns: [...turns, { text, answered: true }],
+    },
+  )
 }
 
 /** La que vuelve si el asistente no estuvo en todo el plazo: con lo que escribió. */
@@ -345,7 +351,7 @@ export function unread(
 ): AskSpec {
   return again(
     from,
-    `${from.key}:assist-${now}`,
+    follow(from.key, 'assist', now),
     `Escribiste: «${clip(text, 1200)}»\nNo pude leerlo: el asistente ${reasonText(reason)} y lo intenté durante ${hours} h. No se hizo nada. Toca un botón o escríbelo otra vez.`,
     { turns: [...turns, { text }] },
   )
@@ -365,7 +371,7 @@ export function failedBack(
   const from = spec.from ?? spec
   const v = reply?.ok ? parseVerdict(reply.text, from) : null
   const what = `No se pudo ${VERB[action] ?? labelOf(from, action)} ${short(from.ref)}: ${clip(message, 400)}`
-  return again(from, `${from.key}:again-${now}`, paragraphs(what, v?.understood), {
+  return again(from, follow(from.key, 'again', now), paragraphs(what, v?.understood), {
     // mergear y aprobar no se proponen después de leer GitHub: son sólo sus propios botones
     extras: v?.options.filter((o) => o.action !== 'merge' && o.action !== 'approve_prd'),
     turns: spec.turns,
@@ -387,7 +393,7 @@ function publishAsk(
   const fits = shown.length <= SHOWN_MAX
   const publish: Choice[] = fits ? [{ label: 'Publicar', action, comment }] : []
   return {
-    key: `${base.key}:assist-${now}`,
+    key: follow(base.key, 'assist', now),
     ref: base.ref,
     kind: 'publish',
     title: clip(`¿Publico este texto en ${short(base.ref)}?`, 200),
@@ -419,7 +425,7 @@ export function planFromRead(
   if (!v) return null
   if (v.kind === 'question') return { do: 'answer' }
   const base = baseOf(from)
-  const key = `${from.key}:assist-${now}`
+  const key = follow(from.key, 'assist', now)
   const next = [...turns, { text }]
   const pending = turns.filter((t) => !t.answered).map((t) => t.text)
   const mine = [...pending, text].join('\n\n')

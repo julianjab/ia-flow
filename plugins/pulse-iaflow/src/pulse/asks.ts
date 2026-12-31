@@ -13,6 +13,8 @@
  * Un botón corre su acción exacta, sin asistente (pulse-term/T1479); escribir su texto es tocarlo. Cualquier otra
  * respuesta escrita va al asistente (`assist`, `assist.ts`), y vuelve la misma pregunta o se hace lo que pide.
  */
+import { createHash } from 'node:crypto'
+
 import { ballOf, type Card, short } from '../model/cards.js'
 import { clip } from '../model/format.js'
 import type { Snapshot } from '../model/snapshot.js'
@@ -106,6 +108,36 @@ export function keyOf(kind: AskKind, c: Pick<Card, 'ref' | 'since'>): string {
   return `iaflow:${kind}:${c.ref}:${c.since}`
 }
 
+/** El sufijo de una pregunta de seguimiento, con cuándo. Antes se sumaban: se quitan todos los que haya. */
+const FOLLOW = /(:((changes|confirm|text)(-\d+)?|(again|later|assist)-\d+))+$/
+
+/** La pregunta de la que sale `key`: sin los sufijos de seguimiento. */
+export const baseKey = (key: string): string => key.replace(FOLLOW, '')
+
+/**
+ * La key de la que sigue a `key`: la de su pregunta base con un solo sufijo, así no crece con cada vuelta. `at`
+ * distingue una vuelta de otra (siempre después de la de `key`); sin él, la misma siempre para la misma `key`.
+ */
+export function follow(
+  key: string,
+  tag: 'changes' | 'confirm' | 'text' | 'again' | 'later' | 'assist',
+  at?: number,
+): string {
+  const last = Number(/-(\d+)$/.exec(key.slice(baseKey(key).length))?.[1] ?? 0)
+  const n = at === undefined ? last : Math.max(at, last + 1)
+  return `${baseKey(key)}:${tag}${n ? `-${n}` : ''}`
+}
+
+/** El tope de pulse-termd para una key, en bytes: con una más larga rechaza la pregunta. */
+const KEY_MAX = 128
+
+/** `key` como va a pulse-termd: la misma o, si no cabe (un repo de nombre muy largo), su principio y su huella. */
+export function wireKey(key: string): string {
+  if (Buffer.byteLength(key) <= KEY_MAX) return key
+  const hash = createHash('sha256').update(key).digest('hex').slice(0, 32)
+  return `${key.slice(0, KEY_MAX - hash.length - 1)}~${hash}`
+}
+
 /** De qué trata una pregunta (`Ref` de pulse-termd): el PR o el issue, como los nombra pulse-github. */
 export type AskRef = { kind: 'gh'; id: string; url: string }
 
@@ -152,14 +184,15 @@ export const withNote = (spec: AskSpec, note: string): AskSpec =>
   dress(spec, paragraphs(note, spec.top))
 
 /**
- * Una pregunta de merge que vuelve, sobre `now`, la que se haría ahora: el PR puede tener otro commit, otros checks u
- * otra fecha. Conserva lo que se dijo arriba. Una confirmación de otro commit no vale: vuelve la pregunta.
+ * Una pregunta de merge o de un PRD que vuelve, sobre `now`, la que se haría ahora: el PR puede tener otro commit u
+ * otros checks, y el PRD otro texto. Conserva lo que se dijo arriba. Una confirmación de otro commit no vale: vuelve la
+ * pregunta.
  */
 export function rebase(spec: AskSpec, now: AskSpec, base: string): AskSpec {
-  if (now.kind !== 'merge') return spec
+  if (now.kind !== 'merge' && now.kind !== 'prd') return spec
   const key = `${now.key}${spec.key.slice(base.length)}`
   if (spec.kind === 'publish') return { ...spec, ...about(now), key, base: now }
-  if (spec.kind !== 'merge')
+  if (spec.kind !== now.kind)
     return spec.head === now.head ? { ...spec, ...about(now), key } : { ...now, key }
   const { title, detail_data } = now
   return dress(
@@ -395,7 +428,7 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
         return {
           do: 'ask',
           spec: {
-            key: `${spec.key}:changes`,
+            key: follow(spec.key, 'changes'),
             ref,
             kind: 'prd_changes',
             title: `¿Qué cambios pides en el PRD de ${s}?`,
@@ -430,7 +463,7 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
         return {
           do: 'ask',
           spec: {
-            key: `${spec.key}:text`,
+            key: follow(spec.key, 'text'),
             ref,
             kind: 'doubt_text',
             title: `Tu respuesta sobre ${s}`,
@@ -481,7 +514,7 @@ export function planChoice(
     return {
       do: 'ask',
       spec: {
-        key: `${spec.key}:confirm`,
+        key: follow(spec.key, 'confirm'),
         ref,
         kind: 'merge_confirm',
         title: mergeConfirm({ ref }),
@@ -576,7 +609,7 @@ export function askRequest(spec: AskSpec, features: string[] = []): Record<strin
     owner: OWNER,
     tag: 'decision',
     class: 'decide',
-    key: spec.key,
+    key: wireKey(spec.key),
     title: spec.title,
     ...(spec.detail ? { detail: spec.detail } : {}),
     options: spec.options,

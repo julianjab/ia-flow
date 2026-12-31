@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-
+import type { EventLogEntry, ExecutionSummary } from '@ia-flow/shared'
 import { ControlClient } from '../src/control.js'
 import { type ActionResult, PulseSync } from '../src/daemon/pulse-sync.js'
 import { nextTry } from '../src/daemon/reads.js'
@@ -18,7 +18,8 @@ import { LATER } from '../src/pulse/asks.js'
 import type { AssistReply } from '../src/pulse/assist.js'
 import { PulseLink } from '../src/pulse/link.js'
 import type { PrFacts } from '../src/pulse/merge.js'
-import { detail, inbox, MERGE_REF, READY, tasks } from './fixtures.js'
+import { checkAsk } from './fake-termd.js'
+import { detail, inbox, MERGE_REF, READY, run, tasks } from './fixtures.js'
 
 setDefaultTimeout(20_000)
 const MIN = 60_000
@@ -28,10 +29,14 @@ const said = (v: unknown): AssistReply => ({
 })
 const settle = () => Bun.sleep(5)
 
+/** La card del PRD: con otra fecha, con otro texto, con un agente corriendo o ya en Build. */
+type PrdNow = { since?: string; text?: string; run?: boolean; build?: boolean }
+const PRD_REF = 'acme/subscriptions#2452'
+
 /** `since`: desde cuándo espera la card del merge; `gone`, ya no espera. */
 function snapshot(
   at = Date.now(),
-  opts: { since?: string; gone?: string; ci?: boolean; build?: boolean } = {},
+  opts: { since?: string; gone?: string; ci?: boolean; build?: boolean; prd?: PrdNow } = {},
 ): Snapshot {
   const t = tasks()
   const i = inbox()
@@ -39,6 +44,16 @@ function snapshot(
     if (x.ref === MERGE_REF) x.actions = ['merge', 'comment', 'rerun_review', 'stop']
   for (const x of i.items) if (opts.since && x.ref === MERGE_REF) x.since = opts.since
   i.items = i.items.filter((x) => x.ref !== opts.gone)
+  const prd = opts.prd
+  if (prd) {
+    const item = i.items.find((x) => x.ref === PRD_REF)
+    const task = t.tasks.find((x) => x.ref === PRD_REF)
+    if (!item || !task) throw new Error('falta la card del PRD')
+    if (prd.since) item.since = prd.since
+    if (prd.run || prd.build) Object.assign(item, { group: 'run', kind: 'agent', actions: [] })
+    if (prd.run || prd.build) task.actions = ['stop']
+    if (prd.build) task.item.status = 'Build'
+  }
   // lo que da el runner con el CI corriendo (`awaitingHuman`), y con la card devuelta a Build
   if (opts.ci || opts.build) {
     const item = i.items.find((x) => x.ref === MERGE_REF)
@@ -49,6 +64,8 @@ function snapshot(
     if (opts.build) task.item.status = 'Build'
   }
   const details = new Map(t.tasks.map((x) => [x.ref, detail(x.ref)]))
+  const text = details.get(PRD_REF)
+  if (prd?.text && text) details.set(PRD_REF, { ...text, description: prd.text })
   return { ...emptySnapshot('http://runner'), at, cards: buildCards(t, i, details) }
 }
 
@@ -65,6 +82,7 @@ function rig() {
   const w = {
     asks,
     notices,
+    logs: [] as string[],
     ran: [] as [string, string, string | undefined][],
     prompts: [] as string[],
     /** Lo que contesta el asistente, en orden; sin más, no está. */
@@ -76,10 +94,18 @@ function rig() {
     holds: {} as Record<string, string>,
     up: true,
     s: null as unknown as PulseSync,
+    /** Lo que anota el runner: los eventos de la card, sus corridas y los crudos de GitHub (sin ellos, no los da). */
+    events: [] as EventLogEntry[],
+    runs: [] as ExecutionSummary[],
+    raw: [] as EventLogEntry[] | undefined,
+    /** Cuántas veces se leyeron los crudos. */
+    ingress: 0,
     /** Leer el PR no termina nunca. */
     stuck: false,
     /** pulse-termd no contesta al crear una pregunta. */
     askHangs: false,
+    /** Las que pulse-termd rechaza. */
+    refuse: undefined as ((req: any) => boolean) | undefined,
     /** Lo que pasa mientras el asistente contesta la segunda vuelta. */
     during: undefined as (() => Promise<void>) | undefined,
     file: join(dir, 'asks.json'),
@@ -100,7 +126,16 @@ function rig() {
         },
         prFacts: async () => (w.stuck ? new Promise(() => {}) : w.facts),
         afterAction: () => {},
-        log: () => {},
+        reruns: {
+          detail: (ref) => ({ ...detail(ref), events: w.events, executions: w.runs }),
+          read: async (ref) => ({ ...detail(ref), events: w.events, executions: w.runs }),
+          ingress: async () => {
+            w.ingress++
+            if (!w.raw) throw new Error('404')
+            return w.raw
+          },
+        },
+        log: (m) => w.logs.push(m),
         holds: (h) => {
           w.holds = h
         },
@@ -136,12 +171,12 @@ function rig() {
     notice: async (n: unknown) => notices.push(n),
     ask: async (req: any) => {
       if (w.askHangs) return new Promise(() => {})
+      const bad = checkAsk(req) ?? (w.refuse?.(req) ? 'no' : undefined)
+      if (bad) throw new Error(bad)
       const same = asks.find((a) => a.key === req.key)
       if (same) return same
-      // pulse-termd corta el detalle ahí
       const a = {
         ...req,
-        detail: req.detail?.slice(0, 4000),
         id: `ask-${asks.length + 1}`,
         state: 'open',
       }
@@ -339,6 +374,7 @@ describe('lo escrito', () => {
     await w.s.sync(snapshot(later), later)
     // @ts-expect-error: el reloj de los reintentos, adelantado
     await w.s.reads.due(later)
+    await settle()
     expect(w.ran).toEqual([[MERGE_REF, 'rerun_review', undefined]])
     // @ts-expect-error: otra vez, un día después: ya no hay nada
     await w.s.reads.due(later + 24 * 60 * MIN)
@@ -839,4 +875,308 @@ test('sin checks se espera; si a los minutos sigue sin ninguno, se pregunta y se
   w.facts = { ...READY, checks: undefined, head: 'bbbbbbb2' }
   await w.at(7)
   expect(w.merge()).toBeUndefined()
+})
+
+describe('la key que acepta pulse-termd', () => {
+  test('por más vueltas que dé una pregunta, su key no crece', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    for (let i = 1; i <= 6; i++) {
+      w.replies = [said({ kind: 'question' }), said(`Respuesta ${i}.`)]
+      await w.answer(w.merge(), { text: '¿qué dijo ana?' })
+      expect(w.merge().detail).toContain(`Respuesta ${i}.`)
+      await w.answer(w.merge(), { option: 1 })
+      w.result = { ok: false, status: 502, message: 'Bad Gateway' }
+      await w.answer(w.merge(), { option: 0 })
+      await w.at(i)
+      expect(w.merge().detail).toContain('contestó 502')
+    }
+    expect(new Set(w.asks.map((a) => a.key)).size).toBe(w.asks.length)
+    expect(Math.max(...w.asks.map((a) => a.key.length))).toBeLessThan(90)
+  })
+
+  test('una ya guardada con sufijos sumados se reconoce y se puede preguntar', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    const q = w.merge()
+    const saved = JSON.parse(await Bun.file(w.file).text())
+    const spec = saved.open[q.key].spec
+    delete saved.open[q.key]
+    q.state = 'answered'
+    saved.done[q.key] = Date.now()
+    const at = 1798748582170
+    const long = `${q.key}:again-${at}:assist-${at}:later-${at}:again-${at}`
+    expect(long.length).toBeGreaterThan(128)
+    saved.retry = { [q.key]: { spec: { ...spec, key: long }, at: 0 } }
+    await Bun.write(w.file, JSON.stringify(saved))
+    w.start()
+    await w.at(20)
+    expect(w.open('merge').length).toBe(1)
+    await w.answer(w.merge(), { option: 0 })
+    expect(w.ran.length).toBe(1)
+  })
+
+  test('si pulse-termd rechaza una, las demás siguen, se guarda y queda en el registro', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.result = { ok: false, status: 502, message: 'Bad Gateway' }
+    await w.answer(w.open('prd')[0], { option: 0 })
+    await w.answer(w.merge(), { option: 0 })
+    await w.answer(w.open('doubt')[0], { text: 'algo' })
+    w.refuse = (r) => r.meta.kind === 'prd'
+    w.replies = [said({ kind: 'question' }), said('Sí.')]
+    await w.at(2)
+    await settle()
+    expect(w.merge().detail).toContain('contestó 502')
+    // lo escrito también se leyó, y la que no se pudo sigue pendiente
+    expect(w.open('doubt')[0].detail).toContain('Sí.')
+    expect(w.logs.some((l) => l.includes('no la pude hacer'))).toBe(true)
+    w.refuse = undefined
+    w.start()
+    await w.at(4)
+    expect(w.open('prd')[0].detail).toContain('contestó 502')
+  })
+})
+
+test('la del asistente de antes no queda huérfana si se reinicia con el runner caído', async () => {
+  const w = rig()
+  await w.s.sync(snapshot())
+  const q = w.merge()
+  const saved = JSON.parse(await Bun.file(w.file).text())
+  const from = saved.open[q.key].spec
+  delete saved.open[q.key]
+  const key = `${q.key}:assist-5`
+  saved.open[key] = { id: q.id, spec: { ...from, key, kind: 'assist', said: { text: 'x', from } } }
+  await Bun.write(w.file, JSON.stringify(saved))
+  w.start()
+  const down = snapshot()
+  down.runner = { ...down.runner, down_since: 1 }
+  await w.s.sync(down)
+  // otra cosa se guarda mientras tanto
+  await w.s.recover()
+  w.start()
+  await w.at(20)
+  expect(q.state).toBe('withdrawn')
+  expect(w.open('merge').length).toBe(1)
+})
+
+describe('lo escrito en un PRD', () => {
+  const SINCE = '2026-12-01T16:00:00.000Z'
+  const prd = (w: ReturnType<typeof rig>) => w.open('prd')
+
+  test('se conserva mientras la card espere, aunque cambie su fecha o corra un agente', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.answer(prd(w)[0], { text: '¿incluye offline?' })
+    const before = w.notices.length
+    await w.at(0.1, { prd: { since: SINCE } })
+    await w.at(0.2, { prd: { since: SINCE, run: true } })
+    w.start()
+    expect(prd(w)).toEqual([])
+    w.replies = [said({ kind: 'question' }), said('No lo incluye.')]
+    await w.at(2, { prd: { since: SINCE, text: 'El PRD de ahora.' } })
+    await settle()
+    expect(w.notices.length).toBe(before)
+    expect(prd(w).length).toBe(1)
+    expect(prd(w)[0].detail).toContain('No lo incluye.')
+    expect(prd(w)[0].detail).toContain('El PRD de ahora.')
+  })
+
+  test('si la card pasó a Build, se avisa', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.answer(prd(w)[0], { text: '¿incluye offline?' })
+    await w.at(0.1, { prd: { build: true } })
+    expect(w.notices.at(-1).title).toContain('ya no hacía falta')
+  })
+
+  test('abierta: igual si sólo cambió la fecha; se rehace con otro texto; vuelve tras un agente', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    const [first] = prd(w)
+    await w.at(1, { prd: { since: SINCE } })
+    expect(prd(w)).toEqual([first])
+    const now = { since: '2026-12-01T17:00:00.000Z', text: 'Otro PRD.' }
+    await w.at(2, { prd: now })
+    expect(prd(w).map((a) => a.detail)).toEqual(['Otro PRD.'])
+    await w.at(3, { prd: { ...now, run: true } })
+    expect(prd(w)).toEqual([])
+    await w.at(4, { prd: now })
+    expect(prd(w).length).toBe(1)
+  })
+
+  test('con otra fecha y contestada con el plugin apagado, se cumple', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.at(1, { prd: { since: SINCE } })
+    w.s.stop()
+    await w.answer(prd(w)[0], { option: 0 }, true)
+    w.start()
+    await w.s.recover()
+    await w.at(2, { prd: { since: SINCE } })
+    await settle()
+    expect(w.ran).toEqual([[PRD_REF, 'approve_prd', undefined]])
+  })
+})
+
+describe('«Volver a revisar»: cuando esa revisión termina, se pregunta otra vez', () => {
+  const T0 = '2026-12-31T20:00:00.000Z'
+  const T1 = '2026-12-31T20:01:00.000Z'
+  const event = (id: string, more: Partial<EventLogEntry>): EventLogEntry => ({
+    id,
+    type: 'issue.status_changed',
+    occurred_at: T1,
+    depth: 1,
+    summary: { to: 'Review', author: 'julianjab' },
+    outcome: 'dispatched',
+    decisions: [],
+    ...more,
+  })
+  const raw = (id: string, author = 'julianjab', delivery = `rerun-PVTI_1-${id}`) =>
+    event(id, {
+      type: 'github.projects_v2_item',
+      delivery_id: delivery,
+      depth: 0,
+      summary: { to: 'Review', author },
+    })
+  const review = (id: string, status: ExecutionSummary['status']) =>
+    ({ ...run(id, 'reviewer', 'success', 0, 1), id, status, started_at: T1 }) as ExecutionSummary
+  const quiet = (w: ReturnType<typeof rig>) =>
+    expect(w.asks.filter((a) => a.state === 'open' && a.meta.ref === MERGE_REF)).toEqual([])
+
+  const again = (w: ReturnType<typeof rig>) => {
+    w.replies = [said({ kind: 'order', action: 'rerun_review' })]
+    return w.answer(w.merge(), { text: 'que lo revise otra vez' })
+  }
+  /** Pidió volver a revisar, y el runner ya anotó el pedido y corre. */
+  const asked = async (how: 'texto' | 'botón' = 'texto') => {
+    const w = rig()
+    w.events = [event('viejo', { parent_id: 'c0', occurred_at: T0, execution_id: 'r0' })]
+    w.runs = [{ ...review('r0', 'done'), started_at: T0 }]
+    w.raw = [raw('c0')]
+    await w.s.sync(snapshot())
+    if (how === 'botón') {
+      // el botón sale en la que vuelve porque el runner no quiso mergear
+      w.result = { ok: false, status: 409, message: 'conflictos' }
+      w.replies = [said({ understood: 'Choca.', options: [{ action: 'rerun_review' }] })]
+      await w.answer(w.merge(), { option: 0 })
+    }
+    w.result = { ok: true, message: 'volví a correr Review', github_login: 'julianjab' }
+    if (how === 'botón') await w.answer(w.merge(), { option: 1 })
+    else await again(w)
+    expect(w.ran.at(-1)).toEqual([MERGE_REF, 'rerun_review', undefined])
+    // una revisión de antes, ya terminada, no es la que pidió
+    await w.at(1)
+    quiet(w)
+    w.events = [event('suyo', { parent_id: 'c1' }), ...w.events]
+    w.raw = [raw('c1'), ...w.raw]
+    w.runs = [review('r1', 'running'), ...w.runs]
+    await w.at(2, {})
+    quiet(w)
+    return w
+  }
+  const ends = (w: ReturnType<typeof rig>, status: ExecutionSummary['status'] = 'done') => {
+    w.events = w.events.map((e) => (e.id === 'suyo' ? { ...e, execution_id: 'r1' } : e))
+    w.runs = w.runs.map((r) => (r.id === 'r1' ? { ...r, status } : r))
+  }
+
+  for (const how of ['texto', 'botón'] as const)
+    test(`una vez, con el mismo commit y tras un reinicio (${how})`, async () => {
+      const w = await asked(how)
+      w.start()
+      ends(w)
+      await w.at(3)
+      const back = w.merge()
+      expect(back.detail).toStartWith('La revisión que pediste terminó.')
+      // una sola vez: si la aplaza o la cancela, calla otra vez
+      await w.at(4)
+      expect(w.open('merge').length).toBe(1)
+      await w.answer(back, { text: 'mergear' })
+      await w.answer(w.open('merge_confirm')[0], { option: 0 })
+      w.start()
+      await w.at(5)
+      quiet(w)
+      // los crudos, una sola lectura por evento
+      expect(w.ingress).toBe(1)
+    })
+
+  test('pedirla otra vez la vuelve a preguntar otra vez', async () => {
+    const w = await asked()
+    ends(w)
+    await w.at(3)
+    await again(w)
+    expect(w.ran.length).toBe(2)
+    await w.at(4)
+    quiet(w)
+    w.events = [event('suyo2', { parent_id: 'c2', execution_id: 'r2' }), ...w.events]
+    w.raw = [raw('c2'), ...(w.raw ?? [])]
+    w.runs = [review('r2', 'done'), ...w.runs]
+    await w.at(5)
+    expect(w.merge().detail).toStartWith('La revisión que pediste terminó.')
+  })
+
+  test('si falló, lo dice', async () => {
+    const w = await asked()
+    ends(w, 'failed')
+    await w.at(3)
+    expect(w.merge().detail).toStartWith('La revisión que pediste falló')
+  })
+
+  test('la de otra persona, o un cambio de columna a mano, no cuenta', async () => {
+    const w = await asked()
+    const before = w.ingress
+    w.events = [
+      event('de-ana', { parent_id: 'c8', execution_id: 'r8' }),
+      event('a-mano', { parent_id: 'c9', execution_id: 'r8' }),
+    ]
+    w.raw = [raw('c8', 'ana'), raw('c9', 'julianjab', 'a1b2-guid')]
+    w.runs = [review('r8', 'done')]
+    // el suyo no se había visto todavía
+    const saved = JSON.parse(await Bun.file(w.file).text())
+    for (const x of Object.values<any>(saved.reruns)) x.event = undefined
+    await Bun.write(w.file, JSON.stringify(saved))
+    w.start()
+    await w.at(3)
+    await w.at(4)
+    quiet(w)
+    // los que ya se sabe que no son no se vuelven a mirar
+    expect(w.ingress).toBe(before + 1)
+  })
+
+  test('si el pedido cayó en una revisión que ya corría, no se da por terminada', async () => {
+    const w = await asked()
+    ends(w)
+    w.runs = w.runs.map((r) => (r.id === 'r1' ? { ...r, started_at: T0 } : r))
+    await w.at(3)
+    quiet(w)
+  })
+
+  test('si el runner no da los eventos crudos, no adivina: calla y queda en el registro', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.result = { ok: true, message: '', github_login: 'julianjab' }
+    await again(w)
+    w.events = [event('suyo', { parent_id: 'c1', execution_id: 'r1' })]
+    w.runs = [review('r1', 'done')]
+    w.raw = undefined
+    for (let i = 1; i <= 8; i++) await w.at(i)
+    quiet(w)
+    expect(w.logs.some((l) => l.includes('no pude saber cuál es'))).toBe(true)
+    expect(w.ingress).toBe(5)
+  })
+
+  test('si llega otro commit mientras revisa, se pregunta por él y al terminar no se duplica', async () => {
+    const w = await asked()
+    w.facts = { ...READY, head: 'bbbbbbb2' }
+    await w.at(3)
+    expect(w.open('merge').length).toBe(1)
+    ends(w)
+    await w.at(4)
+    expect(w.open('merge').length).toBe(1)
+    // ni deja otra pendiente para cuando conteste ésa
+    await w.answer(w.merge(), { text: 'mergear' })
+    await w.answer(w.open('merge_confirm')[0], { option: 0 })
+    await w.at(5)
+    quiet(w)
+  })
 })
