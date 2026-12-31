@@ -50,6 +50,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/:rest(.*)*', redirect: '/' },
 ]
 
+/** Las rutas de la App de configuración. */
+const isAppPath = (path: string) => path === '/configurar' || path.startsWith('/configurar/')
+
 const router = createRouter({
   history: createWebHistory(),
   routes,
@@ -57,13 +60,15 @@ const router = createRouter({
 
 /**
  * Sin server elegido no hay nada que mostrar: todo va a la pantalla de servers.
- * `/servers` queda afuera del corte por lo obvio: es de donde se sale.
+ * `/servers` queda afuera del corte por lo obvio: es de donde se sale. La App de configuración
+ * (`/configurar…`) también: habla con el runner de esta web y la persona entra con su login de
+ * GitHub, sin el token de operador que pide elegir un runner.
  */
 router.beforeEach(async (to) => {
   // Cerrar un overlay y navegar en el mismo toque (una tarea del asistente desde otra pantalla):
   // primero se consume la entrada del overlay, después se empuja la ruta (ver useBackClose).
   await historySettled()
-  if (to.path === '/servers') return true
+  if (to.path === '/servers' || isAppPath(to.path)) return true
   return hasChosenServer() ? true : '/servers'
 })
 
