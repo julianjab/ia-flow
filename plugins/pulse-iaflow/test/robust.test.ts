@@ -17,6 +17,7 @@ import type { Exec } from '../src/runner/token.js'
 import { KEYCHAIN } from '../src/runner/token.js'
 import { FakeRunner, RUNNER_TOKEN } from './fake-runner.js'
 import { FakeTermd } from './fake-termd.js'
+import { prData } from './fixtures.js'
 
 setDefaultTimeout(30_000)
 delete process.env.PULSE_TERM_SOCK
@@ -45,6 +46,8 @@ type Rig = {
   d: Daemon
   ran: string[][]
   start: () => Promise<Daemon>
+  /** Lo que cambia del PR que lee `gh`. */
+  pr?: Record<string, unknown>
 }
 
 const rigs: Rig[] = []
@@ -62,6 +65,7 @@ async function rig(
     ran.push(argv)
     if (argv.join(' ') === 'gh auth token') return { code: 0, stdout: 'gho_prueba\n' }
     if (argv.join(' ') === KEYCHAIN.join(' ')) return { code: 0, stdout: `${RUNNER_TOKEN}\n` }
+    if (argv[1] === 'api') return { code: 0, stdout: JSON.stringify({ data: prData(r.pr) }) }
     return { code: 1, stdout: '' }
   }
   const t = await ControlClient.connect(termd.socket, 3000, 'pulse-termd')

@@ -13,6 +13,8 @@ import type {
   Tasks,
 } from '@ia-flow/shared'
 
+import type { PrFacts } from '../src/pulse/merge.js'
+
 export const NOW = Date.parse('2026-12-01T15:00:00Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
 
@@ -218,3 +220,56 @@ export function epic(): EpicDetail {
     ],
   }
 }
+
+export const MERGE_REF = 'acme/lh-seller#4861'
+/** El PR de la card que espera el merge, listo para preguntarse. */
+export const READY: PrFacts = {
+  state: 'OPEN',
+  head: 'aaaaaaa1',
+  checks: { passed: 14, total: 14 },
+  approvals: 1,
+}
+
+/** Lo que contesta `gh api graphql` (`daemon/prfacts.ts`); por omisión, el de `READY` con una persona que aprobó. */
+export function prData(pr: Record<string, unknown> = {}) {
+  return {
+    viewer: { login: 'julianjab' },
+    repository: {
+      pullRequest: {
+        state: 'OPEN',
+        headRefOid: 'aaaaaaa1',
+        additions: 212,
+        deletions: 40,
+        changedFiles: 6,
+        author: { login: 'beto' },
+        reviewRequests: { nodes: [] },
+        latestOpinionatedReviews: { nodes: [review('APPROVED', 'ana')] },
+        commits: checksOf('SUCCESS', 14, 14),
+        ...pr,
+      },
+    },
+  }
+}
+
+export const review = (state: string, login: string, type = 'User') => ({
+  state,
+  author: { __typename: type, login },
+})
+
+export const checksOf = (state: string, passed: number, total: number) => ({
+  nodes: [
+    {
+      commit: {
+        statusCheckRollup: {
+          state,
+          contexts: {
+            totalCount: total,
+            nodes: Array.from({ length: Math.min(100, total) }, (_, i) => ({
+              conclusion: i < passed ? 'SUCCESS' : null,
+            })),
+          },
+        },
+      },
+    },
+  ],
+})

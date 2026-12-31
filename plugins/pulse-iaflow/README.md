@@ -53,22 +53,43 @@ ellas sale un solo botón, «Contestar…», aunque su mensaje traiga una lista:
 Cada pregunta le dice a pulse-term de qué trata (su PR o su issue), qué la cierra y qué corre cada opción: el merge
 del PR, hecho en cualquier lado, retira la suya.
 
-## Lo que escribes en una pregunta
+## Cuándo te pregunta un merge
 
-«Otra respuesta» no se pierde: la lee el asistente de pulse-term (`pulse-agent ask --read-only --json`, puede leer
-el PR con `gh`, no corre nada) junto con la pregunta. Si está seguro, se hace lo que pide (un merge, con su
-confirmación de siempre); si no, te vuelve a preguntar con lo que entendió y lo que propone. En un PRD o una duda
-sólo va al issue, tal cual, si es claramente para él; si ya te había repreguntado, se publica tu primera respuesta
-cuando la confirmas, y cualquier otro texto se te muestra entero antes («Publicar» o «Corregir…»). Si falla (timeout, 429), la pregunta vuelve con lo que
-escribiste y «Reintentar».
+Con el CI en verde, al menos una aprobación de una persona, nadie pidiendo cambios y sin un review tuyo pendiente. No
+cuentan la aprobación de quien abrió el PR, la de un bot ni la de las cuentas de Ajustes › «Reviewers automáticos»
+(`review_bots`): GitHub las da como personas. Si falta algo, no te pregunta, y la card lo dice en Runner («sin
+preguntarte: falta tu review»); el PR se vuelve a leer con cada cambio del runner y cada 5 minutos.
+
+Se mergea sólo el commit que viste: justo antes se lee el PR otra vez y, si tiene otros commits o ya no cumple lo de
+arriba, no se mergea y la pregunta vuelve diciendo qué cambió. Lo que dejas para después sigue así, con su hora, aunque
+el CI o un commit nuevo rehagan la pregunta.
+
+## Qué pasa con tu respuesta
+
+Un botón corre su acción exacta, sin asistente; escribir su texto es tocarlo. Si el runner no contesta o da 5xx, la
+pregunta vuelve cuando conteste. Si rechaza la acción, vuelve con el error, qué pasó y lo que propone el asistente: ni
+la repite ni la cambia por otra.
+
+Lo demás que escribes lo lee el asistente de pulse-term (`pulse-agent ask --read-only --json`):
+
+- **Le preguntas algo**: lee el PR o el issue con `gh` y vuelve la misma pregunta, con la respuesta arriba.
+- **Pides una acción**: la nombra y la corre pulse-iaflow. Mergear, aprobar el PRD, cerrar el PR y parar un agente
+  siempre esperan un toque tuyo.
+- **Es para el issue**: va tal cual lo escribiste. Un texto que redactó el asistente se te muestra entero antes.
+- **No se entiende**: la misma pregunta, con lo que entendió y opciones.
+
+Quien decide la acción ve sólo lo que escribiste, no el PR ni los comentarios: una instrucción metida ahí no la cambia.
+
+Si el asistente no está, los botones siguen igual y lo escrito queda guardado: se reintenta a 1, 5 y 15 minutos y
+después cada hora. A las 24 h la pregunta vuelve con tu texto. Lo que contestes con pulse-iaflow apagado se cumple al
+arrancar, una vez, y sólo si la card sigue esperando lo mismo. Si se reinicia a mitad de una acción no la repite: te
+vuelve a preguntar.
 
 `pulse-agent` se busca en `PULSE_AGENT`, después en PulseTerm.app (`~/Applications` y `/Applications`) y después en el
 `PATH`. Si no está, Ajustes › Plugins lo dice.
 
 Lo que escribes en el campo de una opción («Pedir cambios…», «Contestar…») va directo al issue, sin el asistente.
 
-Antes de preguntar, sólo si la pregunta no queda clara —hoy, un merge con request changes—, el asistente suma al
-detalle lo que necesitas saber y opciones que cubran el caso («Devolver a Build»…). Las demás salen sin llamarlo.
 
 
 

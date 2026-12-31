@@ -74,7 +74,7 @@ export type DaemonOptions = {
   } | null
   /** `null`: sin pulse-termd. */
   termSocket: string | null
-  /** El asistente de las preguntas (`assistant.ts`); sin él (los tests), lo escrito vuelve con «Reintentar». */
+  /** El asistente de las preguntas (`assistant.ts`); sin él (los tests), lo escrito queda guardado. */
   assist?: Assistant
   fetchImpl?: typeof fetch
   exec?: Exec
@@ -168,6 +168,10 @@ export class Daemon {
     const prFacts = new PrFactsCache(
       this.exec,
       (ref) => this.snap.cards.find((c) => c.ref === ref)?.pr?.number,
+      String(opts.cfg.review_bots)
+        .split(',')
+        .map((b) => b.trim())
+        .filter(Boolean),
     )
     this.link = opts.termSocket
       ? new PulseLink(
@@ -190,6 +194,10 @@ export class Daemon {
           prFacts: (ref, fresh) => prFacts.get(ref, Date.now(), fresh),
           afterAction: () => this.schedule('all'),
           log: (m) => this.log.write(m),
+          holds: (holds) => {
+            this.snap.holds = holds
+            this.saveCache()
+          },
           panes: (panes) => {
             this.dirs.update(panes)
             this.panes = panes
@@ -245,6 +253,7 @@ export class Daemon {
     for (const t of this.timers) clearInterval(t)
     if (this.debounce) clearTimeout(this.debounce)
     this.link?.stop()
+    this.sync?.stop()
     this.cursors.flush()
     this.counts.flush()
     const closed = new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()))

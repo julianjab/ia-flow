@@ -7,13 +7,14 @@
 import { type Assistant, replyOf } from '../pulse/assist.js'
 import { findPulseAgent } from './programs.js'
 
-/** Los topes: tres vueltas (leer el PR y decidir), un minuto, dos a la vez y hasta 30 s esperando cupo. */
-export const AGENT_ARGS = [
+/** Los topes: `rounds` vueltas (tres por omisión: leer el PR y contestar), un minuto, dos a la vez y hasta 30 s
+ *  esperando cupo. */
+const agentArgs = (rounds: number) => [
   'ask',
   '--read-only',
   '--json',
   '--max-rounds',
-  '3',
+  String(rounds),
   '--max-seconds',
   '60',
   '--slots',
@@ -26,12 +27,12 @@ const KILL_MS = 120_000
 
 /** Lo busca en cada pedido: instalar o actualizar la app no obliga a reiniciar el daemon. */
 export function pulseAgent(find: () => string | null = findPulseAgent): Assistant {
-  return async (prompt) => {
+  return async (prompt, rounds = 3) => {
     const bin = find()
     if (!bin) return { ok: false, reason: 'no está pulse-agent' }
     let proc: ReturnType<typeof Bun.spawn>
     try {
-      proc = Bun.spawn([bin, ...AGENT_ARGS, '-'], {
+      proc = Bun.spawn([bin, ...agentArgs(rounds), '-'], {
         env: process.env,
         stdin: new Response(prompt),
         stdout: 'pipe',

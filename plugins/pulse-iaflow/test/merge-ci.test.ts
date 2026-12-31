@@ -9,9 +9,10 @@ import { PulseSync } from '../src/daemon/pulse-sync.js'
 import { buildCards } from '../src/model/cards.js'
 import { diff } from '../src/model/events.js'
 import { emptySnapshot, type Snapshot } from '../src/model/snapshot.js'
-import { desiredAsks, type PrFacts } from '../src/pulse/asks.js'
+import { desiredAsks } from '../src/pulse/asks.js'
 import type { PulseLink } from '../src/pulse/link.js'
-import { detail, epic, inbox, NOW, tasks } from './fixtures.js'
+import type { PrFacts } from '../src/pulse/merge.js'
+import { detail, epic, inbox, NOW, READY, tasks } from './fixtures.js'
 
 const REF = 'acme/lh-seller#4861'
 
@@ -28,7 +29,7 @@ function snapshot(): Snapshot {
 }
 
 const checks = (passed: number, total = 9): PrFacts => ({
-  state: 'OPEN',
+  ...READY,
   checks: { passed, total },
 })
 
@@ -84,7 +85,7 @@ describe('el merge espera al CI', () => {
     expect(asksMerge(checks(2))).toBe(false)
     expect(asksMerge(checks(9))).toBe(true)
     // sin checks en el PR no hay nada que esperar
-    expect(asksMerge({ state: 'OPEN' })).toBe(true)
+    expect(asksMerge({ ...READY, checks: undefined })).toBe(true)
   })
 
   test('una abierta se retira si el CI vuelve a correr, y vuelve a preguntarse en verde', async () => {
@@ -114,7 +115,7 @@ describe('el merge espera al CI', () => {
     expect(openMerge()[0]!.key.startsWith(`${first}:again-`)).toBe(true)
   })
 
-  test('los checks se releen sin caché mientras estén pendientes', async () => {
+  test('uno que no se puede preguntar se relee sin caché cada 30 s, no en cada vuelta', async () => {
     const { link } = fakeTermd()
     const facts = { now: checks(9) }
     const fresh: boolean[] = []
@@ -123,8 +124,9 @@ describe('el merge espera al CI', () => {
     await s.sync(snapshot(), NOW) // ya preguntada, todo verde: la caché alcanza
     facts.now = checks(4)
     await s.sync(snapshot(), NOW) // la caché vence y trae el CI corriendo: se retira
-    await s.sync(snapshot(), NOW) // pendiente: fresco hasta que termine
-    expect(fresh).toEqual([true, false, false, true])
+    await s.sync(snapshot(), NOW + 1_000)
+    await s.sync(snapshot(), NOW + 31_000)
+    expect(fresh).toEqual([true, false, false, false, true])
   })
 
   test('no hay pr_ready mientras la card espera el CI, sí cuando pasa a merge', () => {

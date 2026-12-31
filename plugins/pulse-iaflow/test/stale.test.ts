@@ -5,13 +5,12 @@
  */
 import { describe, expect, test } from 'bun:test'
 
-import { parsePrView } from '../src/daemon/prfacts.js'
 import { PulseSync } from '../src/daemon/pulse-sync.js'
 import { buildCards } from '../src/model/cards.js'
 import { emptySnapshot, type Snapshot } from '../src/model/snapshot.js'
 import { desiredAsks } from '../src/pulse/asks.js'
 import type { PulseLink } from '../src/pulse/link.js'
-import { detail, epic, inbox, NOW, tasks } from './fixtures.js'
+import { detail, epic, inbox, NOW, READY, tasks } from './fixtures.js'
 
 function snapshot(down?: number): Snapshot {
   const t = tasks()
@@ -74,16 +73,10 @@ describe('lo viejo no se pregunta (T661)', () => {
 
   test('un PR mergeado o cerrado no se pregunta si mergear', () => {
     const snap = snapshot()
-    const ref = desiredAsks(snap).find((a) => a.kind === 'merge')!.ref
-    expect(desiredAsks(snap, { [ref]: { state: 'OPEN' } }).some((a) => a.kind === 'merge')).toBe(
-      true,
-    )
-    for (const state of ['MERGED', 'CLOSED'])
-      expect(desiredAsks(snap, { [ref]: { state } }).some((a) => a.kind === 'merge')).toBe(false)
-  })
-
-  test('gh pr view trae el estado', () => {
-    expect(parsePrView({ state: 'MERGED', reviews: [] }).state).toBe('MERGED')
-    expect(parsePrView({ reviews: [] }).state).toBeUndefined()
+    const ref = 'acme/lh-seller#4861'
+    const asks = (state: string) =>
+      desiredAsks(snap, { [ref]: { ...READY, state } }).some((a) => a.kind === 'merge')
+    expect(asks('OPEN')).toBe(true)
+    for (const state of ['MERGED', 'CLOSED']) expect(asks(state)).toBe(false)
   })
 })
