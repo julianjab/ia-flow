@@ -16,9 +16,15 @@ import { Runnable } from '../pipeline/Runnable.js'
 import { type ExitRoutes, resolveRoutes, routeTargets } from '../routing/ExitRoutes.js'
 import { unwrapConversation, wrapConversation } from './AgentConversation.js'
 import type { AgentDefinitionProps } from './AgentDefinition.js'
+import {
+  CONVERSATION_RESUME_HEADING,
+  type ContinuedConversation,
+  type ConversationLease,
+} from './ConversationMemory.js'
 import { PromptRenderer, type SystemPromptCatalog, withKeyedBrief } from './PromptRenderer.js'
 import {
   providerRegistry as defaultProviderRegistry,
+  type Provider,
   type ProviderRegistry,
   type ProviderRunOutput,
   toolsFor,
@@ -28,7 +34,7 @@ import { ProviderSelector, type SelectedProvider } from './ProviderSelector.js'
 import type { ToolInputSchema } from './SchemaTool.js'
 import { Toolset } from './Toolset.js'
 import { TurnProtocol } from './TurnProtocol.js'
-import { inboxTag, providerTag } from './tracing.js'
+import { conversationTag, inboxTag, providerTag } from './tracing.js'
 import type { Waiting } from './WaitTool.js'
 
 /** La rama por la que despierta un agente que esperaba (`wait_for_event`): llegó su evento. */
@@ -71,6 +77,9 @@ export class Agent extends Runnable {
   private readonly renderer: PromptRenderer
   private readonly injects: EventFilter[]
   private resumable: Resumable | undefined
+  /** La conversación abierta de cada corrida en curso, por ejecución (`conversation:`): decide
+   *  qué se le inyecta a esa corrida. */
+  private readonly leases = new Map<string, ConversationLease>()
 
   constructor(
     definition: AgentDefinitionProps,
@@ -135,9 +144,12 @@ export class Agent extends Runnable {
     return this.resumable
   }
 
-  /** Si `event` pasa alguno de sus `injects`. */
-  override accepts(event: DomainEvent<any>): boolean {
-    return this.injects.some((filter) => filter.matches(event))
+  /** Si `event` pasa alguno de sus `injects` — y, con una conversación abierta en esa ejecución,
+   *  si es de esa misma conversación y quien escribe la puede ver (`ConversationLease.admits`). */
+  override accepts(event: DomainEvent<any>, executionId?: string): boolean {
+    if (!this.injects.some((filter) => filter.matches(event))) return false
+    const lease = executionId !== undefined ? this.leases.get(executionId) : undefined
+    return lease ? lease.admits(event) : true
   }
 
   async run(ctx: PipelineExecutionContext, input?: unknown): Promise<AgentRunResult> {
@@ -168,17 +180,57 @@ export class Agent extends Runnable {
       def.waits,
     )
     const tools = this.toolset.forRun(ctx, turn.tools)
+
+    // Un agente conversacional abre su conversación (y espera si otra corrida la tiene). Al
+    // retomar una espera no: sigue la conversación de la pausa.
+    const lease = resume ? undefined : await this.openConversation(ctx)
+    try {
+      return await this.runWith(
+        ctx,
+        { prompt, systemPrompts, variables, tools, turn, resume },
+        lease,
+      )
+    } finally {
+      lease?.release()
+    }
+  }
+
+  private async runWith(
+    ctx: PipelineExecutionContext,
+    run: {
+      prompt: string
+      systemPrompts: string[]
+      variables: NonNullable<AgentDefinitionProps['variables']>
+      tools: ReturnType<Toolset['forRun']>
+      turn: TurnProtocol
+      resume: StepResume | undefined
+    },
+    lease: ConversationLease | undefined,
+  ): Promise<AgentRunResult> {
+    const def = this.definition
+    const { prompt, systemPrompts, variables, tools, turn, resume } = run
+    const execution = ctx.execution
     const message = resume ? wakeMessage(resume) : undefined
     const saved = resume?.state !== undefined ? unwrapConversation(resume.state) : undefined
+    const stored = lease?.stored
 
     // Una conversación se retoma en el provider que la armó; si ya no es candidato, se empieza de
     // nuevo en el que toque, sabiendo qué pasó.
-    const selected = this.chosen(await this.selector.select(ctx, saved?.provider))
+    const selected = this.chosen(
+      await this.selector.select(ctx, saved?.provider ?? stored?.provider),
+    )
     const { candidate, provider } = selected
     const conversation =
       saved && (saved.provider === undefined || saved.provider === candidate.id)
         ? saved.conversation
         : undefined
+    // La de una ejecución anterior (`conversation:`): el turno nuevo es quién escribe y qué, y el
+    // prompt de este turno, rendido como siempre.
+    const continued =
+      stored && stored.provider === candidate.id && conversation === undefined
+        ? this.continued(lease as ConversationLease, stored, prompt)
+        : undefined
+    if (execution && lease) this.leases.set(execution.id, lease)
     execution?.enter(this)
     const output = await provider
       .run({
@@ -194,6 +246,8 @@ export class Agent extends Runnable {
         ...(ctx.signal ? { signal: ctx.signal } : {}),
         ...(execution ? { inbox: () => this.readInbox(execution) } : {}),
         ...(message && conversation !== undefined ? { resume: { conversation, message } } : {}),
+        ...(continued ? { resume: continued } : {}),
+        ...(lease ? { keepsConversation: true } : {}),
         ...(ctx.saveProgress
           ? {
               saveConversation: (state: unknown) =>
@@ -203,11 +257,68 @@ export class Agent extends Runnable {
       })
       .finally(() => {
         execution?.leave(this)
+        if (execution && lease) this.leases.delete(execution.id)
         selected.release()
         ctx.saveProgress?.(this, undefined)
       })
 
-    return { ...turn.resolve(output), provider: candidate.id }
+    const result = { ...turn.resolve(output), provider: candidate.id }
+    if (lease) await this.keepConversation(lease, provider, candidate.id, result)
+    return result
+  }
+
+  /** La conversación de este agente para el evento, si declara `conversation:` y el engine tiene
+   *  dónde guardarla. */
+  private async openConversation(
+    ctx: PipelineExecutionContext,
+  ): Promise<ConversationLease | undefined> {
+    const policy = this.definition.conversation
+    if (!policy || !ctx.conversations) return undefined
+    return ctx.conversations.open({ agentId: this.definition.id, policy, event: ctx.event })
+  }
+
+  /** Lo que se le pasa al provider para seguir una conversación guardada. Deja en la traza que
+   *  la retomó (`conversationTag`). */
+  @taggedSync(conversationTag)
+  private continued(
+    lease: ConversationLease,
+    stored: NonNullable<ConversationLease['stored']>,
+    prompt: string,
+  ): ContinuedConversation {
+    return {
+      conversation: stored.conversation,
+      message: `${lease.message}\n\n${prompt}`,
+      heading: CONVERSATION_RESUME_HEADING,
+    }
+  }
+
+  /** Guarda la conversación de una corrida que terminó bien: eligió una salida (no falló, no se
+   *  cortó, no cedió ni pausó). Una corrida que tira no llega acá: queda la anterior. */
+  private async keepConversation(
+    lease: ConversationLease,
+    provider: Provider,
+    providerId: string,
+    result: AgentRunResult,
+  ): Promise<void> {
+    const policy = this.definition.conversation
+    if (!policy || result.exit === undefined || result.output.conversation === undefined) return
+    if (!provider.keepConversation) {
+      this.log.warn(
+        `agente ${this.id}: el provider ${providerId} no sabe guardar conversaciones — la próxima arranca de cero`,
+      )
+      return
+    }
+    const kept = provider.keepConversation(result.output.conversation, {
+      maxTokens: policy.maxTokens,
+      maxToolResultChars: policy.maxToolResultChars,
+    })
+    if (!kept) return
+    try {
+      await lease.save(providerId, kept)
+    } catch (err) {
+      // Guardar es memoria, no el resultado: si falla, el turno ya está hecho.
+      this.log.warn(`agente ${this.id}: no pude guardar la conversación ${lease.id}: ${err}`)
+    }
   }
 
   /** El provider elegido, en la traza (`providerTag`). */

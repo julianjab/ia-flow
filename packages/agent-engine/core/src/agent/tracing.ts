@@ -4,6 +4,11 @@
 import type { TagOptions } from '@ia-flow/telemetry'
 import type { ExecutionHandle } from '../pipeline/Runnable.js'
 import type { Agent } from './Agent.js'
+import type {
+  ContinuedConversation,
+  ConversationLease,
+  StoredAgentConversation,
+} from './ConversationMemory.js'
 import type { SelectedProvider } from './ProviderSelector.js'
 
 /**
@@ -38,5 +43,26 @@ export const providerTag: TagOptions<Agent, [SelectedProvider], SelectedProvider
         `agente ${this.id} corre en ${selected.candidate.id}${selected.skipped.length > 0 ? ` (salteó: ${selected.skipped.join('; ')})` : ''}`,
       )
     }
+  },
+}
+
+/** Que el agente retomó una conversación guardada (`conversation:`): su id y cuántos turnos
+ *  traía — un span event `conversation.resumed` en el span del agente y un log. */
+export const conversationTag: TagOptions<
+  Agent,
+  [ConversationLease, StoredAgentConversation, string],
+  ContinuedConversation
+> = {
+  onResult(span, _result, lease, stored) {
+    span.setAttribute('ia.conversation.id', lease.id)
+    span.setAttribute('ia.conversation.turns', stored.turns)
+    span.addEvent('conversation.resumed', {
+      'ia.conversation.id': lease.id,
+      'ia.conversation.turns': stored.turns,
+    })
+    this.log.info(
+      `agente ${this.id} retomó la conversación ${lease.id} con ${stored.turns} turnos`,
+      { 'ia.conversation.id': lease.id, 'ia.conversation.turns': stored.turns },
+    )
   },
 }

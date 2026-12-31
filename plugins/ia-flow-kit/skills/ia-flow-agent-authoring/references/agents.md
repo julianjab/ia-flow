@@ -54,6 +54,7 @@ Entrada: `<id>` o `{ action, allowWrite?, with?, options? }`.
 | `onStart` | Pasos antes del modelo (sacar labels, `link_branch`). Si tira, el agente no arranca |
 | `injects` | `[{ on, when }]`: eventos que se le inyectan mientras corre en vez de esperar. Son TODO el filtro: excluí también lo que publica el engine (`<!-- ia-flow:`) |
 | `waits` | `{ on, defaultMinutes?, maxMinutes? }`: habilita `wait_for_event` (pausa a mitad del turno y sigue en la misma conversación) |
+| `conversation` | `{ by: slack.thread, ttlDays?, maxTokens?, maxToolResultChars? }`: retoma su conversación en el próximo `slack.message` del mismo hilo (en un privado, sólo quien la abrió). Ver «un agente que retoma su conversación por hilo» en el README del runner |
 | `maxConcurrent` | Tope de corridas de este agente entre todas las tasks |
 | `when` / `whenText` | Filtro del agente donde sea que corra (el del paso gana) |
 

@@ -85,6 +85,30 @@ describe('slackMessageEvent', () => {
     const dm = human({ kind: 'message', channel: 'D1', isDm: true })
     expect(slackMessageEvent(dm, 'UBOT').payload).toMatchObject({ isDm: true, channel: 'D1' })
   })
+  it('carries the thread key: the root ts in a thread, its own ts when it is the root', () => {
+    expect(slackMessageEvent(human(), 'UBOT').payload).toMatchObject({ threadKey: 'C1:10.1' })
+    const reply = human({ ts: '11.0', threadTs: '10.1', isThreadReply: true })
+    expect(slackMessageEvent(reply, 'UBOT').payload).toMatchObject({ threadKey: 'C1:10.1' })
+  })
+
+  it('says whether the channel is private: its type, its id, or private if unknown', () => {
+    const pub = human({ kind: 'message', channelType: 'channel' })
+    expect(slackMessageEvent(pub, 'UBOT').payload).toMatchObject({
+      channelType: 'channel',
+      isPrivate: false,
+    })
+    expect(slackMessageEvent(human({ channelType: 'group' }), 'UBOT').payload).toMatchObject({
+      isPrivate: true,
+    })
+    expect(slackMessageEvent(human({ channel: 'D1' }), 'UBOT').payload).toMatchObject({
+      isPrivate: true,
+    })
+    // Una mención (sin channel_type) en un C…: privado, salvo que el ingreso lo sepa.
+    expect(slackMessageEvent(human(), 'UBOT').payload).toMatchObject({ isPrivate: true })
+    expect(slackMessageEvent(human(), 'UBOT', undefined, false).payload).toMatchObject({
+      isPrivate: false,
+    })
+  })
 })
 
 describe('listenedTypes', () => {
@@ -342,7 +366,12 @@ describe('SLACK_MESSAGE_FIELDS', () => {
 
   it('declara exactamente lo que trae el slack.message, con raíz y sin ella', () => {
     const root = { text: 'x', fromBot: true, fromSelf: true, mentionsSelf: false, author: 'UB' }
-    const reply = human({ kind: 'message', threadTs: '9.0', isThreadReply: true })
+    const reply = human({
+      kind: 'message',
+      threadTs: '9.0',
+      isThreadReply: true,
+      channelType: 'channel',
+    })
     const declared = SLACK_MESSAGE_FIELDS.map((field) => field.path).sort()
     expect(leaves(slackMessageEvent(reply, 'UBOT', root).payload).sort()).toEqual(declared)
     for (const path of leaves(slackMessageEvent(human(), 'UBOT').payload)) {

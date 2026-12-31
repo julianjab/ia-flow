@@ -106,6 +106,19 @@ describe('parseSlackEvent: direct messages', () => {
       parseSlackEvent(payload({ ...dm, channel: 'C1', channel_type: 'channel' }), {})?.isDm,
     ).toBe(false)
   })
+
+  it('carries the channel_type Slack sends, and nothing when it does not (an app_mention)', () => {
+    const base = { type: 'message', user: 'U1', channel: 'C1', ts: '1.1', text: 'hola' }
+    for (const type of ['im', 'mpim', 'group', 'channel'] as const) {
+      expect(parseSlackEvent(payload({ ...base, channel_type: type }), {})?.channelType).toBe(type)
+    }
+    expect(parseSlackEvent(payload({ ...base, channel_type: 'otro' }), {})).not.toHaveProperty(
+      'channelType',
+    )
+    expect(parseSlackEvent(payload({ ...base, type: 'app_mention' }), {})).not.toHaveProperty(
+      'channelType',
+    )
+  })
 })
 
 describe('parseSlackHomeOpened', () => {

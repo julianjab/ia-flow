@@ -227,7 +227,7 @@ export class Execution {
    */
   inject(message: string, event: DomainEvent<any>): boolean {
     if (this.status !== 'running') return false
-    const accepting = this.activeSteps.filter((step) => step.accepts(event))
+    const accepting = this.activeSteps.filter((step) => step.accepts(event, this.id))
     if (accepting.length === 0) {
       this.inbox.miss(event)
       return false

@@ -1,4 +1,5 @@
 import { createLogger, inFreshContext, taggedSync, traced } from '@ia-flow/telemetry'
+import type { ConversationMemory } from '../agent/ConversationMemory.js'
 import { YIELD_TOOL_NAME } from '../agent/YieldTool.js'
 import type { CapabilityInvoker } from '../capability/Capabilities.js'
 import type { TextClassifier } from '../condition/TextClassifier.js'
@@ -90,6 +91,8 @@ export interface ExecutionCoordinatorOptions {
   listening?: () => boolean
   /** A quién contarle lo que pasó con un evento (ver `EngineOptions.feedback`). */
   feedback?: EventFeedback
+  /** La memoria de los agentes conversacionales (`ctx.conversations`). */
+  conversations?: ConversationMemory
 }
 
 function defaultInterruptReason(event: DomainEvent<any>, pipeline: Pipeline): string {
@@ -118,6 +121,7 @@ export class ExecutionCoordinator {
   private readonly classifier?: TextClassifier
   private readonly capabilities?: CapabilityInvoker
   private readonly limits?: ConcurrencyLimits
+  private readonly conversations?: ConversationMemory
   private readonly launcher: RunLauncher
   private readonly revalidate?: Revalidate
   private readonly listening?: () => boolean
@@ -148,6 +152,7 @@ export class ExecutionCoordinator {
     this.formatMessage = opts.formatMessage
     this.redispatch = opts.redispatch
     this.classifier = opts.classifier
+    this.conversations = opts.conversations
     this.capabilities = opts.capabilities
     this.limits = opts.limits
     this.selfOriginated = opts.selfOriginated ?? (() => false)
@@ -550,6 +555,7 @@ export class ExecutionCoordinator {
       ...(this.classifier ? { classifier: this.classifier } : {}),
       ...(this.capabilities ? { capabilities: this.capabilities } : {}),
       ...(this.limits ? { limits: this.limits } : {}),
+      ...(this.conversations ? { conversations: this.conversations } : {}),
       ...(execution ? { execution } : {}),
     }
   }

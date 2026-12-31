@@ -11,6 +11,20 @@ export type {
   Tool,
   ToolOrigin,
 } from './agent/AgentDefinition.js'
+export type {
+  AgentConversationPolicy,
+  ContinuedConversation,
+  ConversationLease,
+  ConversationLimits,
+  ConversationMemory,
+  ConversationScope,
+  KeptConversation,
+  StoredAgentConversation,
+} from './agent/ConversationMemory.js'
+export {
+  CONVERSATION_DEFAULTS,
+  CONVERSATION_RESUME_HEADING,
+} from './agent/ConversationMemory.js'
 export { FAIL_TOOL_NAME, FailTool } from './agent/FailTool.js'
 export type { RenderedPrompt, SystemPromptCatalog } from './agent/PromptRenderer.js'
 export { PromptRenderer } from './agent/PromptRenderer.js'

@@ -30,6 +30,7 @@ import { registerVirtualModules } from './bundle/register.js'
 import { parseArgs, parseIssueTarget, type RunnerArgs, USAGE } from './cli.js'
 import { applyRunnerEnv, loadRunnerConfig, type RunnerConfig } from './config/RunnerConfig.js'
 import { defaultWorkspaceRoot, runnerHome } from './config/runnerHome.js'
+import { AgentConversations } from './engine/agentConversations.js'
 import { withImplicitFlows } from './engine/implicitFlows.js'
 import { serve } from './http/serve.js'
 import { mountInbox } from './inbox/mountInbox.js'
@@ -507,6 +508,7 @@ async function main(): Promise<'serving' | 'done'> {
     workspaceDir: process.env.WORKSPACE_DIR,
     log,
     dispatchJournal: store.dispatchJournal,
+    conversations: new AgentConversations(store.agentConversations),
     ...(mcpHost ? { mcpHost } : {}),
     ...appOptions(appStore),
   })

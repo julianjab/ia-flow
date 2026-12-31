@@ -2,6 +2,7 @@ import {
   type Action,
   Agent,
   AllowedAction,
+  CONVERSATION_DEFAULTS,
   Condition,
   type ConditionRow,
   DONE_EXIT,
@@ -231,6 +232,9 @@ export class SourceBuilder {
               when: this.conditions(filter.on, filter.when, where(`injects[${i}].when`)),
             })),
             ...(doc.waits ? { waits: doc.waits } : {}),
+            ...(doc.conversation
+              ? { conversation: { ...CONVERSATION_DEFAULTS, ...doc.conversation } }
+              : {}),
             ...(doc.maxConcurrent !== undefined ? { maxConcurrent: doc.maxConcurrent } : {}),
             providerConfig: doc.providerConfig,
             mcpServers: this.mcpServers(doc.mcpServers, where('mcpServers')),

@@ -1421,6 +1421,34 @@ describe('AnthropicProvider.run', () => {
       ])
     })
 
+    it('a conversation from another execution comes back as a new user turn, with its heading', async () => {
+      const fetchImpl = vi.fn(async () => endTurn())
+      const conversation = [
+        { role: 'user', content: 'hola' },
+        { role: 'assistant', content: 'buenas' },
+      ]
+
+      await provider(fetchImpl).run(
+        ctxFor({
+          resume: { conversation, message: 'Mensaje de <@U1>: y?', heading: '[Nuevo turno]' },
+        }),
+      )
+
+      expect(sentMessages(fetchImpl)).toEqual([
+        ...conversation,
+        { role: 'user', content: [{ type: 'text', text: '[Nuevo turno]\nMensaje de <@U1>: y?' }] },
+      ])
+    })
+
+    it('returns its conversation when it closes with text (end_turn), if asked to keep it', async () => {
+      const fetchImpl = vi.fn(async () => endTurn())
+      const output = await provider(fetchImpl).run(ctxFor({ keepsConversation: true }))
+      expect(output.conversation).toEqual([
+        { role: 'user', content: 'hola' },
+        { role: 'assistant', content: [{ type: 'text', text: 'listo' }] },
+      ])
+    })
+
     it('ignores a conversation that is not its own and starts from the prompt', async () => {
       const fetchImpl = vi.fn(async () => endTurn())
       await provider(fetchImpl).run(ctxFor({ resume: { conversation: 'otra cosa', message: 'x' } }))

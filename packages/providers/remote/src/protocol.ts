@@ -164,7 +164,13 @@ export const HostTask = z.strictObject({
   workspaceTools: z.array(WorkspaceToolSpec),
   /** Retomar una conversación (opaca: la armó el provider del host y la guardó por
    *  `/conversation`) con lo que pasó mientras tanto. */
-  resume: z.strictObject({ conversation: z.unknown(), message: z.string() }).optional(),
+  resume: z
+    .strictObject({
+      conversation: z.unknown(),
+      message: z.string(),
+      heading: z.string().optional(),
+    })
+    .optional(),
   /** El evento de la corrida: de él sale el worktree, como en el runner. */
   event: z.strictObject({
     id: z.string(),

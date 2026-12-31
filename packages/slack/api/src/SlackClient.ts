@@ -177,6 +177,17 @@ export class SlackClient {
     return messages
   }
 
+  /**
+   * Si un canal es privado (DM, DM de grupo o canal privado), por `conversations.info`. Pide
+   * `channels:read`/`groups:read`/`im:read`/`mpim:read` según el canal; sin el scope, tira.
+   */
+  async channelIsPrivate(channel: string): Promise<boolean> {
+    const { channel: info } = await this.call<{
+      channel: { is_private?: boolean; is_im?: boolean; is_mpim?: boolean }
+    }>('conversations.info', { channel })
+    return info.is_private === true || info.is_im === true || info.is_mpim === true
+  }
+
   /** El nombre visible de un usuario (cacheado). Si no se puede resolver, su id. */
   async userName(userId: string): Promise<string> {
     const cached = this.names.get(userId)
