@@ -50,7 +50,7 @@ function fakeTermd() {
     ask: async (req: { key: string }) => {
       const same = asks.find((a) => a.key === req.key)
       if (same) return same
-      const a = { id: `ask-${asks.length + 1}`, key: req.key, state: 'open' }
+      const a = { ...req, id: `ask-${asks.length + 1}`, state: 'open' }
       asks.push(a)
       return a
     },

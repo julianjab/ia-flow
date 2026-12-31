@@ -106,6 +106,15 @@ function rig() {
     stuck: false,
     /** pulse-termd no contesta al crear una pregunta. */
     askHangs: false,
+    /** pulse-termd crea la próxima, pero la respuesta no llega. */
+    loseReply: false,
+    /** pulse-termd crea la pregunta y no contesta nunca. */
+    diesAsking: false,
+    unaskFails: false,
+    /** pulse-termd contesta sin `meta`. */
+    noMeta: false,
+    /** Lo que tarda leer un PR. */
+    reading: undefined as (() => Promise<void>) | undefined,
     /** Las que pulse-termd rechaza. */
     refuse: undefined as ((req: any) => boolean) | undefined,
     /** Lo que pasa mientras el asistente contesta la segunda vuelta. */
@@ -128,7 +137,10 @@ function rig() {
           return w.result
         },
         prd: async (ref) => (ref === PRD_REF ? w.prd : undefined),
-        prFacts: async () => (w.stuck ? new Promise(() => {}) : w.facts),
+        prFacts: async () => {
+          await w.reading?.()
+          return w.stuck ? new Promise(() => {}) : w.facts
+        },
         afterAction: () => {},
         reruns: {
           detail: (ref) => ({ ...detail(ref), events: w.events, executions: w.runs }),
@@ -188,9 +200,15 @@ function rig() {
         state: 'open',
       }
       asks.push(a)
-      return a
+      if (w.diesAsking) return new Promise(() => {})
+      if (w.loseReply) {
+        w.loseReply = false
+        throw new Error('pulse-termd no contestó a tiempo')
+      }
+      return w.noMeta ? { ...a, meta: undefined } : a
     },
     unask: async (id: string) => {
+      if (w.unaskFails) throw new Error('no')
       const a = asks.find((x) => x.id === id)
       if (a) a.state = 'withdrawn'
       return a
@@ -1416,4 +1434,224 @@ test('del texto de un PRD no queda medio emoji al cortarlo', () => {
   // una mitad suelta no pasa por UTF-8: vuelve cambiada
   expect(Buffer.from(d).toString()).toBe(d)
   expect(prdOf('a\r\nb ').hash).toBe(prdOf('a\nb').hash)
+})
+
+describe('la pregunta que devuelve pulse-termd puede ser una vieja con la misma key', () => {
+  const KINDS = [
+    {
+      kind: 'prd',
+      ref: PRD_REF,
+      action: 'approve_prd',
+      change: (w: ReturnType<typeof rig>) => {
+        w.prd = prdOf('Otro PRD.')
+      },
+    },
+    {
+      kind: 'merge',
+      ref: MERGE_REF,
+      action: 'merge',
+      change: (w: ReturnType<typeof rig>) => {
+        // lo que se ve es igual: sólo cambió el commit
+        w.facts = { ...READY, head: 'bbbbbbb2' }
+      },
+    },
+  ]
+  /** Se creó la pregunta y la respuesta de pulse-termd se perdió. */
+  const lost = async (kind: string) => {
+    const w = rig()
+    w.refuse = (r) => r.meta.kind !== kind
+    w.loseReply = true
+    await w.s.sync(snapshot())
+    expect(w.open(kind).length).toBe(1)
+    return { w, first: w.open(kind)[0] }
+  }
+
+  for (const { kind, ref, action, change } of KINDS) {
+    test(`${kind}: cambió antes del reintento: se retira y se pregunta por lo de ahora`, async () => {
+      const { w, first } = await lost(kind)
+      change(w)
+      await w.at(1)
+      expect(first.state).toBe('withdrawn')
+      expect(w.open(kind).length).toBe(1)
+      const now = w.open(kind)[0]
+      expect(now.key.length).toBeLessThan(90)
+      await w.answer(now, { option: 0 })
+      expect(w.ran).toEqual([[ref, action, undefined]])
+      // hecho, y la card todavía no se movió: la vieja no vuelve
+      await w.at(2)
+      expect(w.open(kind)).toEqual([])
+    })
+
+    test(`${kind}: contestó la vieja antes del reintento, y cambió: no corre y se dice`, async () => {
+      const { w, first } = await lost(kind)
+      await w.answer(first, { option: 0 })
+      change(w)
+      w.start()
+      await w.at(1)
+      await settle()
+      expect(w.ran).toEqual([])
+      expect(w.open(kind)[0].detail).toStartWith(
+        `Contestaste «${first.options[0]}» cuando esta pregunta decía otra cosa, y no se hizo nada.`,
+      )
+      await w.at(2)
+      expect(w.open(kind).length).toBe(1)
+    })
+
+    test(`${kind}: contestó la vieja antes del reintento, sin cambios: corre una vez`, async () => {
+      const { w, first } = await lost(kind)
+      await w.answer(first, { option: 0 })
+      w.start()
+      await w.at(1)
+      await settle()
+      await w.at(2)
+      expect(w.ran).toEqual([[ref, action, undefined]])
+    })
+
+    test(`${kind}: sin asks.json, con otra cosa abierta`, async () => {
+      const w = rig()
+      await w.s.sync(snapshot())
+      const first = w.open(kind)[0]
+      w.s.stop()
+      rmSync(w.file)
+      change(w)
+      w.start()
+      await w.at(1)
+      expect(first.state).toBe('withdrawn')
+      expect(w.open(kind).length).toBe(1)
+      // lo que no cambió se queda con la que había
+      expect(w.asks.filter((a) => a.meta.kind === 'doubt').length).toBe(1)
+    })
+
+    test(`${kind}: sin asks.json, una ya contestada no corre otra vez`, async () => {
+      const w = rig()
+      await w.s.sync(snapshot())
+      await w.answer(w.open(kind)[0], { option: 0 })
+      expect(w.ran.length).toBe(1)
+      w.s.stop()
+      rmSync(w.file)
+      w.start()
+      await w.at(1)
+      await settle()
+      expect(w.ran.length).toBe(1)
+      expect(w.open(kind)[0].detail).toStartWith('Contestaste «')
+      expect(w.open(kind)[0].detail).toContain('no sé si se hizo')
+      await w.at(2)
+      expect(w.open(kind).length).toBe(1)
+    })
+  }
+
+  test('una duda con otras opciones tampoco corre la que ocupa ese lugar', async () => {
+    const { w, first } = await lost('doubt')
+    await w.answer(first, { option: 0 })
+    const now = Date.now() + MIN
+    const snap = snapshot(now)
+    for (const c of snap.cards) if (c.agent_options) c.agent_options = ['Borrar todo', 'Nada']
+    await w.s.sync(snap, now)
+    await settle()
+    expect(w.ran).toEqual([])
+    expect(w.open('doubt')[0].options[0]).toBe('Borrar todo')
+  })
+
+  test('si no se puede retirar la vieja, no quedan dos: se intenta después', async () => {
+    const { w, first } = await lost('prd')
+    w.prd = prdOf('Otro PRD.')
+    w.unaskFails = true
+    await w.at(1)
+    expect(w.open('prd')).toEqual([first])
+    w.unaskFails = false
+    await w.at(3)
+    expect(w.open('prd').length).toBe(1)
+    expect(w.open('prd')[0].detail).toContain('Otro PRD.')
+  })
+
+  test('un pulse-termd que no devuelve `meta` no hace preguntar sin fin', async () => {
+    const w = rig()
+    w.noMeta = true
+    await w.s.sync(snapshot())
+    await w.at(1)
+    expect(w.open('merge').length).toBe(1)
+    expect(w.asks.filter((a) => a.meta.kind === 'merge').length).toBe(2)
+  })
+
+  test('una que Julián descartó vuelve sólo si ahora decide otra cosa', async () => {
+    const dismissed = async (kind: string) => {
+      const { w, first } = await lost(kind)
+      first.state = 'withdrawn'
+      first.dismissed_by = 'window'
+      return w
+    }
+    const same = await dismissed('prd')
+    await same.at(1)
+    expect(same.open('prd')).toEqual([])
+
+    const changed = await dismissed('prd')
+    changed.prd = prdOf('Otro PRD.')
+    await changed.at(1)
+    expect(changed.open('prd').length).toBe(1)
+
+    const doubt = await dismissed('doubt')
+    const now = Date.now() + MIN
+    const snap = snapshot(now)
+    for (const c of snap.cards) if (c.agent_options) c.title = 'Con otro título'
+    await doubt.s.sync(snap, now)
+    expect(doubt.open('doubt')).toEqual([])
+  })
+
+  test('el daemon muere justo al preguntar: lo contestado se cumple una vez', async () => {
+    const w = rig()
+    w.refuse = (r) => r.meta.kind !== 'prd'
+    w.diesAsking = true
+    void w.s.sync(snapshot())
+    await settle()
+    w.diesAsking = false
+    await w.answer(w.open('prd')[0], { option: 0 }, true)
+    w.start()
+    await w.at(1)
+    await settle()
+    expect(w.ran).toEqual([[PRD_REF, 'approve_prd', undefined]])
+  })
+
+  test('si falla al preguntar otra vez, se intenta después', async () => {
+    const { w } = await lost('prd')
+    w.prd = prdOf('Otro PRD.')
+    w.refuse = (r) => r.key.includes(':again-') || r.meta.kind !== 'prd'
+    await w.at(1)
+    expect(w.open('prd')).toEqual([])
+    w.refuse = undefined
+    w.start()
+    await w.at(3)
+    expect(w.open('prd')[0].detail).toContain('Otro PRD.')
+  })
+
+  test('lo mandado sin respuesta se olvida cuando la card ya no espera', async () => {
+    const { w } = await lost('prd')
+    const sent = async () => JSON.parse(await Bun.file(w.file).text()).sent as string[]
+    expect((await sent()).some((k) => k.includes(PRD_REF))).toBe(true)
+    await w.at(1, { prd: { build: true } })
+    expect((await sent()).some((k) => k.includes(PRD_REF))).toBe(false)
+  })
+})
+
+test('lo retenido que quedó en la caché de la vista se limpia en la primera vuelta', async () => {
+  const w = rig()
+  w.holds = { [MERGE_REF]: 'falta tu review' }
+  await w.s.sync(snapshot())
+  expect(w.holds).toEqual({})
+})
+
+test('gh se lee de a pocas cards a la vez', async () => {
+  const w = rig()
+  const snap = snapshot()
+  const merge = snap.cards.find((c) => c.ref === MERGE_REF)!
+  for (let i = 0; i < 11; i++) snap.cards.push({ ...merge, ref: `acme/web#${i}` })
+  let now = 0
+  let max = 0
+  w.reading = async () => {
+    max = Math.max(max, ++now)
+    await Bun.sleep(5)
+    now--
+  }
+  await w.s.sync(snap)
+  expect(w.open('merge').length).toBe(12)
+  expect(max).toBe(5)
 })

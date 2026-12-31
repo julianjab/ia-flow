@@ -11,8 +11,7 @@
  * sincronización a la vez.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-
-import { short } from '../model/cards.js'
+import { type Card, short } from '../model/cards.js'
 import { clip } from '../model/format.js'
 import type { Snapshot } from '../model/snapshot.js'
 import {
@@ -72,6 +71,8 @@ const DONE_DAYS = 14
 const HELD_MS = 30_000
 /** Cuánto se espera a que aparezca un check en un commit antes de preguntar sin ninguno. */
 const NO_CHECKS_MS = 5 * 60_000
+/** Cuántas cards se leen a la vez con `gh`: colgado, cada una tarda 20 s. */
+const READ_AT_ONCE = 5
 /** Cuánto se le da al asistente para explicar un fallo antes de que la pregunta vuelva sin él. */
 const EXPLAIN_MS = 150_000
 /**
@@ -112,6 +113,15 @@ function originalOf(spec: AskSpec): AskSpec | undefined {
 /** Si la que está abierta sigue siendo la que se haría ahora: el mismo commit, el mismo PRD. */
 const sameAsk = (o: Open, fresh: AskSpec): boolean =>
   !lasts(fresh.key) || fresh.head === o.spec.head
+
+/** `fn` con cada uno de `list`, de a `n`. */
+async function eachOf<T>(list: T[], n: number, fn: (x: T) => Promise<void>): Promise<void> {
+  const left = [...list]
+  const work = async () => {
+    for (let x = left.shift(); x !== undefined; x = left.shift()) await fn(x)
+  }
+  await Promise.all(Array.from({ length: n }, work))
+}
 
 /** Las que esperaban al runner, de `asks.json`. */
 function retriesOf(raw: unknown): Map<string, Retry> {
@@ -155,6 +165,10 @@ export class PulseSync {
   private stage = new Map<string, string>()
   /** Desde cuándo no tiene ningún check el commit de cada PR. */
   private bare = new Map<string, { head: string; at: number }>()
+  /** Ya se le dijo a la vista qué está retenido. */
+  private told = false
+  /** Las que se mandaron a pulse-termd y no se sabe si llegaron, por key. */
+  private sent = new Set<string>()
   /** Las que pulse-termd no aceptó, por `idOf`. */
   private refused = new Map<string, Refused>()
   /** Las revisiones que pidió y todavía no terminan, por `idOf`: al terminar se le pregunta otra vez, una. */
@@ -384,8 +398,7 @@ export class PulseSync {
 
   private async syncAsks(snap: Snapshot, now: number): Promise<void> {
     const prFacts: Record<string, PrFacts> = {}
-    for (const c of snap.cards) {
-      if (c.kind !== 'merge') continue
+    const merge = async (c: Card) => {
       // antes de preguntar, lo de ahora (no los 5 min de la caché): si el PR sigue abierto, su CI y sus reviews. Uno
       // que todavía no se puede preguntar se relee seguido, pero no en cada vuelta: puede pasar días así
       const asked = [...this.open.keys()].some((k) => k.startsWith(`iaflow:merge:${c.ref}:`))
@@ -403,15 +416,22 @@ export class PulseSync {
       else if (fresh || since === undefined) this.held.set(c.ref, now)
     }
     const prds: Record<string, Prd> = {}
-    for (const c of snap.cards.filter(asksPrd)) {
-      const prd =
+    const prd = async (c: Card) => {
+      const p =
         (await this.opts.prd(c.ref, c.since).catch(() => undefined)) ??
         this.shown(`iaflow:prd:${c.ref}`)?.prd
-      if (prd) prds[c.ref] = prd
+      if (p) prds[c.ref] = p
     }
+    await eachOf(
+      snap.cards.filter((c) => c.kind === 'merge' || asksPrd(c)),
+      READ_AT_ONCE,
+      (c) => (c.kind === 'merge' ? merge(c) : prd(c)),
+    )
     const want = desiredAsks(snap, prFacts, prds)
     const holds = holdsOf(snap, prFacts, prds)
-    if (JSON.stringify(holds) !== JSON.stringify(this.holds)) this.opts.holds?.(holds)
+    // la primera vez se dice siempre: la vista arranca con lo que quedó en su caché
+    if (!this.told || JSON.stringify(holds) !== JSON.stringify(this.holds)) this.opts.holds?.(holds)
+    this.told = true
     this.holds = holds
     for (const ref of [...this.held.keys()]) if (!(ref in this.holds)) this.held.delete(ref)
     const keys = new Set(want.map((s) => s.key))
@@ -481,6 +501,7 @@ export class PulseSync {
         `Escribiste: «${clip(p.text, 600)}»`,
         `iaflow:kept:${p.from.ref}`,
       )
+    for (const k of this.sent) if (!this.alive(idOf(k))) this.sent.delete(k)
     // la card dejó la etapa: si vuelve, es otra decisión
     const gone = [this.stage, this.answered, this.later].flatMap((m) => [...m.keys()])
     for (const id of new Set(gone.filter((x) => lasts(x) && !this.alive(x))))
@@ -591,14 +612,23 @@ export class PulseSync {
     }
   }
 
-  private async ask(raw: AskSpec): Promise<void> {
+  /** `fresh`: con una key recién hecha, que no puede tener una vieja. */
+  private async ask(raw: AskSpec, fresh = false): Promise<void> {
     const spec: AskSpec = {
       ...raw,
       ...(this.later.has(idOf(raw.key)) ? { lane: 'later' as const } : {}),
       // con ask_lane, la ventana confirma el merge; se decide al crearla, no al contestarla
       ...(raw.confirms ? { confirm_in_ask: confirmsInAsk(this.link.features) } : {}),
     }
-    const ask = await this.link.ask(askRequest(spec, this.link.features))
+    const req = askRequest(spec, this.link.features) as { meta: { seen: string } }
+    // si la respuesta se pierde, la que vuelva contestada es de este pedido y no se hizo
+    const before = this.sent.has(spec.key)
+    this.sent.add(spec.key)
+    this.save()
+    const ask = await this.link.ask(req)
+    const again = fresh ? undefined : this.stale(spec, ask, req.meta.seen, before)
+    if (again !== undefined) return this.askAgain(spec, ask, again)
+    this.sent.delete(spec.key)
     if (ask.deprecated) this.opts.log(`pulse-termd, ${spec.kind} de ${spec.ref}: ${ask.deprecated}`)
     this.retry.delete(idOf(spec.key))
     this.refused.delete(idOf(spec.key))
@@ -613,6 +643,41 @@ export class PulseSync {
     this.save()
     this.opts.log(`pregunta ${spec.kind} de ${spec.ref} (${ask.id})`)
     if (ask.state === 'answered' && ask.answer) await this.onAsk({ ...ask, key: spec.key })
+  }
+
+  /**
+   * Con una key que ya tenía, pulse-termd devuelve la pregunta vieja, también cerrada. Si no es la que se mandó
+   * (`meta.seen`) o ya se contestó y no se sabe si se cumplió, se pregunta otra vez: lo que dice arriba, o `undefined`
+   * si sirve. `before`: se había mandado antes y no se supo.
+   */
+  private stale(spec: AskSpec, ask: AskEvent, seen: string, before: boolean): string | undefined {
+    const same = ask.meta?.seen === seen
+    if (ask.state === 'answered' && !(same && before)) {
+      const said = clip(ask.answer?.note || ask.answer?.text || '', 600)
+      const when = same ? '' : ' cuando esta pregunta decía otra cosa'
+      return before
+        ? `Contestaste «${said}»${when}, y no se hizo nada.`
+        : `Contestaste «${said}»${when} y no sé si se hizo: míralo antes de decidir otra vez.`
+    }
+    // la que él descartó sigue descartada, salvo que ahora decida otra cosa
+    if (same || (ask.dismissed_by && !lasts(spec.key))) return undefined
+    return spec.kind === 'prd' ? PRD_CHANGED : ''
+  }
+
+  /** Retira la vieja y pregunta con otra key. Queda guardada antes: si algo falla, se intenta después. */
+  private async askAgain(spec: AskSpec, old: AskEvent, note: string): Promise<void> {
+    if (old.state !== 'answered' && old.state !== 'withdrawn') await this.link.unask(old.id)
+    this.opts.log(
+      `${spec.kind} de ${spec.ref}: ${old.id} es una vieja con su key, pregunto otra vez`,
+    )
+    const next = {
+      ...(note && !spec.top?.startsWith(note) ? withNote(spec, note) : spec),
+      key: follow(spec.key, 'again', Date.now()),
+    }
+    this.done.set(spec.key, Date.now())
+    this.retry.set(idOf(spec.key), { spec: next, at: 0 })
+    this.save()
+    await this.ask(next, true)
   }
 
   /** Una pregunta cambió en pulse-termd: si es nuestra y la contestaron, se hace lo que dijo, una vez. */
@@ -788,7 +853,8 @@ export class PulseSync {
     this.opts.log(`${plan.action} ${plan.ref}: falló (${result.status ?? 'sin respuesta'})`)
     const id = idOf(from.key)
     const at = Date.now()
-    if (result.status === undefined || result.status >= 500) {
+    // con un 2xx que no se entiende tampoco se sabe si se hizo
+    if (result.status === undefined || result.status < 400 || result.status >= 500) {
       const key = follow(from.key, 'again', at)
       this.retry.set(id, { spec: { ...withNote(from, retryNote(result)), key }, at })
       this.save()
@@ -837,6 +903,7 @@ export class PulseSync {
       }
       for (const [k, w] of Object.entries((raw?.reruns ?? {}) as Record<string, Rerun>))
         if (w?.ref && typeof w.at === 'number') this.reruns.set(k, w)
+      for (const k of raw?.sent ?? []) if (typeof k === 'string') this.sent.add(k)
       for (const l of (raw?.legacy ?? []) as { id: string; spec: AskSpec }[])
         if (l?.id && l.spec) this.legacy.push(l)
       const cut = Date.now() - DONE_DAYS * 86_400_000
@@ -892,6 +959,7 @@ export class PulseSync {
         stage: Object.fromEntries(this.stage),
         bare: Object.fromEntries(this.bare),
         legacy: this.legacy,
+        sent: [...this.sent],
         reruns: Object.fromEntries(this.reruns),
         doing: Object.fromEntries(this.doing),
         reads: this.reads.saved,

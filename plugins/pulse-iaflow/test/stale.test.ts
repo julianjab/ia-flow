@@ -43,7 +43,7 @@ function fakeLink() {
     notice: async () => ({}),
     ask: async (req: any) => {
       asked.push(req.key)
-      return { id: `ask-${asked.length}`, state: 'open' }
+      return { ...req, id: `ask-${asked.length}`, state: 'open' }
     },
   }
   return { link: link as unknown as PulseLink, asked }

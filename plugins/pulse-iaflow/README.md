@@ -58,7 +58,8 @@ del PR, hecho en cualquier lado, retira la suya.
 Con el CI en verde, al menos una aprobación de una persona, nadie pidiendo cambios y sin un review tuyo pendiente. No
 cuentan la aprobación de quien abrió el PR, la de un bot ni la de las cuentas de Ajustes › «Reviewers automáticos»
 (`review_bots`): GitHub las da como personas. Si falta algo, no te pregunta, y la card lo dice en Runner («sin
-preguntarte: falta tu review»); el PR se vuelve a leer con cada cambio del runner y cada 5 minutos.
+preguntarte: falta tu review»); mientras tanto el PR se vuelve a leer con los cambios del runner, como mucho cada 30
+segundos, y al menos cada 5 minutos.
 
 Un commit recién subido todavía no tiene checks: se espera a que aparezcan y, si a los 5 minutos no hay ninguno, te
 pregunta y dice «Este PR no tiene checks». Una aprobación de un commit anterior cuenta, y la pregunta lo dice («@ana
@@ -101,6 +102,9 @@ aprueba sólo el texto que viste: justo antes se lee otra vez y, si cambió algo
 aprueba y la pregunta vuelve con el de ahora. Si no se puede leer, no se pregunta ni se aprueba, y la card lo dice en
 Runner. Lo que escribes en un PRD se conserva mientras la card siga en su etapa.
 
+Lo que contestas vale para la pregunta que viste: si pulse-term devuelve una vieja que decía otra cosa, se retira y se
+pregunta otra vez, sin cumplir lo contestado en ella.
+
 Si pulse-term no acepta una pregunta, queda en el registro y se reintenta, cada vez menos seguido, sin frenar a las demás.
 
 `pulse-agent` se busca en `PULSE_AGENT`, después en PulseTerm.app (`~/Applications` y `/Applications`) y después en el
@@ -109,7 +113,7 @@ Si pulse-term no acepta una pregunta, queda en el registro y se reintenta, cada 
 Lo que escribes en el campo de una opción («Pedir cambios…», «Contestar…») va directo al issue, sin el asistente.
 
 
-
+## El token del runner
 
 pulse-iaflowd lo busca en este orden y nunca lo loguea, lo guarda en su carpeta ni lo manda por el
 socket de pulse-term:

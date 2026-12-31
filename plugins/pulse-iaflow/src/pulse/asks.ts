@@ -636,6 +636,8 @@ export function optionActions(spec: AskSpec): OptionAction[] {
   })
 }
 
+const sha = (v: unknown): string => createHash('sha256').update(JSON.stringify(v)).digest('hex')
+
 /** Lo que va en el pedido `ask` de pulse-termd (docs/protocol.md de pulse-term, «Para ordenarla y mostrarla»). */
 export function askRequest(spec: AskSpec, features: string[] = []): Record<string, unknown> {
   const confirms = (spec.confirms ?? [])
@@ -645,6 +647,8 @@ export function askRequest(spec: AskSpec, features: string[] = []): Record<strin
     .map((label, option) => (label ? { option, label } : null))
     .filter((n) => n !== null)
   const actions = optionActions(spec)
+  const { title, detail, options, head } = spec
+  const seen = sha([title, detail ?? '', options, confirms, actions, head ?? ''])
   return {
     owner: OWNER,
     tag: 'decision',
@@ -658,6 +662,8 @@ export function askRequest(spec: AskSpec, features: string[] = []): Record<strin
     meta: {
       ref: spec.ref,
       kind: spec.kind,
+      // lo que muestra y lo que corre: con una key ya usada, pulse-termd devuelve la vieja sin cambiarla
+      seen,
       ...(spec.detail_data ? { data: spec.detail_data } : {}),
     },
     // ask_lane: un pulse-termd sin esa feature los ignora

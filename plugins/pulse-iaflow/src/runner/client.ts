@@ -72,8 +72,8 @@ export class RunnerClient {
   }
 
   private async get<T>(path: string, schema: Schema<T>): Promise<T> {
-    const res = await this.send('GET', path)
-    return parse(schema, res, path)
+    const { json } = await this.send('GET', path)
+    return parse(schema, json, path)
   }
 
   private async send(
@@ -81,7 +81,7 @@ export class RunnerClient {
     path: string,
     body?: unknown,
     extra: Record<string, string> = {},
-  ): Promise<unknown> {
+  ): Promise<{ json: unknown; status: number }> {
     let res: Response
     try {
       res = await this.fetchImpl(`${this.opts.url}${path}`, {
@@ -104,14 +104,14 @@ export class RunnerClient {
       if (!res.ok) throw new RunnerError(`${method} ${path} → ${res.status}`, res.status)
       throw new RunnerError(`${method} ${path}: la respuesta no es JSON`, res.status)
     }
-    // Un rechazo firmado viene como `{ ok: false, message }` con su status: se devuelve tal cual.
+    // Un rechazo firmado viene como `{ ok: false, message }` con su status: se devuelven los dos.
     const signed = json && typeof json === 'object' && 'ok' in json && 'message' in json
     if (res.status === 401 && !signed) this.opts.onUnauthorized?.()
     if (!res.ok && !signed) {
       const detail = json?.message ?? json?.error ?? text.slice(0, 200)
       throw new RunnerError(`${method} ${path} → ${res.status}: ${detail}`, res.status)
     }
-    return json
+    return { json, status: res.status }
   }
 
   info(): Promise<RunnerInfo> {
@@ -143,20 +143,21 @@ export class RunnerClient {
     return this.get('/api/ingress/github/events?limit=200', EventLogEntrySchema.array())
   }
 
-  /** Una acción firmada (`x-github-token`): queda a nombre de quien la pide. */
+  /** Una acción firmada (`x-github-token`): queda a nombre de quien la pide. Un rechazo trae su `status`. */
   async action(
     ref: string,
     action: string,
     githubToken: string,
     extra: { comment?: string; pr?: number } = {},
-  ): Promise<TaskActionResult> {
-    const res = await this.send(
+  ): Promise<TaskActionResult & { status?: number }> {
+    const { json, status } = await this.send(
       'POST',
       `${taskPath(ref)}/actions`,
       { action, ...extra },
       { 'x-github-token': githubToken },
     )
-    return parse(TaskActionResultSchema, res, 'actions')
+    const result = parse(TaskActionResultSchema, json, 'actions')
+    return result.ok ? result : { ...result, status }
   }
 }
 
