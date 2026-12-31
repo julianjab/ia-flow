@@ -50,7 +50,8 @@ del PR, hecho en cualquier lado, retira la suya.
 «Otra respuesta» no se pierde: la lee el asistente de pulse-term (`pulse-agent ask --read-only --json`, puede leer
 el PR con `gh`, no corre nada) junto con la pregunta. Si está seguro, se hace lo que pide (un merge, con su
 confirmación de siempre); si no, te vuelve a preguntar con lo que entendió y lo que propone. En un PRD o una duda
-sólo va al issue, tal cual, si es claramente para él. Si falla (timeout, 429), la pregunta vuelve con lo que
+sólo va al issue, tal cual, si es claramente para él; si ya te había repreguntado, se publica tu primera respuesta
+cuando la confirmas, y cualquier otro texto se te muestra entero antes («Publicar» o «Corregir…»). Si falla (timeout, 429), la pregunta vuelve con lo que
 escribiste y «Reintentar».
 
 Lo que escribes en el campo de una opción («Pedir cambios…», «Contestar…») va directo al issue, sin el asistente.

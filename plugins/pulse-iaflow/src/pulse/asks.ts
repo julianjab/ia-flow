@@ -41,11 +41,12 @@ export type AskKind =
   | 'doubt_text'
   | 'assist'
   | 'assist_failed'
+  | 'publish'
 
 /** Lo que corre una opción propuesta por el asistente: una acción del runner (con su comentario) o `later`. */
 export type Choice = { label: string; action: string; comment?: string }
 
-/** Lo que Julián escribió y a qué pregunta, en las que vuelven del asistente (`assist`, `assist_failed`). */
+/** Lo que Julián escribió y a qué pregunta, en las que vuelven del asistente (`assist`, `assist_failed`, `publish`). */
 export type Said = { text: string; from: AskSpec; before?: string[] }
 
 export type AskSpec = {
@@ -378,14 +379,13 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
       return free ? assist(free) : written(spec, 'answer_and_unblock', note, option)
     case 'assist':
     case 'assist_failed': {
-      // las que vuelven del asistente: otra respuesta escrita se lee otra vez (con lo de antes, si ésta ya se
-      // leyó); «Reintentar» lee lo mismo; una opción de la pregunta de antes corre como ahí, con la key de ésta
+      // las que vuelven del asistente: otra respuesta escrita se lee otra vez, con lo de antes (también si el
+      // asistente falló y no lo leyó); «Reintentar» lee lo mismo; una opción de la pregunta de antes corre como ahí, con la key de ésta
       // (la confirmación de un merge es otra pregunta que la de la vez anterior) y sin `where`: el merge pasa
       // por su confirmación
       const said = spec.said
       if (!said) return { do: 'nothing' }
-      const read = spec.kind === 'assist' ? [...(said.before ?? []), said.text] : said.before
-      if (free) return { do: 'assist', text: free, from: said.from, before: read }
+      if (free) return readAgain(said, free)
       if (option === 0 && spec.kind === 'assist_failed')
         return { do: 'assist', text: said.text, from: said.from, before: said.before }
       if (option === undefined || picked === undefined) return { do: 'nothing' }
@@ -397,8 +397,21 @@ export function planFor(spec: AskSpec, raw: AnswerIn): Plan {
         note,
       })
     }
+    case 'publish': {
+      // «Publicar» corre por su `choices`; corregir, en su campo o en «Otra respuesta», se lee con todo lo de antes
+      const text = free ?? note
+      if (spec.said && text) return readAgain(spec.said, text)
+      return option !== undefined ? { do: 'later' } : { do: 'nothing' }
+    }
   }
 }
+
+const readAgain = (said: Said, text: string): Plan => ({
+  do: 'assist',
+  text,
+  from: said.from,
+  before: [...(said.before ?? []), said.text],
+})
 
 /** La segunda pregunta, la de escribir: lo escrito corre `action`. La opción que abre el campo, contestada sin nada
  *  (el teléfono, un pulse-termd sin `ask_note`), no se pierde: vuelve a preguntarse. */
