@@ -11,12 +11,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
 
-import { LABEL, plist } from '../src/daemon/launchd.js'
+import { LABEL, plist, stableBun } from '../src/daemon/launchd.js'
 import { lockHolder, lockPath, pidAlive } from '../src/daemon/lock.js'
 import { FakeRunner, RUNNER_TOKEN } from './fake-runner.js'
 
@@ -99,6 +101,27 @@ test('el plist: rutas absolutas, KeepAlive, el log y lo que hay que escapar', ()
   expect(p).toContain('<key>KeepAlive</key><true/>')
   expect(p).toContain('<key>X</key><string>&lt;1&gt;</string>')
   expect(plist({ bun: 'b', main: 'm', log: 'l' })).not.toContain('EnvironmentVariables')
+})
+
+test('el bun de Homebrew queda por su link: actualizarlo no rompe el LaunchAgent', () => {
+  const brew = join(realpathSync(dir), 'brew')
+  const at = (v: string) => `${brew}/Cellar/bun/${v}/bin/bun`
+  program(at('1.4.4'), 'exit 0')
+  expect(stableBun(at('1.4.4'))).toBe(at('1.4.4')) // sin link
+  mkdirSync(`${brew}/opt`)
+  symlinkSync('../Cellar/bun/1.4.4', `${brew}/opt/bun`)
+  const kept = stableBun(at('1.4.4'))
+  expect(kept).toBe(`${brew}/opt/bun/bin/bun`)
+
+  // `brew upgrade`: la carpeta de antes se va y el link pasa a la nueva
+  program(at('1.4.5'), 'exit 0')
+  rmSync(`${brew}/opt/bun`)
+  symlinkSync('../Cellar/bun/1.4.5', `${brew}/opt/bun`)
+  expect(stableBun(at('1.4.4'))).toBe(at('1.4.4')) // el link lleva a otro
+  rmSync(`${brew}/Cellar/bun/1.4.4`, { recursive: true })
+  expect(existsSync(kept)).toBe(true)
+
+  expect(stableBun('/Users/x/.bun/bin/bun')).toBe('/Users/x/.bun/bin/bun')
 })
 
 test('el manifiesto declara el mismo LaunchAgent y «Activo» lo pone y lo quita', () => {

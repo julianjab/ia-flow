@@ -3,12 +3,12 @@
  * que arranca con la sesión y `KeepAlive` lo relanza si se cae. pulse-termd no lo arranca. Antes «Activo» lo lanzaba
  * suelto y un reinicio de la Mac lo dejaba apagado sin avisar.
  *
- * Corre `bun --no-env-file <main.ts> daemon` con rutas absolutas, desde el checkout donde se corrió `self enable`.
+ * Corre `bun --no-env-file <main.ts> daemon` con rutas absolutas (la de bun, sin su versión: `stableBun`), desde el checkout donde se corrió `self enable`.
  * Los tests no tocan los LaunchAgents de Julián: `PULSE_IAFLOW_LAUNCH_AGENTS` y `PULSE_IAFLOW_LAUNCHCTL` apuntan a
  * una carpeta y un launchctl falsos.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -25,6 +25,21 @@ export const plistPath = () => join(agentsDir(), `${LABEL}.plist`)
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const unxml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+
+/**
+ * La ruta de `bun` que sobrevive a actualizarlo. Homebrew lo deja en `Cellar/bun/<versión>/bin/bun`, y al actualizar
+ * borra esa carpeta: `opt/bun` es su link a la que esté instalada. Sin ese link, o si lleva a otro bun, la misma.
+ */
+export function stableBun(exec: string): string {
+  const m = /^(.*)\/Cellar\/([^/]+)\/[^/]+\/(.+)$/.exec(exec)
+  if (!m) return exec
+  const link = `${m[1]}/opt/${m[2]}/${m[3]}`
+  try {
+    return realpathSync(link) === realpathSync(exec) ? link : exec
+  } catch {
+    return exec
+  }
+}
 
 /** El plist. Puro. */
 export function plist(p: {
@@ -92,7 +107,7 @@ export async function enable(o: {
     PASSED.flatMap((k) => (process.env[k] ? [[k, process.env[k] as string]] : [])),
   )
   const log = join(o.home, 'launchd.log')
-  writeFileSync(plistPath(), plist({ bun: process.execPath, main: o.main, log, env }))
+  writeFileSync(plistPath(), plist({ bun: stableBun(process.execPath), main: o.main, log, env }))
   await bootstrap()
   return `pulse-iaflowd queda como LaunchAgent (${o.main})`
 }
