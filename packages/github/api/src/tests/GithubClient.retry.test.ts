@@ -164,6 +164,24 @@ describe('GithubClient — límite secundario', () => {
     expect(error).toBeInstanceOf(GithubApiError)
     expect(error.transient).toBe(true)
   })
+
+  it('GraphQL con la cuota ya agotada también es transient y dice cuánto esperar', async () => {
+    const reset = Math.floor(Date.now() / 1000) + 1800
+    const { client } = clientWith([
+      () =>
+        new Response(
+          '{"errors":[{"type":"RATE_LIMIT","message":"API rate limit already exceeded for installation ID 1."}]}',
+          {
+            status: 200,
+            headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) },
+          },
+        ),
+    ])
+
+    const error = await failure(client.graphql('query { x }'))
+    expect(error.transient).toBe(true)
+    expect(error.retryAfterMs).toBeGreaterThan(0)
+  })
 })
 
 describe('GithubClient — 5xx y red', () => {

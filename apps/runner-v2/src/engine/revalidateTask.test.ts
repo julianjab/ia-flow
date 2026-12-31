@@ -86,6 +86,17 @@ describe('revalidateTask', () => {
     expect(fresh?.payload).toMatchObject({ item: { status: 'Build' } })
   })
 
+  it('un board que sabe leer una card sola no se relee entero', async () => {
+    const board = {
+      card: async () => card(),
+      invalidate: () => expect.unreachable(),
+      cards: async () => expect.unreachable(),
+    }
+    const boards = { of: () => board } as unknown as Pick<Boards, 'of'>
+    const fresh = await revalidateTask(boards)(labeled())
+    expect(fresh?.payload).toMatchObject({ item: { status: 'Build' } })
+  })
+
   it('una task que ya no está en el board, o un evento que no es de una task: no se sabe', async () => {
     const { boards } = boardsWith([card({ ref: 'otra/cosa#1' })])
     expect(await revalidateTask(boards)(labeled())).toBeUndefined()

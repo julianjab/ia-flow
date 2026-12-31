@@ -320,6 +320,32 @@ describe('InboxService', () => {
     expect(item).toMatchObject({ kind: 'doubt', agent_said: '¿Aplica a downgrades?' })
   })
 
+  it('the doubt carries the options the agent declared, never the ones in its text', async () => {
+    const doubt = async (options?: string[]) => {
+      const closed: Row = {
+        id: 'e2',
+        key: 'k',
+        task_ref: 'o/r#1',
+        pipeline_id: 'refine',
+        status: 'done',
+        started_at: '2026-09-29T10:00:00Z',
+        closed_at: '2026-09-29T10:10:00Z',
+        exit: 'doubt',
+        summary: '¿Cuál?\n- A\n- B',
+        ...(options ? { options } : {}),
+      }
+      const { inbox } = service(
+        [card('o/r#1', { status: 'Refine', labels: ['blocked'] })],
+        fakeActivity([closed]),
+      )
+      return InboxSchema.parse(await inbox.inbox()).items[0]
+    }
+    expect(await doubt(['A', 'B'])).toMatchObject({ kind: 'doubt', agent_options: ['A', 'B'] })
+    const plain = await doubt()
+    expect(plain?.kind).toBe('doubt')
+    expect(plain?.agent_options).toBeUndefined()
+  })
+
   it('explains with the last dispatched event, or a synthetic one of another type', async () => {
     const last: StoredEvent = {
       id: 'ev1',

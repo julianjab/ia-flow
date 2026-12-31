@@ -7,8 +7,11 @@ import type { RunLauncher } from './RunLauncher.js'
 
 /** La espera antes del primer reintento; se duplica en cada uno. */
 export const TRANSIENT_RETRY_BASE_MS = 60_000
-/** La espera más larga, aunque el upstream pida más. */
+/** La espera más larga del backoff propio, cuando el upstream no dice cuánto. */
 export const TRANSIENT_RETRY_MAX_MS = 15 * 60_000
+/** La espera más larga que se le respeta al upstream: una cuota por hora vuelve en hasta 60 min, y
+ *  reintentar antes gasta los intentos contra el mismo límite. */
+export const TRANSIENT_RETRY_UPSTREAM_MAX_MS = 65 * 60_000
 
 export interface TransientRetriesOptions {
   planner: DispatchPlanner
@@ -43,7 +46,10 @@ export class TransientRetries {
   record(event: DomainEvent<any>, pipelineId: string, error: unknown, now = Date.now()): void {
     const attempt = event.transientRetries ?? 0
     const backoff = TRANSIENT_RETRY_BASE_MS * 2 ** attempt
-    const delay = Math.min(Math.max(backoff, retryAfterMsOf(error) ?? 0), TRANSIENT_RETRY_MAX_MS)
+    const delay = Math.max(
+      Math.min(backoff, TRANSIENT_RETRY_MAX_MS),
+      Math.min(retryAfterMsOf(error) ?? 0, TRANSIENT_RETRY_UPSTREAM_MAX_MS),
+    )
     const existing = this.scheduled.get(event.id)
     if (existing) {
       existing.pipelineIds.add(pipelineId)

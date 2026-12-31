@@ -37,6 +37,14 @@ export function withCard(event: DomainEvent<any>, card: BoardCard): DomainEvent<
   return { ...event, payload: { ...fresh, event: { payload: { ...fresh } } } }
 }
 
+async function freshCard(
+  board: ReturnType<Boards['of']>,
+  issue: string,
+): Promise<BoardCard | undefined> {
+  board.invalidate()
+  return (await board.cards()).find((candidate) => candidate.ref === issue)
+}
+
 export function revalidateTask(
   boards: Pick<Boards, 'of'>,
 ): (event: DomainEvent<any>) => Promise<DomainEvent<any> | undefined> {
@@ -47,9 +55,9 @@ export function revalidateTask(
       return undefined
     }
     const board = boards.of(projectId)
-    // La ejecución que la tuvo ocupada pudo mover la card hace segundos: nada de cache.
-    board.invalidate()
-    const card = (await board.cards()).find((candidate) => candidate.ref === issue)
+    // La ejecución que la tuvo ocupada pudo mover la card hace segundos: nada de cache. Sólo esa
+    // card: releer el board entero por cada evento que esperó agota la cuota de la App.
+    const card = board.card ? await board.card(issue) : await freshCard(board, issue)
     return card ? withCard(event, card) : undefined
   }
 }

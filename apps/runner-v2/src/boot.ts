@@ -79,6 +79,7 @@ import {
   installationServices,
   repoClients,
 } from './github/InstallationClients.js'
+import { EXIT_SCHEMAS } from './inbox/question.js'
 import { assertTaskActionsRegistered } from './inbox/TaskActionRunner.js'
 import { TaskDesk } from './inbox/TaskDesk.js'
 import { UserCommentLedger } from './intake/heldComments.js'
@@ -527,6 +528,8 @@ export async function mountRunner(cfg: RunnerConfig, opts: MountOptions): Promis
     // Un subagente hereda de su padre sólo la variante de lectura de cada MCP.
     readOnlyMcp: readOnlyMcpOf(cfg.mcp),
     systemPrompts: cfg.systemPrompts,
+    // `input:` de una salida por nombre (`question`: una pregunta con sus opciones).
+    schemas: EXIT_SCHEMAS,
     // Los eventos de una task y sus campos: un `when` sobre un campo que no existe no carga.
     events: taskEventCatalog(),
     // Lo que un evento del engine hereda de la task que lo originó (`deriveEvent`).

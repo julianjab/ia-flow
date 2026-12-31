@@ -125,6 +125,13 @@ export const ExecutionAgentSchema = z.object({
 })
 export type ExecutionAgent = z.infer<typeof ExecutionAgentSchema>
 
+/** Las respuestas que un agente declara para su pregunta (`options` de su salida): de 0 a 4. */
+export const AGENT_OPTIONS_MAX = 4
+export const AGENT_OPTION_LENGTH = 80
+export const AgentOptionsSchema = z
+  .array(z.string().trim().min(1).max(AGENT_OPTION_LENGTH))
+  .max(AGENT_OPTIONS_MAX)
+
 export const ExecutionSummarySchema = z.object({
   id: z.string(),
   pipeline_id: z.string(),
@@ -137,6 +144,8 @@ export const ExecutionSummarySchema = z.object({
   exit: z.string().optional(),
   /** Lo que el agente dijo al cerrar (su resumen): el texto de una salida que no es un fallo. */
   summary: z.string().optional(),
+  /** Las respuestas que declaró para la pregunta con la que cerró. Sin ellas, ausente. */
+  options: AgentOptionsSchema.optional(),
   /** Por qué falló, si falló: el motivo del agente (`fail_turn`) o el error del runner. */
   failure: z.object({ by: z.enum(['agent', 'runtime']), message: z.string() }).optional(),
   pause: z.object({ pause_id: z.string(), expires_at: z.string().optional() }).optional(),
@@ -194,6 +203,9 @@ export const InboxItemSchema = z.object({
   epic: TaskEpicSchema.optional(),
   /** Lo último que dijo el agente (su reporte o el motivo de su `fail_turn`). */
   agent_said: z.string().optional(),
+  /** Las respuestas que el agente declaró para su duda, la recomendada primero. Sin ellas, ausente:
+   *  no se deducen de `agent_said`. */
+  agent_options: AgentOptionsSchema.optional(),
   actions: z.array(TaskActionSchema),
   /** Cómo se llaman y qué piden las que declaró el proyecto (las otras las conoce el cliente). */
   action_defs: z.array(TaskActionDefSchema).optional(),

@@ -85,13 +85,14 @@ exits:
     default: { action: update_issue, with: { status: Build } }
   doubt:
     description: Falta una decisión de producto.   # sin default: vocabulario, la pipeline la reclama
+    input: question     # del runner: `options`, las respuestas posibles
 ```
 
 | Campo | Qué |
 | --- | --- |
 | `description` | Cuándo elegirla: lo único que el modelo lee de la salida |
 | `default` | Lo que corre si la pipeline no la reclama: pasos (acciones, una `pause`) o `end`. Sin él, la salida es vocabulario y la pipeline tiene que reclamarla en `outcomes` o no carga |
-| `input` | Campos propios que entrega (`{ <campo>: { type, description, optional? } }` o un schema del catálogo por nombre). Van en la raíz de `submit_<salida>` y en el `payload` del evento; `report` está reservado |
+| `input` | Campos propios que entrega (`{ <campo>: { type, description, optional? } }` o un schema del catálogo por nombre). Van en la raíz de `submit_<salida>` y en el `payload` del evento; `report` está reservado. El runner trae `question` (`input: question`): `options`, de 0 a 4 respuestas posibles, para una salida que deja una pregunta (`doubt`); llegan a la bandeja como `agent_options` y se ofrecen como botones |
 | `report` | El reporte de cierre sólo para esta salida (`null`: ninguno) |
 | `optional` | `true`: el agente la declara, pero sólo la ofrece el paso que la nombra en su `exits` (ver `pipelines.md` § "Las salidas de un paso"). En el resto de las pipelines el modelo no la ve y `outcomes` no la puede reclamar |
 

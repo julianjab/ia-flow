@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.57.1](https://github.com/julianjab/ia-flow/compare/v2.57.0...v2.57.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **runner:** releer el board cuesta menos y la cuota agotada se reintenta ([#557](https://github.com/julianjab/ia-flow/issues/557)) ([64614c4](https://github.com/julianjab/ia-flow/commit/64614c4b98e50922c6a759b8ed7d58d45c1e06fb))
+
+## [2.57.0](https://github.com/julianjab/ia-flow/compare/v2.56.0...v2.57.0) (2026-12-29)
+
+
+### Features
+
+* **pulse-iaflow:** el asistente lee la otra respuesta y formula las preguntas que no quedan claras (pulse-term/T1176) ([#551](https://github.com/julianjab/ia-flow/issues/551)) ([ad04731](https://github.com/julianjab/ia-flow/commit/ad04731d6aad84b566c07454c45c196e958f39b4))
+* **runner,pulse-iaflow:** las dudas llevan opciones declaradas y las preguntas dicen qué corren (pulse-term/T1217) ([#555](https://github.com/julianjab/ia-flow/issues/555)) ([9a6e9ff](https://github.com/julianjab/ia-flow/commit/9a6e9ff63a8dfebdb8b27611046711b46a94142d))
+
+
+### Bug Fixes
+
+* **provider-anthropic-api:** una corrida cortada desde afuera corta el pedido en curso (T391) ([#537](https://github.com/julianjab/ia-flow/issues/537)) ([579446f](https://github.com/julianjab/ia-flow/commit/579446f35385793823b4d7a26a4543678857219b))
+* **web:** Vite 6.4.6, sin las copias con la falla de seguridad ([#556](https://github.com/julianjab/ia-flow/issues/556)) ([436efda](https://github.com/julianjab/ia-flow/commit/436efda58311b8fdcf69e7090f7aa9709fab1223))
+
 ## [2.56.0](https://github.com/julianjab/ia-flow/compare/v2.55.0...v2.56.0) (2026-12-18)
 
 

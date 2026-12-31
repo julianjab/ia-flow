@@ -342,6 +342,27 @@ describe('SqliteTraceJournal + SqliteActivityReader: traces', () => {
     expect(reader.usageByModel('nada')).toEqual([])
   })
 
+  it('reads what the agent handed over in the fields of its exit; a truncated one is dropped', () => {
+    const { traces, reader } = setup()
+    const doubt = (exitInput?: string) =>
+      span({
+        name: 'agent refiner',
+        attributes: {
+          'ia.step.kind': 'agent',
+          'ia.agent.id': 'refiner',
+          'ia.agent.exit': 'doubt',
+          ...(exitInput === undefined ? {} : { 'ia.agent.exit_input': exitInput }),
+        },
+      })
+    traces.write(doubt('{"options":["Sí","No"]}'))
+    expect(reader.agentOutcome('exec-1')?.exitInput).toEqual({ options: ['Sí', 'No'] })
+    traces.write(doubt('{"options":["Sí"… (+9)'))
+    expect(reader.agentOutcome('exec-1')).toMatchObject({ exit: 'doubt' })
+    expect(reader.agentOutcome('exec-1')?.exitInput).toBeUndefined()
+    traces.write(doubt())
+    expect(reader.agentOutcome('exec-1')?.exitInput).toBeUndefined()
+  })
+
   it('reads how the last agent ended: exit, or who failed and why', () => {
     const { traces, reader } = setup()
     const agent = (attributes: Record<string, string>, overrides: Partial<TraceRecord> = {}) =>

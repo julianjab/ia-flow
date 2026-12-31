@@ -8,14 +8,9 @@ import { Condition, type ConditionRow } from '@ia-flow/agent-engine'
 import type { GithubClient } from '@ia-flow/github-api'
 import type { BoardCard, BoardEpic, BoardMeta } from '@ia-flow/github-tools'
 import { invalidateMemoized, memoize } from '@ia-flow/shared'
-import {
-  cardPeople,
-  ISSUE_PEOPLE,
-  PR_REVIEW_REQUESTS,
-  type RawIssuePeople,
-  type RawPrPeople,
-} from './cardPeople.js'
-import { PR_CI, prCi, type RawPrCi } from './prCi.js'
+import { issueQuery, itemsQuery, type Optional, prDetailsQuery } from './boardQueries.js'
+import { cardPeople, type RawIssuePeople, type RawPrPeople } from './cardPeople.js'
+import { prCi, type RawPrCi } from './prCi.js'
 
 export interface BoardSpec {
   projectId: string
@@ -108,14 +103,16 @@ interface RawBoardItem {
     state?: string
     repository?: { name: string; owner: { login: string } }
     labels?: { nodes: Array<{ name: string }> }
-    closedByPullRequestsReferences?: { nodes: Array<RawIssueRef & RawPrPeople & RawPrCi> }
+    closedByPullRequestsReferences?: {
+      nodes: Array<RawIssueRef & { id?: string } & RawPrPeople & RawPrCi>
+    }
     /** Las ramas vinculadas al issue y su PR abierto: el de un PR apilado, que GitHub no lista en
      *  `closedByPullRequestsReferences` (no vincula un PR que no apunta a la default branch). */
     linkedBranches?: {
       nodes: Array<{
         ref?: {
           associatedPullRequests?: {
-            nodes: Array<{ number: number; url?: string } & RawPrPeople & RawPrCi>
+            nodes: Array<{ id?: string; number: number; url?: string } & RawPrPeople & RawPrCi>
           }
         } | null
       }>
@@ -132,6 +129,24 @@ interface RawParent {
   subIssuesSummary?: { completed: number; total: number } | null
 }
 
+interface IssueItems {
+  repository?: {
+    issue?: {
+      projectItems: {
+        nodes: Array<RawBoardItem & { project?: { number: number; owner?: { login?: string } } }>
+      }
+    } | null
+  } | null
+}
+
+interface PrDetails {
+  nodes?: Array<({ id?: string } & RawPrPeople & RawPrCi) | null>
+}
+
+const REF_RE = /^([^/\s#]+)\/([^/\s#]+)#(\d+)$/
+/** Cuántos PRs entran en un `nodes(ids:)`. */
+const PRS_PER_QUERY = 100
+
 interface ItemsPage {
   repositoryOwner?: {
     projectV2?: {
@@ -140,69 +155,19 @@ interface ItemsPage {
   } | null
 }
 
-const ISSUE_REF = 'number state url repository { name owner { login } }'
-
-/** El PR que cierra la card, con el CI de su head. */
-const PR_REF = `${ISSUE_REF} ${PR_CI}`
-
-/** Lo que GitHub puede no exponer todavía: si la query lo rechaza, se pide sin eso. */
-interface Optional {
-  blockers: boolean
-  epic: boolean
-  /** `items(query: "is:open")`: GitHub filtra los cerrados de su lado. Un Project con historia
-   *  tiene mucho más cerrado que abierto (acme#119: 203 items, 28 abiertos): sin el filtro son
-   *  3 páginas pesadas en serie (~4,5 s); con él, una (~0,9 s). */
-  openOnly: boolean
-}
-
-const PARENT =
-  'parent { number title repository { name owner { login } } subIssuesSummary { completed total } }'
-
-const LINKED_PR = `linkedBranches(first: 5) { nodes { ref { associatedPullRequests(states: OPEN, first: 1) { nodes { number url ${PR_REVIEW_REQUESTS} ${PR_CI} } } } } }`
-
-const itemsQuery = (
-  { blockers, epic, openOnly }: Optional,
-  stacking: boolean,
-) => `query($owner: String!, $number: Int!, $after: String) {
-  repositoryOwner(login: $owner) {
-    ... on ProjectV2Owner {
-    projectV2(number: $number) {
-      items(first: 100, after: $after${openOnly ? ', query: "is:open"' : ''}) {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-          id updatedAt isArchived
-          fieldValues(first: 30) {
-            nodes {
-              ... on ProjectV2ItemFieldSingleSelectValue {
-                name
-                field { ... on ProjectV2SingleSelectField { name } }
-              }
-            }
-          }
-          content {
-            ... on Issue {
-              number title url state
-              repository { name owner { login } }
-              labels(first: 30) { nodes { name } }
-              ${ISSUE_PEOPLE}
-              closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { ${PR_REF} ${PR_REVIEW_REQUESTS} } }
-              ${stacking ? LINKED_PR : ''}
-              ${blockers ? `blockedBy(first: 20) { nodes { ${ISSUE_REF} } }` : ''}
-              ${epic ? PARENT : ''}
-            }
-          }
-        }
-      }
-    }
-    }
-  }
-}`
-
 /** Tope de páginas por board: 1000 cards. */
 const MAX_PAGES = 10
 
 const refOf = (issue: Pick<RawIssueRef, 'number' | 'repository'>): string =>
   `${issue.repository.owner.login}/${issue.repository.name}#${issue.number}`
+
+/** El PR que la card muestra: el abierto que la cierra o, si no hay, el de una rama vinculada. */
+function cardPr(issue: NonNullable<RawBoardItem['content']>) {
+  return (
+    issue.closedByPullRequestsReferences?.nodes.find((ref) => ref.state === 'OPEN') ??
+    issue.linkedBranches?.nodes.flatMap((node) => node.ref?.associatedPullRequests?.nodes ?? [])[0]
+  )
+}
 
 /** La épica de una card: su issue padre y cuántos de sus sub-issues cerraron. */
 export function toEpic(parent: RawParent | null | undefined): BoardEpic | undefined {
@@ -223,9 +188,7 @@ export function toBoardCard(item: RawBoardItem, spec: BoardSpec): BoardCard | un
   const labels = (issue.labels?.nodes ?? []).map((label) => label.name)
   const field = (name: string) =>
     item.fieldValues?.nodes.find((value) => value.field?.name === name)?.name
-  const pr =
-    issue.closedByPullRequestsReferences?.nodes.find((ref) => ref.state === 'OPEN') ??
-    issue.linkedBranches?.nodes.flatMap((node) => node.ref?.associatedPullRequests?.nodes ?? [])[0]
+  const pr = cardPr(issue)
   const status = field('Status')
   const taskType = field('Task Type')
   const epic = toEpic(issue.parent)
@@ -286,33 +249,75 @@ export class BoardReader {
     invalidateMemoized(this, 'cards')
   }
 
-  private async read(spec: BoardSpec): Promise<BoardCard[]> {
-    const cards: BoardCard[] = []
-    let after: string | null = null
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const data = await this.page(spec, after)
-      const items = data.repositoryOwner?.projectV2?.items
-      if (!items) {
-        throw new Error(`board ${spec.board.owner}#${spec.board.number}: no existe o no hay acceso`)
-      }
-      for (const item of items.nodes) {
-        const card = toBoardCard(item, spec)
-        if (card) cards.push(card)
-      }
-      if (!items.pageInfo.hasNextPage) break
-      after = items.pageInfo.endCursor
-    }
-    return cards
+  /** La card de un issue (`owner/repo#n`) en este board, leída ahora y sin paginar el board:
+   *  `undefined` si no está o ya cerró. */
+  async card(spec: BoardSpec, ref: string): Promise<BoardCard | undefined> {
+    const m = REF_RE.exec(ref)
+    if (!m) return undefined
+    const [, owner, repo, number] = m
+    const data = await this.query<IssueItems>(spec, issueQuery, {
+      owner,
+      repo,
+      number: Number(number),
+    })
+    const item = data.repository?.issue?.projectItems.nodes.find(
+      (node) =>
+        node.project?.number === spec.board.number &&
+        node.project.owner?.login?.toLowerCase() === spec.board.owner.toLowerCase(),
+    )
+    if (!item) return undefined
+    await this.fillPrs([item])
+    return toBoardCard(item, spec)
   }
 
-  private async page(spec: BoardSpec, after: string | null): Promise<ItemsPage> {
-    const variables = { owner: spec.board.owner, number: spec.board.number, after }
+  private async read(spec: BoardSpec): Promise<BoardCard[]> {
+    const items: RawBoardItem[] = []
+    let after: string | null = null
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const data: ItemsPage = await this.query<ItemsPage>(spec, itemsQuery, {
+        owner: spec.board.owner,
+        number: spec.board.number,
+        after,
+      })
+      const found = data.repositoryOwner?.projectV2?.items
+      if (!found) {
+        throw new Error(`board ${spec.board.owner}#${spec.board.number}: no existe o no hay acceso`)
+      }
+      items.push(...found.nodes)
+      if (!found.pageInfo.hasNextPage) break
+      after = found.pageInfo.endCursor
+    }
+    await this.fillPrs(items)
+    return items.flatMap((item) => toBoardCard(item, spec) ?? [])
+  }
+
+  /** El CI y los reviewers del PR de cada card, en una query aparte por id: pedidos dentro de la
+   *  del board se cobran por cada item, tenga PR o no. */
+  private async fillPrs(items: RawBoardItem[]): Promise<void> {
+    const prs = new Map<string, object[]>()
+    for (const { content } of items) {
+      const pr = content ? cardPr(content) : undefined
+      if (pr?.id) prs.set(pr.id, [...(prs.get(pr.id) ?? []), pr])
+    }
+    const ids = [...prs.keys()]
+    for (let from = 0; from < ids.length; from += PRS_PER_QUERY) {
+      const data = await this.client.graphql<PrDetails>(prDetailsQuery, {
+        ids: ids.slice(from, from + PRS_PER_QUERY),
+      })
+      for (const node of data.nodes ?? []) {
+        for (const pr of (node?.id && prs.get(node.id)) || []) Object.assign(pr, node)
+      }
+    }
+  }
+
+  private async query<T>(
+    spec: BoardSpec,
+    build: (optional: Optional, stacking: boolean) => string,
+    variables: Record<string, unknown>,
+  ): Promise<T> {
     for (;;) {
       try {
-        return await this.client.graphql<ItemsPage>(
-          itemsQuery(this.optional, spec.stacking === true),
-          variables,
-        )
+        return await this.client.graphql<T>(build(this.optional, spec.stacking === true), variables)
       } catch (err) {
         if (!this.degrade((err as Error).message)) throw err
       }

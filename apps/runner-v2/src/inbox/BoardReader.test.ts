@@ -278,6 +278,53 @@ describe('BoardReader', () => {
     expect(queries[1]).toContain('blockedBy')
   })
 
+  const stateOf = { state: 'OPEN', repository: { name: 'subs', owner: { login: 'acme' } } }
+
+  it('asks for the CI and reviewers of the PRs apart, only for the ones the cards show', async () => {
+    const calls: Array<{ query: string; variables: unknown }> = []
+    const client = {
+      graphql: async (query: string, variables: unknown) => {
+        calls.push({ query, variables })
+        if (query.includes('nodes(ids:')) {
+          const commits = { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] }
+          return { nodes: [{ id: 'PR_4', commits }] }
+        }
+        return page({
+          closedByPullRequestsReferences: {
+            nodes: [{ id: 'PR_4', number: 4, url: 'u', ...stateOf }],
+          },
+        })
+      },
+    } as unknown as GithubClient
+    const [card] = await new BoardReader(client).cards(spec)
+    expect(calls[0]?.query).not.toContain('statusCheckRollup')
+    expect(calls[1]?.variables).toEqual({ ids: ['PR_4'] })
+    expect(card?.ci).toBeDefined()
+  })
+
+  it('reads one card from its issue, the item of this project only', async () => {
+    const calls: unknown[] = []
+    const client = {
+      graphql: async (_query: string, variables: unknown) => {
+        calls.push(variables)
+        const inProject = (number: number, id: string) => ({
+          ...item({}, { id }),
+          project: { number, owner: { login: 'Acme' } },
+        })
+        return {
+          repository: {
+            issue: { projectItems: { nodes: [inProject(3, 'other'), inProject(119, 'mine')] } },
+          },
+        }
+      },
+    } as unknown as GithubClient
+    const reader = new BoardReader(client)
+    expect(await reader.card(spec, 'acme/subs#7')).toMatchObject({ itemId: 'mine' })
+    expect(calls).toEqual([{ owner: 'acme', repo: 'subs', number: 7 }])
+    const elsewhere = { ...spec, board: { owner: 'acme', number: 5 } }
+    expect(await reader.card(elsewhere, 'acme/subs#7')).toBeUndefined()
+  })
+
   it('an error that is not about an optional field still fails', async () => {
     const client = {
       graphql: async () => {

@@ -305,10 +305,7 @@ export class AnthropicProvider implements Provider {
     let emptyResponses = 0
     for (let round = 0; ; round++) {
       // Cortada desde afuera (quien la delegó la dio por terminada): no arranca otra vuelta.
-      if (ctx.signal?.aborted) {
-        const reason = typeof ctx.signal.reason === 'string' ? `: ${ctx.signal.reason}` : ''
-        return { outcome: 'error', summary: `la corrida se cortó desde afuera${reason}` }
-      }
+      if (ctx.signal?.aborted) return { outcome: 'error', summary: cutSummary(ctx.signal) }
       messages = await withInjectedMessages(messages, ctx.inbox)
       await opts.onCheckpoint?.(messages, ctx)
 
@@ -334,14 +331,26 @@ export class AnthropicProvider implements Provider {
         if (outputConfig) body.output_config = outputConfig
         const contextManagement = buildContextManagement(cfg.clearToolUses, thinking !== undefined)
         if (contextManagement) body.context_management = contextManagement
-        return this.send(body, round, { stream: useStream, extraBetas, maxRetries, onDelta })
+        return this.send(body, round, {
+          stream: useStream,
+          extraBetas,
+          maxRetries,
+          onDelta,
+          ...(ctx.signal ? { signal: ctx.signal } : {}),
+        })
       }
 
-      let data = await sendOnce(maxTokens)
-
-      if (data.stop_reason === 'max_tokens' && bumpOnTruncation) {
-        const bumped = Math.min(maxTokens * 2, MAX_TOKEN_BUMP_CEILING)
-        if (bumped > maxTokens) data = await sendOnce(bumped)
+      let data: AnthropicMessagesResponse
+      try {
+        data = await sendOnce(maxTokens)
+        if (data.stop_reason === 'max_tokens' && bumpOnTruncation) {
+          const bumped = Math.min(maxTokens * 2, MAX_TOKEN_BUMP_CEILING)
+          if (bumped > maxTokens) data = await sendOnce(bumped)
+        }
+      } catch (err) {
+        // Cortada a mitad de un pedido (el `fetch` o el stream): lo mismo que entre vueltas.
+        if (!ctx.signal?.aborted) throw err
+        return { outcome: 'error', summary: cutSummary(ctx.signal) }
       }
 
       // Un turno sin ningún bloque (visto: `stop_reason` tool_use o end_turn, 2 tokens de salida y
@@ -600,3 +609,9 @@ export class AnthropicProvider implements Provider {
 }
 
 export type { AnthropicClientOptions, AnthropicRetryInfo }
+
+/** Qué dice una corrida cortada desde afuera (quien la delegó la dio por terminada). */
+function cutSummary(signal: AbortSignal): string {
+  const reason = typeof signal.reason === 'string' ? `: ${signal.reason}` : ''
+  return `la corrida se cortó desde afuera${reason}`
+}
