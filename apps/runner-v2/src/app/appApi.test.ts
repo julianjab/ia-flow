@@ -175,6 +175,15 @@ describe('App API: scopes', () => {
     expect(reposOf(mounted, REPO_A)).toEqual(['acme/demo'])
   })
 
+  it('enabling without vars (as the App does) seeds the template with no reviewers (T277)', async () => {
+    const { call, mounted, app } = await start()
+    const { vars: _, ...bare } = repoFlow('demo')
+    const result = await flow(call, '/42/scopes/repo/1001/flow', bare)
+    expect(result).toMatchObject({ enabled: true, action: 'enabled' })
+    expect(app.definitions.source(REPO_A).read().source.doc.vars).toMatchObject({ reviewers: [] })
+    expect(reposOf(mounted, REPO_A)).toEqual(['acme/demo'])
+  })
+
   it('enabling a project mounts its Project v2 board', async () => {
     const { call, mounted } = await start()
     const result = await flow(call, '/42/scopes/project/3/flow', projectFlow(['acme/a', 'acme/b']))

@@ -18,8 +18,7 @@ const AUTHOR = /422[\s\S]*review cannot be requested from pull request author/i
 export const RequestPrReviewersInput = z.strictObject({
   reviewers: z
     .array(z.string().min(1))
-    .min(1)
-    .describe('Los logins de GitHub a los que se les pide review'),
+    .describe('Los logins de GitHub a los que se les pide review (sin ninguno, no se pide)'),
 })
 export type RequestPrReviewersInput = z.infer<typeof RequestPrReviewersInput>
 
@@ -35,6 +34,11 @@ export class RequestPrReviewersAction extends Action<typeof RequestPrReviewersIn
 
   async execute(input: RequestPrReviewersInput, ctx: PipelineExecutionContext): Promise<string> {
     const pr = prFrom(ctx)
+    // Sin revisores configurados (`vars.reviewers: []`) no hay a quién pedirle: el paso termina
+    // y lo dice, en vez de fallar o quedar esperando.
+    if (input.reviewers.length === 0) {
+      return `Review del PR #${pr.number} sin pedir: no hay revisores configurados`
+    }
     const current = await this.client.requestJson<{ user?: { login?: string } | null }>(
       `/repos/${pr.owner}/${pr.repo}/pulls/${pr.number}`,
     )

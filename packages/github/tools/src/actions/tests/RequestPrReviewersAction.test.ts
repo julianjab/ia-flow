@@ -48,6 +48,13 @@ describe('RequestPrReviewersAction', () => {
     expect(out).toBe('Review del PR #7 pedida a @a, @b')
   })
 
+  it('with no reviewers configured, requests nothing and says so (T277)', async () => {
+    const { requestJson, client } = fakeClient({ user: { login: 'autor' } })
+    const out = await new RequestPrReviewersAction(client).run(ctx(reviewEvent), { reviewers: [] })
+    expect(requestJson).not.toHaveBeenCalled()
+    expect(out).toBe('Review del PR #7 sin pedir: no hay revisores configurados')
+  })
+
   it('leaves the PR author out and requests the rest', async () => {
     const { requestJson, client } = fakeClient({ user: { login: 'autor' } })
     const out = await new RequestPrReviewersAction(client).run(ctx(reviewEvent), {
@@ -118,8 +125,8 @@ describe('RequestPrReviewersAction', () => {
     expect(requestJson).toHaveBeenCalledTimes(1)
   })
 
-  it('needs at least one reviewer', async () => {
+  it('still validates its input: a reviewer is a non-empty login', async () => {
     const action = new RequestPrReviewersAction({ requestJson: vi.fn() } as unknown as GithubClient)
-    await expect(action.run(ctx(reviewEvent), { reviewers: [] })).rejects.toThrow()
+    await expect(action.run(ctx(reviewEvent), { reviewers: [''] })).rejects.toThrow()
   })
 })
