@@ -107,6 +107,11 @@ describe('una respuesta escrita va al asistente', () => {
     expect(failed.spec.kind).toBe('assist_failed')
     expect(failed.spec.options[0]).toBe(RETRY)
     expect(failed.spec.detail).toContain('dime cómo va el CI')
+    // el campo de «Pedir cambios…» sigue en la que vuelve: escribir ahí no pasa por el asistente
+    expect(failed.spec.notes).toEqual([null, ...prd.notes!])
+    expect(
+      planFor(failed.spec, { option: 2, text: 'Pedir cambios…', note: 'falta X' }),
+    ).toMatchObject({ action: 'back_to_refine', comment: 'falta X' })
   })
 
   test('duda: la respuesta clara se publica tal cual; si no, no se publica', () => {
