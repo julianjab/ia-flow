@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.58.0](https://github.com/julianjab/ia-flow/compare/v2.57.1...v2.58.0) (2026-12-31)
+
+
+### Features
+
+* **pulse-iaflow:** cada respuesta hace lo que dice, y el merge se pregunta con el PR aprobado (pulse-term/T1479, pulse-term/T1480) ([#562](https://github.com/julianjab/ia-flow/issues/562)) ([3b96361](https://github.com/julianjab/ia-flow/commit/3b963618ccb485aa27fa5e34b7632fb4ec7ec66e))
+* **pulse-iaflow:** lo escrito en un PRD o una duda pasa por el asistente y el pie dice que lo lee (pulse-term/T1180) ([#553](https://github.com/julianjab/ia-flow/issues/553)) ([16c59cf](https://github.com/julianjab/ia-flow/commit/16c59cf39aae12cf886c017e3f194e66240054b3))
+
+
+### Bug Fixes
+
+* **pulse-iaflow:** arranca con la Mac, encuentra pulse-agent y no repite lo aplazado (pulse-term/T1469, pulse-term/T1470) ([#560](https://github.com/julianjab/ia-flow/issues/560)) ([09638be](https://github.com/julianjab/ia-flow/commit/09638be9b57dc0c39b8495104bdeed784ade1347))
+* **pulse-iaflow:** el LaunchAgent sigue arrancando al actualizar bun ([#561](https://github.com/julianjab/ia-flow/issues/561)) ([d622ade](https://github.com/julianjab/ia-flow/commit/d622adec71b2325dfc68df8202b6978ff19ec7db))
+
 ## [2.57.1](https://github.com/julianjab/ia-flow/compare/v2.57.0...v2.57.1) (2026-12-30)
 
 
