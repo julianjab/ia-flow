@@ -10,7 +10,7 @@ import { buildCards } from '../src/model/cards.js'
 import { emptySnapshot, type Snapshot } from '../src/model/snapshot.js'
 import { desiredAsks } from '../src/pulse/asks.js'
 import type { PulseLink } from '../src/pulse/link.js'
-import { detail, epic, inbox, NOW, READY, tasks } from './fixtures.js'
+import { detail, epic, inbox, NOW, PRDS, READY, tasks } from './fixtures.js'
 
 function snapshot(down?: number): Snapshot {
   const t = tasks()
@@ -55,6 +55,7 @@ function sync(link: PulseLink, facts: Record<string, any> = {}) {
     enabled: () => true,
     group: () => '',
     runAction: async () => ({ ok: true, message: '' }),
+    prd: async (ref) => PRDS[ref],
     prFacts: async (ref) => facts[ref],
     afterAction: () => {},
     log: () => {},

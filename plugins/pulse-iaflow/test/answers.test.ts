@@ -14,12 +14,13 @@ import { type ActionResult, PulseSync } from '../src/daemon/pulse-sync.js'
 import { nextTry } from '../src/daemon/reads.js'
 import { buildCards } from '../src/model/cards.js'
 import { emptySnapshot, type Snapshot } from '../src/model/snapshot.js'
-import { LATER } from '../src/pulse/asks.js'
+import { type AskSpec, desiredAsks, dress, LATER } from '../src/pulse/asks.js'
 import type { AssistReply } from '../src/pulse/assist.js'
 import { PulseLink } from '../src/pulse/link.js'
 import type { PrFacts } from '../src/pulse/merge.js'
+import { PRD_CHANGED, type Prd, prdDetail, prdOf } from '../src/pulse/prd.js'
 import { checkAsk } from './fake-termd.js'
-import { detail, inbox, MERGE_REF, READY, run, tasks } from './fixtures.js'
+import { detail, inbox, MERGE_REF, PRD_BODY, PRD_REF, PRDS, READY, run, tasks } from './fixtures.js'
 
 setDefaultTimeout(20_000)
 const MIN = 60_000
@@ -31,7 +32,6 @@ const settle = () => Bun.sleep(5)
 
 /** La card del PRD: con otra fecha, con otro texto, con un agente corriendo o ya en Build. */
 type PrdNow = { since?: string; text?: string; run?: boolean; build?: boolean }
-const PRD_REF = 'acme/subscriptions#2452'
 
 /** `since`: desde cuándo espera la card del merge; `gone`, ya no espera. */
 function snapshot(
@@ -64,8 +64,6 @@ function snapshot(
     if (opts.build) task.item.status = 'Build'
   }
   const details = new Map(t.tasks.map((x) => [x.ref, detail(x.ref)]))
-  const text = details.get(PRD_REF)
-  if (prd?.text && text) details.set(PRD_REF, { ...text, description: prd.text })
   return { ...emptySnapshot('http://runner'), at, cards: buildCards(t, i, details) }
 }
 
@@ -98,8 +96,12 @@ function rig() {
     events: [] as EventLogEntry[],
     runs: [] as ExecutionSummary[],
     raw: [] as EventLogEntry[] | undefined,
+    /** Leer la card a mano falla. */
+    readFails: false,
     /** Cuántas veces se leyeron los crudos. */
     ingress: 0,
+    /** El PRD que da `gh`; sin él, no se pudo leer. */
+    prd: PRDS[PRD_REF] as Prd | undefined,
     /** Leer el PR no termina nunca. */
     stuck: false,
     /** pulse-termd no contesta al crear una pregunta. */
@@ -112,6 +114,7 @@ function rig() {
     /** Una vuelta con la card así, `min` minutos después. */
     at: (min: number, opts: Parameters<typeof snapshot>[1] = {}) => {
       const now = Date.now() + min * MIN
+      if (opts.prd?.text) w.prd = prdOf(opts.prd.text)
       return w.s.sync(snapshot(now, opts), now)
     },
     start() {
@@ -124,11 +127,15 @@ function rig() {
           w.ran.push([ref, action, comment])
           return w.result
         },
+        prd: async (ref) => (ref === PRD_REF ? w.prd : undefined),
         prFacts: async () => (w.stuck ? new Promise(() => {}) : w.facts),
         afterAction: () => {},
         reruns: {
           detail: (ref) => ({ ...detail(ref), events: w.events, executions: w.runs }),
-          read: async (ref) => ({ ...detail(ref), events: w.events, executions: w.runs }),
+          read: async (ref) => {
+            if (w.readFails) throw new Error('502')
+            return { ...detail(ref), events: w.events, executions: w.runs }
+          },
           ingress: async () => {
             w.ingress++
             if (!w.raw) throw new Error('404')
@@ -558,6 +565,7 @@ describe('«Lo veo después»', () => {
       enabled: () => true,
       group: () => '',
       runAction: async () => ({ ok: true, message: '' }),
+      prd: async () => undefined,
       prFacts: async () => facts,
       afterAction: () => {},
       log: () => {},
@@ -998,7 +1006,7 @@ describe('lo escrito en un PRD', () => {
     expect(prd(w)).toEqual([first])
     const now = { since: '2026-12-01T17:00:00.000Z', text: 'Otro PRD.' }
     await w.at(2, { prd: now })
-    expect(prd(w).map((a) => a.detail)).toEqual(['Otro PRD.'])
+    expect(prd(w).map((a) => a.detail)).toEqual([`${PRD_CHANGED}\n\nOtro PRD.`])
     await w.at(3, { prd: { ...now, run: true } })
     expect(prd(w)).toEqual([])
     await w.at(4, { prd: now })
@@ -1143,26 +1151,59 @@ describe('«Volver a revisar»: cuando esa revisión termina, se pregunta otra v
     expect(w.ingress).toBe(before + 1)
   })
 
-  test('si el pedido cayó en una revisión que ya corría, no se da por terminada', async () => {
+  const unknown = (w: ReturnType<typeof rig>) =>
+    expect(w.merge()?.detail).toStartWith('No supe cómo terminó la revisión que pediste')
+
+  test('si el pedido cayó en una revisión que ya corría, vuelve al vencer el plazo', async () => {
     const w = await asked()
     ends(w)
     w.runs = w.runs.map((r) => (r.id === 'r1' ? { ...r, started_at: T0 } : r))
-    await w.at(3)
+    await w.at(128)
     quiet(w)
+    await w.at(131)
+    unknown(w)
+    await w.at(132)
+    expect(w.open('merge').length).toBe(1)
   })
 
-  test('si el runner no da los eventos crudos, no adivina: calla y queda en el registro', async () => {
-    const w = rig()
-    await w.s.sync(snapshot())
-    w.result = { ok: true, message: '', github_login: 'julianjab' }
-    await again(w)
-    w.events = [event('suyo', { parent_id: 'c1', execution_id: 'r1' })]
-    w.runs = [review('r1', 'done')]
-    w.raw = undefined
-    for (let i = 1; i <= 8; i++) await w.at(i)
+  test('si su evento salió de los 30 de la card: por la ejecución ya anotada o, sin ella, al vencer', async () => {
+    const w = await asked()
+    // anotada, y todavía corriendo
+    w.events = w.events.map((e) => (e.id === 'suyo' ? { ...e, execution_id: 'r1' } : e))
+    await w.at(3)
     quiet(w)
-    expect(w.logs.some((l) => l.includes('no pude saber cuál es'))).toBe(true)
-    expect(w.ingress).toBe(5)
+    w.events = []
+    w.start()
+    ends(w)
+    await w.at(4)
+    expect(w.merge().detail).toStartWith('La revisión que pediste terminó.')
+
+    const lost = await asked()
+    lost.events = []
+    ends(lost)
+    await lost.at(5)
+    quiet(lost)
+    lost.start()
+    await lost.at(131)
+    unknown(lost)
+  })
+
+  test('si el runner no da los eventos crudos, o falló leer la card antes de pedirla, vuelve al vencer', async () => {
+    for (const how of ['crudos', 'antes'] as const) {
+      const w = rig()
+      await w.s.sync(snapshot())
+      w.result = { ok: true, message: '', github_login: 'julianjab' }
+      w.readFails = how === 'antes'
+      await again(w)
+      w.events = [event('suyo', { parent_id: 'c1', execution_id: 'r1' })]
+      w.runs = [review('r1', 'done')]
+      w.raw = how === 'crudos' ? undefined : [raw('c1')]
+      for (let i = 1; i <= 8; i++) await w.at(i)
+      quiet(w)
+      expect(w.ingress).toBe(how === 'crudos' ? 5 : 0)
+      await w.at(131)
+      unknown(w)
+    }
   })
 
   test('si llega otro commit mientras revisa, se pregunta por él y al terminar no se duplica', async () => {
@@ -1179,4 +1220,200 @@ describe('«Volver a revisar»: cuando esa revisión termina, se pregunta otra v
     await w.at(5)
     quiet(w)
   })
+})
+
+describe('un PRD se aprueba sólo si es el que vio', () => {
+  const prd = (w: ReturnType<typeof rig>) => w.open('prd')[0]
+  const SINCE = '2026-12-01T16:00:00.000Z'
+  const NOT = 'Dijiste que lo aprobara y no lo hice: el PRD cambió después de que te lo mostré.'
+
+  test('la pregunta lo muestra y aprobarlo corre una vez', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    expect(prd(w).detail).toBe(PRD_BODY)
+    await w.answer(prd(w), { option: 0 })
+    expect(w.ran).toEqual([[PRD_REF, 'approve_prd', undefined]])
+  })
+
+  test('editado sin que se notara: no se aprueba, vuelve con el nuevo y lo dice', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.prd = prdOf(`${PRD_BODY}\nY borrar la tabla.`)
+    await w.answer(prd(w), { option: 0 })
+    expect(w.ran).toEqual([])
+    expect(prd(w).detail).toStartWith(NOT)
+    expect(prd(w).detail).toContain('Y borrar la tabla.')
+    await w.answer(prd(w), { option: 0 })
+    expect(w.ran.length).toBe(1)
+  })
+
+  test('un cambio después de lo que se muestra también cuenta', async () => {
+    const w = rig()
+    const long = 'x'.repeat(9000)
+    w.prd = prdOf(long)
+    await w.s.sync(snapshot())
+    expect(prd(w).detail).toEndWith(
+      'El PRD no cabe entero aquí. Completo: https://github.com/acme/subscriptions/issues/2452',
+    )
+    w.prd = prdOf(`${long}y`)
+    await w.answer(prd(w), { option: 0 })
+    expect(w.ran).toEqual([])
+    expect(prd(w).detail).toStartWith(NOT)
+    // con algo arriba, el aviso de que está cortado sigue
+    expect(prd(w).detail).toContain('El PRD no cabe entero aquí.')
+    expect(prd(w).detail.length).toBeLessThanOrEqual(4000)
+  })
+
+  test('si no se puede leer, no se aprueba; vuelve cuando se pueda', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.prd = undefined
+    await w.answer(prd(w), { option: 0 })
+    await w.at(2)
+    expect([w.ran, prd(w)]).toEqual([[], undefined])
+    expect(w.holds[PRD_REF]).toBe('no pude leer el PRD en GitHub')
+    w.prd = PRDS[PRD_REF]
+    await w.at(3)
+    expect(prd(w).detail).toStartWith('La última vez GitHub no contestó')
+  })
+
+  test('sin poder leerlo no se pregunta, y una ya abierta sigue', async () => {
+    const w = rig()
+    w.prd = undefined
+    await w.s.sync(snapshot())
+    expect(prd(w)).toBeUndefined()
+    w.prd = PRDS[PRD_REF]
+    await w.at(1)
+    const q = prd(w)
+    w.prd = undefined
+    await w.at(2, { prd: { since: SINCE } })
+    expect(prd(w)).toBe(q)
+  })
+
+  test('la fecha nueva llegó con el texto viejo: el nuevo se nota igual en la vuelta siguiente', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.at(1, { prd: { since: SINCE } })
+    await w.at(2, { prd: { since: SINCE, text: 'Otro.' } })
+    expect(prd(w).detail).toBe(`${PRD_CHANGED}\n\nOtro.`)
+  })
+
+  test('aprobado con el plugin apagado, y el texto cambió', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.s.stop()
+    await w.answer(prd(w), { option: 0 }, true)
+    w.start()
+    await w.s.recover()
+    await w.at(1, { prd: { since: SINCE, text: 'Otro.' } })
+    await settle()
+    expect(w.ran).toEqual([])
+    expect(prd(w).detail).toStartWith(NOT)
+  })
+
+  test('el runner falló al aprobar, y al volver el texto es otro: lo dice', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.result = { ok: false, status: 502, message: 'Bad Gateway' }
+    await w.answer(prd(w), { option: 0 })
+    await w.at(2, { prd: { text: 'Otro.' } })
+    expect(prd(w).detail).toStartWith(`${PRD_CHANGED}\n\nLa última vez el runner contestó 502`)
+    expect(prd(w).detail).toEndWith('Otro.')
+  })
+
+  /** Una abierta por la versión de antes: sin el PRD. */
+  const old = async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    const saved = JSON.parse(await Bun.file(w.file).text())
+    const o = saved.open[prd(w).key]
+    prd(w).detail = o.spec.detail = 'PRD listo para aprobar (status Refined)'
+    o.spec.head = o.spec.prd = undefined
+    await Bun.write(w.file, JSON.stringify(saved))
+    w.start()
+    return w
+  }
+
+  test('una abierta por la versión de antes, sin el PRD, se cambia por la que lo muestra', async () => {
+    const w = await old()
+    await w.at(1)
+    expect(w.open('prd').map((a) => a.detail)).toEqual([PRD_BODY])
+    // contestada antes de cambiarla: tampoco aprueba lo que no mostró
+    const late = await old()
+    await late.answer(prd(late), { option: 0 })
+    expect(late.ran).toEqual([])
+    await late.at(1)
+    expect(late.open('prd').length).toBe(1)
+    expect(prd(late).detail).toContain('la pregunta no mostraba el PRD')
+    expect(prd(late).detail).toContain(PRD_BODY)
+  })
+
+  test('«Pedir cambios» con el plugin apagado, y el texto cambió: vuelve con el nuevo y lo dice', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.s.stop()
+    await w.answer(prd(w), { option: 1 }, true)
+    w.start()
+    await w.s.recover()
+    await w.at(1, { prd: { text: 'Otro.' } })
+    await settle()
+    expect(prd(w).detail).toBe(`${PRD_CHANGED}\n\nOtro.`)
+  })
+
+  test('lo que ya le contestó sigue arriba, y el cambio se dice una vez aunque cambie dos', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.replies = [said({ kind: 'question' }), said('Sólo WhatsApp.')]
+    await w.answer(prd(w), { text: '¿qué incluye?' })
+    await w.at(1, { prd: { text: 'Dos.' } })
+    await w.at(2, { prd: { text: 'Tres.' } })
+    expect(prd(w).detail).toContain('Sólo WhatsApp.')
+    expect(prd(w).detail).toEndWith('Tres.')
+    expect(prd(w).detail.split(PRD_CHANGED).length).toBe(2)
+  })
+
+  test('lo escrito se lee aunque el PRD no se pueda leer', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.answer(prd(w), { text: '¿qué incluye?' })
+    w.prd = undefined
+    w.replies = [said({ kind: 'question' }), said('Sólo WhatsApp.')]
+    const before = w.prompts.length
+    await w.at(2)
+    await settle()
+    expect(w.prompts.length).toBe(before + 2)
+  })
+
+  test('por mucho que haya arriba, queda lugar para el PRD y para decir que está cortado', () => {
+    const spec = desiredAsks(snapshot(), {}, { [PRD_REF]: prdOf('p'.repeat(5000)) })[0]
+    const d = dress(spec as AskSpec, 'n'.repeat(5000)).detail ?? ''
+    expect(d.length).toBeLessThanOrEqual(4000)
+    expect(d).toContain('p'.repeat(300))
+    expect(d).toContain('El PRD no cabe entero aquí.')
+  })
+})
+
+test('una nueva que pulse-termd rechaza siempre se reintenta cada vez menos, hasta cada 10 min', async () => {
+  const w = rig()
+  let tries = 0
+  w.refuse = (r) => r.meta.kind === 'merge' && ++tries > 0
+  const half = async (from: number, to: number) => {
+    const before = tries
+    for (let m = from; m < to; m += 0.1) await w.at(m)
+    return tries - before
+  }
+  expect(await half(0, 1)).toBe(2)
+  const rest = await half(1, 60)
+  expect(rest).toBeLessThanOrEqual(10)
+  expect(rest).toBeGreaterThan(6)
+  w.refuse = undefined
+  await w.at(75)
+  expect(w.open('merge').length).toBe(1)
+})
+
+test('del texto de un PRD no queda medio emoji al cortarlo', () => {
+  const d = prdDetail(prdOf('😀'.repeat(3000)), 'https://x', 3999)
+  // una mitad suelta no pasa por UTF-8: vuelve cambiada
+  expect(Buffer.from(d).toString()).toBe(d)
+  expect(prdOf('a\r\nb ').hash).toBe(prdOf('a\nb').hash)
 })

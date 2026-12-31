@@ -12,7 +12,7 @@ import { emptySnapshot, type Snapshot } from '../src/model/snapshot.js'
 import { desiredAsks } from '../src/pulse/asks.js'
 import type { PulseLink } from '../src/pulse/link.js'
 import type { PrFacts } from '../src/pulse/merge.js'
-import { detail, epic, inbox, NOW, READY, tasks } from './fixtures.js'
+import { detail, epic, inbox, NOW, PRDS, READY, tasks } from './fixtures.js'
 
 const REF = 'acme/lh-seller#4861'
 
@@ -71,6 +71,7 @@ function syncWith(link: PulseLink, facts: { now: PrFacts }, fresh: boolean[]) {
     enabled: () => true,
     group: () => '',
     runAction: async () => ({ ok: true, message: '' }),
+    prd: async (ref) => PRDS[ref],
     prFacts: async (ref, isFresh) => {
       if (ref === REF) fresh.push(isFresh === true)
       return ref === REF ? facts.now : undefined

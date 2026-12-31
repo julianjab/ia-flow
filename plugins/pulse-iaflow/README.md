@@ -92,14 +92,16 @@ vuelve a preguntar.
 
 Si el CI vuelve a correr, lo que escribiste, lo que te contestó el asistente y lo que dejaste para después esperan a que
 la card vuelva. Si contestaste sin mergear (cancelaste, comentaste), te pregunta otra vez cuando el PR tiene otro commit.
-Si pediste volver a revisar, te pregunta también cuando esa revisión termina, aunque el commit sea el mismo, y lo dice:
-una vez por cada pedido. La reconoce por el evento que el runner anota con tu usuario; si no puede leerlo, no lo adivina
-y espera al commit siguiente.
+Si pediste volver a revisar, te pregunta también cuando esa revisión termina, falla o no corre, aunque el commit sea el
+mismo, y lo dice: una vez por cada pedido. La reconoce por el evento que el runner anota con tu usuario. Si a los 130
+minutos no supo cómo terminó, te pregunta igual y dice que no lo sabe (el runner corta una corrida a los 120).
 
-Lo que escribes en un PRD se conserva mientras la card siga en su etapa, aunque cambie de fecha o corra un agente. Si le
-cambió el texto, la pregunta se rehace con el de ahora.
+La pregunta de un PRD muestra el cuerpo del issue, leído con tu `gh`; si no cabe entero, lo dice y deja el link. Se
+aprueba sólo el texto que viste: justo antes se lee otra vez y, si cambió algo —también en la parte que no cabía—, no se
+aprueba y la pregunta vuelve con el de ahora. Si no se puede leer, no se pregunta ni se aprueba, y la card lo dice en
+Runner. Lo que escribes en un PRD se conserva mientras la card siga en su etapa.
 
-Si pulse-term no acepta una pregunta, queda en el registro y se reintenta sin frenar a las demás.
+Si pulse-term no acepta una pregunta, queda en el registro y se reintenta, cada vez menos seguido, sin frenar a las demás.
 
 `pulse-agent` se busca en `PULSE_AGENT`, después en PulseTerm.app (`~/Applications` y `/Applications`) y después en el
 `PATH`. Si no está, Ajustes › Plugins lo dice.

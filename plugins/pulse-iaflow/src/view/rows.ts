@@ -200,7 +200,7 @@ export function cardRow(c: Card, ctx: Ctx, epicChip?: string): Record<string, un
   const chips: Record<string, string>[] = [{ text: ball.chip, style: chipStyle(ball) }]
   if (epicChip) chips.push({ text: epicChip, style: 'plain' })
   // en Runner el merge que no se pregunta se ve igual, con lo que le falta
-  const hold = ball.ask === 'merge' ? ctx.holds?.[c.ref] : undefined
+  const hold = ball.ask === 'merge' || ball.ask === 'prd' ? ctx.holds?.[c.ref] : undefined
   const what = hold ? `${ball.text} · sin preguntarte: ${hold}` : ball.text
   const sub = c.cost_usd > 0 ? `${what} · ${usd(c.cost_usd)}` : what
   const detail = cardDetail(c, ball, ctx)

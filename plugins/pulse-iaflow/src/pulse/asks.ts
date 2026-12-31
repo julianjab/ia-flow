@@ -19,6 +19,7 @@ import { ballOf, type Card, short } from '../model/cards.js'
 import { clip } from '../model/format.js'
 import type { Snapshot } from '../model/snapshot.js'
 import { mergeHold, type PrFacts } from './merge.js'
+import { cutAt, PRD_CHANGED, type Prd, prdDetail } from './prd.js'
 
 export const OWNER = 'iaflow'
 
@@ -65,9 +66,13 @@ export type AskSpec = {
   /** De qué trata, y con qué palabras de `ref_done` se retira sola (`ask_close_when`). */
   refs?: AskRef[]
   close_when?: string[]
-  /** El commit del PR que se vio al preguntar: sólo ése se mergea. Y lo demás que se leyó de él. */
+  /**
+   * Lo que se vio al preguntar: el commit del PR o la huella del PRD entero. Sólo eso se mergea o se aprueba. Y lo demás
+   * que se leyó.
+   */
   head?: string
   facts?: PrFacts
+  prd?: Prd
   /** Los rótulos de las acciones que declara el proyecto. */
   labels?: Record<string, string>
   /** En la que vuelve tras leer algo escrito: la pregunta como era, y lo que se ha escrito. */
@@ -155,28 +160,43 @@ export function about(
   from: AskSpec,
 ): Pick<
   AskSpec,
-  'link' | 'refs' | 'close_when' | 'actions' | 'labels' | 'context' | 'head' | 'facts' | 'lane'
+  | 'link'
+  | 'refs'
+  | 'close_when'
+  | 'actions'
+  | 'labels'
+  | 'context'
+  | 'head'
+  | 'facts'
+  | 'prd'
+  | 'lane'
 > {
-  const { link, refs, close_when, actions, labels, context, head, facts, lane } = from
-  return { link, refs, close_when, actions, labels, context, head, facts, lane }
+  const { link, refs, close_when, actions, labels, context, head, facts, prd, lane } = from
+  return { link, refs, close_when, actions, labels, context, head, facts, prd, lane }
 }
 
-/** Hasta dónde llega el detalle en pulse-termd: lo demás lo corta. */
+/** Hasta dónde llega el detalle en pulse-termd: uno más largo lo rechaza. */
 export const DETAIL_MAX = 4000
+
+/** Lo que se le deja al PRD, por mucho que haya arriba. */
+const PRD_MIN = 600
 
 export const paragraphs = (...parts: (string | undefined | false)[]) =>
   parts.filter(Boolean).join('\n\n')
 
 /**
  * `spec` con `top` arriba de su detalle. Si no cabe se corta `top`, nunca lo que publicaría un botón: ni los textos
- * de las propuestas (`shown`) ni, en `publish`, el borrador.
+ * de las propuestas (`shown`) ni, en `publish`, el borrador. Un PRD que ya no cabe entero lo dice.
  */
 export function dress(spec: AskSpec, top: string, shown = spec.shown ?? ''): AskSpec {
   const body = spec.body ?? spec.detail ?? ''
+  const prd = spec.kind === 'prd' ? spec.prd : undefined
   const fixed = paragraphs(shown, spec.kind === 'publish' && body)
-  const room = DETAIL_MAX - fixed.length - 2
-  const head = top.length > room ? `${top.slice(0, Math.max(0, room - 1))}…` : top
-  return { ...spec, top, shown, body, detail: paragraphs(head, shown, body).slice(0, DETAIL_MAX) }
+  const room = DETAIL_MAX - fixed.length - 2 - (prd ? PRD_MIN : 0)
+  const head = top.length > room ? `${cutAt(top, room - 1)}…` : top
+  const said = paragraphs(head, shown)
+  const rest = prd ? prdDetail(prd, spec.link ?? '', DETAIL_MAX - said.length - 2) : body
+  return { ...spec, top, shown, body, detail: cutAt(paragraphs(said, rest), DETAIL_MAX) }
 }
 
 /** Con una nota más arriba de lo que ya decía. */
@@ -192,12 +212,18 @@ export function rebase(spec: AskSpec, now: AskSpec, base: string): AskSpec {
   if (now.kind !== 'merge' && now.kind !== 'prd') return spec
   const key = `${now.key}${spec.key.slice(base.length)}`
   if (spec.kind === 'publish') return { ...spec, ...about(now), key, base: now }
-  if (spec.kind !== now.kind)
-    return spec.head === now.head ? { ...spec, ...about(now), key } : { ...now, key }
+  const changed = now.kind === 'prd' && spec.head !== undefined && spec.head !== now.head
+  if (spec.kind !== now.kind) {
+    if (spec.head === now.head) return { ...spec, ...about(now), key }
+    return changed ? withNote({ ...now, key }, PRD_CHANGED) : { ...now, key }
+  }
   const { title, detail_data } = now
   return dress(
     { ...spec, ...about(now), key, title, detail_data, body: now.detail, from: spec.from && now },
-    spec.top ?? '',
+    // una sola vez, aunque cambie de nuevo antes de que vuelva
+    changed && !spec.top?.startsWith(PRD_CHANGED)
+      ? paragraphs(PRD_CHANGED, spec.top)
+      : (spec.top ?? ''),
   )
 }
 
@@ -234,13 +260,15 @@ export function mergeConfirm(c: Pick<Card, 'ref'>): string {
  */
 export const DOUBT_TEXT_WAIT_MS = 5 * 60_000
 
-/** Las cards que esperan un merge que no se pregunta, y por qué: se ven así en la vista Runner. */
+/** Las cards que esperan un merge o un PRD que no se pregunta, y por qué: se ven así en la vista Runner. */
 export function holdsOf(
   snap: Snapshot,
   prFacts: Record<string, PrFacts> = {},
+  prds: Record<string, Prd> = {},
 ): Record<string, string> {
   const out: Record<string, string> = {}
   for (const c of snap.cards) {
+    if (asksPrd(c) && !prds[c.ref]) out[c.ref] = 'no pude leer el PRD en GitHub'
     const f = prFacts[c.ref]
     // el PR ya se mergeó o se cerró y el runner todavía no se enteró: no espera nada
     if (ballOf(c).ask !== 'merge' || !c.actions.includes('merge') || (f && f.state !== 'OPEN'))
@@ -251,18 +279,30 @@ export function holdsOf(
   return out
 }
 
-/** Las preguntas que tienen que estar abiertas ahora. */
-export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {}): AskSpec[] {
+/** Si la card espera que apruebe su PRD. */
+export const asksPrd = (c: Card): boolean =>
+  ballOf(c).ask === 'prd' && c.actions.includes('approve_prd')
+
+/** Las preguntas que tienen que estar abiertas ahora. `prds`: sin el texto de uno, no se pregunta por él. */
+export function desiredAsks(
+  snap: Snapshot,
+  prFacts: Record<string, PrFacts> = {},
+  prds: Record<string, Prd> = {},
+): AskSpec[] {
   const out: AskSpec[] = []
   for (const c of snap.cards) {
     const ball = ballOf(c)
-    if (ball.ask === 'prd' && c.actions.includes('approve_prd')) {
+    if (asksPrd(c)) {
+      const prd = prds[c.ref]
+      if (!prd) continue
       out.push({
         key: keyOf('prd', c),
         ref: c.ref,
         kind: 'prd',
         title: clip(`¿Apruebo el PRD de «${c.title}»?`, 200),
-        detail: clip(c.description ?? c.why ?? '', 3800) || undefined,
+        detail: prdDetail(prd, c.url, DETAIL_MAX),
+        head: prd.hash,
+        prd,
         options: ['Aprobar', CHANGES, LATER],
         recommended: 0,
         notes: [null, CHANGES_NOTE, null],

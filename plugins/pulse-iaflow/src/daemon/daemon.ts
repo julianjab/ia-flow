@@ -46,6 +46,7 @@ import { complete } from '../view/complete.js'
 import { runnerView, segmentQuery } from '../view/runner.js'
 import { ClaimDirs } from './claim-dirs.js'
 import { lockPath, takeLock } from './lock.js'
+import { PrdCache } from './prdtext.js'
 import { PrFactsCache } from './prfacts.js'
 import { PulseSync } from './pulse-sync.js'
 import { Reader } from './reader.js'
@@ -173,6 +174,7 @@ export class Daemon {
         .map((b) => b.trim())
         .filter(Boolean),
     )
+    const prds = new PrdCache(this.exec)
     this.link = opts.termSocket
       ? new PulseLink(
           opts.termSocket,
@@ -197,6 +199,7 @@ export class Daemon {
             ingress: () => this.client.ingress(),
           },
           prFacts: (ref, fresh) => prFacts.get(ref, Date.now(), fresh),
+          prd: (ref, since) => prds.get(ref, Date.now(), since === undefined, since),
           afterAction: () => this.schedule('all'),
           log: (m) => this.log.write(m),
           holds: (holds) => {

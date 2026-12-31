@@ -18,6 +18,7 @@ import type { Snapshot } from '../model/snapshot.js'
 import {
   type AskSpec,
   askRequest,
+  asksPrd,
   baseKey,
   confirmsInAsk,
   desiredAsks,
@@ -34,11 +35,12 @@ import { type Assistant, failedBack, failPrompt, reasonText } from '../pulse/ass
 import { annotation, annotationKey, type Pane, target } from '../pulse/custodia.js'
 import type { AskEvent, PulseLink } from '../pulse/link.js'
 import { mergeHold, type PrFacts } from '../pulse/merge.js'
+import { PRD_CHANGED, type Prd } from '../pulse/prd.js'
 import { TokenError } from '../runner/token.js'
 import { Reads } from './reads.js'
 import { eventsBefore, RERUN_TEXT, type Rerun, type RerunReader, rerunEnd } from './reruns.js'
 
-type Open = { id: string; spec: AskSpec; handled?: boolean; seen?: string }
+type Open = { id: string; spec: AskSpec; handled?: boolean }
 
 /** `where`: quién no contestó, si no fue el runner. */
 export type ActionResult = {
@@ -80,6 +82,8 @@ const EXPLAIN_MS = 150_000
  */
 export const RETRY_MIN_MS = 30_000
 export const RETRY_MAX_MS = 10 * 60_000
+/** Lo mismo para una nueva que pulse-termd no acepta: el doble cada vez, hasta `RETRY_MAX_MS`. */
+type Refused = { at: number; wait: number }
 
 /** Una pregunta que espera al runner para volver: la que se hará, cuándo falló y con qué. */
 type Retry = { spec: AskSpec; at: number }
@@ -105,12 +109,9 @@ function originalOf(spec: AskSpec): AskSpec | undefined {
   return old && { ...old, key: follow(baseKey(spec.key), 'again', Date.now()) }
 }
 
-/** Si la que está abierta sigue siendo la que se haría ahora: el mismo commit, el mismo texto del PRD. */
-function sameAsk(o: Open, base: string, fresh: AskSpec): boolean {
-  if (fresh.kind === 'merge') return o.spec.head === fresh.head
-  if (o.spec.kind !== 'prd' || fresh.key === (o.seen ?? base)) return true
-  return (o.spec.body ?? o.spec.detail) === fresh.detail
-}
+/** Si la que está abierta sigue siendo la que se haría ahora: el mismo commit, el mismo PRD. */
+const sameAsk = (o: Open, fresh: AskSpec): boolean =>
+  !lasts(fresh.key) || fresh.head === o.spec.head
 
 /** Las que esperaban al runner, de `asks.json`. */
 function retriesOf(raw: unknown): Map<string, Retry> {
@@ -154,6 +155,8 @@ export class PulseSync {
   private stage = new Map<string, string>()
   /** Desde cuándo no tiene ningún check el commit de cada PR. */
   private bare = new Map<string, { head: string; at: number }>()
+  /** Las que pulse-termd no aceptó, por `idOf`. */
+  private refused = new Map<string, Refused>()
   /** Las revisiones que pidió y todavía no terminan, por `idOf`: al terminar se le pregunta otra vez, una. */
   private reruns = new Map<string, Rerun>()
   /** Lo que dice la pregunta cuando vuelve porque algo cambió, por tema (`topicOf`). */
@@ -191,6 +194,8 @@ export class PulseSync {
       panes?: (panes: Pane[]) => void
       /** Por qué no se pregunta cada merge que espera, para la vista. */
       holds?: (holds: Record<string, string>) => void
+      /** El PRD de la card; con `since` (desde cuándo espera), sirve el ya leído para esa fecha. Sin él, el de ahora. */
+      prd: (ref: string, since?: string) => Promise<Prd | undefined>
       /** Lo que se lee del runner para saber cuándo terminó una revisión pedida. */
       reruns?: RerunReader
     },
@@ -282,7 +287,9 @@ export class PulseSync {
       const o = this.open.get(key)
       if (!o || o.handled) continue
       const base = baseKey(key)
-      if (keys.has(o.seen ?? base)) {
+      const id = idOf(key)
+      // un PRD sigue siendo el mismo aunque cambie la fecha; aprobarlo comprueba el texto
+      if (keys.has(base) || (lasts(id) && !isMerge(id) && this.wanted.has(id))) {
         this.background(this.onAsk(l.ask))
         continue
       }
@@ -333,15 +340,14 @@ export class PulseSync {
     )
   }
 
-  /** Lo del PR con que se hizo la pregunta de merge que está abierta. */
-  private shown(ref: string): PrFacts | undefined {
-    for (const [key, o] of this.open)
-      if (!o.handled && key.startsWith(`iaflow:merge:${ref}:`) && o.spec.facts) return o.spec.facts
+  /** Lo que se leyó de GitHub para la pregunta de merge o de PRD que está abierta. */
+  private shown(id: string): AskSpec | undefined {
+    for (const [key, o] of this.open) if (!o.handled && idOf(key) === id) return o.spec
     return undefined
   }
 
   private isHeld(id: string): boolean {
-    return isMerge(id) && this.holds[refOf(id)] !== undefined
+    return lasts(id) && this.holds[refOf(id)] !== undefined
   }
 
   /** `f` con lo que no dice GitHub: si ya se esperó lo suficiente a que su commit tuviera algún check. */
@@ -391,13 +397,20 @@ export class PulseSync {
         now,
       )
       // si no se pudo leer, una pregunta ya abierta no se retira: antes de mergear se vuelve a mirar
-      const facts = f ?? this.shown(c.ref)
+      const facts = f ?? this.shown(`iaflow:merge:${c.ref}`)?.facts
       if (facts) prFacts[c.ref] = facts
       if (!mergeHold(facts)) this.held.delete(c.ref)
       else if (fresh || since === undefined) this.held.set(c.ref, now)
     }
-    const want = desiredAsks(snap, prFacts)
-    const holds = holdsOf(snap, prFacts)
+    const prds: Record<string, Prd> = {}
+    for (const c of snap.cards.filter(asksPrd)) {
+      const prd =
+        (await this.opts.prd(c.ref, c.since).catch(() => undefined)) ??
+        this.shown(`iaflow:prd:${c.ref}`)?.prd
+      if (prd) prds[c.ref] = prd
+    }
+    const want = desiredAsks(snap, prFacts, prds)
+    const holds = holdsOf(snap, prFacts, prds)
     if (JSON.stringify(holds) !== JSON.stringify(this.holds)) this.opts.holds?.(holds)
     this.holds = holds
     for (const ref of [...this.held.keys()]) if (!(ref in this.holds)) this.held.delete(ref)
@@ -423,10 +436,7 @@ export class PulseSync {
       const id = idOf(key)
       if (this.late.has(key)) continue
       const fresh = this.wanted.get(id)
-      if (fresh && (o.handled || sameAsk(o, baseKey(key), fresh))) {
-        if (!o.handled) o.seen = fresh.key
-        continue
-      }
+      if (fresh && (o.handled || sameAsk(o, fresh))) continue
       if (!o.handled) {
         await this.link.unask(o.id).catch(() => {})
         this.opts.log(`retirada ${o.spec.kind} de ${o.spec.ref}`)
@@ -439,10 +449,11 @@ export class PulseSync {
             spec: { ...o.spec, key: follow(key, 'again', Date.now()) },
             at: 0,
           })
+        else if (fresh?.kind === 'prd' && o.spec.head) this.notes.set(topicOf(id), PRD_CHANGED)
       }
       this.open.delete(key)
     }
-    await this.endReruns()
+    await this.endReruns(now)
     const busy = new Set([...this.doing.keys(), ...this.unhandled()].map(idOf))
     for (const raw of want) {
       const id = idOf(raw.key)
@@ -454,7 +465,14 @@ export class PulseSync {
       if (note && this.done.has(this.rearmed(raw).key)) this.rearmAsk(raw.key)
       const spec = this.rearmed(raw)
       if (this.done.has(spec.key)) continue
+      const no = this.refused.get(id)
+      if (no && now - no.at < no.wait) continue
       if (await this.tryAsk(note ? withNote(spec, note) : spec)) this.notes.delete(topicOf(raw.key))
+      else
+        this.refused.set(id, {
+          at: now,
+          wait: no ? Math.min(no.wait * 2, RETRY_MAX_MS) : RETRY_MIN_MS,
+        })
     }
     await this.retryAsks(snap, now)
     for (const p of this.reads.drop((id) => this.alive(id)))
@@ -473,31 +491,23 @@ export class PulseSync {
   }
 
   /** Las revisiones pedidas que ya terminaron: la pregunta vuelve y lo dice, una vez por pedido. */
-  private async endReruns(): Promise<void> {
+  private async endReruns(now: number): Promise<void> {
     if (!this.opts.reruns) return
     for (const [id, w] of [...this.reruns]) {
       if (!this.alive(id)) {
         this.reruns.delete(id)
         continue
       }
-      try {
-        const end = await rerunEnd(w, this.opts.reruns)
-        if (!end) continue
-        this.opts.log(`revisión pedida de ${w.ref}: ${end}`)
-        this.reruns.delete(id)
-        // la esperaba: no vuelve a «pueden esperar»
-        this.later.delete(id)
-        const text = RERUN_TEXT[end]
-        const next = this.retry.get(id)
-        if (next) next.spec = withNote(next.spec, text)
-        else if (!this.reads.has(id) && !this.unhandled().some((k) => idOf(k) === id))
-          this.notes.set(topicOf(id), text)
-      } catch (e) {
-        this.reruns.delete(id)
-        this.opts.log(
-          `revisión pedida de ${w.ref}: no pude saber cuál es (${(e as Error).message})`,
-        )
-      }
+      const end = await rerunEnd(w, this.opts.reruns, now)
+      if (!end) continue
+      this.opts.log(`revisión pedida de ${w.ref}: ${end}`)
+      this.reruns.delete(id)
+      // la esperaba: no vuelve a «pueden esperar»
+      this.later.delete(id)
+      const text = RERUN_TEXT[end]
+      const next = this.retry.get(id)
+      if (next) next.spec = withNote(next.spec, text)
+      else if (!this.reads.has(id) && !this.shown(id)) this.notes.set(topicOf(id), text)
     }
   }
 
@@ -591,6 +601,7 @@ export class PulseSync {
     const ask = await this.link.ask(askRequest(spec, this.link.features))
     if (ask.deprecated) this.opts.log(`pulse-termd, ${spec.kind} de ${spec.ref}: ${ask.deprecated}`)
     this.retry.delete(idOf(spec.key))
+    this.refused.delete(idOf(spec.key))
     this.answered.delete(idOf(spec.key))
     if (ask.state === 'withdrawn') {
       // la misma key ya existía y alguien la retiró: no se vuelve a preguntar
@@ -654,8 +665,8 @@ export class PulseSync {
     // desde antes de comprobar el PR: si el daemon muere en medio, la pregunta vuelve y dice que no se sabe
     this.doing.set(from.key, from)
     this.save()
-    if (plan.action === 'merge') {
-      const stop = await this.checkMerge(from)
+    if (plan.action === 'merge' || plan.action === 'approve_prd') {
+      const stop = await (plan.action === 'merge' ? this.checkMerge(from) : this.checkPrd(from))
       if (stop) {
         this.doing.delete(from.key)
         if (!stop.ok) return this.failed(plan, from, stop)
@@ -680,13 +691,13 @@ export class PulseSync {
     }
     this.doing.delete(from.key)
     if (!result.ok) return this.failed(plan, from, result)
-    if (known && result.github_login)
+    if (reruns)
       this.reruns.set(idOf(from.key), {
         ref: plan.ref,
+        at: Date.now(),
         known,
         login: result.github_login,
       })
-    else if (reruns) this.opts.log(`revisión pedida de ${plan.ref}: no voy a saber cuándo termina`)
     this.save()
     this.opts.log(`${plan.action} ${plan.ref}: ok`)
     await this.said(plan, result)
@@ -725,6 +736,30 @@ export class PulseSync {
       this.rearmAsk(base)
       this.notes.set(topicOf(base), `Dijiste que lo mergeara y no lo hice: ${why}.`)
     }
+    return { ok: true }
+  }
+
+  /** Lo mismo antes de aprobar un PRD: que sea, entero, el texto de la pregunta que contestó. */
+  private async checkPrd(from: AskSpec): Promise<ActionResult | { ok: true } | undefined> {
+    const prd = await this.opts.prd(from.ref).catch(() => undefined)
+    if (!prd)
+      return {
+        ok: false,
+        where: 'GitHub',
+        message: 'no pude leer el PRD para comprobar que nada cambió',
+      }
+    if (prd.hash === from.head) return undefined
+    const why = from.head
+      ? 'el PRD cambió después de que te lo mostré'
+      : 'la pregunta no mostraba el PRD'
+    const base = `iaflow:prd:${from.ref}`
+    this.opts.log(`approve_prd ${from.ref}: no corrió, ${why}`)
+    await this.notice(`No aprobé el PRD de ${short(from.ref)}: ${why}`, '', base)
+    this.rearmAsk(baseKey(from.key))
+    this.notes.set(
+      topicOf(base),
+      `Dijiste que lo aprobara y no lo hice: ${why}. Éste es el de ahora.`,
+    )
     return { ok: true }
   }
 
@@ -801,7 +836,7 @@ export class PulseSync {
         else if (!v.handled) this.legacy.push({ id: v.id, spec: old })
       }
       for (const [k, w] of Object.entries((raw?.reruns ?? {}) as Record<string, Rerun>))
-        if (w?.ref && w.login && Array.isArray(w.known)) this.reruns.set(k, w)
+        if (w?.ref && typeof w.at === 'number') this.reruns.set(k, w)
       for (const l of (raw?.legacy ?? []) as { id: string; spec: AskSpec }[])
         if (l?.id && l.spec) this.legacy.push(l)
       const cut = Date.now() - DONE_DAYS * 86_400_000

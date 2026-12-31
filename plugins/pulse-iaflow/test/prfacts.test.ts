@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { DEFAULTS } from '../src/config.js'
+import { PrdCache } from '../src/daemon/prdtext.js'
 import { PrFactsCache, parsePr } from '../src/daemon/prfacts.js'
 import { buildCards } from '../src/model/cards.js'
 import { emptySnapshot } from '../src/model/snapshot.js'
@@ -15,6 +16,9 @@ import {
   inbox,
   MERGE_REF,
   NOW,
+  PRD_BODY,
+  PRD_REF,
+  PRDS,
   prData,
   READY,
   review,
@@ -139,5 +143,28 @@ test('la vista Runner dice por qué no se pregunta', () => {
   )
   expect(sub(holdsOf(snap))).toContain('sin preguntarte: no pude leer el PR en GitHub')
   // mergeado y el runner todavía no se enteró: no espera nada
-  expect(holdsOf(snap, { [MERGE_REF]: { ...READY, state: 'MERGED' } })).toEqual({})
+  expect(holdsOf(snap, { [MERGE_REF]: { ...READY, state: 'MERGED' } }, PRDS)).toEqual({})
+})
+
+test('el PRD se lee del cuerpo del issue; con otra fecha de la card, otra vez', async () => {
+  const asked: string[][] = []
+  let out = { code: 0, stdout: JSON.stringify({ data: prData() }) }
+  const prds = new PrdCache(async (argv) => {
+    asked.push(argv)
+    return out
+  })
+  const get = (t: number, since?: string) =>
+    prds.get(PRD_REF, NOW + t, since === undefined, since).then((p) => p?.text)
+  expect(await get(0, 'a')).toBe(PRD_BODY)
+  expect(asked[0]).toContain('number=2452')
+  expect(asked[0]).toContain('name=subscriptions')
+  await get(1, 'a')
+  expect(asked.length).toBe(1)
+  await get(2, 'b')
+  // antes de aprobar, siempre; y lo leído sirve para la vuelta que sigue
+  await get(3)
+  await get(4, 'b')
+  expect(asked.length).toBe(3)
+  out = { code: 1, stdout: '' }
+  expect(await get(5)).toBeUndefined()
 })

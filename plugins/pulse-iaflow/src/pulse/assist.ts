@@ -113,8 +113,11 @@ const ABOUT: Record<AskSpec['kind'], string> = {
 const baseOf = (spec: AskSpec): AskSpec => spec.base ?? spec
 
 const allowed = (spec: AskSpec): string[] => {
-  const own = ISSUE_ANSWER[baseOf(spec).kind]
-  return [...new Set([...(spec.actions ?? []), ...(own ? [own] : []), 'later'])]
+  const { kind } = baseOf(spec)
+  const own = ISSUE_ANSWER[kind]
+  // aprobar, sólo desde la pregunta que muestra el PRD: sin haberlo visto no se aprueba
+  const can = (spec.actions ?? []).filter((a) => a !== 'approve_prd' || kind.startsWith('prd'))
+  return [...new Set([...can, ...(own ? [own] : []), 'later'])]
 }
 
 const labelOf = (spec: AskSpec, action: string): string =>
