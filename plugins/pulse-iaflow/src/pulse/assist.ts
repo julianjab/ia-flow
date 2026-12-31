@@ -23,6 +23,8 @@ export type Assistant = (prompt: string) => Promise<AssistReply>
 export type Verdict = {
   understood: string
   action?: Choice
+  /** Lo último que escribió sólo dice que sí a lo de antes, sin agregar ni cambiar nada. */
+  confirms?: boolean
   options: Choice[]
   /** El índice en `options` de la que recomienda. */
   recommend?: number
@@ -48,8 +50,33 @@ const DOES: Record<string, string> = {
 /** Las que no corren solas aunque esté seguro: se proponen en la pregunta. El merge tiene su confirmación. */
 const ASK_FIRST = new Set(['close_pr', 'stop'])
 const OPTIONS_MAX = 3
+/** El tope del detalle en pulse-termd, y cuánto de él pueden ocupar los textos que se publicarían. */
+const DETAIL_MAX = 4000
+const SHOWN_MAX = 3500
 
-const allowed = (spec: AskSpec): string[] => [...(spec.actions ?? []), 'later']
+/**
+ * Lo que va al issue cuando lo escrito es claramente para él: el comentario del PRD, los cambios que se piden, la
+ * respuesta a la duda. Corre con el texto tal cual; si no es claro, no se publica (pulse-term/T1180).
+ */
+const ISSUE_ANSWER: Partial<Record<AskSpec['kind'], string>> = {
+  prd: 'comment',
+  prd_changes: 'back_to_refine',
+  doubt: 'answer_and_unblock',
+  doubt_text: 'answer_and_unblock',
+}
+
+const allowed = (spec: AskSpec): string[] => {
+  const own = ISSUE_ANSWER[spec.kind]
+  return [...new Set([...(spec.actions ?? []), ...(own ? [own] : []), 'later'])]
+}
+
+function issueRule(spec: AskSpec, again: boolean): string {
+  const own = ISSUE_ANSWER[spec.kind]
+  if (!own) return ''
+  if (again)
+    return `Si lo que escribió, junto con lo de antes, es claramente el comentario o la respuesta para el issue, la acción es ${own}. confirms = yes sólo si lo de ahora dice que sí a lo que escribió antes sin agregar ni cambiar nada: se publica lo de antes tal cual. Si agrega, cambia o dudas, confirms = no y en comment va el texto completo para el issue, con sus palabras, uniendo lo de antes y lo de ahora: se le muestra antes de publicarlo. Si no es claro que es para el issue, sure = no.`
+  return `Si lo que escribió es claramente el comentario o la respuesta para el issue, la acción es ${own} (se publica su texto tal cual). Si no es claro que es para el issue (una pregunta a ti, una orden, algo para otra cosa), no se publica en GitHub: sure = no, o ejecuta sólo si está claro con otra de las acciones.`
+}
 
 function question(spec: AskSpec): string {
   const opts = spec.options.map((o, i) => `${i + 1}. ${o}`).join('\n')
@@ -86,8 +113,9 @@ export function readPrompt(spec: AskSpec, text: string, before: string[] = []): 
     before.length ? `Antes escribió:\n${before.map(quote).join('\n\n')}` : '',
     `Lo que escribió ahora:\n${quote(text)}`,
     `Acciones posibles (id: qué hace):\n${actionsText(spec)}`,
+    issueRule(spec, before.length > 0),
     SHAPE,
-    '{"understood": "lo que entendiste, en una frase", "sure": "yes|no", "action": "<id> o none", "comment": "el comentario que lleva la acción, o vacío", "options": [{"label": "rótulo corto", "action": "<id>", "comment": "…"}], "recommend": 1}',
+    `{"understood": "lo que entendiste, en una frase", "sure": "yes|no", ${before.length && ISSUE_ANSWER[spec.kind] ? '"confirms": "yes|no", ' : ''}"action": "<id> o none", "comment": "el comentario que lleva la acción, o vacío", "options": [{"label": "rótulo corto", "action": "<id>", "comment": "…"}], "recommend": 1}`,
     `sure = yes sólo si lo que pide es claro y es una de las acciones. Si no, sure = no, action = none y propón de 1 a ${OPTIONS_MAX} opciones (recommend: el número de la que recomiendas, desde 1).`,
   ]
     .filter(Boolean)
@@ -158,6 +186,7 @@ export function parseVerdict(text: string, spec: AskSpec): Verdict | null {
   return {
     understood,
     ...(action ? { action } : {}),
+    ...(v.confirms === 'yes' || v.confirms === true ? { confirms: true } : {}),
     options,
     ...(Number.isInteger(n) && n >= 1 && n <= options.length ? { recommend: n - 1 } : {}),
   }
@@ -192,6 +221,10 @@ export function framed(spec: AskSpec, reply: AssistReply): AskSpec {
   }
 }
 
+/** Los campos de las opciones de antes, corridos: escribir en uno sigue siendo un camino sin el asistente. */
+const notesAfter = (n: number, from: AskSpec): Pick<AskSpec, 'notes'> =>
+  from.notes ? { notes: [...Array<null>(n).fill(null), ...from.notes] } : {}
+
 /** La que vuelve si el asistente falló: lo escrito, por qué, y «Reintentar» con las opciones de antes. */
 export function failedAsk(
   from: AskSpec,
@@ -211,6 +244,7 @@ export function failedAsk(
       [from.title, from.detail].filter(Boolean).join('\n'),
     ].join('\n\n'),
     options: [RETRY, ...from.options],
+    ...notesAfter(1, from),
     recommended: 0,
     ...about(from),
     detail_kind: 'text',
@@ -227,21 +261,36 @@ function reask(
   before: string[] | undefined,
   now: number,
 ): AskSpec {
-  const extra = v.options.filter(
-    (o) => o.action !== 'later' && !(o.action === 'merge' && from.kind === 'merge'),
+  // cada texto que se publicaría se muestra entero: una opción cuyo texto no cabe no se propone
+  const texts: string[] = []
+  // y una para el issue que vino sin texto lleva lo que él escribió, no sale vacía
+  const all = [...(before ?? []), text].join('\n\n')
+  const options = v.options.map((o) =>
+    !o.comment && o.action === ISSUE_ANSWER[from.kind] ? { ...o, comment: all } : o,
   )
-  const rec = v.recommend !== undefined ? extra.indexOf(v.options[v.recommend] as Choice) : -1
+  const extra = options.filter((o) => {
+    if (o.action === 'later' || (o.action === 'merge' && from.kind === 'merge')) return false
+    if (!o.comment) return true
+    const shown = `«${o.label}» publica:\n${quote(o.comment)}`
+    if ([...texts, shown].join('\n\n').length > SHOWN_MAX) return false
+    texts.push(shown)
+    return true
+  })
+  const rec = v.recommend !== undefined ? extra.indexOf(options[v.recommend] as Choice) : -1
+  const head = [
+    v.understood ? `Entendí: ${v.understood}` : 'No me quedó claro qué hacer.',
+    ...texts,
+  ].join('\n\n')
+  const rest = [from.title, from.detail].filter(Boolean).join('\n')
   return {
     key: `${from.key}:assist-${now}`,
     ref: from.ref,
     kind: 'assist',
     title: clip(`¿Qué hago con «${clip(text, 60)}» en ${short(from.ref)}?`, 200),
-    detail: [
-      v.understood ? `Entendí: ${v.understood}` : 'No me quedó claro qué hacer.',
-      [from.title, from.detail].filter(Boolean).join('\n'),
-    ].join('\n\n'),
+    detail: `${head}\n\n${rest}`.slice(0, DETAIL_MAX),
     options: [...extra.map((o) => o.label), ...from.options],
     choices: [...extra, ...from.options.map(() => null)],
+    ...notesAfter(extra.length, from),
     ...(rec >= 0 ? { recommended: rec } : {}),
     ...about(from),
     detail_kind: 'text',
@@ -251,8 +300,53 @@ function reask(
 }
 
 /**
+ * La confirmación de lo que va al issue después de repreguntar: el texto entero, «Publicar» y «Corregir…». Uno que
+ * no cabe entero no se ofrece para publicar. El texto mostrado queda en el contexto, para leer la corrección.
+ */
+function publishAsk(
+  from: AskSpec,
+  text: string,
+  choice: Choice,
+  before: string[],
+  now: number,
+): AskSpec {
+  const comment = choice.comment ?? ''
+  const shown = quote(comment)
+  const fits = shown.length <= SHOWN_MAX
+  const publish = fits ? [{ label: 'Publicar', action: choice.action, comment }] : []
+  return {
+    key: `${from.key}:assist-${now}`,
+    ref: from.ref,
+    kind: 'publish',
+    title: clip(`¿Publico este texto en ${short(from.ref)}?`, 200),
+    detail: fits
+      ? `Esto iría a GitHub a tu nombre (${DOES[choice.action] ?? choice.action}):\n${shown}`
+      : 'El texto es muy largo para mostrártelo entero antes de publicarlo. Escríbelo más corto, o publícalo en GitHub.',
+    options: [...publish.map((c) => c.label), 'Corregir…'],
+    choices: [...publish, null],
+    notes: [...publish.map(() => null), 'Qué corriges'],
+    ...about(from),
+    detail_kind: 'text',
+    actions: from.actions,
+    said: {
+      text,
+      before,
+      from: fits
+        ? {
+            ...from,
+            context: [from.context, `Se le mostró este texto para publicar:\n${shown}`]
+              .filter(Boolean)
+              .join('\n\n'),
+          }
+        : from,
+    },
+  }
+}
+
+/**
  * Qué hacer con lo que dijo el asistente de lo escrito a `from`: seguro y con una acción que corre sola, la
- * acción (el merge, su confirmación); si no, volver a preguntar; si falló, «Reintentar».
+ * acción (el merge, su confirmación); si no, volver a preguntar; si falló, «Reintentar». Para el issue, de la
+ * segunda vuelta en adelante sólo se publica directo la respuesta original que Julián confirmó; lo demás se muestra.
  */
 export function planFromRead(
   from: AskSpec,
@@ -268,7 +362,23 @@ export function planFromRead(
   if (v.action && !ASK_FIRST.has(v.action.action)) {
     // una key propia: la confirmación de un merge es otra pregunta que la de una vez anterior
     const base = { ...from, key: `${from.key}:assist-${now}` }
-    return planChoice(base, v.action, [], undefined, 'assistant')
+    // para el issue, se publica lo que escribió, no una versión del asistente
+    const own = v.action.action === ISSUE_ANSWER[from.kind]
+    if (before?.length && ISSUE_ANSWER[from.kind] && (own || v.action.comment)) {
+      const [original] = before
+      // con más de una antes, un «sí» no dice a cuál
+      if (own && v.confirms && before.length === 1)
+        return planChoice(base, { ...v.action, comment: original }, [], undefined, 'assistant')
+      const comment = v.action.comment ?? [...before, text].join('\n\n')
+      return { do: 'ask', spec: publishAsk(from, text, { ...v.action, comment }, before, now) }
+    }
+    return planChoice(
+      base,
+      own ? { ...v.action, comment: text } : v.action,
+      [],
+      undefined,
+      'assistant',
+    )
   }
   return { do: 'ask', spec: reask(from, text, v, before, now) }
 }

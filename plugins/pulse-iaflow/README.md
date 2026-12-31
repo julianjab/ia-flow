@@ -47,11 +47,14 @@ del PR, hecho en cualquier lado, retira la suya.
 
 ## Lo que escribes en una pregunta
 
-«Otra respuesta» no se pierde. En un PRD es un comentario y en una duda, la respuesta al agente, como siempre; en
-las demás (un merge, por ejemplo) la lee el asistente de pulse-term (`pulse-agent ask --read-only --json`, puede
-leer el PR con `gh`, no corre nada) junto con la pregunta: si está seguro, se hace lo que pide (un merge, con su
-confirmación de siempre); si no, te vuelve a preguntar con lo que entendió y lo que propone. Si falla (timeout,
-429), la pregunta vuelve con lo que escribiste y «Reintentar».
+«Otra respuesta» no se pierde: la lee el asistente de pulse-term (`pulse-agent ask --read-only --json`, puede leer
+el PR con `gh`, no corre nada) junto con la pregunta. Si está seguro, se hace lo que pide (un merge, con su
+confirmación de siempre); si no, te vuelve a preguntar con lo que entendió y lo que propone. En un PRD o una duda
+sólo va al issue, tal cual, si es claramente para él; si ya te había repreguntado, se publica tu primera respuesta
+cuando la confirmas, y cualquier otro texto se te muestra entero antes («Publicar» o «Corregir…»). Si falla (timeout, 429), la pregunta vuelve con lo que
+escribiste y «Reintentar».
+
+Lo que escribes en el campo de una opción («Pedir cambios…», «Contestar…») va directo al issue, sin el asistente.
 
 Antes de preguntar, sólo si la pregunta no queda clara —hoy, un merge con request changes—, el asistente suma al
 detalle lo que necesitas saber y opciones que cubran el caso («Devolver a Build»…). Las demás salen sin llamarlo.
