@@ -29,6 +29,8 @@ export type Config = {
   custodia_group: string
   /** Preguntarle a Julián (`ask`) por PRDs, merges y dudas. */
   asks: boolean
+  /** Cuentas automáticas que GitHub da como personas, separadas por comas: su aprobación no deja mergear. */
+  review_bots: string
 }
 
 export const DEFAULTS: Config = {
@@ -41,6 +43,7 @@ export const DEFAULTS: Config = {
   trace_url: '',
   custodia_group: '',
   asks: true,
+  review_bots: 'ai-agents-lahaus',
 }
 
 export function homeDir(env: NodeJS.ProcessEnv = process.env): string {

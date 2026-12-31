@@ -13,6 +13,9 @@ import type {
   Tasks,
 } from '@ia-flow/shared'
 
+import type { PrFacts } from '../src/pulse/merge.js'
+import { type Prd, prdOf } from '../src/pulse/prd.js'
+
 export const NOW = Date.parse('2026-12-01T15:00:00Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
 
@@ -119,8 +122,9 @@ function item(
   return {
     ref,
     project_id: 'acme',
-    title: ref,
-    url: `https://github.com/${ref}`,
+    title: tasks().tasks.find((t) => t.ref === ref)?.title ?? ref,
+    url: `https://github.com/${ref.replace('#', '/issues/')}`,
+    status: tasks().tasks.find((t) => t.ref === ref)?.item.status,
     group,
     kind,
     labels: [],
@@ -136,17 +140,24 @@ export function inbox(): Inbox {
     generated_at: new Date(NOW).toISOString(),
     projects: [],
     items: [
-      item('acme/subscriptions#2452', 'need', 'prd', 'El PRD está listo para aprobar', {
+      item('acme/subscriptions#2452', 'need', 'prd', 'PRD listo para aprobar (status Refined)', {
         actions: ['approve_prd', 'back_to_refine'],
       }),
-      item('acme/lh-seller#4861', 'need', 'merge', 'Aprobado por el reviewer y en verde', {
-        actions: ['merge'],
+      item('acme/lh-seller#4861', 'need', 'merge', 'Review + reviewed, PR #4861', {
+        actions: ['merge', 'rerun_review'],
+        pr: { number: 4861, url: 'https://github.com/acme/lh-seller/pull/4861' },
       }),
-      item('julianjab/ia-flow#88', 'need', 'doubt', 'El implementer tiene una duda', {
-        actions: ['answer_and_unblock'],
-        agent_said: '¿Qué backoff uso? Afecta a los tres clientes.',
-        agent_options: ['Exponencial con jitter', 'Lineal cada 30 s'],
-      }),
+      item(
+        'julianjab/ia-flow#88',
+        'need',
+        'doubt',
+        'El agente tiene una duda: ¿Qué backoff uso? Afecta a los tres clientes.',
+        {
+          actions: ['answer_and_unblock'],
+          agent_said: '¿Qué backoff uso? Afecta a los tres clientes.',
+          agent_options: ['Exponencial con jitter', 'Lineal cada 30 s'],
+        },
+      ),
       item(
         'acme/lh-seller#4858',
         'fail',
@@ -179,12 +190,10 @@ export function detail(ref: string): TaskDetail {
       : [t?.live_run, t?.last_run].filter((r): r is ExecutionSummary => !!r)
   return {
     item: i,
-    description: ref.endsWith('#2452')
-      ? '## PRD\nEnviar recordatorios de visita por WhatsApp 24 h antes.'
-      : undefined,
     executions,
     events: [],
     trace: [],
+    activity: { waiting: false },
   }
 }
 
@@ -218,3 +227,63 @@ export function epic(): EpicDetail {
     ],
   }
 }
+
+export const PRD_REF = 'acme/subscriptions#2452'
+/** El cuerpo de su issue. El runner no lo manda: sale de `gh`. */
+export const PRD_BODY = '## PRD\nEnviar recordatorios de visita por WhatsApp 24 h antes.'
+export const PRDS: Record<string, Prd> = { [PRD_REF]: prdOf(PRD_BODY) }
+
+export const MERGE_REF = 'acme/lh-seller#4861'
+/** El PR de la card que espera el merge, listo para preguntarse. */
+export const READY: PrFacts = {
+  state: 'OPEN',
+  head: 'aaaaaaa1',
+  checks: { passed: 14, total: 14 },
+  approvals: 1,
+}
+
+/** Lo que contesta `gh api graphql` (`daemon/prfacts.ts` y `daemon/prdtext.ts`); por omisión, el de `READY` con una persona que aprobó. */
+export function prData(pr: Record<string, unknown> = {}) {
+  return {
+    viewer: { login: 'julianjab' },
+    repository: {
+      issue: { body: PRD_BODY },
+      pullRequest: {
+        state: 'OPEN',
+        headRefOid: 'aaaaaaa1',
+        additions: 212,
+        deletions: 40,
+        changedFiles: 6,
+        author: { login: 'beto' },
+        reviewRequests: { nodes: [] },
+        latestOpinionatedReviews: { nodes: [review('APPROVED', 'ana')] },
+        commits: checksOf('SUCCESS', 14, 14),
+        ...pr,
+      },
+    },
+  }
+}
+
+export const review = (state: string, login: string, type = 'User') => ({
+  state,
+  author: { __typename: type, login },
+  commit: { oid: 'aaaaaaa1' },
+})
+
+export const checksOf = (state: string, passed: number, total: number) => ({
+  nodes: [
+    {
+      commit: {
+        statusCheckRollup: {
+          state,
+          contexts: {
+            totalCount: total,
+            nodes: Array.from({ length: Math.min(100, total) }, (_, i) => ({
+              conclusion: i < passed ? 'SUCCESS' : null,
+            })),
+          },
+        },
+      },
+    },
+  ],
+})

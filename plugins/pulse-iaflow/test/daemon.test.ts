@@ -17,6 +17,7 @@ import { termSocket } from '../src/pulse/link.js'
 import type { Exec } from '../src/runner/token.js'
 import { FakeRunner, RUNNER_TOKEN } from './fake-runner.js'
 import { FakeTermd } from './fake-termd.js'
+import { prData } from './fixtures.js'
 
 setDefaultTimeout(30_000)
 
@@ -103,17 +104,7 @@ for (const backend of backends) {
     const exec: Exec = async (argv) => {
       ran.push(argv)
       if (argv.join(' ') === 'gh auth token') return { code: 0, stdout: `${GH_TOKEN}\n` }
-      if (argv[0] === 'gh' && argv[1] === 'pr')
-        return {
-          code: 0,
-          stdout: JSON.stringify({
-            statusCheckRollup: Array.from({ length: 14 }, () => ({ conclusion: 'SUCCESS' })),
-            reviews: [{ state: 'APPROVED', author: { login: 'ana' } }],
-            additions: 212,
-            deletions: 40,
-            changedFiles: 6,
-          }),
-        }
+      if (argv[1] === 'api') return { code: 0, stdout: JSON.stringify({ data: prData() }) }
       return { code: 1, stdout: '' }
     }
     let term: { sock: string; stop: () => void }

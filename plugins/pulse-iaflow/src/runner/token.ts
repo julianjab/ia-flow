@@ -16,9 +16,14 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 /** Corre un programa y devuelve su salida; inyectable para los tests (sin Llavero ni gh reales). */
-export type Exec = (argv: string[]) => Promise<{ code: number; stdout: string }>
+export type Exec = (argv: string[], timeoutMs?: number) => Promise<{ code: number; stdout: string }>
 
-export const exec: Exec = async (argv) => {
+/** Cuánto se espera a `gh`: sin red puede no terminar nunca. */
+export const GH_TIMEOUT_MS = 20_000
+
+/** Con `timeoutMs`, lo corta y sale con 124. */
+export const exec: Exec = async (argv, timeoutMs) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     // `env` a mano: sin él, Bun busca el programa en el PATH con que arrancó, no en el de ahora (`userPath`)
     const proc = Bun.spawn(argv, {
@@ -27,10 +32,23 @@ export const exec: Exec = async (argv) => {
       stderr: 'ignore',
       stdin: 'ignore',
     })
-    const stdout = await new Response(proc.stdout).text()
-    return { code: await proc.exited, stdout }
+    const done = (async () => {
+      const stdout = await new Response(proc.stdout).text()
+      return { code: await proc.exited, stdout }
+    })()
+    if (!timeoutMs) return await done
+    // no se espera a que termine: un hijo suyo puede dejar la salida abierta
+    const late = new Promise<{ code: number; stdout: string }>((resolve) => {
+      timer = setTimeout(() => {
+        proc.kill('SIGKILL')
+        resolve({ code: 124, stdout: '' })
+      }, timeoutMs)
+    })
+    return await Promise.race([done, late])
   } catch {
     return { code: 127, stdout: '' }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -83,7 +101,7 @@ export async function runnerTokenFrom(
 
 /** El token de `gh` de Julián, para firmar una acción. */
 export async function githubToken(run: Exec = exec): Promise<string> {
-  const out = await run(['gh', 'auth', 'token'])
+  const out = await run(['gh', 'auth', 'token'], GH_TIMEOUT_MS)
   const token = out.code === 0 ? out.stdout.trim() : ''
   if (!token) throw new TokenError('no pude sacar tu token de GitHub (`gh auth token`)')
   return token

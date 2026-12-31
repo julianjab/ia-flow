@@ -18,7 +18,7 @@ import {
 } from '../src/pulse/asks.js'
 import { annotation, indicators, phase, target } from '../src/pulse/custodia.js'
 import { runnerView } from '../src/view/runner.js'
-import { detail, epic, inbox, NOW, tasks } from './fixtures.js'
+import { detail, epic, inbox, MERGE_REF, NOW, PRDS, READY, tasks } from './fixtures.js'
 
 function snapshot(): Snapshot {
   const t = tasks()
@@ -95,7 +95,7 @@ const LATER = 'Lo veo después'
 
 describe('las preguntas', () => {
   test('una por decisión, con la key de la card y desde cuándo espera', () => {
-    const asks = desiredAsks(snapshot())
+    const asks = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS)
     expect(asks.map((a) => a.kind).sort()).toEqual(['doubt', 'merge', 'prd'])
     const prd = asks.find((a) => a.kind === 'prd')!
     expect(prd.options).toEqual(['Aprobar', 'Pedir cambios…', 'Lo veo después'])
@@ -106,14 +106,16 @@ describe('las preguntas', () => {
     expect(req.lane).toBe('now')
     expect(req.source).toEqual({ kind: 'runner', label: 'ia-flow', icon: 'runner' })
     expect(req.detail_kind).toBe('prd')
-    const merge = askRequest(desiredAsks(snapshot()).find((a) => a.kind === 'merge')!)
+    const merge = askRequest(
+      desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS).find((a) => a.kind === 'merge')!,
+    )
     expect(merge.confirms).toEqual([
       { option: 0, text: '¿Mergear lh-seller#4861 a main? Squash, y se borra la rama.' },
     ])
   })
 
   test('other_hint sólo con la feature y sólo donde lo escrito lo lee el asistente', () => {
-    const asks = desiredAsks(snapshot())
+    const asks = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS)
     const merge = asks.find((a) => a.kind === 'merge')!
     const prd = asks.find((a) => a.kind === 'prd')!
     const doubt = asks.find((a) => a.kind === 'doubt')!
@@ -128,7 +130,9 @@ describe('las preguntas', () => {
   })
 
   test('la duda trae las opciones que declaró el agente y «Otra respuesta»', () => {
-    const doubt = desiredAsks(snapshot()).find((a) => a.kind === 'doubt')!
+    const doubt = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS).find(
+      (a) => a.kind === 'doubt',
+    )!
     expect(doubt.options).toEqual(['Exponencial con jitter', 'Lineal cada 30 s', 'Otra respuesta'])
     expect(planFor(doubt, { option: 1, text: 'Lineal cada 30 s' })).toEqual({
       do: 'action',
@@ -173,7 +177,7 @@ describe('las preguntas', () => {
   })
 
   test('lo escrito en el campo de la opción corre en un paso; sin él, la segunda pregunta', () => {
-    const asks = desiredAsks(snapshot())
+    const asks = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS)
     const doubt = doubtWith('¿Qué uso?')
     const prd = asks.find((a) => a.kind === 'prd')!
     expect(planFor(doubt, { option: 0, text: 'Contestar…', note: ' lineal ' })).toMatchObject({
@@ -201,7 +205,8 @@ describe('las preguntas', () => {
     const s = snapshot()
     // el PR puede estar en otro repo y con otro número que el issue
     card(s, 'acme/lh-seller#4861').pr = { number: 7, url: 'https://github.com/acme/web/pull/7' }
-    const req = (kind: string) => askRequest(desiredAsks(s).find((a) => a.kind === kind)!)
+    const req = (kind: string) =>
+      askRequest(desiredAsks(s, { [MERGE_REF]: READY }, PRDS).find((a) => a.kind === kind)!)
     const ref = 'acme/lh-seller#4861'
     expect(req('merge')).toMatchObject({
       class: 'decide',
@@ -229,14 +234,18 @@ describe('las preguntas', () => {
 
   test('toda acción que declara una opción está en el manifiesto', () => {
     const inManifest = new Set(manifest.actions.map((a: { id: string }) => `iaflow.${a.id}`))
-    const merge = desiredAsks(snapshot()).find((a) => a.kind === 'merge')!
+    const merge = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS).find(
+      (a) => a.kind === 'merge',
+    )!
     // una del asistente que no tiene la suya va en `task_action`, con cuál en sus args
     const framed = {
       ...merge,
       options: ['Mergear…', 'Revisar otra vez', LATER],
       choices: [null, { label: 'Revisar otra vez', action: 'rerun_review' }, null],
     }
-    const actions = [...desiredAsks(snapshot()), framed].flatMap(optionActions)
+    const actions = [...desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS), framed].flatMap(
+      optionActions,
+    )
     expect(actions.filter((a) => !inManifest.has(a.action.id))).toEqual([])
     expect(optionActions(framed)[1]).toEqual({
       option: 1,
@@ -245,7 +254,7 @@ describe('las preguntas', () => {
   })
 
   test('las preguntas de seguimiento también declaran lo que corren', () => {
-    const asks = desiredAsks(snapshot())
+    const asks = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS)
     const ids = (spec: Parameters<typeof askRequest>[0]) =>
       optionActions(spec).map((a) => [a.option, a.action.id])
     const next = (kind: string, option: number) => {
@@ -260,7 +269,9 @@ describe('las preguntas', () => {
   })
 
   test('el merge nunca corre sin confirmación', () => {
-    const merge = desiredAsks(snapshot()).find((a) => a.kind === 'merge')!
+    const merge = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS).find(
+      (a) => a.kind === 'merge',
+    )!
     expect(merge.confirms?.[0]).toBe('¿Mergear lh-seller#4861 a main? Squash, y se borra la rama.')
     const first = planFor(merge, { option: 0, text: 'Mergear…' })
     expect(first.do).toBe('ask')
@@ -280,7 +291,7 @@ describe('las preguntas', () => {
   })
 
   test('«Lo veo después» no contesta: pide volver a preguntar en «pueden esperar»', () => {
-    const asks = desiredAsks(snapshot())
+    const asks = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS)
     // una duda ya no lo ofrece, pero una abierta de antes de T1217 sigue en asks.json con él
     const { choices: _, ...old } = asks.find((x) => x.kind === 'doubt')!
     const doubt = { ...old, options: ['Contestar…', LATER] }
@@ -301,7 +312,7 @@ describe('las preguntas', () => {
   })
 
   test('un texto libre igual a una opción cuenta como esa opción', () => {
-    const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
+    const prd = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS).find((a) => a.kind === 'prd')!
     expect(planFor(prd, { text: 'aprobar' })).toMatchObject({ action: 'approve_prd' })
     expect(planFor(prd, { text: 'Pedir cambios' }).do).toBe('ask')
     // «Otra respuesta» la lee el asistente; si es claramente para el issue, va como comentario (T645, T1180)
@@ -312,7 +323,7 @@ describe('las preguntas', () => {
   })
 
   test('«Pedir cambios» con el texto la devuelve a Refine con el comentario', () => {
-    const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
+    const prd = desiredAsks(snapshot(), { [MERGE_REF]: READY }, PRDS).find((a) => a.kind === 'prd')!
     const changes = planFor(prd, { option: 1, text: 'Pedir cambios' })
     if (changes.do !== 'ask') throw new Error('esperaba la segunda pregunta')
     expect(planFor(changes.spec, { text: 'sin teléfono, que falle' })).toMatchObject({

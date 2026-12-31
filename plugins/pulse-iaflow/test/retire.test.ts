@@ -16,7 +16,7 @@ import { buildCards } from '../src/model/cards.js'
 import { emptySnapshot, type Snapshot } from '../src/model/snapshot.js'
 import { PulseLink } from '../src/pulse/link.js'
 import { FakeTermd } from './fake-termd.js'
-import { detail, inbox, NOW, tasks } from './fixtures.js'
+import { detail, inbox, NOW, PRDS, READY, tasks } from './fixtures.js'
 
 setDefaultTimeout(20_000)
 
@@ -76,7 +76,8 @@ describe('el merge del PR retira su pregunta', () => {
         enabled: () => true,
         group: () => '',
         runAction: async () => ({ ok: true, message: '' }),
-        prFacts: async () => undefined,
+        prd: async (ref) => PRDS[ref],
+        prFacts: async () => READY,
         afterAction: () => {},
         log: (m) => log.push(m),
       })

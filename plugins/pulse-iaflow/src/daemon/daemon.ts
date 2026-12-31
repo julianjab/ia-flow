@@ -46,6 +46,7 @@ import { complete } from '../view/complete.js'
 import { runnerView, segmentQuery } from '../view/runner.js'
 import { ClaimDirs } from './claim-dirs.js'
 import { lockPath, takeLock } from './lock.js'
+import { PrdCache } from './prdtext.js'
 import { PrFactsCache } from './prfacts.js'
 import { PulseSync } from './pulse-sync.js'
 import { Reader } from './reader.js'
@@ -74,7 +75,7 @@ export type DaemonOptions = {
   } | null
   /** `null`: sin pulse-termd. */
   termSocket: string | null
-  /** El asistente de las preguntas (`assistant.ts`); sin él (los tests), lo escrito vuelve con «Reintentar». */
+  /** El asistente de las preguntas (`assistant.ts`); sin él (los tests), lo escrito queda guardado. */
   assist?: Assistant
   fetchImpl?: typeof fetch
   exec?: Exec
@@ -168,7 +169,12 @@ export class Daemon {
     const prFacts = new PrFactsCache(
       this.exec,
       (ref) => this.snap.cards.find((c) => c.ref === ref)?.pr?.number,
+      String(opts.cfg.review_bots)
+        .split(',')
+        .map((b) => b.trim())
+        .filter(Boolean),
     )
+    const prds = new PrdCache(this.exec)
     this.link = opts.termSocket
       ? new PulseLink(
           opts.termSocket,
@@ -187,9 +193,19 @@ export class Daemon {
           group: () => opts.cfg.custodia_group,
           runAction: (ref, action, comment) => this.runAction(ref, action, comment),
           assist: opts.assist,
+          reruns: {
+            detail: (ref) => this.reader.details.get(ref),
+            read: (ref) => this.client.task(ref),
+            ingress: () => this.client.ingress(),
+          },
           prFacts: (ref, fresh) => prFacts.get(ref, Date.now(), fresh),
+          prd: (ref, since) => prds.get(ref, Date.now(), since === undefined, since),
           afterAction: () => this.schedule('all'),
           log: (m) => this.log.write(m),
+          holds: (holds) => {
+            this.snap.holds = holds
+            this.saveCache()
+          },
           panes: (panes) => {
             this.dirs.update(panes)
             this.panes = panes
@@ -245,6 +261,7 @@ export class Daemon {
     for (const t of this.timers) clearInterval(t)
     if (this.debounce) clearTimeout(this.debounce)
     this.link?.stop()
+    this.sync?.stop()
     this.cursors.flush()
     this.counts.flush()
     const closed = new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()))

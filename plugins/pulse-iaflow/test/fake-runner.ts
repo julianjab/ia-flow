@@ -15,8 +15,12 @@ export type Seen = { method: string; path: string; headers: Record<string, strin
 export class FakeRunner {
   readonly seen: Seen[] = []
   state: { tasks: Tasks; inbox: Inbox } = { tasks: tasks(), inbox: inbox() }
+  /** Un rechazo firmado (`runnerApi.ts`, `signedPost`): `{ ok: false, message }` con su status, y nada más. */
+  reject: { status: number; message: string } | null = null
   /** Lo que contesta una acción. */
   actionResult = { ok: true, message: 'hecho', github_login: 'julianjab' }
+  /** La acción contesta 200 con algo que no es JSON. */
+  garbled = false
   /** Con otro status, la acción contesta eso (502: el runner falló). */
   actionStatus = 200
   /** `/api/inbox` contesta 500. */
@@ -28,7 +32,13 @@ export class FakeRunner {
   private port = 0
 
   start(): this {
-    this.server = Bun.serve({ port: this.port, idleTimeout: 0, fetch: (req) => this.handle(req) })
+    this.server = Bun.serve({
+      // sin esto escucha en todas las interfaces, y otro programa puede tener ese puerto en 127.0.0.1
+      hostname: '127.0.0.1',
+      port: this.port,
+      idleTimeout: 0,
+      fetch: (req) => this.handle(req),
+    })
     this.port = this.server.port as number
     return this
   }
@@ -116,9 +126,15 @@ export class FakeRunner {
       if (m[4] === '/actions') {
         if (!headers['x-github-token'])
           return Response.json({ ok: false, message: 'falta GitHub' }, { status: 401 })
+        if (this.reject)
+          return Response.json(
+            { ok: false, message: this.reject.message },
+            { status: this.reject.status },
+          )
+        if (this.garbled) return new Response('<html>')
         if (this.actionStatus >= 500)
           return new Response('bad gateway', { status: this.actionStatus })
-        return Response.json(this.actionResult, { status: this.actionResult.ok ? 200 : 409 })
+        return Response.json(this.actionResult)
       }
       if (!this.state.tasks.tasks.some((t) => t.ref === ref))
         return Response.json({ error: 'no' }, { status: 404 })

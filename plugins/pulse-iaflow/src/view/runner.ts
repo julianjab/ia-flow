@@ -216,7 +216,7 @@ function notices(input: ViewInput): Record<string, unknown>[] {
 
 export function runnerView(input: ViewInput): Record<string, unknown> {
   const { snap, cfg, now } = input
-  const ctx: Ctx = { now, cfg, explains: snap.explains, dirs: input.dirs }
+  const ctx: Ctx = { now, cfg, explains: snap.explains, holds: snap.holds, dirs: input.dirs }
   const n = counts(snap, cfg, now)
   const conds = parse(input.query, input.sessions)
   const domain = domainOf(conds)

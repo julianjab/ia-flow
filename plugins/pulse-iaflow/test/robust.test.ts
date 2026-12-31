@@ -17,6 +17,7 @@ import type { Exec } from '../src/runner/token.js'
 import { KEYCHAIN } from '../src/runner/token.js'
 import { FakeRunner, RUNNER_TOKEN } from './fake-runner.js'
 import { FakeTermd } from './fake-termd.js'
+import { prData } from './fixtures.js'
 
 setDefaultTimeout(30_000)
 delete process.env.PULSE_TERM_SOCK
@@ -45,6 +46,10 @@ type Rig = {
   d: Daemon
   ran: string[][]
   start: () => Promise<Daemon>
+  /** Lo que se le pidió al asistente. */
+  prompts: string[]
+  /** Lo que cambia del PR que lee `gh`. */
+  pr?: Record<string, unknown>
 }
 
 const rigs: Rig[] = []
@@ -62,10 +67,11 @@ async function rig(
     ran.push(argv)
     if (argv.join(' ') === 'gh auth token') return { code: 0, stdout: 'gho_prueba\n' }
     if (argv.join(' ') === KEYCHAIN.join(' ')) return { code: 0, stdout: `${RUNNER_TOKEN}\n` }
+    if (argv[1] === 'api') return { code: 0, stdout: JSON.stringify({ data: prData(r.pr) }) }
     return { code: 1, stdout: '' }
   }
   const t = await ControlClient.connect(termd.socket, 3000, 'pulse-termd')
-  const r = { dir, runner, termd, t, ran } as Rig
+  const r = { dir, runner, termd, t, ran, prompts: [] as string[] } as Rig
   r.start = async () => {
     r.d = new Daemon({
       cfg: { ...DEFAULTS, runner_url: runner.url },
@@ -79,6 +85,10 @@ async function rig(
       },
       termSocket: termd.socket,
       exec,
+      assist: async (p) => {
+        r.prompts.push(p)
+        return { ok: true, text: JSON.stringify({ understood: 'Explicado.', options: [] }) }
+      },
       env: opts.env ?? { IA_FLOW_API_TOKEN: RUNNER_TOKEN },
       tokenFile: join(dir, 'no-hay-token'),
       timing: { downGraceMs: 200, slowMs: 60_000, tickMs: 40, debounceMs: 30 },
@@ -297,5 +307,60 @@ describe('la config', () => {
     expect(() =>
       saveKey(join(dir, 'config.json'), 'runner_url', 'http://runner.example.com'),
     ).toThrow(ConfigError)
+  })
+})
+
+describe('un rechazo del runner, por el cliente de verdad', () => {
+  const merge = async (r: Rig, set: () => void) => {
+    await r.start()
+    const q = await waitFor(
+      () => r.termd.asks.find((a) => a.state === 'open' && a.meta.kind === 'merge'),
+      'la pregunta del merge',
+    )
+    set()
+    await r.t.request('answer', { ask: q.id, option: 0, by: 'window' })
+    await waitFor(
+      () => r.termd.notices.find((n) => n.title.startsWith('No se pudo mergear')),
+      'el aviso',
+    )
+    return () =>
+      r.termd.asks.find((a) => a.state === 'open' && a.meta.kind === 'merge' && a.id !== q.id)
+  }
+
+  for (const [status, message] of [
+    [403, 'julianjab no puede mergear en acme/lh-seller'],
+    [409, 'el PR tiene conflictos'],
+  ] as const)
+    test(`${status}: no se hizo, y el asistente lo explica`, async () => {
+      const r = await rig()
+      const back = await waitFor(
+        await merge(r, () => {
+          r.runner.reject = { status, message }
+        }),
+        'la pregunta de vuelta',
+      )
+      expect(back.detail).toStartWith(`No se pudo mergear lh-seller#4861: ${message}\n\nExplicado.`)
+      expect(r.prompts.length).toBe(1)
+      expect(r.prompts[0]).toContain(message)
+    })
+
+  test('502, firmado o no: vuelve cuando conteste, sin asistente y sin asegurar nada', async () => {
+    for (const how of ['firmado', 'sin firmar', 'un 200 que no se entiende']) {
+      const r = await rig()
+      await merge(r, () => {
+        if (how === 'firmado') r.runner.reject = { status: 502, message: 'GitHub no contestó' }
+        else if (how === 'sin firmar') r.runner.actionStatus = 502
+        else r.runner.garbled = true
+      })
+      expect(r.prompts).toEqual([])
+      const saved = await waitFor(async () => {
+        const all = JSON.parse(await Bun.file(join(r.dir, 'asks.json')).text())
+        return Object.values<any>(all.retry)[0]
+      }, 'lo guardado')
+      expect(saved.spec.detail).toStartWith(
+        `La última vez el runner contestó ${how.includes('200') ? 200 : 502}`,
+      )
+      expect(saved.spec.detail).toContain('no sé si alcanzó a hacerse')
+    }
   })
 })

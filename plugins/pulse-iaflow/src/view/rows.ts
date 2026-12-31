@@ -17,6 +17,8 @@ export type Ctx = {
   now: number
   cfg: Config
   explains: Record<string, string>
+  /** Por qué no se pregunta el merge de una card que lo espera. */
+  holds?: Record<string, string>
   /** La carpeta de cada repo para «⤓ Aquí» (`pulse/dirs.ts`); sin ella, `claim_cwd`. */
   dirs?: Record<string, ClaimDir>
 }
@@ -197,7 +199,10 @@ export function cardRow(c: Card, ctx: Ctx, epicChip?: string): Record<string, un
   const ball = ballOf(c)
   const chips: Record<string, string>[] = [{ text: ball.chip, style: chipStyle(ball) }]
   if (epicChip) chips.push({ text: epicChip, style: 'plain' })
-  const sub = c.cost_usd > 0 ? `${ball.text} · ${usd(c.cost_usd)}` : ball.text
+  // en Runner el merge que no se pregunta se ve igual, con lo que le falta
+  const hold = ball.ask === 'merge' || ball.ask === 'prd' ? ctx.holds?.[c.ref] : undefined
+  const what = hold ? `${ball.text} · sin preguntarte: ${hold}` : ball.text
+  const sub = c.cost_usd > 0 ? `${what} · ${usd(c.cost_usd)}` : what
   const detail = cardDetail(c, ball, ctx)
   return {
     id: c.ref,

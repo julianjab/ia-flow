@@ -24,6 +24,9 @@ export type AskEvent = {
   key?: string
   owner?: string
   state: string
+  meta?: Record<string, unknown>
+  /** `ask_dismiss`: Julián la descartó, y desde dónde. */
+  dismissed_by?: string
   answer?: { option?: number; text: string; note?: string; by?: string }
   /** `ask_deprecated`: lo que le falta declarar a la pregunta (sólo en la respuesta de `ask`). */
   deprecated?: string

@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 
-import { RETRY_MAX_MS, RETRY_MIN_MS, retryDetail, retryDue } from '../src/daemon/pulse-sync.js'
+import { RETRY_MAX_MS, RETRY_MIN_MS, retryDue, retryNote } from '../src/daemon/pulse-sync.js'
 import { emptySnapshot, type Snapshot } from '../src/model/snapshot.js'
 import type { AskSpec } from '../src/pulse/asks.js'
 
@@ -33,11 +33,11 @@ describe('una decisión que espera al runner', () => {
 
   test('la pregunta que vuelve dice que el runner no contestó y con qué', () => {
     const spec = { detail: 'Checks: 14 de 14 ✓' } as AskSpec
-    expect(retryDetail(spec, { ok: false, message: 'getaddrinfo ENOTFOUND\n runner' })).toBe(
-      'La última vez el runner no contestó («getaddrinfo ENOTFOUND runner») y no se hizo nada: vuelve a decidir.\n\nChecks: 14 de 14 ✓',
+    expect(retryNote({ ok: false, message: 'getaddrinfo ENOTFOUND\n runner' })).toBe(
+      'La última vez el runner no contestó («getaddrinfo ENOTFOUND runner») y no se hizo nada: vuelve a decidir.',
     )
-    expect(retryDetail({} as AskSpec, { ok: false, message: 'Bad Gateway', status: 502 })).toBe(
-      'La última vez el runner contestó 502 («Bad Gateway») y no se hizo nada: vuelve a decidir.',
+    expect(retryNote({ ok: false, message: 'Bad Gateway', status: 502 })).toBe(
+      'La última vez el runner contestó 502 («Bad Gateway») y no sé si alcanzó a hacerse: míralo antes de decidir otra vez.',
     )
   })
 })

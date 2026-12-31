@@ -7,6 +7,32 @@ import { createServer, type Server, type Socket } from 'node:net'
 
 type Ask = Record<string, any> & { id: string; state: string }
 
+const chars = (t: unknown) => [...String(t ?? '')].length
+const bytes = (v: unknown) => Buffer.byteLength(typeof v === 'string' ? v : JSON.stringify(v))
+
+/** Lo que pulse-termd no acepta en un `ask` (`crates/termd/src/features/ask/check.rs`): lo rechaza, no lo corta. */
+export function checkAsk(a: Record<string, any>): string | undefined {
+  if (a.key !== undefined && (!a.key || bytes(a.key) > 128)) return '`key` va de 1 a 128 bytes'
+  if (!String(a.title ?? '').trim() || chars(a.title) > 200)
+    return 'el título va de 1 a 200 caracteres'
+  if (chars(a.detail) > 4000) return 'el detalle pasa de 4000 caracteres'
+  if (!Array.isArray(a.options) || !a.options.every((o: unknown) => typeof o === 'string'))
+    return 'options: una lista de textos'
+  if (!a.options.length || a.options.length > 9) return 'de 1 a 9 opciones'
+  if (a.options.some((o: string) => !o.trim())) return 'una opción vacía'
+  if (a.recommended !== undefined && a.recommended >= a.options.length)
+    return '`recommended` no es una de las opciones'
+  if (a.meta && bytes(a.meta) > 4096) return '`meta` es un objeto de hasta 4096 bytes'
+  if (a.tag !== undefined && (!a.tag || chars(a.tag) > 32)) return '`tag` va de 1 a 32 caracteres'
+  for (const c of a.confirms ?? [])
+    if (c.option >= a.options.length || !c.text.trim() || chars(c.text) > 200)
+      return '`confirms[].text` va de 1 a 200 caracteres'
+  for (const n of a.notes ?? [])
+    if (n.option >= a.options.length || !n.label.trim() || chars(n.label) > 60)
+      return '`notes[].label` va de 1 a 60 caracteres'
+  return undefined
+}
+
 export class FakeTermd {
   readonly received: Record<string, any>[] = []
   readonly asks: Ask[] = []
@@ -82,13 +108,10 @@ export class FakeTermd {
         return { pane: p }
       }
       case 'ask': {
+        const bad = checkAsk(req)
+        if (bad) return new Error(bad)
         const same = this.asks.find((a) => a.key && a.key === req.key && a.owner === req.owner)
         if (same) return same
-        if (
-          !Array.isArray(req.options) ||
-          !req.options.every((o: unknown) => typeof o === 'string')
-        )
-          return new Error('options: una lista de textos')
         const { id: _id, op: _op, ...rest } = req
         const a: Ask = { ...rest, id: `ask-${++this.next}`, state: 'open', created_at: Date.now() }
         this.asks.push(a)

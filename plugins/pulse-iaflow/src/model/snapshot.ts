@@ -31,6 +31,8 @@ export type Snapshot = {
   /** Por qué no corrió una card quieta, en una frase. */
   explains: Record<string, string>
   done_today: DoneItem[]
+  /** Por qué no se pregunta el merge de cada card que lo espera (`pulse/merge.ts`). */
+  holds?: Record<string, string>
 }
 
 export const emptySnapshot = (url: string): Snapshot => ({
