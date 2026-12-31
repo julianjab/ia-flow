@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { RouterLink } from 'vue-router';
 import ToggleSwitch from '@/ui/ToggleSwitch.vue';
 import { projectName, type RepoRow, type ScopeTree } from '../model/scopeTree';
 
@@ -14,6 +15,7 @@ export type ScopeAction =
   | { type: 'return'; id: string; fullName: string; project: string };
 
 const props = defineProps<{
+  installationId: number;
   tree: ScopeTree;
   /** El id de cada repo por `owner/repo` en minúsculas (el ámbito de un repo es su id). */
   repoIds: ReadonlyMap<string, number>;
@@ -40,6 +42,11 @@ const projects = computed(() =>
 const ownRepos = computed(() => (filter.value === 'projects' ? [] : props.tree.repos.filter((r) => matches(r.fullName))));
 const idle = computed(() => (filter.value === 'projects' ? [] : props.tree.idle.filter((r) => matches(r.full_name))));
 const empty = computed(() => projects.value.length + ownRepos.value.length + idle.value.length === 0);
+
+const rulesOf = (kind: 'repo' | 'project', id: string) => ({
+  name: 'app-rules',
+  params: { inst: props.installationId, kind, scope: id },
+});
 
 const idOf = (fullName: string) => props.repoIds.get(fullName.toLowerCase());
 const locked = computed(() => !props.canAdmin || props.busy);
@@ -86,6 +93,7 @@ function separate(row: RepoRow, project: string) {
             :disabled="locked"
             @change="emit('act', { type: 'disable', kind: 'project', id: p.scope.id, name: projectName(p.scope) })"
           />
+          <RouterLink :to="rulesOf('project', p.scope.id)" class="btn row__open">Reglas</RouterLink>
         </div>
         <ul class="tree__children">
           <li v-for="r in p.repos" :key="r.fullName" class="row row--child" data-test="child">
@@ -100,6 +108,7 @@ function separate(row: RepoRow, project: string) {
               >
                 Volver al proyecto
               </button>
+              <RouterLink :to="rulesOf('repo', r.scope.id)" class="btn row__open">Reglas</RouterLink>
             </template>
             <template v-else>
               <span class="chip">Sigue a {{ projectName(p.scope) }}</span>
@@ -128,6 +137,7 @@ function separate(row: RepoRow, project: string) {
           :disabled="locked"
           @change="emit('act', { type: 'disable', kind: 'repo', id: r.scope?.id ?? '', name: r.fullName })"
         />
+        <RouterLink v-if="r.scope" :to="rulesOf('repo', r.scope.id)" class="btn row__open">Reglas</RouterLink>
       </li>
 
       <li v-for="r in idle" :key="`i-${r.id}`" class="row row--idle" data-test="idle-repo">
@@ -228,6 +238,11 @@ function separate(row: RepoRow, project: string) {
 }
 .row .btn {
   min-height: var(--tap-h);
+}
+.row__open:hover {
+  background: var(--panel-top);
+  color: var(--fg);
+  text-decoration: none;
 }
 @media (min-width: 768px) {
   .tree__controls {

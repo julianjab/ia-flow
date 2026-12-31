@@ -1,4 +1,6 @@
 import {
+  type ActionCatalog,
+  ActionCatalogSchema,
   type AppFlowRequest,
   type AppFlowResult,
   AppFlowResultSchema,
@@ -13,6 +15,17 @@ import {
   AppScopeListSchema,
   type AppToken,
   AppTokenSchema,
+  type BlockKind,
+  type BlockRead,
+  BlockReadSchema,
+  type BlockSummary,
+  BlockSummarySchema,
+  type EventSampleList,
+  EventSampleListSchema,
+  type EventTypeList,
+  EventTypeListSchema,
+  type SaveBlockResult,
+  SaveBlockResultSchema,
 } from '@ia-flow/shared'
 import axios from 'axios'
 
@@ -63,4 +76,68 @@ export async function setFlow(
   const path = `${installation(installationId)}/scopes/${scope.kind}/${encodeURIComponent(scope.id)}/flow`
   const { data } = await axios.post<unknown>(path, body, person(token))
   return AppFlowResultSchema.parse(data)
+}
+
+/** Un ámbito de una instalación: la base de sus bloques y su catálogo. */
+export interface ScopeRef {
+  installationId: number
+  kind: AppScopeKind
+  id: string
+}
+
+const scopePath = (s: ScopeRef) =>
+  `${installation(s.installationId)}/scopes/${s.kind}/${encodeURIComponent(s.id)}`
+
+/** El índice de la fuente del ámbito: sus bloques, su `rev` y sus problemas. */
+export async function getBlocks(token: string, scope: ScopeRef): Promise<BlockSummary> {
+  const { data } = await axios.get<unknown>(`${scopePath(scope)}/blocks`, person(token))
+  return BlockSummarySchema.parse(data)
+}
+
+/** Un bloque, con el `rev` de la fuente al leerlo. */
+export async function getBlock(
+  token: string,
+  scope: ScopeRef,
+  kind: BlockKind,
+  id: string,
+): Promise<BlockRead> {
+  const path = `${scopePath(scope)}/${kind}/${encodeURIComponent(id)}`
+  const { data } = await axios.get<unknown>(path, person(token))
+  return BlockReadSchema.parse(data)
+}
+
+/** Guarda un bloque entero sobre el `rev` que se leyó: 409 si otro guardó antes, 422 si no pasa. */
+export async function putBlock(
+  token: string,
+  scope: ScopeRef,
+  kind: BlockKind,
+  id: string,
+  body: { doc: Record<string, unknown>; if_rev: number },
+): Promise<SaveBlockResult> {
+  const path = `${scopePath(scope)}/${kind}/${encodeURIComponent(id)}`
+  const { data } = await axios.put<unknown>(path, body, person(token))
+  return SaveBlockResultSchema.parse(data)
+}
+
+/** Los avisos que la fuente conoce, con sus datos. */
+export async function getEventTypes(token: string, scope: ScopeRef): Promise<EventTypeList> {
+  const { data } = await axios.get<unknown>(`${scopePath(scope)}/events/types`, person(token))
+  return EventTypeListSchema.parse(data)
+}
+
+/** Las últimas muestras reales de un aviso, de la más nueva a la más vieja. */
+export async function getSamples(
+  token: string,
+  scope: ScopeRef,
+  type: string,
+): Promise<EventSampleList> {
+  const path = `${scopePath(scope)}/events/types/${encodeURIComponent(type)}/samples`
+  const { data } = await axios.get<unknown>(path, person(token))
+  return EventSampleListSchema.parse(data)
+}
+
+/** Las acciones que la fuente puede usar en un paso. */
+export async function getActions(token: string, scope: ScopeRef): Promise<ActionCatalog> {
+  const { data } = await axios.get<unknown>(`${scopePath(scope)}/catalog/actions`, person(token))
+  return ActionCatalogSchema.parse(data)
 }
