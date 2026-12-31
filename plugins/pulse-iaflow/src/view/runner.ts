@@ -194,7 +194,7 @@ function notices(input: ViewInput): Record<string, unknown>[] {
       link: {
         id: 'start',
         label: 'Arrancarlo',
-        argv: [BIN, 'daemon', '--detach'],
+        argv: [BIN, 'self', 'enable'],
         progress: 'Arrancando…',
       },
     })

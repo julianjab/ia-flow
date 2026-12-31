@@ -5,6 +5,7 @@
  * Qué pedirle y qué hacer con lo que dice es puro (`pulse/assist.ts`).
  */
 import { type Assistant, replyOf } from '../pulse/assist.js'
+import { findPulseAgent } from './programs.js'
 
 /** Los topes: tres vueltas (leer el PR y decidir), un minuto, dos a la vez y hasta 30 s esperando cupo. */
 export const AGENT_ARGS = [
@@ -23,11 +24,15 @@ export const AGENT_ARGS = [
 /** Si el proceso no termina en este tiempo (los topes de arriba más el cupo), se corta: `timeout`. */
 const KILL_MS = 120_000
 
-export function pulseAgent(bin = process.env.PULSE_AGENT ?? 'pulse-agent'): Assistant {
+/** Lo busca en cada pedido: instalar o actualizar la app no obliga a reiniciar el daemon. */
+export function pulseAgent(find: () => string | null = findPulseAgent): Assistant {
   return async (prompt) => {
+    const bin = find()
+    if (!bin) return { ok: false, reason: 'no está pulse-agent' }
     let proc: ReturnType<typeof Bun.spawn>
     try {
       proc = Bun.spawn([bin, ...AGENT_ARGS, '-'], {
+        env: process.env,
         stdin: new Response(prompt),
         stdout: 'pipe',
         stderr: 'ignore',

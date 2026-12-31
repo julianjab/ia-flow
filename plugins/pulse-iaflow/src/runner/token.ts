@@ -20,7 +20,13 @@ export type Exec = (argv: string[]) => Promise<{ code: number; stdout: string }>
 
 export const exec: Exec = async (argv) => {
   try {
-    const proc = Bun.spawn(argv, { stdout: 'pipe', stderr: 'ignore', stdin: 'ignore' })
+    // `env` a mano: sin él, Bun busca el programa en el PATH con que arrancó, no en el de ahora (`userPath`)
+    const proc = Bun.spawn(argv, {
+      env: process.env,
+      stdout: 'pipe',
+      stderr: 'ignore',
+      stdin: 'ignore',
+    })
     const stdout = await new Response(proc.stdout).text()
     return { code: await proc.exited, stdout }
   } catch {

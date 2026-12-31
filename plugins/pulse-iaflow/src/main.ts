@@ -10,7 +10,7 @@
  *   custodia choices <pane> | custodia on|off <pane>   marcar el panel como custodia del runner
  *   claim <dueño/repo#n> <carpeta> «⤓ Aquí» en un checkout sin confianza: la marca y arranca Claude
  *   config get --json | config set <clave> <valor>
- *   self status --json             para Ajustes › Plugins
+ *   self status --json | self enable | self disable   para Ajustes › Plugins: «Activo» es el LaunchAgent
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -21,7 +21,9 @@ import { ControlClient } from './control.js'
 import { pulseAgent } from './daemon/assistant.js'
 import { ClaimDirs, claudeConfigFile, trust } from './daemon/claim-dirs.js'
 import { Daemon } from './daemon/daemon.js'
+import * as launchd from './daemon/launchd.js'
 import { lockHolder, lockPath, pidAlive } from './daemon/lock.js'
+import { findPulseAgent, userPath } from './daemon/programs.js'
 import type { Snapshot } from './model/snapshot.js'
 import { OWNER } from './pulse/asks.js'
 import { termSocket } from './pulse/link.js'
@@ -129,7 +131,7 @@ async function cmdView(query: string): Promise<void> {
         title: 'pulse-iaflowd no corre',
         help: 'Arráncalo para ver el runner de ia-flow. Lee el token de IA_FLOW_API_TOKEN, de ~/.config/ia-flow/token o del Llavero (servicio ia-flow).',
         actions: [
-          { id: 'start', label: 'Arrancar', primary: true, argv: ['<bin>', 'daemon', '--detach'] },
+          { id: 'start', label: 'Arrancar', primary: true, argv: ['<bin>', 'self', 'enable'] },
         ],
       },
       sections: [],
@@ -190,8 +192,8 @@ async function cmdAction(args: string[]): Promise<void> {
 
 const QUIT_WAIT_MS = 10_000
 
-/** `quit` vuelve cuando el daemon ya no está (su pid y el lock), no cuando contestó. */
-async function cmdQuit(): Promise<void> {
+/** Para el daemon y vuelve cuando ya no está (su pid y el lock), no cuando contestó. `null`: no corría. */
+async function stopDaemon(): Promise<{ pid?: number } | null> {
   const c = await control()
   let pid = lockHolder(lockPath(p.socket))
   if (c) {
@@ -205,13 +207,20 @@ async function cmdQuit(): Promise<void> {
     // sin socket pero con el lock: uno que quedó trabado; se le pide por señal
     process.kill(pid, 'SIGTERM')
   }
-  if (pid === null) return c ? out({ ok: true, stopped: true }) : fail('pulse-iaflowd no corre')
+  if (pid === null) return c ? {} : null
   const end = Date.now() + QUIT_WAIT_MS
   while (pidAlive(pid)) {
-    if (Date.now() > end) fail(`pulse-iaflowd (pid ${pid}) no terminó en ${QUIT_WAIT_MS / 1000} s`)
+    if (Date.now() > end)
+      throw new Error(`pulse-iaflowd (pid ${pid}) no terminó en ${QUIT_WAIT_MS / 1000} s`)
     await Bun.sleep(50)
   }
-  out({ ok: true, stopped: true, pid })
+  return { pid }
+}
+
+async function cmdQuit(): Promise<void> {
+  const r = await stopDaemon()
+  if (!r) fail('pulse-iaflowd no corre')
+  out({ ok: true, stopped: true, ...r })
 }
 
 async function cmdSimple(op: string, args: string[]): Promise<void> {
@@ -309,7 +318,16 @@ async function cmdClaim(args: string[]): Promise<void> {
   process.exit(await child.exited)
 }
 
-async function cmdSelf(): Promise<void> {
+async function cmdSelf(args: string[]): Promise<void> {
+  if (args[0] === 'enable') {
+    const message = await launchd.enable({
+      main: import.meta.path,
+      home,
+      stopLoose: stopDaemon,
+    })
+    return out({ ok: true, message })
+  }
+  if (args[0] === 'disable') return out({ ok: true, message: await launchd.disable(stopDaemon) })
   const problems: string[] = [...configProblems(cfg(false))]
   const token = await runnerTokenFrom().catch((e) => {
     problems.push((e as Error).message)
@@ -319,10 +337,27 @@ async function cmdSelf(): Promise<void> {
   if (gh.code !== 0) problems.push('falta gh: las acciones van firmadas con `gh auth token`')
   const c = await control()
   c?.close()
+  if (!findPulseAgent())
+    problems.push(
+      'no está pulse-agent (viene en PulseTerm.app): lo que escribas en una pregunta no se lee',
+    )
+  const agent = launchd.state()
+  if (agent.problem) problems.push(agent.problem)
+  else if (agent.enabled && !c) problems.push(`pulse-iaflowd no corre: mira ${home}/launchd.log`)
+  if (!agent.enabled && c)
+    problems.push(
+      'pulse-iaflowd corre suelto y no vuelve al reiniciar la Mac: «Activo» lo deja puesto',
+    )
+  if (agent.enabled && token?.source === 'env')
+    await runnerTokenFrom({ env: {} }).catch(() =>
+      problems.push(
+        'el token está sólo en IA_FLOW_API_TOKEN y el LaunchAgent no la ve: guárdalo en ~/.config/ia-flow/token o en el Llavero',
+      ),
+    )
   out({
     installed: true,
     version: VERSION,
-    enabled: !!c,
+    enabled: agent.enabled,
     problems,
     token_source: token ? SOURCE_TEXT[token.source] : null,
   })
@@ -353,7 +388,7 @@ async function main(): Promise<void> {
     case 'config':
       return cmdConfig(args)
     case 'self':
-      return cmdSelf()
+      return cmdSelf(args)
     case '--version':
       return out({ version: VERSION })
     default:
@@ -364,6 +399,8 @@ async function main(): Promise<void> {
   }
 }
 
+// launchd arranca al daemon sin las carpetas de `gh`: lo que corra después las hereda por `env: process.env`
+process.env.PATH = userPath(process.env.PATH)
 try {
   await main()
 } catch (e) {

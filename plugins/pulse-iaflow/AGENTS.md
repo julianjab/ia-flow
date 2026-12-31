@@ -14,7 +14,7 @@ este paquete importa el runner ni código de pulse-term.
 | `src/pulse/` | lo de pulse-termd: las preguntas y qué hacer con cada respuesta (`asks.ts`, puro), el asistente en las preguntas (`assist.ts`, puro: formular una que no queda clara y leer una respuesta escrita), la custodia y sus indicadores (`custodia.ts`, puro), el checkout de cada repo para «⤓ Aquí» (`dirs.ts`, puro: `meta.git` de los paneles, `[github] work_dirs` y la confianza de Claude Code), las cards de cada sesión para `session:` (`sessions.ts`, puro), la conexión (`link.ts`) |
 | `src/runner/` | la API del runner (`client.ts`), el SSE (`stream.ts`) y los tokens (`token.ts`) |
 | `src/bus/` | el diario, los cursores, la cuenta por día de `seen` y los suscriptores de `control.sock` (como pulse-slackd) |
-| `src/daemon/` | pulse-iaflowd: arma todo (`daemon.ts`), lee el runner (`reader.ts`), sincroniza pulse-termd (`pulse-sync.ts`), corre el asistente (`assistant.ts`: `pulse-agent ask --read-only --json`), una sola instancia (`lock.ts`), las carpetas de «⤓ Aquí» con su I/O (`claim-dirs.ts`: `dirs.json`, `~/.claude.json`, `trust`) |
+| `src/daemon/` | pulse-iaflowd: arma todo (`daemon.ts`), lee el runner (`reader.ts`), sincroniza pulse-termd (`pulse-sync.ts`), corre el asistente (`assistant.ts`: `pulse-agent ask --read-only --json`), una sola instancia (`lock.ts`), su LaunchAgent (`launchd.ts`: `self enable\|disable`), dónde están `pulse-agent` y `gh` con el `PATH` corto de launchd (`programs.ts`), las carpetas de «⤓ Aquí» con su I/O (`claim-dirs.ts`: `dirs.json`, `~/.claude.json`, `trust`) |
 | `src/main.ts` | la CLI (lo que corre pulse-term por la op `run`) |
 | `pulse-term-plugin.toml` | el manifiesto: vista, segmentos, `pane_actions`, `[[indicators]]`, `flow_events`, `flow_socket` |
 
@@ -32,6 +32,9 @@ este paquete importa el runner ni código de pulse-term.
   asistente de pulse-term (sin un LLM propio); si está seguro corre lo que pide, si no vuelve a preguntar, y si
   falla vuelve con «Reintentar». Sólo propone acciones que la card ofrece. Se le llama con todo texto libre (también en el PRD y
   la duda: sólo si es claramente para el issue se publica, tal cual; si no, no va a GitHub, T1180) o con una pregunta que dice por qué no queda clara (`unclear`): una clara no gasta asistente.
+- **El daemon corre como LaunchAgent**, con el `PATH` de launchd: un programa nuevo se lanza con `env: process.env`
+  (Bun, sin `env`, lo busca en el `PATH` del arranque, sin `gh`). Los tests usan `PULSE_IAFLOW_LAUNCH_AGENTS` y
+  `PULSE_IAFLOW_LAUNCHCTL`, nunca los de Julián.
 - Los textos de la vista son los de SPEC-39 y Runner.html; no inventar otros.
 - La salida de `view` se queda lejos de los 256 KiB de la op `run` (hoy ~11 KB con 5 cards).
 
