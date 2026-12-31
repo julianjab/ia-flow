@@ -41,6 +41,8 @@ export type ActionRunner = (ref: string, action: string, comment?: string) => Pr
 
 /** Los sufijos de las preguntas de seguimiento: se quitan para saber de qué pregunta base son. */
 const FOLLOW = /(:(changes|confirm|text|again-\d+|later-\d+|assist-\d+))+$/
+/** La pregunta de la que sale `key`: sin los sufijos de seguimiento. */
+const baseOf = (key: string): string => key.replace(FOLLOW, '')
 const DONE_DAYS = 14
 /**
  * Una decisión que el runner no pudo ejecutar (no contestó o dio 5xx) se vuelve a preguntar cuando
@@ -214,7 +216,7 @@ export class PulseSync {
     // las que ya no hacen falta (la card avanzó por otro lado, o el CI de su PR volvió a correr) se
     // retiran; las de seguimiento siguen mientras su card espere
     for (const [key, o] of [...this.open]) {
-      const base = key.replace(FOLLOW, '')
+      const base = baseOf(key)
       if (keys.has(base)) continue
       if (!o.handled) {
         await this.link.unask(o.id).catch(() => {})
@@ -347,7 +349,7 @@ export class PulseSync {
         key: `${from.key.replace(/:later-\d+$/, '')}:later-${Date.now()}`,
       }
       if (!this.down) return this.ask(spec)
-      this.retry.set(from.key.replace(FOLLOW, ''), { spec, at: Date.now() })
+      this.retry.set(baseOf(from.key), { spec, at: Date.now() })
       this.save()
       this.opts.log(`${from.kind} de ${from.ref}: «después» vuelve cuando el runner conteste`)
       return
@@ -379,7 +381,7 @@ export class PulseSync {
     if (!result.ok && (result.status === undefined || result.status >= 500)) {
       const at = Date.now()
       const key = `${from.key.replace(/:again-\d+$/, '')}:again-${at}`
-      this.retry.set(from.key.replace(FOLLOW, ''), {
+      this.retry.set(baseOf(from.key), {
         spec: { ...from, key, detail: retryDetail(from, result) },
         at,
       })
@@ -407,8 +409,14 @@ export class PulseSync {
       const open = (raw?.open ?? raw) as Record<string, Open>
       for (const [k, v] of Object.entries(open ?? {})) if (v?.id && v.spec) this.open.set(k, v)
       const cut = Date.now() - DONE_DAYS * 86_400_000
-      for (const [k, at] of Object.entries((raw?.done ?? {}) as Record<string, number>))
-        if (typeof at === 'number' && at > cut) this.done.set(k, at)
+      // lo que se olvida es la decisión entera, no una de sus keys: con «Lo veo después» la pregunta sigue abierta con
+      // otra key, y olvidar la primera a los 14 días volvía a preguntar lo mismo (pulse-term/T1470)
+      const keep = new Set([...this.open.keys()].map(baseOf))
+      const done = Object.entries((raw?.done ?? {}) as Record<string, number>).filter(
+        ([, at]) => typeof at === 'number',
+      )
+      for (const [k, at] of done) if (at > cut) keep.add(baseOf(k))
+      for (const [k, at] of done) if (keep.has(baseOf(k))) this.done.set(k, at)
       this.retry = retriesOf(raw?.retry)
       for (const [k, at] of Object.entries((raw?.rearm ?? {}) as Record<string, number>))
         if (typeof at === 'number' && at > cut) this.rearm.set(k, at)

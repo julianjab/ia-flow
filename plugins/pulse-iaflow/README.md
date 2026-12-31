@@ -35,7 +35,15 @@ ln -sf "$PWD/plugins/pulse-iaflow/pulse-term-plugin.toml" ~/.config/pulse-term/p
 ```
 
 Después, en pulse-term, Ajustes › Plugins › pulse-iaflow › «Activo» arranca el daemon
-(`pulse-iaflow daemon --detach`). A mano: `pulse-iaflow daemon` en primer plano.
+(`pulse-iaflow self enable`): lo deja como LaunchAgent (`dev.julianjab.pulse-iaflowd`), como los demás plugins, así que
+vuelve solo al reiniciar la Mac o si se cae. Reemplaza al que corra suelto y corre desde este checkout: tras un
+`git pull`, `pulse-iaflow self enable` otra vez lo deja con el código nuevo. «Inactivo» (`self disable`) lo quita y lo
+para; `pulse-iaflow quit` sólo lo reinicia, porque launchd lo relanza. Lo que no llega a `iaflowd.log` (un error al
+arrancar) queda en `launchd.log`. A mano: `pulse-iaflow daemon` en primer plano.
+
+El LaunchAgent no ve las variables de tu terminal: guarda el token en `~/.config/ia-flow/token` o en el Llavero, no
+sólo en `IA_FLOW_API_TOKEN` (`self enable` no lo escribe en el plist). `PULSE_IAFLOW_HOME`, `PULSE_IAFLOW_SOCK` e
+`IA_FLOW_API_URL` sí pasan, si estaban al activarlo.
 
 ## Las opciones de una duda
 
@@ -53,6 +61,9 @@ confirmación de siempre); si no, te vuelve a preguntar con lo que entendió y l
 sólo va al issue, tal cual, si es claramente para él; si ya te había repreguntado, se publica tu primera respuesta
 cuando la confirmas, y cualquier otro texto se te muestra entero antes («Publicar» o «Corregir…»). Si falla (timeout, 429), la pregunta vuelve con lo que
 escribiste y «Reintentar».
+
+`pulse-agent` se busca en `PULSE_AGENT`, después en PulseTerm.app (`~/Applications` y `/Applications`) y después en el
+`PATH`. Si no está, Ajustes › Plugins lo dice.
 
 Lo que escribes en el campo de una opción («Pedir cambios…», «Contestar…») va directo al issue, sin el asistente.
 
@@ -91,7 +102,7 @@ pulse-iaflow action <owner/repo#n> <acción> [--comment <texto>]
 pulse-iaflow refresh | status [--json] | quit
 pulse-iaflow custodia choices|on|off <pane>
 pulse-iaflow config get --json | config set <clave> <valor>
-pulse-iaflow self status --json
+pulse-iaflow self status --json | self enable | self disable   (el LaunchAgent)
 ```
 
 ## El campo de la vista

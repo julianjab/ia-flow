@@ -10,8 +10,11 @@ homepage = "https://github.com/julianjab/ia-flow/tree/main/plugins/pulse-iaflow"
 owner = "iaflow"
 program = "pulse-iaflow"
 status = ["<bin>", "self", "status", "--json"]
-enable = ["<bin>", "daemon", "--detach"]
-disable = ["<bin>", "quit"]
+enable = ["<bin>", "self", "enable"]
+disable = ["<bin>", "self", "disable"]
+# «Activo» es su LaunchAgent (pulse-term/T1469): arranca con la Mac, y la ventana dice si no corre. Sin `refresh` ni
+# `socket`: corre con bun desde el checkout, no un binario de la app
+daemon = { label = "dev.julianjab.pulse-iaflowd" }
 
 # Los eventos que publica pulse-iaflowd por su control.sock (para Flujo, SPEC-39 §4). pulse-flow (en
 # pulse-githubd) se suscribe a `flow_socket` como `pulse-flow`, con `since: "cursor"`, y un disparo con

@@ -6,7 +6,7 @@
  * falso y el pulse-termd de mentira con `ask_lane`, en sockets de /tmp.
  */
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { ConfigError, DEFAULTS, loadConfig, safeRunnerUrl, saveKey } from '../src/config.js'
@@ -151,6 +151,28 @@ describe('pulse-iaflowd cuando algo falla', () => {
     ).toBe(false)
     await Bun.sleep(100)
     expect(posts(r, 'approve_prd').length).toBe(1)
+  })
+
+  test('2b · una aplazada hace más de 14 días no se vuelve a preguntar al arrancar (pulse-term/T1470)', async () => {
+    const r = await rig()
+    await r.start()
+    await waitFor(() => (open(r).length === 3 ? true : undefined), 'las tres preguntas')
+    const prd = askOf(r, 'prd')!
+    const later = (prd.options as string[]).findIndex((o) => /después/i.test(o))
+    await answer(r, prd.id, later, 'phone')
+    await waitFor(() => open(r).some((a) => a.key.includes(':later-')) || undefined, 'la aplazada')
+    await r.d.stop()
+    // pasaron 20 días desde que se contestó la primera: pulse-termd ya no la guarda
+    r.termd.asks.splice(r.termd.asks.indexOf(prd), 1)
+    const file = join(r.dir, 'asks.json')
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    for (const k of Object.keys(saved.done)) saved.done[k] -= 20 * 86_400_000
+    writeFileSync(file, JSON.stringify(saved))
+    const before = r.termd.asks.length
+    await r.start()
+    await r.d.sync!.sync(r.d.snap)
+    expect(r.termd.asks.length).toBe(before)
+    expect(open(r).filter((a) => a.meta?.kind === 'prd').length).toBe(1)
   })
 
   test('3 · con ask_lane, un merge contestado por la CLI pasa por la confirmación', async () => {
