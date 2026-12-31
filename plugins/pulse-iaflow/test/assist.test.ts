@@ -133,6 +133,112 @@ describe('una respuesta escrita va al asistente', () => {
     expect(doubtText.spec.actions).toEqual(doubt.actions)
   })
 
+  describe('la segunda vuelta no publica a ciegas', () => {
+    const ORIGINAL = 'usa el de la lib'
+    const doubt = () => desiredAsks(snapshot()).find((a) => a.kind === 'doubt')!
+    const unsure = said({ understood: 'el backoff de la lib', sure: 'no', action: 'none' })
+    /** Contesta `text` a la que vuelve tras `first`, y lo que sale con lo que dijo el asistente. */
+    const second = (first: AssistReply, text: string, reply: AssistReply, from = doubt()) => {
+      const again = planFromRead(from, ORIGINAL, first, undefined, 1)
+      if (again.do !== 'ask') throw new Error('esperaba que repreguntara')
+      const read = planFor(again.spec, { text })
+      if (read.do !== 'assist') throw new Error('esperaba al asistente')
+      return planFromRead(read.from, read.text, reply, read.before, 2)
+    }
+    const answered = (v: object) =>
+      said({ understood: 'responde', sure: 'yes', action: 'answer_and_unblock', ...v })
+
+    test('si lo último confirma, se publica la respuesta original tal cual', () => {
+      const yes = answered({ confirms: 'yes', comment: 'Sí, usa el de la librería.' })
+      const plan = {
+        do: 'action',
+        ref: doubt().ref,
+        action: 'answer_and_unblock',
+        comment: ORIGINAL,
+        by: 'assistant',
+      }
+      expect(second(unsure, 'sí, esa es la respuesta', yes)).toEqual(plan as never)
+      // también si la primera vez el asistente falló y no llegó a leerla
+      const failed: AssistReply = { ok: false, reason: 'timeout' }
+      expect(second(failed, 'sí, esa es la respuesta', yes)).toEqual(plan as never)
+    })
+
+    test('si completa, cambia o no se sabe, muestra el texto entero y pide confirmar', () => {
+      const draft = 'Usa el de la lib, con un tope de 30 s.'
+      const plan = second(
+        unsure,
+        'y con tope de 30 s',
+        answered({ confirms: 'no', comment: draft }),
+      )
+      if (plan.do !== 'ask') throw new Error('esperaba la confirmación')
+      const ask = plan.spec
+      expect(ask.kind).toBe('publish')
+      expect(ask.detail).toContain(`> ${draft}`)
+      expect(ask.options).toEqual(['Publicar', 'Corregir…'])
+      expect(planFor(ask, { option: 0, text: 'Publicar' })).toEqual({
+        do: 'action',
+        ref: ask.ref,
+        action: 'answer_and_unblock',
+        comment: draft,
+      })
+      // corregir se lee con todo lo escrito y el texto mostrado; vacío, la pregunta vuelve
+      const fix = planFor(ask, { option: 1, text: 'Corregir…', note: 'mejor 60 s' })
+      if (fix.do !== 'assist') throw new Error('esperaba al asistente')
+      expect(fix.before).toEqual([ORIGINAL, 'y con tope de 30 s'])
+      expect(readPrompt(fix.from, fix.text, fix.before)).toContain(`> ${draft}`)
+      expect(planFor(ask, { option: 1, text: 'Corregir…' })).toEqual({ do: 'later' })
+      // con más de una respuesta antes, un «sí» no dice a cuál: se muestra
+      expect(
+        planFromRead(fix.from, 'sí', answered({ confirms: 'yes' }), fix.before, 3),
+      ).toMatchObject({ do: 'ask', spec: { kind: 'publish' } })
+      // sin `confirms` ni texto del asistente, lo que se muestra es todo lo que escribió
+      const bare = second(unsure, 'y con tope', answered({}))
+      expect(bare).toMatchObject({ do: 'ask', spec: { kind: 'publish' } })
+      if (bare.do === 'ask') expect(bare.spec.detail).toContain(`> ${ORIGINAL}\n> \n> y con tope`)
+    })
+
+    test('en un PRD, otra acción con comentario también se muestra antes', () => {
+      const prd = desiredAsks(snapshot()).find((a) => a.kind === 'prd')!
+      const back = said({
+        understood: 'devolverlo',
+        sure: 'yes',
+        action: 'back_to_refine',
+        comment: 'Falta el caso offline.',
+      })
+      expect(second(unsure, 'devuélvelo con eso', back, prd)).toMatchObject({
+        do: 'ask',
+        spec: { kind: 'publish', choices: [{ action: 'back_to_refine' }, null] },
+      })
+    })
+
+    test('una opción para el issue que vino sin texto lleva y muestra lo que escribió', () => {
+      const options = [{ label: 'Responder eso', action: 'answer_and_unblock' }]
+      const reply = said({ understood: '…', sure: 'no', action: 'none', options, recommend: 1 })
+      const plan = planFromRead(doubt(), ORIGINAL, reply, undefined, 1)
+      if (plan.do !== 'ask') throw new Error('esperaba que repreguntara')
+      expect(plan.spec.detail).toContain(`«Responder eso» publica:\n> ${ORIGINAL}`)
+      expect(plan.spec.recommended).toBe(0)
+      expect(planFor(plan.spec, { option: 0, text: 'Responder eso' })).toMatchObject({
+        action: 'answer_and_unblock',
+        comment: ORIGINAL,
+      })
+    })
+
+    test('un texto que no cabe entero no se ofrece para publicar', () => {
+      const plan = second(unsure, 'x'.repeat(5000), answered({}))
+      if (plan.do !== 'ask') throw new Error('esperaba la confirmación')
+      expect(plan.spec.options).toEqual(['Corregir…'])
+      expect(plan.spec.detail!.length).toBeLessThanOrEqual(4000)
+    })
+
+    test('el pedido lleva la respuesta original y pide decir si lo último sólo la confirma', () => {
+      const p = readPrompt(doubt(), 'sí, esa es la respuesta', [ORIGINAL])
+      expect(p).toContain(`> ${ORIGINAL}`)
+      expect(p).toContain('"confirms": "yes|no"')
+      expect(readPrompt(doubt(), ORIGINAL)).not.toContain('"confirms"')
+    })
+  })
+
   test('el pedido lleva la pregunta, sus opciones, el contexto, lo escrito y las acciones de la card', () => {
     const p = readPrompt(mergeAsk(), 'Tiene request changes')
     expect(p).toContain('¿Mergeo lh-seller#4861')
@@ -216,6 +322,8 @@ describe('una respuesta escrita va al asistente', () => {
     expect(again.detail).toStartWith('Entendí: Que el PR tiene cambios pedidos')
     expect(again.options).toEqual(['Devolver a Build', 'Revisar otra vez', 'Mergear…', LATER])
     expect(again.recommended).toBe(0)
+    // dice el texto que publicaría, no sólo el rótulo
+    expect(again.detail).toContain('«Devolver a Build» publica:\n> Atiende el review de @ana.')
     // la propuesta corre su acción con su comentario
     expect(planFor(again, { option: 0, text: 'Devolver a Build' })).toEqual({
       do: 'action',
