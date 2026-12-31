@@ -45,7 +45,11 @@ export class WorkspaceToolAction<S extends ToolInputSchema> extends Action<S, st
   }
 
   async execute(input: unknown, ctx: PipelineExecutionContext): Promise<string> {
-    const out = await this.build(await this.session.dirFor(ctx), ctx).handler(input)
+    const dir = await this.session.dirFor(ctx)
+    const run = () => Promise.resolve(this.build(dir, ctx).handler(input))
+    // Las que escriben, de a una por worktree (las del agente y las de su subagente).
+    const writes = this.sideEffects === 'write' && typeof this.session.withWriteLock === 'function'
+    const out = writes ? await this.session.withWriteLock(dir, run) : await run()
     // La primera tool de disco de la corrida arma el worktree: ahí se entera de sus dependencias.
     const notice = await this.session.takeNotice(ctx)
     return notice ? `${notice}\n\n${out}` : out

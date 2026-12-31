@@ -166,6 +166,21 @@ describe('agents: in a real config', () => {
     await expect(mount(dir)).rejects.toThrow(/la fuente "nope" no existe — hay: desarrollo/)
   })
 
+  it('allowWrite in an agent a Slack pipeline uses breaks the mount: its subagents only read', async () => {
+    const dir = instance()
+    const file = join(dir, 'projects', 'desarrollo', 'agents', '90-asistente.yaml')
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8')
+        .replace(
+          'prompt: Atendé el pedido de Slack.',
+          'prompt: Atendé el pedido de Slack.\nallowWrites: true\nactions: [ fs_write ]',
+        )
+        .concat('    allowWrite: [ fs_write ]\n'),
+    )
+    await expect(mount(dir)).rejects.toThrow(/recibe pedidos de personas/)
+  })
+
   it('a subagent that does not exist breaks the mount', async () => {
     const dir = instance()
     const file = join(dir, 'projects', 'desarrollo', 'agents', '90-asistente.yaml')

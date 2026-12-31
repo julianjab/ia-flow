@@ -41,6 +41,9 @@ export interface SubagentRequest {
      *  que el subagente puede heredar (la app decide cuáles, p. ej. sólo las que no escriben). */
     actions: Array<Action | AllowedAction>
   }
+  /** Las tools de disco del padre con las que puede escribir (`allowWrite`): sus mismas
+   *  instancias. Vacío si sólo lee. */
+  writes: Array<Action | AllowedAction>
   /** El nombre de la tool. */
   name: string
   description: string

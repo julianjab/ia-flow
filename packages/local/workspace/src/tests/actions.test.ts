@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -238,5 +238,103 @@ describe('readOnlyActionsAt', () => {
   it('stays inside the directory', async () => {
     const read = readOnlyActionsAt(dir).find((action) => action.id === 'fs_read')
     await expect(read?.asTool(run()).handler({ path: '../../etc/passwd' })).rejects.toThrow()
+  })
+})
+
+describe('WorkspaceSession: writes on one worktree', () => {
+  it('with a writer subagent, withWriteLock runs one write at a time, and releases on a failure', async () => {
+    const { session: s } = session()
+    const release = s.claimWriter(dir)
+    let running = 0
+    let max = 0
+    const slow =
+      (fail = false) =>
+      async () => {
+        running++
+        max = Math.max(max, running)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        running--
+        if (fail) throw new Error('falló')
+        return 'ok'
+      }
+    const results = await Promise.allSettled([
+      s.withWriteLock(dir, slow()),
+      s.withWriteLock(dir, slow(true)),
+      s.withWriteLock(dir, slow()),
+    ])
+    expect(max).toBe(1)
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled'])
+    release?.()
+    // Otro worktree no espera.
+    await expect(s.withWriteLock(`${dir}-other`, slow())).resolves.toBe('ok')
+  })
+
+  it('without a writer subagent, writes do not wait for each other (a long bash_run does not block fs_write)', async () => {
+    const { session: s } = session()
+    let running = 0
+    let max = 0
+    const slow = (ms: number) => async () => {
+      running++
+      max = Math.max(max, running)
+      await new Promise((resolve) => setTimeout(resolve, ms))
+      running--
+    }
+    await Promise.all([s.withWriteLock(dir, slow(30)), s.withWriteLock(dir, slow(5))])
+    expect(max).toBe(2)
+  })
+
+  it('a write that a writer claims after waits for the ones already running', async () => {
+    const { session: s } = session()
+    const order: string[] = []
+    const long = s.withWriteLock(dir, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      order.push('padre')
+    })
+    const release = s.claimWriter(dir)
+    await s.withWriteLock(dir, async () => {
+      order.push('subagente')
+    })
+    await long
+    release?.()
+    expect(order).toEqual(['padre', 'subagente'])
+  })
+
+  it('claimWriter: one writer per worktree, without a queue; released once', () => {
+    const { session: s } = session()
+    const release = s.claimWriter(dir)
+    expect(release).toBeTypeOf('function')
+    expect(s.claimWriter(dir)).toBeUndefined()
+    release?.()
+    release?.()
+    const again = s.claimWriter(dir)
+    expect(again).toBeTypeOf('function')
+    expect(s.claimWriter(dir)).toBeUndefined()
+    again?.()
+  })
+
+  it('two parallel writes of the agent and a subagent that writes all finish: no deadlock', async () => {
+    const { session: s } = session()
+    const ctx = run()
+    const write = workspaceAction('fs_write', s)
+    // El padre pide en paralelo dos escrituras y delegar en un subagente que escribe.
+    const subagent = async () => {
+      const release = s.claimWriter(dir)
+      if (!release) throw new Error('ocupado')
+      try {
+        return await write.execute({ path: 'sub.txt', content: 'del subagente' }, ctx)
+      } finally {
+        release()
+      }
+    }
+    const all = await Promise.race([
+      Promise.all([
+        write.execute({ path: 'p1.txt', content: 'uno' }, ctx),
+        subagent(),
+        write.execute({ path: 'p2.txt', content: 'dos' }, ctx),
+      ]),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('interbloqueo')), 2000)),
+    ])
+    expect(all).toHaveLength(3)
+    expect(readFileSync(join(dir, 'sub.txt'), 'utf8')).toBe('del subagente')
   })
 })
