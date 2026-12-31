@@ -6,6 +6,7 @@ import { type ClaudeCliConfig, type ClaudeCliMode, disallowedToolsOf } from './c
 import type { RunEndpoints } from './RunServer.js'
 import { writeSessionFiles } from './SessionFiles.js'
 import type { CliSession, Launcher } from './sessions/CliSession.js'
+import { hostMcpServers } from './sessions/hostMcp.js'
 import { PrintLauncher } from './sessions/PrintLauncher.js'
 import { projectMcpServers } from './sessions/projectMcp.js'
 import { TmuxLauncher } from './sessions/TmuxLauncher.js'
@@ -50,23 +51,46 @@ export interface LaunchedCli {
  * tools por MCP, los hooks) es de quien espera el resultado. Lo usan el `ClaudeCliProvider` (canal
  * en su servidor local) y un host remoto (canal en la API del runner que le dio la tarea).
  */
-/** Los flags que cambian qué config de MCP o qué settings lee el CLI: con `rejectProjectMcp`, un
- *  `args` del agente no puede traerlos (el último `--settings` pisaría la protección). */
+/** Los flags que cambian qué config de MCP o qué settings lee el CLI: con `rejectProjectMcp` o
+ *  `hostMcp`, un `args` del agente no puede traerlos (pisarían la protección). */
 const MCP_GUARD_FLAGS = ['--settings', '--setting-sources', '--mcp-config', '--strict-mcp-config']
+/** Con `hostMcp`, además, los que traen MCP de otro lado: Chrome, el IDE y un plugin suelto. */
+const HOST_MCP_GUARD_FLAGS = [...MCP_GUARD_FLAGS, '--chrome', '--ide', '--plugin-dir']
+/** Con `hostMcp`, las variables del CLI que vuelven a prender MCP que la sesión no tiene que ver
+ *  (en el `env` de la config: el agente lo puede traer). */
+const HOST_MCP_GUARD_ENV = ['ENABLE_CLAUDEAI_MCP_SERVERS']
 
-/** Por qué `args` no se puede usar con `rejectProjectMcp`, o `undefined` si se puede. */
-export function mcpGuardViolation(args: string[]): string | undefined {
+/** Por qué `args` no se puede usar con `rejectProjectMcp` (o con `hostMcp`, `guard`), o
+ *  `undefined` si se puede. */
+export function mcpGuardViolation(
+  args: string[],
+  guard: 'rejectProjectMcp' | 'hostMcp' = 'rejectProjectMcp',
+): string | undefined {
+  const flags = guard === 'hostMcp' ? HOST_MCP_GUARD_FLAGS : MCP_GUARD_FLAGS
   const flag = args.find((arg) =>
-    MCP_GUARD_FLAGS.some((guarded) => arg === guarded || arg.startsWith(`${guarded}=`)),
+    flags.some((guarded) => arg === guarded || arg.startsWith(`${guarded}=`)),
   )
-  return flag === undefined
-    ? undefined
-    : `args trae ${flag.split('=')[0]}, que con rejectProjectMcp no se acepta: podría volver a habilitar los MCP del repo`
+  if (flag === undefined) return undefined
+  const risk =
+    guard === 'hostMcp'
+      ? 'podría volver a cargar los MCP del host que la sesión no tiene que ver'
+      : 'podría volver a habilitar los MCP del repo'
+  return `args trae ${flag.split('=')[0]}, que con ${guard} no se acepta: ${risk}`
 }
 
-/** Con `rejectProjectMcp`, tira si `args` trae un flag que la podría pisar. */
+/** Con `rejectProjectMcp` o `hostMcp`, tira si `args` (o, con `hostMcp`, `env`) trae algo que
+ *  los podría pisar. */
 function assertMcpGuard(config: ClaudeCliConfig): void {
-  const why = config.rejectProjectMcp ? mcpGuardViolation(config.args ?? []) : undefined
+  const args = config.args ?? []
+  const env = config.hostMcp
+    ? HOST_MCP_GUARD_ENV.find((key) => config.env?.[key] !== undefined)
+    : undefined
+  const why =
+    (env
+      ? `env trae ${env}, que con hostMcp no se acepta: prende MCP que la sesión no tiene que ver`
+      : undefined) ??
+    (config.hostMcp ? mcpGuardViolation(args, 'hostMcp') : undefined) ??
+    (config.rejectProjectMcp ? mcpGuardViolation(args) : undefined)
   if (why) throw new Error(why)
 }
 
@@ -87,6 +111,8 @@ export async function launchCli(spec: CliLaunchSpec): Promise<LaunchedCli> {
     ...(spec.config.rejectProjectMcp
       ? { rejectedProjectMcp: await projectMcpServers(spec.cwd) }
       : {}),
+    // Igual: un `hostMcp` que no está en la config de usuario del host no lanza nada.
+    ...(spec.config.hostMcp ? { hostMcp: await hostMcpServers(spec.config.hostMcp) } : {}),
   })
   try {
     const promptFile = join(files.dir, 'prompt.md')

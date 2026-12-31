@@ -24,6 +24,12 @@ export const ClaudeCliConfig = z.strictObject({
    *  de arriba) no se lanzan ni se pregunta por ellos (`sessions/projectMcp.ts`): siguen los de la
    *  corrida y los del propio host. Para un host en la máquina de una persona. Default: no. */
   rejectProjectMcp: z.boolean().optional(),
+  /** Los MCP del propio host que la sesión puede usar, por nombre (del `mcpServers` de su
+   *  `~/.claude.json`). Con esto corre con `--strict-mcp-config`: la corrida, los del agente y
+   *  éstos, nada más — ni los demás de la config de usuario, ni los de plugins, ni los del repo
+   *  (`sessions/hostMcp.ts`). `[]`: sólo los de la corrida. Para un host en la máquina de una
+   *  persona. Default: sin esto, el CLI carga todos los que tenga la máquina (como hoy). */
+  hostMcp: z.array(z.string().min(1)).optional(),
   /** Cuánto puede durar una corrida antes de cortarla. Default: 120. */
   timeoutMinutes: z.number().int().positive().optional(),
   /** Cuántas veces se le insiste al modelo que cierre con `submit_*` cuando intenta terminar sin
@@ -64,13 +70,13 @@ export function parseClaudeCliConfig(raw: unknown): ClaudeCliConfig {
 }
 
 /** La del agente sobre la del provider, clave por clave (`env` y `args` se suman). Salvo
- *  `rejectProjectMcp`, que sólo sale de la config del provider (la del host): un agente no la
- *  puede apagar. */
+ *  `rejectProjectMcp` y `hostMcp`, que sólo salen de la config del provider (la del host): un
+ *  agente no las puede apagar ni ampliar. */
 export function mergeClaudeCliConfig(
   defaults: ClaudeCliConfig,
   agent: ClaudeCliConfig,
 ): ClaudeCliConfig {
-  const { rejectProjectMcp: _ignored, ...fromAgent } = agent
+  const { rejectProjectMcp: _ignored, hostMcp: _alsoIgnored, ...fromAgent } = agent
   const merged: ClaudeCliConfig = {
     ...defaults,
     ...fromAgent,
@@ -79,5 +85,7 @@ export function mergeClaudeCliConfig(
   }
   if (defaults.rejectProjectMcp === undefined) delete merged.rejectProjectMcp
   else merged.rejectProjectMcp = defaults.rejectProjectMcp
+  if (defaults.hostMcp === undefined) delete merged.hostMcp
+  else merged.hostMcp = [...defaults.hostMcp]
   return merged
 }
