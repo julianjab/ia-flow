@@ -213,6 +213,10 @@ export function framed(spec: AskSpec, reply: AssistReply): AskSpec {
   }
 }
 
+/** Los campos de las opciones de antes, corridos: escribir en uno sigue siendo un camino sin el asistente. */
+const notesAfter = (n: number, from: AskSpec): Pick<AskSpec, 'notes'> =>
+  from.notes ? { notes: [...Array<null>(n).fill(null), ...from.notes] } : {}
+
 /** La que vuelve si el asistente falló: lo escrito, por qué, y «Reintentar» con las opciones de antes. */
 export function failedAsk(
   from: AskSpec,
@@ -232,6 +236,7 @@ export function failedAsk(
       [from.title, from.detail].filter(Boolean).join('\n'),
     ].join('\n\n'),
     options: [RETRY, ...from.options],
+    ...notesAfter(1, from),
     recommended: 0,
     ...about(from),
     detail_kind: 'text',
@@ -263,6 +268,7 @@ function reask(
     ].join('\n\n'),
     options: [...extra.map((o) => o.label), ...from.options],
     choices: [...extra, ...from.options.map(() => null)],
+    ...notesAfter(extra.length, from),
     ...(rec >= 0 ? { recommended: rec } : {}),
     ...about(from),
     detail_kind: 'text',
