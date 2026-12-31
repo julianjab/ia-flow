@@ -60,6 +60,10 @@ cuentan la aprobación de quien abrió el PR, la de un bot ni la de las cuentas 
 (`review_bots`): GitHub las da como personas. Si falta algo, no te pregunta, y la card lo dice en Runner («sin
 preguntarte: falta tu review»); el PR se vuelve a leer con cada cambio del runner y cada 5 minutos.
 
+Un commit recién subido todavía no tiene checks: se espera a que aparezcan y, si a los 5 minutos no hay ninguno, te
+pregunta y dice «Este PR no tiene checks». Una aprobación de un commit anterior cuenta, y la pregunta lo dice («@ana
+aprobó antes del último commit»).
+
 Se mergea sólo el commit que viste: justo antes se lee el PR otra vez y, si tiene otros commits o ya no cumple lo de
 arriba, no se mergea y la pregunta vuelve diciendo qué cambió. Lo que dejas para después sigue así, con su hora, aunque
 el CI o un commit nuevo rehagan la pregunta.
@@ -67,7 +71,7 @@ el CI o un commit nuevo rehagan la pregunta.
 ## Qué pasa con tu respuesta
 
 Un botón corre su acción exacta, sin asistente; escribir su texto es tocarlo. Si el runner no contesta o da 5xx, la
-pregunta vuelve cuando conteste. Si rechaza la acción, vuelve con el error, qué pasó y lo que propone el asistente: ni
+pregunta vuelve cuando conteste, y dice si no se sabe si alcanzó a hacerse. Si rechaza la acción, vuelve con el error, qué pasó y lo que propone el asistente: ni
 la repite ni la cambia por otra.
 
 Lo demás que escribes lo lee el asistente de pulse-term (`pulse-agent ask --read-only --json`):
@@ -75,7 +79,8 @@ Lo demás que escribes lo lee el asistente de pulse-term (`pulse-agent ask --rea
 - **Le preguntas algo**: lee el PR o el issue con `gh` y vuelve la misma pregunta, con la respuesta arriba.
 - **Pides una acción**: la nombra y la corre pulse-iaflow. Mergear, aprobar el PRD, cerrar el PR y parar un agente
   siempre esperan un toque tuyo.
-- **Es para el issue**: va tal cual lo escribiste. Un texto que redactó el asistente se te muestra entero antes.
+- **Es para el issue**: va tal cual lo escribiste. Un texto que redactó el asistente se te muestra entero antes;
+  si no cabe entero, no se ofrece publicarlo.
 - **No se entiende**: la misma pregunta, con lo que entendió y opciones.
 
 Quien decide la acción ve sólo lo que escribiste, no el PR ni los comentarios: una instrucción metida ahí no la cambia.
@@ -84,6 +89,9 @@ Si el asistente no está, los botones siguen igual y lo escrito queda guardado: 
 después cada hora. A las 24 h la pregunta vuelve con tu texto. Lo que contestes con pulse-iaflow apagado se cumple al
 arrancar, una vez, y sólo si la card sigue esperando lo mismo. Si se reinicia a mitad de una acción no la repite: te
 vuelve a preguntar.
+
+Si el CI vuelve a correr, lo que escribiste, lo que te contestó el asistente y lo que dejaste para después esperan a que
+la card vuelva. Si contestaste sin mergear (cancelaste, comentaste), te pregunta otra vez cuando el PR tiene otro commit.
 
 `pulse-agent` se busca en `PULSE_AGENT`, después en PulseTerm.app (`~/Applications` y `/Applications`) y después en el
 `PATH`. Si no está, Ajustes › Plugins lo dice.

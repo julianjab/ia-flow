@@ -49,6 +49,8 @@ export class Reads {
       /** No se pudo leer la primera vez: lo escrito quedó guardado. */
       kept: (p: Pending, reason: string) => void
       log: (msg: string) => void
+      /** Si la pregunta de `key` se puede hacer o atender ahora: si no, se lee cuando vuelva. */
+      ready: (key: string) => boolean
     },
   ) {}
 
@@ -57,9 +59,14 @@ export class Reads {
     return Object.fromEntries(this.map)
   }
 
-  load(raw: unknown): void {
+  load(raw: unknown, id: (key: string) => string): void {
     for (const [k, p] of Object.entries((raw ?? {}) as Record<string, Pending>))
-      if (p?.from && typeof p.text === 'string' && typeof p.since === 'number') this.map.set(k, p)
+      if (p?.from && typeof p.text === 'string' && typeof p.since === 'number')
+        this.map.set(id(k), p)
+  }
+
+  has(key: string): boolean {
+    return this.map.has(key)
   }
 
   /** Guarda lo escrito en la pregunta base `key` y lo lee. */
@@ -79,7 +86,9 @@ export class Reads {
   /** Lee las que ya toca y deja el temporizador para la próxima. */
   async due(now = Date.now()): Promise<void> {
     await Promise.all(
-      [...this.map].filter(([, p]) => p.next <= now).map(([k]) => this.read(k, now)),
+      [...this.map]
+        .filter(([k, p]) => p.next <= now && this.opts.ready(k))
+        .map(([k]) => this.read(k, now)),
     )
     this.arm()
   }
@@ -92,7 +101,10 @@ export class Reads {
   private arm(): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
-    const next = [...this.map].filter(([k]) => !this.reading.has(k)).map(([, p]) => p.next)
+    // la que no está lista la despierta la sincronización, no el temporizador
+    const next = [...this.map]
+      .filter(([k]) => !this.reading.has(k) && this.opts.ready(k))
+      .map(([, p]) => p.next)
     if (this.stopped || !next.length) return
     this.timer = setTimeout(() => void this.due(), Math.max(0, Math.min(...next) - Date.now()))
     this.timer.unref?.()
@@ -100,7 +112,7 @@ export class Reads {
 
   private async read(key: string, at?: number): Promise<void> {
     const p = this.map.get(key)
-    if (!p || this.reading.has(key)) return
+    if (!p || this.reading.has(key) || !this.opts.ready(key)) return
     this.reading.add(key)
     try {
       const r = await this.ask(p, at)
@@ -127,11 +139,15 @@ export class Reads {
     }
   }
 
-  /** Se suelta antes de hacerlo: lo escrito corre como mucho una vez. */
+  /**
+   * Se suelta antes de hacerlo: lo escrito corre como mucho una vez. Lo que sigue queda guardado en el mismo paso, sin
+   * soltar el hilo: `done` anota la pregunta que falta hacer o la acción que corre antes de esperar nada.
+   */
   private async finish(key: string, p: Pending, plan: Plan): Promise<void> {
     this.map.delete(key)
+    const done = this.opts.done(plan, p.from)
     this.opts.save()
-    await this.opts.done(plan, p.from)
+    await done
   }
 
   private async ask(p: Pending, at?: number): Promise<{ plan: Plan } | { reason: string }> {

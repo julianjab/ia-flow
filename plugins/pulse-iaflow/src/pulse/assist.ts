@@ -18,8 +18,11 @@ import {
   type AskSpec,
   about,
   type Choice,
+  DETAIL_MAX,
+  dress,
   LATER,
   type Plan,
+  paragraphs,
   planChoice,
   type Turn,
   VERB,
@@ -75,12 +78,13 @@ const TOUCH = new Set(['merge', 'approve_prd', 'close_pr', 'stop'])
 /** No sirven sin un texto. */
 const NEEDS_TEXT = new Set(['comment', 'answer_and_unblock'])
 const EXTRAS_MAX = 3
-/** Los topes de pulse-termd: del detalle y de opciones; y cuánto del detalle pueden ocupar los textos a publicar. */
-const DETAIL_MAX = 4000
+/** El tope de opciones de pulse-termd, y cuánto del detalle pueden ocupar los textos a publicar. */
 const OPTIONS_MAX = 9
 const SHOWN_MAX = 3500
 /** Hasta dónde llega lo que dice el asistente. */
 const SAID_MAX = 1500
+/** Lo que se le deja siempre a lo que se dice arriba. */
+const TOP_MIN = 300
 
 /**
  * Lo que va al issue cuando lo escrito es claramente para él: el comentario del PRD, los cambios que se piden, la
@@ -125,8 +129,6 @@ const actionsText = (spec: AskSpec): string =>
   allowed(spec)
     .map((a) => `- ${a}: ${ACTIONS[a]?.does ?? spec.labels?.[a] ?? 'una acción del proyecto'}`)
     .join('\n')
-
-const paragraphs = (...parts: (string | undefined | false)[]) => parts.filter(Boolean).join('\n\n')
 
 const WHO = 'Eres el asistente de ia-flow en pulse-term.'
 
@@ -273,6 +275,10 @@ function again(
 ): AskSpec {
   const texts: string[] = []
   const extras: Choice[] = []
+  const long: string[] = []
+  // en `publish` el detalle es el borrador que publica su botón: también va entero
+  const draft = from.kind === 'publish' ? (from.detail ?? '').length : 0
+  const space = Math.min(SHOWN_MAX - SAID_MAX, DETAIL_MAX - draft - TOP_MIN)
   for (const o of opts.extras ?? []) {
     if (extras.length >= Math.min(EXTRAS_MAX, OPTIONS_MAX - from.options.length)) break
     // una por acción: el rótulo es del plugin y dos iguales no se distinguen
@@ -280,20 +286,22 @@ function again(
     const label = labelOf(from, o.action)
     if (o.comment) {
       const shown = `«${label}» publica:\n${quote(o.comment)}`
-      if ([...texts, shown].join('\n\n').length > SHOWN_MAX - SAID_MAX) continue
+      if ([...texts, shown].join('\n\n').length > space) {
+        long.push(label)
+        continue
+      }
       texts.push(shown)
     } else if (NEEDS_TEXT.has(o.action)) continue
     extras.push({ label, ...o })
   }
   const none = extras.map(() => null)
-  const detail = from.detail ?? ''
-  // en `publish` el detalle es el texto que se publica: no se corta, se corta lo de arriba
-  const room = from.kind === 'publish' ? DETAIL_MAX - detail.length - 2 : SAID_MAX + 700
-  const top = head.length > room ? `${head.slice(0, room - 1)}…` : head
-  return {
+  const top = paragraphs(
+    long.length > 0 && `No te propongo «${long.join('», «')}»: su texto no cabe entero aquí.`,
+    head.length > SAID_MAX + 700 ? `${head.slice(0, SAID_MAX + 699)}…` : head,
+  )
+  const spec: AskSpec = {
     ...from,
     key,
-    detail: paragraphs(top, ...texts, detail).slice(0, DETAIL_MAX),
     from,
     turns: opts.turns ?? from.turns ?? [],
     ...(extras.length
@@ -309,6 +317,7 @@ function again(
       : {}),
     ...(opts.recommend && extras.length ? { recommended: from.options.length - 1 } : {}),
   }
+  return dress(spec, top, texts.join('\n\n'))
 }
 
 /** La que vuelve con la duda de Julián contestada, arriba del detalle. */

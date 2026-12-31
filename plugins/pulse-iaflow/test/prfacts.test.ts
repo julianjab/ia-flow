@@ -5,8 +5,9 @@ import { DEFAULTS } from '../src/config.js'
 import { PrFactsCache, parsePr } from '../src/daemon/prfacts.js'
 import { buildCards } from '../src/model/cards.js'
 import { emptySnapshot } from '../src/model/snapshot.js'
-import { holdsOf } from '../src/pulse/asks.js'
+import { desiredAsks, holdsOf } from '../src/pulse/asks.js'
 import { mergeHold } from '../src/pulse/merge.js'
+import { exec } from '../src/runner/token.js'
 import { runnerView } from '../src/view/runner.js'
 import {
   checksOf,
@@ -24,11 +25,56 @@ const BOTS = ['ai-agents-acme']
 const hold = (pr: Record<string, unknown> = {}) => mergeHold(parsePr(prData(pr), BOTS))
 const reviews = (...nodes: unknown[]) => ({ latestOpinionatedReviews: { nodes } })
 
+test('un programa que no termina se corta', async () => {
+  const at = Date.now()
+  expect((await exec(['sleep', '5'], 100)).code).not.toBe(0)
+  expect(Date.now() - at).toBeLessThan(3000)
+})
+
+test('si gh falla sin nada en la caché, espera antes de leer otra vez', async () => {
+  let calls = 0
+  const cache = new PrFactsCache(
+    async () => {
+      calls++
+      return { code: 1, stdout: '' }
+    },
+    () => 7,
+  )
+  for (const t of [0, 1_000, 20_000]) await cache.get('acme/web#7', NOW + t)
+  expect(calls).toBe(1)
+  await cache.get('acme/web#7', NOW + 31_000)
+  expect(calls).toBe(2)
+  // antes de mergear se lee siempre
+  await cache.get('acme/web#7', NOW + 31_001, true)
+  expect(calls).toBe(3)
+})
+
+test('una aprobación de otro commit cuenta para preguntar, y la pregunta lo dice', () => {
+  const old = (login: string) => ({ ...review('APPROVED', login), commit: { oid: 'aaaaaaa0' } })
+  const now = (login: string) => ({ ...review('APPROVED', login), commit: { oid: 'aaaaaaa1' } })
+  const ask = (...r: unknown[]) => {
+    const t = tasks()
+    const cards = buildCards(t, inbox(), new Map(t.tasks.map((x) => [x.ref, detail(x.ref)])))
+    const facts = parsePr(prData(reviews(...r)), BOTS)
+    const snap = { ...emptySnapshot('http://runner'), at: NOW, cards }
+    return desiredAsks(snap, { [MERGE_REF]: facts! }).find((a) => a.kind === 'merge')?.detail
+  }
+  expect(ask(now('ana'))).not.toContain('antes del último commit')
+  expect(ask(old('ana'))).toContain('@ana aprobó antes del último commit')
+  expect(ask(old('ana'), now('caro'), old('dani'))).toContain(
+    '@ana, @dani aprobaron antes del último commit',
+  )
+  // la de una cuenta automática no se nombra
+  expect(ask(now('ana'), old('ai-agents-acme'))).not.toContain('antes del último commit')
+})
+
 describe('cuándo se pregunta un merge', () => {
   test('en verde y con la aprobación de una persona, sí', () => {
     expect(hold()).toBeUndefined()
-    // sin checks en el PR no hay nada que esperar
-    expect(hold({ commits: { nodes: [{ commit: { statusCheckRollup: null } }] } })).toBeUndefined()
+    // sin checks todavía no se sabe; pasado el rato (`no_checks`), sí
+    const none = parsePr(prData({ commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }))!
+    expect(mergeHold(none)).toBe('todavía no hay checks en el PR')
+    expect(mergeHold({ ...none, no_checks: true })).toBeUndefined()
   })
 
   test('la aprobación de un bot, de una cuenta automática o de quien abrió el PR no cuenta', () => {
@@ -72,9 +118,9 @@ describe('cuándo se pregunta un merge', () => {
       () => 7,
     )
     expect(mergeHold(await cache.get('acme/web#7'))).toBe('no pude leer el PR en GitHub')
-    // un fallo no se guarda: la próxima lectura lo reintenta
+    // un fallo no se guarda como lectura: la próxima, sin caché, lo reintenta
     out = { code: 0, stdout: JSON.stringify({ data: prData() }) }
-    expect((await cache.get('acme/web#7'))?.head).toBe('aaaaaaa1')
+    expect((await cache.get('acme/web#7', Date.now(), true))?.head).toBe('aaaaaaa1')
   })
 })
 

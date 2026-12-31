@@ -254,6 +254,7 @@ export function prData(pr: Record<string, unknown> = {}) {
 export const review = (state: string, login: string, type = 'User') => ({
   state,
   author: { __typename: type, login },
+  commit: { oid: 'aaaaaaa1' },
 })
 
 export const checksOf = (state: string, passed: number, total: number) => ({

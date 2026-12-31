@@ -85,7 +85,7 @@ describe('el merge espera al CI', () => {
     expect(asksMerge(checks(2))).toBe(false)
     expect(asksMerge(checks(9))).toBe(true)
     // sin checks en el PR no hay nada que esperar
-    expect(asksMerge({ ...READY, checks: undefined })).toBe(true)
+    expect(asksMerge({ ...READY, checks: undefined, no_checks: true })).toBe(true)
   })
 
   test('una abierta se retira si el CI vuelve a correr, y vuelve a preguntarse en verde', async () => {

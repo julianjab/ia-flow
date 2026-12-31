@@ -34,7 +34,12 @@ este paquete importa el runner ni código de pulse-term.
   lee GitHub (`answerPrompt`, `failPrompt`) sólo da texto o propuestas que esperan un toque, con rótulo del plugin.
 - **Sin un toque no se mergea, ni se aprueba, ni se publica lo que redactó un modelo.** Al issue va directo sólo el texto
   literal de Julián.
-- **Una respuesta escrita no se pierde**: queda en `asks.json` (`reads`) hasta que se lee o vuelve en la pregunta.
+- **Una respuesta no se pierde**: está siempre en `asks.json`, en `reads` (sin leer), `doing` (corre) o `retry` (falta
+  preguntar), y pasa de uno a otro sin un `await` en medio. De `retry` sale sólo cuando la pregunta ya existe.
+- **Lo pendiente se guarda por `idOf`**, no por la key: la de un merge lleva la fecha de la card, que cambia, y la card
+  deja de ser `merge` mientras corre el CI. Sigue viva mientras no cambie de etapa (`parked`), y al volver se rehace sobre
+  el PR de ahora (`rebase`).
+- **El detalle se arma con `dress`**: si no cabe, corta lo de arriba, nunca un texto que publicaría un botón.
 - **El merge corre sobre el commit que se vio** (pulse-term/T1480): `checkMerge` relee el PR justo antes. Cuándo se
   pregunta es `mergeHold`, y lo que falta va a `snap.holds`, que muestra la vista.
 - **El daemon corre como LaunchAgent**, con el `PATH` de launchd: un programa nuevo se lanza con `env: process.env`

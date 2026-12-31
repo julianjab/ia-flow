@@ -6,14 +6,16 @@
 
 import { splitRef } from '../model/cards.js'
 import type { PrFacts } from '../pulse/merge.js'
-import type { Exec } from '../runner/token.js'
+import { type Exec, GH_TIMEOUT_MS } from '../runner/token.js'
 
 const TTL = 5 * 60_000
+/** Cuánto se espera, tras un fallo, para volver a leer un PR del que no se sabe nada. */
+const FAILED_MS = 30_000
 
 const QUERY = `query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){
 state headRefOid additions deletions changedFiles author{login}
 reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}}
-latestOpinionatedReviews(first:100){nodes{state author{__typename login}}}
+latestOpinionatedReviews(first:100){nodes{state author{__typename login} commit{oid}}}
 commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){totalCount nodes{... on CheckRun{conclusion} ... on StatusContext{state}}}}}}}}}}`
 
 const same = (a: unknown, b: unknown) =>
@@ -38,6 +40,9 @@ export function parsePr(data: any, bots: string[] = []): PrFacts | undefined {
   const passed = (rollup?.contexts?.nodes ?? []).filter((c: any) =>
     ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(c?.conclusion ?? c?.state),
   ).length
+  const approved = reviews.filter((r) => r?.state === 'APPROVED' && person(r))
+  // de un commit anterior (o de uno que ya no existe): cuenta para preguntar, y la pregunta lo dice
+  const old = approved.filter((r) => r.commit?.oid !== pr.headRefOid).map(by)
   const changes = reviews.filter((r) => r?.state === 'CHANGES_REQUESTED').map(by)
   const mine = (pr.reviewRequests?.nodes ?? []).some((n: any) =>
     same(n?.requestedReviewer?.login, data.viewer?.login),
@@ -47,7 +52,8 @@ export function parsePr(data: any, bots: string[] = []): PrFacts | undefined {
     head: pr.headRefOid,
     // con más de 100 no se cuentan todos: manda el resumen de GitHub
     ...(total ? { checks: { passed: rollup.state === 'SUCCESS' ? total : passed, total } } : {}),
-    approvals: reviews.filter((r) => r?.state === 'APPROVED' && person(r)).length,
+    approvals: approved.length,
+    ...(old.length ? { approvals_old: old } : {}),
     ...(changes.length ? { changes_requested: changes } : {}),
     ...(mine ? { review_mine: true } : {}),
     ...(typeof pr.additions === 'number' ? { additions: pr.additions } : {}),
@@ -58,6 +64,8 @@ export function parsePr(data: any, bots: string[] = []): PrFacts | undefined {
 
 export class PrFactsCache {
   private readonly cache = new Map<string, { at: number; facts: PrFacts }>()
+  /** Cuándo falló la última lectura de cada uno. */
+  private readonly failed = new Map<string, number>()
 
   constructor(
     private readonly run: Exec,
@@ -69,28 +77,40 @@ export class PrFactsCache {
   async get(ref: string, now = Date.now(), fresh = false): Promise<PrFacts | undefined> {
     const hit = this.cache.get(ref)
     if (hit && !fresh && now - hit.at < TTL) return hit.facts
+    const failed = this.failed.get(ref)
+    if (!fresh && failed !== undefined && now - failed < FAILED_MS) return undefined
+    const facts = await this.read(ref)
+    if (facts) {
+      this.cache.set(ref, { at: now, facts })
+      this.failed.delete(ref)
+    } else this.failed.set(ref, now)
+    return facts
+  }
+
+  private async read(ref: string): Promise<PrFacts | undefined> {
     const pr = this.prOf(ref)
     if (!pr) return undefined
     // el PR del repo del issue: es el que mergea el runner
     const [owner, name] = splitRef(ref).repo.split('/')
-    const out = await this.run([
-      'gh',
-      'api',
-      'graphql',
-      '-f',
-      `query=${QUERY}`,
-      '-f',
-      `owner=${owner}`,
-      '-f',
-      `name=${name}`,
-      '-F',
-      `number=${pr}`,
-    ])
+    const out = await this.run(
+      [
+        'gh',
+        'api',
+        'graphql',
+        '-f',
+        `query=${QUERY}`,
+        '-f',
+        `owner=${owner}`,
+        '-f',
+        `name=${name}`,
+        '-F',
+        `number=${pr}`,
+      ],
+      GH_TIMEOUT_MS,
+    )
     if (out.code !== 0) return undefined
     try {
-      const facts = parsePr(JSON.parse(out.stdout)?.data, this.bots)
-      if (facts) this.cache.set(ref, { at: now, facts })
-      return facts
+      return parsePr(JSON.parse(out.stdout)?.data, this.bots)
     } catch {
       return undefined
     }

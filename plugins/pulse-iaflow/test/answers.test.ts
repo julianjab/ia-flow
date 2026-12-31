@@ -29,13 +29,25 @@ const said = (v: unknown): AssistReply => ({
 const settle = () => Bun.sleep(5)
 
 /** `since`: desde cuándo espera la card del merge; `gone`, ya no espera. */
-function snapshot(at = Date.now(), opts: { since?: string; gone?: string } = {}): Snapshot {
+function snapshot(
+  at = Date.now(),
+  opts: { since?: string; gone?: string; ci?: boolean; build?: boolean } = {},
+): Snapshot {
   const t = tasks()
   const i = inbox()
   for (const x of t.tasks)
     if (x.ref === MERGE_REF) x.actions = ['merge', 'comment', 'rerun_review', 'stop']
   for (const x of i.items) if (opts.since && x.ref === MERGE_REF) x.since = opts.since
   i.items = i.items.filter((x) => x.ref !== opts.gone)
+  // lo que da el runner con el CI corriendo (`awaitingHuman`), y con la card devuelta a Build
+  if (opts.ci || opts.build) {
+    const item = i.items.find((x) => x.ref === MERGE_REF)
+    const task = t.tasks.find((x) => x.ref === MERGE_REF)
+    if (!item || !task) throw new Error('falta la card del merge')
+    Object.assign(item, { group: 'run', kind: opts.ci ? 'ci' : 'agent', actions: [] })
+    task.actions = ['rerun_review']
+    if (opts.build) task.item.status = 'Build'
+  }
   const details = new Map(t.tasks.map((x) => [x.ref, detail(x.ref)]))
   return { ...emptySnapshot('http://runner'), at, cards: buildCards(t, i, details) }
 }
@@ -64,6 +76,18 @@ function rig() {
     holds: {} as Record<string, string>,
     up: true,
     s: null as unknown as PulseSync,
+    /** Leer el PR no termina nunca. */
+    stuck: false,
+    /** pulse-termd no contesta al crear una pregunta. */
+    askHangs: false,
+    /** Lo que pasa mientras el asistente contesta la segunda vuelta. */
+    during: undefined as (() => Promise<void>) | undefined,
+    file: join(dir, 'asks.json'),
+    /** Una vuelta con la card así, `min` minutos después. */
+    at: (min: number, opts: Parameters<typeof snapshot>[1] = {}) => {
+      const now = Date.now() + min * MIN
+      return w.s.sync(snapshot(now, opts), now)
+    },
     start() {
       w.s?.stop()
       w.s = new PulseSync(link as unknown as PulseLink, {
@@ -74,7 +98,7 @@ function rig() {
           w.ran.push([ref, action, comment])
           return w.result
         },
-        prFacts: async () => w.facts,
+        prFacts: async () => (w.stuck ? new Promise(() => {}) : w.facts),
         afterAction: () => {},
         log: () => {},
         holds: (h) => {
@@ -83,6 +107,7 @@ function rig() {
         assist: async (p) => {
           w.prompts.push(p)
           if (w.hang) return new Promise(() => {})
+          if (w.prompts.length % 2 === 0) await w.during?.()
           return w.replies.shift() ?? { ok: false, reason: 'timeout' }
         },
       })
@@ -110,9 +135,16 @@ function rig() {
     asks: async () => asks,
     notice: async (n: unknown) => notices.push(n),
     ask: async (req: any) => {
+      if (w.askHangs) return new Promise(() => {})
       const same = asks.find((a) => a.key === req.key)
       if (same) return same
-      const a = { ...req, id: `ask-${asks.length + 1}`, state: 'open' }
+      // pulse-termd corta el detalle ahí
+      const a = {
+        ...req,
+        detail: req.detail?.slice(0, 4000),
+        id: `ask-${asks.length + 1}`,
+        state: 'open',
+      }
       asks.push(a)
       return a
     },
@@ -524,4 +556,287 @@ describe('«Lo veo después»', () => {
       child.kill()
     }
   })
+})
+
+describe('el CI vuelve a correr y la card sale de «merge» un rato', () => {
+  const CI = { ci: true }
+
+  test('una decisión que esperaba al runner vuelve con la card', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.result = { ok: false, status: 502, message: 'Bad Gateway' }
+    await w.answer(w.merge(), { option: 0 })
+    await w.at(1, CI)
+    expect(w.merge()).toBeUndefined()
+    await w.at(2)
+    expect(w.merge().detail).toStartWith('La última vez el runner contestó 502')
+    expect([w.open('merge').length, w.ran.length]).toEqual([1, 1])
+  })
+
+  test('lo escrito sin leer espera, y se lee cuando la card vuelve', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.answer(w.merge(), { text: 'que lo revise otra vez' })
+    const before = w.notices.length
+    await w.at(2, CI)
+    await settle()
+    // con la card afuera no se lee: nada de lo que saldría se puede hacer
+    expect([w.prompts.length, w.notices.length]).toEqual([1, before])
+    w.start()
+    w.replies = [said({ kind: 'order', action: 'rerun_review' })]
+    await w.at(3)
+    await settle()
+    expect(w.ran).toEqual([[MERGE_REF, 'rerun_review', undefined]])
+  })
+
+  test('también si la card vuelve con otra fecha', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.answer(w.merge(), { text: '¿qué dijo ana?' })
+    await w.at(2, CI)
+    w.replies = [said({ kind: 'question' }), said('Que está bien.')]
+    await w.at(3, { since: '2026-12-01T16:00:00.000Z' })
+    await settle()
+    expect(w.open('merge').map((a) => a.detail.includes('Que está bien.'))).toEqual([true])
+  })
+
+  test('una abierta vuelve; una aplazada vuelve aplazada, también con otra fecha', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.at(1, CI)
+    expect(w.merge()).toBeUndefined()
+    await w.at(2)
+    await w.answer(w.merge(), { option: 1 })
+    expect(w.merge().lane).toBe('later')
+    await w.at(3, CI)
+    w.start()
+    await w.at(4, { since: '2026-12-01T16:00:00.000Z' })
+    expect(w.open('merge').map((a) => a.lane)).toEqual(['later'])
+  })
+
+  test('si la card volvió a Build, lo escrito ya no hace falta y se avisa', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.answer(w.merge(), { text: 'algo' })
+    await w.at(1, { build: true })
+    expect(w.notices.at(-1).title).toContain('ya no hacía falta')
+  })
+})
+
+describe('después de contestar sin mergear', () => {
+  for (const [name, how] of [
+    ['cancelar', { text: 'mergear' }],
+    ['una orden', { text: 'que lo revise otra vez' }],
+  ] as const)
+    test(`${name}: calla con el mismo commit y vuelve a preguntar con uno nuevo`, async () => {
+      const w = rig()
+      await w.s.sync(snapshot())
+      w.replies = [said({ kind: 'order', action: 'rerun_review' })]
+      await w.answer(w.merge(), how)
+      if (name === 'cancelar') await w.answer(w.open('merge_confirm')[0], { option: 0 })
+      await w.at(1)
+      await w.at(2, { ci: true })
+      await w.at(3)
+      expect(w.asks.filter((a) => a.state === 'open' && a.meta.ref === MERGE_REF)).toEqual([])
+      w.start()
+      w.facts = { ...READY, head: 'bbbbbbb2' }
+      await w.at(4)
+      expect(w.open('merge').length).toBe(1)
+    })
+})
+
+describe('lo que contestó el asistente no se pierde', () => {
+  const slow = async (
+    reply: AssistReply[],
+    during: (w: ReturnType<typeof rig>) => Promise<void>,
+  ) => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.replies = [said({ kind: 'question' }), ...reply]
+    w.during = () => during(w)
+    await w.answer(w.merge(), { text: '¿qué dijo ana?' })
+    await settle()
+    w.during = undefined
+    return w
+  }
+
+  test('si mientras leía el PR quedó retenido', async () => {
+    const w = await slow([said('Que está bien.')], async (x) => {
+      x.facts = { ...READY, checks: { passed: 0, total: 2 } }
+      await x.at(1)
+    })
+    expect(w.merge()).toBeUndefined()
+    w.start()
+    w.facts = { ...READY }
+    await w.at(2)
+    expect(w.open('merge').map((a) => a.detail.includes('Que está bien.'))).toEqual([true])
+  })
+
+  test('si mientras leía entró otro commit: la respuesta, sobre el PR de ahora', async () => {
+    const w = await slow([said('Que está bien.')], async (x) => {
+      x.facts = { ...READY, head: 'bbbbbbb2', additions: 999, deletions: 1 }
+      await x.at(1)
+    })
+    await w.at(2)
+    const [q, ...more] = w.open('merge')
+    expect(more).toEqual([])
+    expect(q.detail).toContain('Que está bien.')
+    expect(q.detail).toContain('+999')
+    // de una vez sobre el de ahora, sin preguntar antes por el commit viejo
+    expect(w.asks.filter((a) => a.detail?.includes('Que está bien.')).length).toBe(1)
+    await w.answer(q, { option: 0 })
+    expect(w.ran.length).toBe(1)
+  })
+
+  test('si ya se la mostró y el CI vuelve a correr, vuelve con ella', async () => {
+    const w = await slow([said('Que está bien.')], async () => {})
+    expect(w.merge().detail).toContain('Que está bien.')
+    await w.at(1, { ci: true })
+    expect(w.merge()).toBeUndefined()
+    w.start()
+    await w.at(2)
+    expect(w.open('merge').map((a) => a.detail.includes('Que está bien.'))).toEqual([true])
+  })
+
+  test('el texto de las 24 h, con el PR retenido', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    await w.answer(w.merge(), { text: 'que lo revise otra vez' })
+    w.facts = { ...READY, checks: { passed: 0, total: 2 } }
+    await w.at(1)
+    // @ts-expect-error: el reloj de los reintentos, adelantado
+    for (let h = 1; h < 30; h++) await w.s.reads.due(Date.now() + h * 61 * MIN)
+    expect(w.merge()).toBeUndefined()
+    w.facts = { ...READY }
+    await w.at(31 * 60)
+    expect(w.merge().detail).toContain('Escribiste: «que lo revise otra vez»')
+  })
+
+  test('si pulse-termd no contesta al preguntar y el daemon se reinicia', async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.replies = [said({ kind: 'question' }), said('Que está bien.')]
+    w.askHangs = true
+    void w.answer(w.merge(), { text: '¿qué dijo ana?' })
+    await settle()
+    w.askHangs = false
+    w.start()
+    await w.at(1)
+    expect(w.merge().detail).toContain('Que está bien.')
+  })
+})
+
+test('si se reinicia mientras comprueba el PR antes de mergear, vuelve a preguntar y lo dice', async () => {
+  const w = rig()
+  await w.s.sync(snapshot())
+  const q = w.merge()
+  w.stuck = true
+  void w.answer(q, { option: 0 })
+  await settle()
+  expect(w.ran).toEqual([])
+  w.stuck = false
+  w.start()
+  await w.s.recover()
+  await w.at(1)
+  await settle()
+  expect(w.ran).toEqual([])
+  expect(w.merge().detail).toContain('no sé si se hizo')
+})
+
+test('un reintento guardado por la versión de antes vuelve como la pregunta original', async () => {
+  const w = rig()
+  await w.s.sync(snapshot())
+  const q = w.merge()
+  const saved = JSON.parse(await Bun.file(w.file).text())
+  const from = saved.open[q.key].spec
+  delete saved.open[q.key]
+  q.state = 'answered'
+  saved.done[q.key] = Date.now()
+  const spec = {
+    ...from,
+    key: `${q.key}:assist-5:again-6`,
+    kind: 'assist',
+    title: '¿Qué hago?',
+    said: { text: 'x', from },
+  }
+  saved.retry = { [q.key]: { spec, at: 5 } }
+  await Bun.write(w.file, JSON.stringify(saved))
+  w.start()
+  await w.at(20)
+  expect(w.open('merge').map((a) => a.title)).toEqual([q.title])
+})
+
+describe('un borrador nunca se publica sin haberse mostrado entero', () => {
+  const draft = `${'palabra '.repeat(425)}FIN`
+  const other = `${'otra cosa '.repeat(150)}FIN`
+  const order = (comment: string) => said({ kind: 'order', action: 'comment', comment })
+  /** Lo que publica cada botón tiene que estar en el detalle. */
+  const honest = (q: any) => {
+    for (const a of q.option_actions ?? [])
+      if (a.args?.comment) expect(q.detail).toContain(a.args.comment)
+    if (q.options.includes('Publicar')) expect(q.detail).toContain(draft)
+    else expect(q.detail).toContain('no cabe entero')
+  }
+  const publish = async () => {
+    const w = rig()
+    await w.s.sync(snapshot())
+    w.replies = [order(draft)]
+    await w.answer(w.merge(), { text: 'que lo arregle' })
+    const q = w.open('publish')[0]
+    expect(q.options).toContain('Publicar')
+    honest(q)
+    return { w, q }
+  }
+
+  test('con una respuesta larga del asistente arriba', async () => {
+    const { w, q } = await publish()
+    w.replies = [said({ kind: 'question' }), said('Respuesta. '.repeat(130))]
+    await w.answer(q, { text: '¿eso está bien? '.repeat(15) })
+    honest(w.open('publish')[0])
+    expect(w.open('publish')[0].detail).toContain('Respuesta.')
+  })
+
+  test('con otra propuesta al lado', async () => {
+    const { w, q } = await publish()
+    const v = {
+      kind: 'unclear',
+      understood: 'y '.repeat(300),
+      options: [{ action: 'comment', comment: other }],
+    }
+    w.replies = [said(v)]
+    await w.answer(q, { text: 'mmm' })
+    honest(w.open('publish')[0])
+    expect(w.open('publish')[0].detail).toContain('No te propongo «Comentar en el issue»')
+  })
+
+  test('cuando el runner lo rechaza o no contesta', async () => {
+    for (const status of [409, 502]) {
+      const { w, q } = await publish()
+      w.result = { ok: false, status, message: 'x '.repeat(200) }
+      w.replies = [
+        said({ understood: 'y '.repeat(300), options: [{ action: 'comment', comment: other }] }),
+      ]
+      await w.answer(q, { option: 0 })
+      await w.at(1)
+      honest(w.open('publish')[0])
+    }
+  })
+})
+
+test('sin checks se espera; si a los minutos sigue sin ninguno, se pregunta y se dice', async () => {
+  const w = rig()
+  w.facts = { ...READY, checks: undefined }
+  await w.s.sync(snapshot())
+  expect(w.merge()).toBeUndefined()
+  expect(w.holds[MERGE_REF]).toBe('todavía no hay checks en el PR')
+  // reiniciarse no vuelve a contar desde cero
+  w.start()
+  await w.at(6)
+  expect(w.merge().detail).toContain('Este PR no tiene checks')
+  await w.answer(w.merge(), { option: 0 })
+  expect(w.ran.length).toBe(1)
+  // un commit nuevo empieza otra vez
+  w.facts = { ...READY, checks: undefined, head: 'bbbbbbb2' }
+  await w.at(7)
+  expect(w.merge()).toBeUndefined()
 })

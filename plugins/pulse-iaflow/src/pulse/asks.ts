@@ -71,6 +71,13 @@ export type AskSpec = {
   /** En la que vuelve tras leer algo escrito: la pregunta como era, y lo que se ha escrito. */
   from?: AskSpec
   turns?: Turn[]
+  /**
+   * El detalle por partes (`dress`): lo que se dice arriba, los textos que publicaría una propuesta y el detalle de
+   * siempre. Sirven para rehacerlo sobre el PR de ahora.
+   */
+  top?: string
+  shown?: string
+  body?: string
   /** En `publish`: la pregunta de la que salió el texto. */
   base?: AskSpec
 }
@@ -122,18 +129,65 @@ export function about(
   return { link, refs, close_when, actions, labels, context, head, facts, lane }
 }
 
+/** Hasta dónde llega el detalle en pulse-termd: lo demás lo corta. */
+export const DETAIL_MAX = 4000
+
+export const paragraphs = (...parts: (string | undefined | false)[]) =>
+  parts.filter(Boolean).join('\n\n')
+
+/**
+ * `spec` con `top` arriba de su detalle. Si no cabe se corta `top`, nunca lo que publicaría un botón: ni los textos
+ * de las propuestas (`shown`) ni, en `publish`, el borrador.
+ */
+export function dress(spec: AskSpec, top: string, shown = spec.shown ?? ''): AskSpec {
+  const body = spec.body ?? spec.detail ?? ''
+  const fixed = paragraphs(shown, spec.kind === 'publish' && body)
+  const room = DETAIL_MAX - fixed.length - 2
+  const head = top.length > room ? `${top.slice(0, Math.max(0, room - 1))}…` : top
+  return { ...spec, top, shown, body, detail: paragraphs(head, shown, body).slice(0, DETAIL_MAX) }
+}
+
+/** Con una nota más arriba de lo que ya decía. */
+export const withNote = (spec: AskSpec, note: string): AskSpec =>
+  dress(spec, paragraphs(note, spec.top))
+
+/**
+ * Una pregunta de merge que vuelve, sobre `now`, la que se haría ahora: el PR puede tener otro commit, otros checks u
+ * otra fecha. Conserva lo que se dijo arriba. Una confirmación de otro commit no vale: vuelve la pregunta.
+ */
+export function rebase(spec: AskSpec, now: AskSpec, base: string): AskSpec {
+  if (now.kind !== 'merge') return spec
+  const key = `${now.key}${spec.key.slice(base.length)}`
+  if (spec.kind === 'publish') return { ...spec, ...about(now), key, base: now }
+  if (spec.kind !== 'merge')
+    return spec.head === now.head ? { ...spec, ...about(now), key } : { ...now, key }
+  const { title, detail_data } = now
+  return dress(
+    { ...spec, ...about(now), key, title, detail_data, body: now.detail, from: spec.from && now },
+    spec.top ?? '',
+  )
+}
+
 function prSummary(f: PrFacts): string {
   const parts: string[] = []
   if (f.checks)
     parts.push(
       `Checks: ${f.checks.passed} de ${f.checks.total}${f.checks.passed === f.checks.total ? ' ✓' : ''}`,
     )
+  else parts.push('Este PR no tiene checks')
   parts.push(`Aprobaciones: ${f.approvals}`)
   if (f.additions !== undefined && f.deletions !== undefined)
     parts.push(
       `+${f.additions} −${f.deletions}${f.files !== undefined ? ` en ${f.files} archivos` : ''}`,
     )
   return parts.join(' · ')
+}
+
+/** Las aprobaciones de antes del último commit, dichas claro. */
+function oldApprovals(f: PrFacts): string {
+  const who = f.approvals_old ?? []
+  if (!who.length) return ''
+  return `${who.map((u) => `@${u}`).join(', ')} ${who.length > 1 ? 'aprobaron' : 'aprobó'} antes del último commit.`
 }
 
 export function mergeConfirm(c: Pick<Card, 'ref'>): string {
@@ -192,6 +246,7 @@ export function desiredAsks(snap: Snapshot, prFacts: Record<string, PrFacts> = {
       if (facts?.state !== 'OPEN' || mergeHold(facts)) continue
       const lines = [
         prSummary(facts),
+        oldApprovals(facts),
         c.why ?? '',
         'Después: sube a producción con el próximo deploy.',
       ]

@@ -25,11 +25,14 @@ import {
   OWNER,
   type Plan,
   planFor,
+  rebase,
+  withNote,
 } from '../pulse/asks.js'
 import { type Assistant, failedBack, failPrompt, reasonText } from '../pulse/assist.js'
 import { annotation, annotationKey, type Pane, target } from '../pulse/custodia.js'
 import type { AskEvent, PulseLink } from '../pulse/link.js'
 import { mergeHold, type PrFacts } from '../pulse/merge.js'
+import { TokenError } from '../runner/token.js'
 import { Reads } from './reads.js'
 
 type Open = { id: string; spec: AskSpec; handled?: boolean }
@@ -42,11 +45,22 @@ export type ActionRunner = (ref: string, action: string, comment?: string) => Pr
 const FOLLOW = /(:(changes|confirm|text|again-\d+|later-\d+|assist-\d+))+$/
 /** La pregunta de la que sale `key`: sin los sufijos de seguimiento. */
 const baseOf = (key: string): string => key.replace(FOLLOW, '')
+/**
+ * De qué decisión es una key: es con lo que se guarda lo pendiente. La de un merge es la de su PR: el CI puede volver a
+ * correr y la card volver con otra fecha, y sigue siendo la misma. Las demás, su pregunta base.
+ */
+const idOf = (key: string): string => {
+  const base = baseOf(key)
+  return isMerge(base) ? `iaflow:${topicOf(base)}` : base
+}
+const isMerge = (key: string): boolean => key.startsWith('iaflow:merge:')
 /** De qué trata una key: `merge:acme/web#7`, sin desde cuándo espera la card. */
 const topicOf = (key: string): string => key.split(':').slice(1, 3).join(':')
 const DONE_DAYS = 14
 /** Cada cuánto se relee, sin caché, un PR que todavía no se puede preguntar. */
 const HELD_MS = 30_000
+/** Cuánto se espera a que aparezca un check en un commit antes de preguntar sin ninguno. */
+const NO_CHECKS_MS = 5 * 60_000
 /** Cuánto se le da al asistente para explicar un fallo antes de que la pregunta vuelva sin él. */
 const EXPLAIN_MS = 150_000
 /**
@@ -61,22 +75,33 @@ export const RETRY_MAX_MS = 10 * 60_000
 /** Una pregunta que espera al runner para volver: la que se hará, cuándo falló y con qué. */
 type Retry = { spec: AskSpec; at: number }
 
-/** Lo que dice la pregunta que vuelve: que el runner no contestó, con qué error, y su detalle de antes. */
-export function retryDetail(spec: AskSpec, result: ActionResult): string {
+/** Con estos errores el pedido no llegó a salir. */
+const NOT_SENT = /ENOTFOUND|ECONNREFUSED|Unable to connect/i
+
+/** Lo que dice la pregunta que vuelve: que el runner no contestó, con qué error, y si alcanzó a hacerse. */
+export function retryNote(result: ActionResult): string {
   const why = result.status === undefined ? 'no contestó' : `contestó ${result.status}`
   const msg = result.message.replace(/\s+/g, ' ').trim().slice(0, 200)
-  const note = `La última vez ${result.where ?? 'el runner'} ${why}${msg ? ` («${msg}»)` : ''} y no se hizo nada: vuelve a decidir.`
-  return [note, spec.detail].filter(Boolean).join('\n\n')
+  // con `where` falló algo de antes de pedírselo al runner; sin él, el runner pudo hacerlo y no alcanzar a decirlo
+  const sure = result.where || (result.status === undefined && NOT_SENT.test(result.message))
+  const end = sure
+    ? 'y no se hizo nada: vuelve a decidir.'
+    : 'y no sé si alcanzó a hacerse: míralo antes de decidir otra vez.'
+  return `La última vez ${result.where ?? 'el runner'} ${why}${msg ? ` («${msg}»)` : ''} ${end}`
 }
 
-const withNote = (note: string, detail?: string) =>
-  [note, detail].filter(Boolean).join('\n\n').slice(0, 4000)
+/** La pregunta original de una del asistente de antes de T1479, con otra key: la suya ya se contestó o se retira. */
+function originalOf(spec: AskSpec): AskSpec | undefined {
+  const old = (spec as { said?: { from?: AskSpec } }).said?.from
+  return old && { ...old, key: `${baseOf(spec.key)}:again-${Date.now()}` }
+}
 
 /** Las que esperaban al runner, de `asks.json`. */
 function retriesOf(raw: unknown): Map<string, Retry> {
   const out = new Map<string, Retry>()
   for (const [k, r] of Object.entries((raw ?? {}) as Record<string, Retry>))
-    if (r?.spec && typeof r.at === 'number') out.set(k, r)
+    if (r?.spec && typeof r.at === 'number')
+      out.set(idOf(k), { spec: originalOf(r.spec) ?? r.spec, at: r.at })
   return out
 }
 
@@ -90,7 +115,10 @@ export class PulseSync {
   private open = new Map<string, Open>()
   /** Las keys cuya respuesta ya se ejecutó, con cuándo (ms). */
   private done = new Map<string, number>()
-  /** Las que esperan al runner para volver a preguntarse, por la key de su pregunta base. */
+  /**
+   * Las que faltan por preguntar, por `idOf`: esperan al runner, a pulse-termd o a que la card vuelva de su CI. Salen de
+   * aquí sólo cuando la pregunta ya existe.
+   */
   private retry = new Map<string, Retry>()
   /**
    * Las preguntas de merge que se retiraron con la card todavía esperando (el CI volvió a correr),
@@ -102,8 +130,14 @@ export class PulseSync {
   private held = new Map<string, number>()
   /** Por qué no se pregunta el merge de cada card que lo espera. */
   private holds: Record<string, string> = {}
-  /** Las que Julián dejó para después, por key base: si se rehacen, siguen en «pueden esperar». */
+  /** Las que Julián dejó para después, por `idOf`: si se rehacen, siguen en «pueden esperar». */
   private later = new Map<string, number>()
+  /** El commit de cada merge que ya contestó, por `idOf`: con otro se puede preguntar otra vez. */
+  private answered = new Map<string, string>()
+  /** La etapa de la card cuando se podía preguntar cada merge, por `idOf`: mientras siga ahí, puede volver. */
+  private stage = new Map<string, string>()
+  /** Desde cuándo no tiene ningún check el commit de cada PR. */
+  private bare = new Map<string, { head: string; at: number }>()
   /** Lo que dice la pregunta cuando vuelve porque algo cambió, por tema (`topicOf`). */
   private notes = new Map<string, string>()
   /** Las que corren ahora: si el daemon muere en medio, no se sabe si se hicieron. */
@@ -120,8 +154,8 @@ export class PulseSync {
   /** Si la última lectura dice que el runner no contesta: entonces no se pregunta nada (T661). */
   private down = false
   private queued: Snapshot | null = null
-  /** Las keys de las preguntas que pide la última lectura. */
-  private wanted = new Set<string>()
+  /** Las preguntas que pide la última lectura, por `idOf`. */
+  private wanted = new Map<string, AskSpec>()
 
   constructor(
     private readonly link: PulseLink,
@@ -152,6 +186,7 @@ export class PulseSync {
           `iaflow:kept:${p.from.ref}`,
         ),
       log: opts.log,
+      ready: (id) => this.wanted.has(id) || this.isHeld(id),
     })
     this.load()
   }
@@ -171,15 +206,18 @@ export class PulseSync {
       return this.running
     }
     this.running = (async () => {
-      let next: Snapshot | null = snap
-      while (next) {
-        this.queued = null
-        await this.syncOnce(next, now)
-        next = this.queued
+      try {
+        let next: Snapshot | null = snap
+        while (next) {
+          this.queued = null
+          await this.syncOnce(next, now)
+          next = this.queued
+        }
+      } finally {
+        // en el mismo paso que ve la cola vacía: después, un pedido que llegue justo ahí se perdería
+        this.running = null
       }
-    })().finally(() => {
-      this.running = null
-    })
+    })()
     return this.running
   }
 
@@ -235,7 +273,7 @@ export class PulseSync {
       const text = `Contestaste «${said}» con pulse-iaflow apagado y no se hizo nada: ${why}.`
       this.rearmIfMerge(base)
       // la dice la pregunta que haya ahora sobre lo mismo; sin ninguna, sólo el aviso
-      if (this.isHeld(base) || [...keys].some((k) => topicOf(k) === topicOf(base)))
+      if (this.alive(idOf(key)) || [...keys].some((k) => topicOf(k) === topicOf(base)))
         this.notes.set(topicOf(base), text)
       this.background(
         this.notice(`Sin hacer en ${short(o.spec.ref)}: ${why}`, text, `iaflow:late:${o.spec.ref}`),
@@ -254,13 +292,21 @@ export class PulseSync {
 
   /** La próxima vez que haga falta esa pregunta de merge sale con otra key: con la misma no volvería nunca. */
   private rearmIfMerge(base: string): void {
-    if (base.startsWith('iaflow:merge:'))
-      this.rearm.set(base, Math.max(Date.now(), (this.rearm.get(base) ?? 0) + 1))
+    if (isMerge(base)) this.rearm.set(base, Math.max(Date.now(), (this.rearm.get(base) ?? 0) + 1))
   }
 
-  /** Si la pregunta base todavía espera, también un merge que por ahora no se pregunta. */
-  private alive(base: string): boolean {
-    return this.wanted.has(base) || this.isHeld(base)
+  /** Si la decisión todavía espera, también un merge que por ahora no se pregunta o cuya card salió a correr el CI. */
+  private alive(id: string): boolean {
+    return this.wanted.has(id) || this.isHeld(id) || this.parked(id)
+  }
+
+  /** Un merge cuya card no lo espera ahora mismo (corre el CI, un agente) pero sigue en la misma etapa, con su PR. */
+  private parked(id: string): boolean {
+    if (!isMerge(id)) return false
+    const card = this.last?.cards.find((c) => c.ref === topicOf(id).slice(6))
+    const stage = this.stage.get(id)
+    // sin `kind`, la bandeja ya no la tiene: no espera nada
+    return !!card?.pr && !!card.kind && (stage === undefined || stage === (card.status ?? ''))
   }
 
   /** Lo del PR con que se hizo la pregunta de merge que está abierta. */
@@ -270,8 +316,20 @@ export class PulseSync {
     return undefined
   }
 
-  private isHeld(base: string): boolean {
-    return topicOf(base).startsWith('merge:') && this.holds[topicOf(base).slice(6)] !== undefined
+  private isHeld(id: string): boolean {
+    return isMerge(id) && this.holds[topicOf(id).slice(6)] !== undefined
+  }
+
+  /** `f` con lo que no dice GitHub: si ya se esperó lo suficiente a que su commit tuviera algún check. */
+  private waited(ref: string, f: PrFacts | undefined, now: number): PrFacts | undefined {
+    if (!f || f.checks) {
+      if (f) this.bare.delete(ref)
+      return f
+    }
+    const old = this.bare.get(ref)
+    const since = old?.head === f.head ? old.at : now
+    this.bare.set(ref, { head: f.head, at: since })
+    return now - since >= NO_CHECKS_MS ? { ...f, no_checks: true } : f
   }
 
   private async annotate(snap: Snapshot, now: number): Promise<void> {
@@ -303,7 +361,11 @@ export class PulseSync {
       const asked = [...this.open.keys()].some((k) => k.startsWith(`iaflow:merge:${c.ref}:`))
       const since = this.held.get(c.ref)
       const fresh = since === undefined ? !asked : now - since >= HELD_MS
-      const f = await this.opts.prFacts(c.ref, fresh).catch(() => undefined)
+      const f = this.waited(
+        c.ref,
+        await this.opts.prFacts(c.ref, fresh).catch(() => undefined),
+        now,
+      )
       // si no se pudo leer, una pregunta ya abierta no se retira: antes de mergear se vuelve a mirar
       const facts = f ?? this.shown(c.ref)
       if (facts) prFacts[c.ref] = facts
@@ -316,48 +378,79 @@ export class PulseSync {
     this.holds = holds
     for (const ref of [...this.held.keys()]) if (!(ref in this.holds)) this.held.delete(ref)
     const keys = new Set(want.map((s) => s.key))
-    this.wanted = keys
+    this.wanted = new Map(want.map((x) => [idOf(x.key), x]))
+    for (const c of snap.cards) {
+      const id = `iaflow:merge:${c.ref}`
+      if (this.wanted.has(id) || this.isHeld(id)) this.stage.set(id, c.status ?? '')
+    }
+    for (const ref of [...this.bare.keys()])
+      if (!snap.cards.some((c) => c.ref === ref)) this.bare.delete(ref)
     this.runLate(keys, snap)
     for (const l of this.legacy.splice(0)) {
       await this.link.unask(l.id).catch(() => {})
-      this.retry.set(baseOf(l.spec.key), { spec: l.spec, at: 0 })
+      this.retry.set(idOf(l.spec.key), { spec: l.spec, at: 0 })
     }
     for (const t of this.notes.keys())
       if (!snap.cards.some((c) => t.endsWith(`:${c.ref}`))) this.notes.delete(t)
-    const heads = new Map(want.map((s) => [s.key, s.head]))
     // las que ya no hacen falta (la card avanzó por otro lado, o el CI de su PR volvió a correr) se
     // retiran; las de seguimiento siguen mientras su card espere. La de un PR con otro commit se rehace
     for (const [key, o] of [...this.open]) {
-      const base = baseOf(key)
+      const id = idOf(key)
       if (this.late.has(key)) continue
-      const moved =
-        !o.handled && heads.get(base) !== o.spec.head && base.startsWith('iaflow:merge:')
-      if (keys.has(base) && !moved) continue
+      const fresh = this.wanted.get(id)
+      if (fresh && (o.handled || !isMerge(id) || fresh.head === o.spec.head)) continue
       if (!o.handled) {
         await this.link.unask(o.id).catch(() => {})
         this.opts.log(`retirada ${o.spec.kind} de ${o.spec.ref}`)
         // una key nueva cada vez: la misma que se retiró, pulse-termd la devolvería retirada
-        this.rearmIfMerge(base)
+        this.rearmIfMerge(baseOf(key))
+        // la que ya le contestaba algo que escribió vuelve con eso, no vacía
+        if (isMerge(id) && o.spec.turns?.length && this.alive(id) && !this.retry.has(id)) {
+          const again = `${key.replace(/(:again-\d+)+$/, '')}:again-${Date.now()}`
+          this.retry.set(id, { spec: { ...o.spec, key: again }, at: 0 })
+        }
       }
       this.open.delete(key)
     }
+    const busy = new Set([...this.doing.keys(), ...this.unhandled()].map(idOf))
     for (const raw of want) {
+      const id = idOf(raw.key)
+      // de ésa ya hay una abierta, una acción corriendo, algo sin leer o una que vuelve con más que decir
+      if (busy.has(id) || this.reads.has(id) || this.retry.has(id)) continue
+      this.rearmIfNew(raw, id)
       const spec = this.rearmed(raw)
-      if (this.open.has(spec.key) || this.done.has(spec.key)) continue
+      if (this.done.has(spec.key)) continue
       const note = this.notes.get(topicOf(raw.key))
-      await this.ask(note ? { ...spec, detail: withNote(note, spec.detail) } : spec)
+      await this.ask(note ? withNote(spec, note) : spec)
       this.notes.delete(topicOf(raw.key))
     }
-    await this.retryAsks(keys, snap, now)
-    for (const p of this.reads.drop((base) => this.alive(base)))
+    await this.retryAsks(snap, now)
+    for (const p of this.reads.drop((id) => this.alive(id)))
       await this.notice(
         `No leí lo que escribiste sobre ${short(p.from.ref)}: ya no hacía falta`,
         `Escribiste: «${clip(p.text, 600)}»`,
         `iaflow:kept:${p.from.ref}`,
       )
+    // la card dejó la etapa: si vuelve, es otra decisión
+    const gone = [this.stage, this.answered, this.later].flatMap((m) => [...m.keys()])
+    for (const id of new Set(gone.filter((x) => isMerge(x) && !this.alive(x))))
+      for (const m of [this.stage, this.answered, this.later]) m.delete(id)
     this.save()
     // aparte: el asistente puede tardar y no frena la sincronización
-    this.background(this.reads.due())
+    this.background(this.reads.due(now))
+  }
+
+  private unhandled(): string[] {
+    return [...this.open].filter(([, o]) => !o.handled).map(([key]) => key)
+  }
+
+  /** Un merge que ya contestó sin mergearlo (canceló, comentó) se pregunta otra vez cuando el PR tiene otro commit. */
+  private rearmIfNew(spec: AskSpec, id: string): void {
+    if (!isMerge(id) || !spec.head || !this.done.has(this.rearmed(spec).key)) return
+    const seen = this.answered.get(id)
+    if (seen !== undefined && seen !== spec.head) this.rearmIfMerge(spec.key)
+    // de una contestada por una versión anterior no se sabe el commit: cuenta desde éste
+    this.answered.set(id, spec.head)
   }
 
   /** La pregunta con la key con que vuelve, si se retiró antes con su card esperando todavía. */
@@ -366,46 +459,58 @@ export class PulseSync {
     return at === undefined ? spec : { ...spec, key: `${spec.key}:again-${at}` }
   }
 
-  /** Las que esperan al runner: se olvidan si la card ya no espera esa decisión, vuelven cuando toca. */
-  private async retryAsks(keys: Set<string>, snap: Snapshot, now: number): Promise<void> {
-    for (const [base, r] of [...this.retry]) {
-      if (!keys.has(base)) {
-        // un merge que espera al CI o a un review vuelve cuando se pueda preguntar
-        if (this.isHeld(base)) this.rearmIfMerge(base)
-        this.retry.delete(base)
-      } else if (retryDue(r, snap, now)) {
-        this.retry.delete(base)
-        await this.ask(r.spec)
+  /** Las que faltan por preguntar: vuelven cuando toca; se olvidan si la card ya no espera esa decisión. */
+  private async retryAsks(snap: Snapshot, now: number): Promise<void> {
+    for (const [id, r] of [...this.retry]) {
+      const fresh = this.wanted.get(id)
+      if (fresh) {
+        if (retryDue(r, snap, now)) await this.ask(rebase(r.spec, fresh, baseOf(r.spec.key)))
+      } else if (!this.alive(id)) {
+        this.retry.delete(id)
+        if (r.spec.turns?.length)
+          await this.notice(
+            `Lo que escribiste sobre ${short(r.spec.ref)} ya no hace falta`,
+            clip(r.spec.top ?? '', 600),
+            `iaflow:kept:${r.spec.ref}`,
+          )
       }
     }
   }
 
-  /** Pregunta, o la deja para cuando se pueda: con pulse-termd o el runner caídos la decisión no se pierde. */
+  /**
+   * Pregunta, o la deja para cuando se pueda: con pulse-termd o el runner caídos, el PR retenido o la card corriendo su
+   * CI, la decisión no se pierde. Queda guardada antes de preguntar.
+   */
   private async askSoon(spec: AskSpec): Promise<void> {
-    const base = baseOf(spec.key)
-    if (this.last && !this.wanted.has(base)) {
-      if (this.isHeld(base)) this.rearmIfMerge(base)
-      this.opts.log(`${spec.kind} de ${spec.ref}: ya no se pregunta, la card cambió`)
-    } else if (this.link.up && !this.down) {
+    const id = idOf(spec.key)
+    const entry = { spec, at: 0 }
+    this.retry.set(id, entry)
+    this.save()
+    const fresh = this.wanted.get(id)
+    if (this.last && !fresh) {
+      this.opts.log(`${spec.kind} de ${spec.ref}: por ahora no se pregunta, la card cambió`)
+      return
+    }
+    if (this.link.up && !this.down)
       try {
-        return await this.ask(spec)
+        return await this.ask(fresh ? rebase(spec, fresh, baseOf(spec.key)) : spec)
       } catch (e) {
         this.opts.log(`pregunta ${spec.kind} de ${spec.ref}: ${(e as Error).message}`)
-        this.retry.set(base, { spec, at: Date.now() })
       }
-    } else this.retry.set(base, { spec, at: Date.now() })
+    entry.at = Date.now()
     this.save()
   }
 
   private async ask(raw: AskSpec): Promise<void> {
     const spec: AskSpec = {
       ...raw,
-      ...(this.later.has(baseOf(raw.key)) ? { lane: 'later' as const } : {}),
+      ...(this.later.has(idOf(raw.key)) ? { lane: 'later' as const } : {}),
       // con ask_lane, la ventana confirma el merge; se decide al crearla, no al contestarla
       ...(raw.confirms ? { confirm_in_ask: confirmsInAsk(this.link.features) } : {}),
     }
     const ask = await this.link.ask(askRequest(spec, this.link.features))
     if (ask.deprecated) this.opts.log(`pulse-termd, ${spec.kind} de ${spec.ref}: ${ask.deprecated}`)
+    this.retry.delete(idOf(spec.key))
     if (ask.state === 'withdrawn') {
       // la misma key ya existía y alguien la retiró: no se vuelve a preguntar
       this.done.set(spec.key, Date.now())
@@ -434,10 +539,13 @@ export class PulseSync {
       this.save()
       return
     }
-    this.done.set(ask.key, Date.now())
-    this.save()
     const where = ask.answered?.where ?? ask.answer.by
     const plan = planFor(o.spec, { ...ask.answer, where })
+    this.done.set(ask.key, Date.now())
+    if (o.spec.head) this.answered.set(idOf(ask.key), o.spec.head)
+    // en el mismo paso: contestada y sin nada anotado, un reinicio la dejaría callada
+    if (plan.do === 'action') this.doing.set(o.spec.key, o.spec)
+    this.save()
     this.opts.log(`respuesta a ${o.spec.kind} de ${o.spec.ref} por ${where ?? '?'}: ${plan.do}`)
     await this.execute(plan, o.spec)
   }
@@ -445,7 +553,7 @@ export class PulseSync {
   private async execute(plan: Plan, from: AskSpec): Promise<void> {
     if (plan.do === 'ask') return this.askSoon(plan.spec)
     if (plan.do === 'assist')
-      return this.reads.add(baseOf(from.key), {
+      return this.reads.add(idOf(from.key), {
         text: plan.text,
         from: plan.from,
         turns: plan.turns,
@@ -454,19 +562,26 @@ export class PulseSync {
     // «Lo veo después» no contesta: la pregunta vuelve, ahora en «pueden esperar» (`lane: later`), y ahí sigue aunque
     // se rehaga. Con el runner caído no se vuelve a crear: espera a que conteste, como una que falló (T661)
     if (plan.do === 'later') {
-      this.later.set(baseOf(from.key), Date.now())
+      this.later.set(idOf(from.key), Date.now())
       return this.askSoon({
         ...from,
         lane: 'later',
         key: `${from.key.replace(/:later-\d+$/, '')}:later-${Date.now()}`,
       })
     }
-    if (plan.action === 'merge') {
-      const stop = await this.checkMerge(from)
-      if (stop) return stop.ok === false ? this.failed(plan, from, stop) : undefined
-    }
+    // desde antes de comprobar el PR: si el daemon muere en medio, la pregunta vuelve y dice que no se sabe
     this.doing.set(from.key, from)
     this.save()
+    if (plan.action === 'merge') {
+      const stop = await this.checkMerge(from)
+      if (stop) {
+        this.doing.delete(from.key)
+        if (!stop.ok) return this.failed(plan, from, stop)
+        this.save()
+        if (this.last) this.background(this.sync(this.last))
+        return this.opts.afterAction()
+      }
+    }
     let result: ActionResult
     try {
       result = await this.opts.runAction(plan.ref, plan.action, plan.comment)
@@ -475,11 +590,13 @@ export class PulseSync {
         ok: false,
         message: (err as Error).message,
         status: (err as { status?: number }).status,
+        // sin el token de GitHub no se le pidió nada al runner
+        ...(err instanceof TokenError ? { where: 'gh' } : {}),
       }
     }
     this.doing.delete(from.key)
-    this.save()
     if (!result.ok) return this.failed(plan, from, result)
+    this.save()
     this.opts.log(`${plan.action} ${plan.ref}: ok`)
     await this.said(plan, result)
     this.opts.afterAction()
@@ -490,7 +607,12 @@ export class PulseSync {
    * pide para preguntarlo. Si no, no se mergea y la pregunta vuelve diciendo qué cambió. Nada, se puede mergear.
    */
   private async checkMerge(from: AskSpec): Promise<ActionResult | { ok: true } | undefined> {
-    const f = await this.opts.prFacts(from.ref, true).catch(() => undefined)
+    const got = await this.opts.prFacts(from.ref, true).catch(() => undefined)
+    // si ya se le preguntó diciendo que no tiene checks, no se vuelve a esperar por ese commit
+    const f =
+      got && !got.checks && got.head === from.head && from.facts?.no_checks
+        ? { ...got, no_checks: true as const }
+        : this.waited(from.ref, got, Date.now())
     if (!f)
       return {
         ok: false,
@@ -511,10 +633,7 @@ export class PulseSync {
     if (f.state === 'OPEN') {
       this.rearmIfMerge(base)
       this.notes.set(topicOf(base), `Dijiste que lo mergeara y no lo hice: ${why}.`)
-      this.save()
-      if (this.last) this.background(this.sync(this.last))
     }
-    this.opts.afterAction()
     return { ok: true }
   }
 
@@ -541,11 +660,11 @@ export class PulseSync {
     result: ActionResult,
   ): Promise<void> {
     this.opts.log(`${plan.action} ${plan.ref}: falló (${result.status ?? 'sin respuesta'})`)
-    const base = baseOf(from.key)
+    const id = idOf(from.key)
     const at = Date.now()
     if (result.status === undefined || result.status >= 500) {
       const key = `${from.key.replace(/:again-\d+$/, '')}:again-${at}`
-      this.retry.set(base, { spec: { ...from, key, detail: retryDetail(from, result) }, at })
+      this.retry.set(id, { spec: { ...withNote(from, retryNote(result)), key }, at })
       this.save()
       await this.said(plan, result)
       this.opts.log(`${from.kind} de ${from.ref}: vuelve cuando el runner conteste`)
@@ -557,15 +676,14 @@ export class PulseSync {
       spec: failedBack(from, plan.action, result.message, undefined, at),
       at: at + EXPLAIN_MS,
     }
-    this.retry.set(base, plain)
+    this.retry.set(id, plain)
     this.save()
     await this.said(plan, result)
     this.opts.afterAction()
     const reply = await this.opts
       .assist?.(failPrompt(from.from ?? from, plan.action, result.message))
       .catch(() => undefined)
-    if (this.retry.get(base) !== plain) return
-    this.retry.delete(base)
+    if (this.retry.get(id) !== plain) return
     await this.askSoon(failedBack(from, plan.action, result.message, reply, at))
   }
 
@@ -587,10 +705,9 @@ export class PulseSync {
       const open = (raw?.open ?? raw) as Record<string, Open>
       for (const [k, v] of Object.entries(open ?? {})) {
         if (!v?.id || !v.spec) continue
-        const old = (v.spec as { said?: { from?: AskSpec } }).said?.from
+        const old = originalOf(v.spec)
         if (!old) this.open.set(k, v)
-        else if (!v.handled)
-          this.legacy.push({ id: v.id, spec: { ...old, key: `${baseOf(k)}:again-${Date.now()}` } })
+        else if (!v.handled) this.legacy.push({ id: v.id, spec: old })
       }
       const cut = Date.now() - DONE_DAYS * 86_400_000
       // lo que se olvida es la decisión entera, no una de sus keys: con «Lo veo después» la pregunta sigue abierta con
@@ -605,16 +722,23 @@ export class PulseSync {
       for (const [k, at] of Object.entries((raw?.rearm ?? {}) as Record<string, number>))
         if (typeof at === 'number' && at > cut) this.rearm.set(k, at)
       for (const [k, at] of Object.entries((raw?.later ?? {}) as Record<string, number>))
-        if (typeof at === 'number' && at > cut) this.later.set(k, at)
+        if (typeof at === 'number' && at > cut) this.later.set(idOf(k), at)
       for (const [k, t] of Object.entries((raw?.notes ?? {}) as Record<string, string>))
         if (typeof t === 'string') this.notes.set(k, t)
-      this.reads.load(raw?.reads)
+      this.reads.load(raw?.reads, idOf)
+      for (const [k, head] of Object.entries((raw?.answered ?? {}) as Record<string, string>))
+        if (typeof head === 'string') this.answered.set(k, head)
+      for (const [k, stage] of Object.entries((raw?.stage ?? {}) as Record<string, string>))
+        if (typeof stage === 'string') this.stage.set(k, stage)
+      type Bare = { head: string; at: number }
+      for (const [k, b] of Object.entries((raw?.bare ?? {}) as Record<string, Bare>))
+        if (typeof b?.head === 'string' && typeof b.at === 'number') this.bare.set(k, b)
       // se cortó a la mitad: no se repite, se vuelve a preguntar si la card sigue esperando lo mismo
       for (const spec of Object.values((raw?.doing ?? {}) as Record<string, AskSpec>)) {
         const at = Date.now()
         const note = 'pulse-iaflow se reinició mientras hacía lo que contestaste: no sé si se hizo.'
-        this.retry.set(baseOf(spec.key), {
-          spec: { ...spec, key: `${spec.key}:again-${at}`, detail: withNote(note, spec.detail) },
+        this.retry.set(idOf(spec.key), {
+          spec: { ...withNote(spec, note), key: `${spec.key}:again-${at}` },
           at,
         })
       }
@@ -632,6 +756,9 @@ export class PulseSync {
         rearm: Object.fromEntries(this.rearm),
         later: Object.fromEntries(this.later),
         notes: Object.fromEntries(this.notes),
+        answered: Object.fromEntries(this.answered),
+        stage: Object.fromEntries(this.stage),
+        bare: Object.fromEntries(this.bare),
         doing: Object.fromEntries(this.doing),
         reads: this.reads.saved,
       }

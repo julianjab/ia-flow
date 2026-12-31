@@ -10,8 +10,12 @@ export type PrFacts = {
   /** Su último commit: se mergea sólo el que se vio. */
   head: string
   checks?: { passed: number; total: number }
+  /** No tiene checks y ya se les dio tiempo de aparecer. Recién subido el commit todavía no están. */
+  no_checks?: true
   /** Aprobaciones de personas, sin contar las cuentas automáticas ni a quien abrió el PR. */
   approvals: number
+  /** Quiénes de ésas aprobaron un commit anterior: cuentan, y la pregunta lo dice. */
+  approvals_old?: string[]
   additions?: number
   deletions?: number
   files?: number
@@ -21,15 +25,12 @@ export type PrFacts = {
   review_mine?: boolean
 }
 
-/** Si los checks del PR dejan mergear: sin checks, sí; con alguno pendiente o en rojo, no. */
-export function checksGreen(f: PrFacts): boolean {
-  return !f.checks || f.checks.passed >= f.checks.total
-}
-
 /** Por qué no se pregunta si mergear un PR abierto; `undefined`, se pregunta. */
 export function mergeHold(f: PrFacts | undefined): string | undefined {
   if (!f) return 'no pude leer el PR en GitHub'
-  if (!checksGreen(f)) return `el CI no está en verde (${f.checks?.passed} de ${f.checks?.total})`
+  if (!f.checks && !f.no_checks) return 'todavía no hay checks en el PR'
+  if (f.checks && f.checks.passed < f.checks.total)
+    return `el CI no está en verde (${f.checks.passed} de ${f.checks.total})`
   if (f.changes_requested?.length)
     return `pidió cambios ${f.changes_requested.map((u) => `@${u}`).join(', ')}`
   if (f.review_mine) return 'falta tu review'
