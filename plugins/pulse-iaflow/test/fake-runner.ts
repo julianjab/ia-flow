@@ -32,7 +32,13 @@ export class FakeRunner {
   private port = 0
 
   start(): this {
-    this.server = Bun.serve({ port: this.port, idleTimeout: 0, fetch: (req) => this.handle(req) })
+    this.server = Bun.serve({
+      // sin esto escucha en todas las interfaces, y otro programa puede tener ese puerto en 127.0.0.1
+      hostname: '127.0.0.1',
+      port: this.port,
+      idleTimeout: 0,
+      fetch: (req) => this.handle(req),
+    })
     this.port = this.server.port as number
     return this
   }

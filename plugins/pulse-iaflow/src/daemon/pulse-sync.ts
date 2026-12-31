@@ -786,16 +786,18 @@ export class PulseSync {
         where: 'GitHub',
         message: 'no pude leer el PR para comprobar que nada cambió',
       }
-    const short7 = (sha: string | undefined) => sha?.slice(0, 7) ?? 'otro'
+    const short7 = (sha: string) => sha.slice(0, 7)
     const why =
       f.state !== 'OPEN'
         ? `el PR ya está ${f.state === 'MERGED' ? 'mergeado' : 'cerrado'}`
-        : f.head !== from.head
-          ? `el PR tiene otros commits (viste ${short7(from.head)}, va en ${short7(f.head)})`
-          : mergeHold(f)
+        : !from.head
+          ? `esa pregunta no guardó qué commit viste (el PR va en ${short7(f.head)})`
+          : f.head !== from.head
+            ? `el PR tiene otros commits (viste ${short7(from.head)}, va en ${short7(f.head)})`
+            : mergeHold(f)
     if (!why) return undefined
     const base = baseKey(from.key)
-    this.opts.log(`merge ${from.ref}: no corrió, el PR cambió`)
+    this.opts.log(`merge ${from.ref}: no corrió, ${why}`)
     await this.notice(`No mergeé ${short(from.ref)}: ${why}`, '', `iaflow:merge:${from.ref}`)
     if (f.state === 'OPEN') {
       this.rearmAsk(base)

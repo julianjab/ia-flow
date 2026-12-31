@@ -286,6 +286,34 @@ describe('el merge corre sólo sobre lo que se vio', () => {
     expect(w.ran.length).toBe(1)
   })
 
+  test.each(['antes', 'después'])(
+    'al actualizar, una sin commit guardado contestada %s de arrancar no corre y dice por qué',
+    async (when) => {
+      const w = rig()
+      await w.s.sync(snapshot())
+      const old = w.merge()
+      const saved = JSON.parse(await Bun.file(w.file).text())
+      expect(saved.open[old.key].spec.head).toBe(READY.head)
+      delete saved.open[old.key].spec.head
+      delete saved.sent
+      delete old.meta.seen
+      await Bun.write(w.file, JSON.stringify(saved))
+      if (when === 'antes') await w.answer(old, { option: 0 }, true)
+      w.start()
+      await w.s.recover()
+      if (when === 'después') await w.answer(old, { option: 0 })
+      await w.at(1)
+      await settle()
+      expect(w.ran).toEqual([])
+      expect(w.merge().detail).toStartWith(
+        'Dijiste que lo mergeara y no lo hice: esa pregunta no guardó qué commit viste (el PR va en aaaaaaa).',
+      )
+      expect(w.merge().detail).not.toContain('otros commits')
+      await w.answer(w.merge(), { option: 0 })
+      expect(w.ran.length).toBe(1)
+    },
+  )
+
   test('si alguien pidió cambios después, no corre; se ve el motivo y vuelve cuando se resuelve', async () => {
     const w = rig()
     await w.s.sync(snapshot())

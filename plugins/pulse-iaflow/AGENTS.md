@@ -39,6 +39,11 @@ este paquete importa el runner ni código de pulse-term.
 - **Lo pendiente se guarda por `idOf`**, no por la key: la de un merge lleva la fecha de la card, que cambia, y la card
   deja de ser `merge` mientras corre el CI. Sigue viva mientras no cambie de etapa (`parked`), y al volver se rehace sobre
   el PR de ahora (`rebase`).
+- **Se cumple sólo lo contestado a lo que se mostró**: con una key ya usada, pulse-termd devuelve la pregunta vieja. En
+  `meta.seen` entra lo que se lee y lo que corre: título, detalle, opciones, confirmaciones, `option_actions` y `head`; no
+  lo que sólo acompaña (`notes`, `recommended`, `link`, `refs`, `lane`, `close_when`, `detail_data`). Un campo nuevo que cambie qué
+  decide o qué corre entra ahí. `sent` son las keys ya mandadas, guardadas antes de mandar: una contestada que no está en
+  `sent` no se cumple, porque pudo haber corrido ya.
 - **El detalle se arma con `dress`**: si no cabe, corta lo de arriba, nunca un texto que publicaría un botón.
 - **El merge corre sobre el commit que se vio** (pulse-term/T1480): `checkMerge` relee el PR justo antes. Cuándo se
   pregunta es `mergeHold`, y lo que falta va a `snap.holds`, que muestra la vista.
